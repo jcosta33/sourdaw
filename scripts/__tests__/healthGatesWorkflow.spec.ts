@@ -1857,6 +1857,10 @@ print('fixture passed')
             expect(validationGateRun).not.toContain('affected-unit');
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
             expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
+            const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
+            const workflowEnvironment =
+                validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
+            expect(workflowEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const job = getJob(workflows, 'validation.yml', 'affected-unit');
             expect(job.name).toBe('Affected unit tests (non-gating)');
@@ -1866,6 +1870,17 @@ print('fixture passed')
             expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const checkoutStep = steps.find(
+                (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
+            );
+            if (checkoutStep === undefined) {
+                throw new Error('missing affected-unit Checkout step');
+            }
+            const checkoutInput =
+                checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
+            if (checkoutInput.ref !== undefined) {
+                expect(checkoutInput.ref).toBe('${{ github.sha }}');
+            }
             const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
             const uploadIndex = steps.findIndex((step) => {
                 if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
@@ -1929,6 +1944,9 @@ print('fixture passed')
             const jobTimeoutMs = jobTimeout * 60_000;
             expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
             expect(jobTimeoutMs).toBeGreaterThan(executeTimeoutMs);
+            const minimumTimeoutHeadroomMs = 60_000;
+            expect(executeTimeoutMs - AFFECTED_UNIT_RUNNER_TIMEOUT_MS).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
+            expect(jobTimeoutMs - executeTimeoutMs).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
         });
     });
 

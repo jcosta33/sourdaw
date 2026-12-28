@@ -84,15 +84,15 @@ function writeSpec(root: string, path: string): void {
     writeFileSync(absolute, 'export {};\n');
 }
 
-function temporaryPullRequestRoot(rootName?: string): { root: string; identity: PlanIdentity } {
+function temporaryDistinctCheckoutRoot(rootName?: string): { root: string; identity: PlanIdentity } {
     const { root, head: base } = temporaryGitRoot(rootName);
     writeFileSync(join(root, 'pull-request-head.txt'), 'pull request head\n');
     git(root, 'add', '.');
     git(root, 'commit', '-q', '-m', 'pull request head');
     const head = git(root, 'rev-parse', 'HEAD');
-    writeFileSync(join(root, 'merge-checkout.txt'), 'merge checkout\n');
+    writeFileSync(join(root, 'distinct-checkout.txt'), 'distinct checkout\n');
     git(root, 'add', '.');
-    git(root, 'commit', '-q', '-m', 'merge checkout');
+    git(root, 'commit', '-q', '-m', 'distinct checkout');
     const checkout = git(root, 'rev-parse', 'HEAD');
     return { root, identity: { base, head, checkout } };
 }
@@ -208,8 +208,8 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('Nightly remains the complete unit-suite and coverage authority');
     });
 
-    it('accepts a merge checkout whose base and pull-request head are distinct from git HEAD', async () => {
-        const { root, identity } = temporaryPullRequestRoot();
+    it('accepts a checkout whose base and pull-request head are distinct from git HEAD', async () => {
+        const { root, identity } = temporaryDistinctCheckoutRoot();
         expect(new Set([identity.base, identity.head, identity.checkout]).size).toBe(3);
         expect(git(root, 'rev-parse', 'HEAD')).toBe(identity.checkout);
         expect(identity.checkout).not.toBe(identity.head);
@@ -689,6 +689,24 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
     });
 
+    it('rejects a collector result with the selected count but the wrong spec', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writeSpec(root, BETA);
+        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        const { runner, calls } = createRunner();
+        const wrongSpecCollector = async (): Promise<readonly string[]> => [BETA];
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, wrongSpecCollector);
+
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        const annotation = result.annotations.join('\n');
+        expect(annotation).toContain('spec-not-collected');
+        expect(annotation).toContain(ALPHA);
+    });
+
     it('runs no tests and exits 0 for not-applicable with an honest notice', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'not-applicable', [], [{ code: 'outside-v1-scope', path: 'README.md' }]));
@@ -839,7 +857,7 @@ describe('affected unit execution', () => {
 
 describe.skipIf(process.platform === 'win32')('affected unit execution CLI', () => {
     it('propagates the child exit status and passes absolute selected specs as argv on PATH', () => {
-        const { root, identity } = temporaryPullRequestRoot('root with space');
+        const { root, identity } = temporaryDistinctCheckoutRoot('root with space');
         writeSpec(root, ALPHA);
         writePlan(root, sealedPlan(identity, 'affected', [ALPHA]));
 
