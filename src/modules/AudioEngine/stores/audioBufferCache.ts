@@ -17,8 +17,6 @@ import {
     CHECKPOINT_AUDIO_VERSION_META_STORE_NAME,
     CHECKPOINT_AUDIO_VERSION_STORE_NAME,
     CHECKPOINT_RETENTION_STORE_NAME,
-    readCheckpointAudioRetention,
-    readCheckpointAudioVersionKey,
 } from '../models/CheckpointAudioRetention';
 import {
     isFolderPcmStageKey,
@@ -53,16 +51,23 @@ import {
 } from './audioBufferCacheArchive';
 import {
     captureAudioBuffersForExport,
+    openAudioBufferExport,
     type CapturedResidentAudioBuffer,
     type ExportableAudioBuffer,
+    type OpenAudioBufferExport,
 } from './audioBufferCacheBinaryExport';
+import {
+    readCheckpointRetainedBufferIds,
+    removeAudioBufferFromIdb,
+    type RemoveAudioBufferFromIdbDeps,
+} from './audioBufferCacheRemoval';
 import {
     commitOrdinaryImportedPcmRows,
     enqueueImportedPcmRows,
     readOrdinaryPcmAndMetadata,
     updateAccessTimeInIdb,
 } from './audioBufferCacheRows';
-import { isAudioBufferBeingRead, openAudioBufferRead, whenAudioBufferReadsReleased } from './audioBufferReadHolds';
+import { isAudioBufferBeingRead, whenAudioBufferReadsReleased } from './audioBufferReadHolds';
 import { isAudioBufferHeld } from './audioBufferResidencyHolds';
 import {
     fetchDurableOwnedAudioBufferIds,
@@ -127,17 +132,6 @@ function captureStoredExportAuthority(id: string, metadata: BufferMeta | undefin
     const source = durabilitySourceById.get(id);
     const isCurrent = () => isCurrentStoredExport(id, source, metadata);
     return isCurrent() ? isCurrent : null;
-}
-
-/** A stored reader an open export holds stays readable even if its durability
- * source moves: the export keeps the audio the snapshot referenced, and the
- * read hold already keeps the collectors from deleting what it reads. */
-function captureHeldStoredExportAuthority(id: string, metadata: BufferMeta | undefined): (() => boolean) | null {
-    const isCurrent = captureStoredExportAuthority(id, metadata);
-    if (!isCurrent && !isAudioBufferBeingRead(id)) {
-        return null;
-    }
-    return () => (isCurrent?.() ?? false) || isAudioBufferBeingRead(id);
 }
 
 /** Reads the injected references once for a whole eviction pass. */
@@ -1394,68 +1388,24 @@ function persistSerializedToIdb(
     });
 }
 
-/** Delete a removed buffer's stored rows, under the storage lock the caller
- * holds. `being-read` when a read opened while this waited for the lock. */
-async function deleteRemovedAudioRows(
-    id: string,
-    generation: number,
-    sourceAtRemoval: CachedAudioDurabilitySource | undefined
-): Promise<'settled' | 'being-read'> {
-    if (isAudioBufferBeingRead(id)) {
-        return 'being-read';
-    }
-    const durableOwnedIds = await readDurableOwnedIdsOrAbort();
-    if (durableOwnedIds === null) {
-        return 'settled';
-    }
-    const db = await openDb();
-    requireCurrentAudioOwnership(durableOwnedIds);
-    if (persistenceGenerationById.get(id) !== generation) {
-        return 'settled';
-    }
-    // Both rows under one transaction: a metadata row that outlived
-    // its record keeps counting bytes that are no longer there.
-    const tx = db.transaction([STORE_NAME, META_STORE_NAME, CHECKPOINT_RETENTION_STORE_NAME], 'readwrite');
-    const retainedIds = await readCheckpointRetainedBufferIds(tx);
-    requireCurrentAudioOwnership(durableOwnedIds, tx);
-    let removed = false;
-    if (persistenceGenerationById.get(id) === generation && !durableOwnedIds.ids.has(id) && !retainedIds.has(id)) {
-        tx.objectStore(STORE_NAME).delete(id);
-        tx.objectStore(META_STORE_NAME).delete(id);
-        removed = true;
-    }
-    await awaitTransaction(tx);
-    if (
-        removed &&
-        isAudioOwnershipCurrent(durableOwnedIds) &&
-        persistenceGenerationById.get(id) === generation &&
-        durabilitySourceById.get(id) === sourceAtRemoval
-    ) {
-        invalidateCachedAudioDurabilitySource(id, 'removed');
-    }
-    return 'settled';
-}
-
-async function removeFromIdb(id: string, sourceAtRemoval: CachedAudioDurabilitySource | undefined): Promise<void> {
-    const generation = claimPersistenceGeneration(id);
-    try {
-        let outcome: 'settled' | 'being-read';
-        do {
-            // Wait outside the storage lock, which Save needs. Awaiting only
-            // an open read keeps the lock requests in removal order.
-            if (isAudioBufferBeingRead(id)) {
-                await whenAudioBufferReadsReleased(id);
-            }
-            outcome = await withProjectAudioStorageLock(() => deleteRemovedAudioRows(id, generation, sourceAtRemoval));
-        } while (outcome === 'being-read');
-    } catch (error) {
-        logger.warn('[audioBufferCache] Audio buffer removal failed', { id, error });
-    } finally {
+const audioBufferRemovalDeps: RemoveAudioBufferFromIdbDeps<CachedAudioDurabilitySource> = {
+    isBeingRead: isAudioBufferBeingRead,
+    whenReadsReleased: whenAudioBufferReadsReleased,
+    withStorageLock: (operation) => withProjectAudioStorageLock(() => operation()),
+    claimPersistenceGeneration,
+    isPersistenceGenerationCurrent: (id, generation) => persistenceGenerationById.get(id) === generation,
+    releasePersistenceGeneration: (id, generation) => {
         if (persistenceGenerationById.get(id) === generation) {
             persistenceGenerationById.delete(id);
         }
-    }
-}
+    },
+    readDurableOwnedIds: readDurableOwnedIdsOrAbort,
+    openDb,
+    requireCurrentOwnership: requireCurrentAudioOwnership,
+    isOwnershipCurrent: isAudioOwnershipCurrent,
+    isDurabilitySourceCurrent: (id, source) => durabilitySourceById.get(id) === source,
+    invalidateDurabilitySource: (id) => invalidateCachedAudioDurabilitySource(id, 'removed'),
+};
 
 const mipmapLevel1Cache = new Map<string, Float32Array>();
 
@@ -2113,28 +2063,6 @@ function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
-async function readCheckpointRetainedBufferIds(transaction: IDBTransaction): Promise<Set<string>> {
-    const retentionStore = transaction.objectStore(CHECKPOINT_RETENTION_STORE_NAME);
-    const [values, keys] = await Promise.all([
-        awaitRequest(retentionStore.getAll() as IDBRequest<unknown[]>),
-        awaitRequest(retentionStore.getAllKeys()),
-    ]);
-    if (values.length !== keys.length) {
-        throw new Error('Checkpoint audio retention ownership is unreadable.');
-    }
-    const retainedIds = new Set<string>();
-    for (let index = 0; index < keys.length; index++) {
-        const retention = readCheckpointAudioRetention(values[index], keys[index]!);
-        if (retention === null) {
-            throw new Error('Checkpoint audio retention ownership is invalid.');
-        }
-        for (const versionKey of retention.versionKeys) {
-            retainedIds.add(readCheckpointAudioVersionKey(versionKey)![0]);
-        }
-    }
-    return retainedIds;
-}
-
 export function authenticateCheckpointAudioRetentionReceipt(
     durabilityReceipt: CheckpointRetentionDurabilityReceipt
 ): CheckpointRetentionDurabilityAuthority {
@@ -2476,14 +2404,6 @@ async function readDurableOwnedIdsOrAbort(): Promise<AudioBufferOwnershipCensus 
     }
 }
 
-/** A resident freeze owner, which outranks the stored metadata's when known. */
-function readResidentFreezeOwner(id: string): { freezeProjectId: number | undefined } | undefined {
-    if (!residentFreezeProjectIdById.has(id)) {
-        return undefined;
-    }
-    return { freezeProjectId: residentFreezeProjectIdById.get(id) };
-}
-
 export const audioBufferCache = {
     /** Runtime publication identity only; this is not a durable-media receipt. */
     readRuntimeMaterialPublication(id: string, buffer: AudioBuffer): number | undefined {
@@ -2530,7 +2450,7 @@ export const audioBufferCache = {
         const sourceAtRemoval = rebindCachedAudioDurabilitySourceForRemoval(id);
         pinnedBufferIds.delete(id);
         evictCachedBuffer(id);
-        void removeFromIdb(id, sourceAtRemoval);
+        void removeAudioBufferFromIdb(id, sourceAtRemoval, audioBufferRemovalDeps);
     },
 
     has(id: string): boolean {
@@ -2897,31 +2817,15 @@ export const audioBufferCache = {
      * have now, however long the packing and streaming take: resident buffers
      * are captured here by reference, and the ids are held as being read
      * until `release`. */
-    openExport(ids: string[]): {
-        exportBuffers: () => Promise<Record<string, ExportableAudioBuffer>>;
-        release: () => void;
-    } {
-        const capturedResidentBuffers = new Map<string, CapturedResidentAudioBuffer>();
-        for (const id of ids) {
-            const buffer = cache.get(id);
-            if (buffer) {
-                capturedResidentBuffers.set(id, { buffer, owner: readResidentFreezeOwner(id) });
-            }
-        }
-        return {
-            exportBuffers: () =>
-                captureAudioBuffersForExport({
-                    ids,
-                    cache,
-                    capturedResidentBuffers,
-                    residentFreezeProjectIdById,
-                    openDb,
-                    refreshAccessTime,
-                    preparedAudioBufferLifecycle,
-                    captureStoredExportAuthority: captureHeldStoredExportAuthority,
-                }),
-            release: openAudioBufferRead(ids),
-        };
+    openExport(ids: string[]): OpenAudioBufferExport {
+        return openAudioBufferExport(ids, {
+            cache,
+            residentFreezeProjectIdById,
+            openDb,
+            refreshAccessTime,
+            preparedAudioBufferLifecycle,
+            captureStoredExportAuthority,
+        });
     },
 
     importBuffers({

@@ -15,6 +15,7 @@ import {
 } from '../transformers/ordinaryStoredAudioPcm';
 
 import { readOrdinaryPcmAndMetadata } from './audioBufferCacheRows';
+import { isAudioBufferBeingRead, openAudioBufferRead } from './audioBufferReadHolds';
 
 import type { createPreparedAudioBufferLifecycle } from './preparedAudioBufferLifecycle';
 
@@ -32,6 +33,8 @@ export type CapturedResidentAudioBuffer = {
     owner: { freezeProjectId: number | undefined } | undefined;
 };
 
+export type CaptureStoredExportAuthority = (id: string, metadata: BufferMeta | undefined) => (() => boolean) | null;
+
 type CaptureAudioBuffersForExportDeps = {
     ids: string[];
     cache: ReadonlyMap<string, AudioBuffer>;
@@ -40,7 +43,7 @@ type CaptureAudioBuffersForExportDeps = {
     openDb: () => Promise<IDBDatabase>;
     refreshAccessTime: (id: string) => void;
     preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
-    captureStoredExportAuthority: (id: string, metadata: BufferMeta | undefined) => (() => boolean) | null;
+    captureStoredExportAuthority: CaptureStoredExportAuthority;
 };
 
 function createResidentReader(buffer: AudioBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
@@ -248,4 +251,83 @@ export async function captureAudioBuffersForExport({
         captureStoredExportAuthority,
     });
     return result;
+}
+
+export type OpenAudioBufferExportDeps = {
+    cache: ReadonlyMap<string, AudioBuffer>;
+    residentFreezeProjectIdById: ReadonlyMap<string, number | undefined>;
+    openDb: () => Promise<IDBDatabase>;
+    refreshAccessTime: (id: string) => void;
+    preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
+    captureStoredExportAuthority: CaptureStoredExportAuthority;
+};
+
+export type OpenAudioBufferExport = {
+    exportBuffers: () => Promise<Record<string, ExportableAudioBuffer>>;
+    release: () => void;
+};
+
+/** A resident freeze owner, which outranks the stored metadata's when known. */
+function readResidentFreezeOwner(
+    id: string,
+    residentFreezeProjectIdById: ReadonlyMap<string, number | undefined>
+): { freezeProjectId: number | undefined } | undefined {
+    if (!residentFreezeProjectIdById.has(id)) {
+        return undefined;
+    }
+    return { freezeProjectId: residentFreezeProjectIdById.get(id) };
+}
+
+/** A stored reader an open export holds stays readable even if its durability
+ * source moves: the export keeps the audio the snapshot referenced, and the
+ * read hold already keeps the collectors from deleting what it reads. */
+function captureHeldStoredExportAuthority(
+    captureStoredExportAuthority: CaptureStoredExportAuthority
+): CaptureStoredExportAuthority {
+    return (id, metadata) => {
+        const isCurrent = captureStoredExportAuthority(id, metadata);
+        if (!isCurrent && !isAudioBufferBeingRead(id)) {
+            return null;
+        }
+        return () => (isCurrent?.() ?? false) || isAudioBufferBeingRead(id);
+    };
+}
+
+/** Capture resident buffers synchronously and hold every requested id as being
+ * read until the caller releases the export. */
+export function openAudioBufferExport(
+    ids: string[],
+    {
+        cache,
+        residentFreezeProjectIdById,
+        openDb,
+        refreshAccessTime,
+        preparedAudioBufferLifecycle,
+        captureStoredExportAuthority,
+    }: OpenAudioBufferExportDeps
+): OpenAudioBufferExport {
+    const capturedResidentBuffers = new Map<string, CapturedResidentAudioBuffer>();
+    for (const id of ids) {
+        const buffer = cache.get(id);
+        if (buffer) {
+            capturedResidentBuffers.set(id, {
+                buffer,
+                owner: readResidentFreezeOwner(id, residentFreezeProjectIdById),
+            });
+        }
+    }
+    return {
+        exportBuffers: () =>
+            captureAudioBuffersForExport({
+                ids,
+                cache,
+                capturedResidentBuffers,
+                residentFreezeProjectIdById,
+                openDb,
+                refreshAccessTime,
+                preparedAudioBufferLifecycle,
+                captureStoredExportAuthority: captureHeldStoredExportAuthority(captureStoredExportAuthority),
+            }),
+        release: openAudioBufferRead(ids),
+    };
 }
