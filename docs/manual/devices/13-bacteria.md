@@ -288,8 +288,10 @@ not establish an audible change. Check the target and listen to the result.
 
 ### Signal petri
 
-Heading **Signal petri**. The diagram displays the band layout. Set the global routing separately
-in **Routing mode**. The diagram is not a graph you rewire by dragging.
+Heading **Signal petri**. The diagram shows the selected global signal path and the enabled effects
+in processing order. Bypassed serial bands and silent parallel or mid-side paths are labeled. In
+mid-side mode, one band leaves the side direct; bands beyond the first two are unused. Solo is ignored
+in mid-side mode. The diagram is not a graph you rewire by dragging.
 
 ### Routing mode
 
@@ -301,7 +303,7 @@ Heading **Routing mode**.
 
 ### Lane overrides
 
-Heading **Lane overrides**. One row per live band: **Band 1** … with **serial**, **parallel**, and
+Heading **Lane overrides**, marked **Stored only**. One row per configured band: **Band 1** … with **serial**, **parallel**, and
 **M/S**. Default per band is **serial**.
 
 > [!WARNING]

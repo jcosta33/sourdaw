@@ -133,6 +133,31 @@ describe('PatternBrowser', () => {
         expect(screen.getByText('1/1')).toBeInTheDocument();
     });
 
+    it('announces the chosen category with aria-pressed', () => {
+        render(<PatternBrowser />);
+
+        const categoryNames = ['All', 'Chords', 'Bass', 'Drums', 'Melody'];
+        const expectOnlyPressed = (chosenName: string): void => {
+            for (const name of categoryNames) {
+                expect(screen.getByRole('button', { name })).toHaveAttribute(
+                    'aria-pressed',
+                    name === chosenName ? 'true' : 'false'
+                );
+            }
+        };
+
+        expectOnlyPressed('All');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Chords' }));
+        expectOnlyPressed('Chords');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bass' }));
+        expectOnlyPressed('Bass');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bass' }));
+        expectOnlyPressed('All');
+    });
+
     // #4618 — the insert lands as one batch of registered creation actions
     // (addTrack when no MIDI track exists, addClip, addNotes) so the whole
     // pattern is one undo step.

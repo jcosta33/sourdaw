@@ -8,6 +8,19 @@ const mockEncoder = {
 };
 /** Every packet the real encoder returned, in order. */
 const encodedPackets: Uint8Array[] = [];
+let padPackets = false;
+
+function recordPacket(packet: Uint8Array): Uint8Array | Int8Array {
+    if (padPackets) {
+        const backing = new Uint8Array(packet.length + 12);
+        backing.set(packet, 6);
+        const paddedPacket = new Int8Array(backing.buffer, 6, packet.length);
+        encodedPackets.push(Uint8Array.from(paddedPacket));
+        return paddedPacket;
+    }
+    encodedPackets.push(Uint8Array.from(packet));
+    return packet;
+}
 
 vi.mock('@breezystack/lamejs', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@breezystack/lamejs')>();
@@ -16,13 +29,11 @@ vi.mock('@breezystack/lamejs', async (importOriginal) => {
             const encoder = new actual.Mp3Encoder(channels, rate, bitrate);
             mockEncoder.encodeBuffer.mockImplementation((left: Int16Array, right?: Int16Array) => {
                 const packet = encoder.encodeBuffer(left, right);
-                encodedPackets.push(packet);
-                return packet;
+                return recordPacket(packet);
             });
             mockEncoder.flush.mockImplementation(() => {
                 const packet = encoder.flush();
-                encodedPackets.push(packet);
-                return packet;
+                return recordPacket(packet);
             });
             return mockEncoder;
         }),
@@ -33,6 +44,7 @@ describe('mp3Encoder', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         encodedPackets.length = 0;
+        padPackets = false;
     });
 
     it('should encode a mono AudioBuffer to MP3', async () => {
@@ -55,6 +67,36 @@ describe('mp3Encoder', () => {
         expect(new TextDecoder().decode(result.subarray(21, 25))).toBe('Info');
         expect(result).toHaveLength(417 + audio.length);
         expect(result.subarray(417)).toEqual(audio);
+    });
+
+    it('streams unsigned packet views with the exact encoded bytes', async () => {
+        padPackets = true;
+        const buffer = {
+            numberOfChannels: 1,
+            length: 9353,
+            sampleRate: 44100,
+            getChannelData: vi.fn().mockReturnValue(new Float32Array(9353).fill(0.1)),
+        };
+        const chunks: Uint8Array[] = [];
+        const writer = {
+            write: async (bytes: Uint8Array) => {
+                if (!(bytes instanceof Uint8Array)) {
+                    throw new TypeError('Expected unsigned bytes');
+                }
+                chunks.push(bytes.slice());
+            },
+        };
+
+        await audioBufferToMp3(buffer, 128, undefined, undefined, writer);
+
+        const packets = encodedPackets.filter((packet) => packet.length > 0);
+        expect(mockEncoder.encodeBuffer).toHaveBeenCalled();
+        expect(mockEncoder.flush).toHaveBeenCalledTimes(1);
+        expect(encodedPackets.at(-1)?.length).toBeGreaterThan(0);
+        expect(encodedPackets.slice(0, -1).some((packet) => packet.length > 0)).toBe(true);
+        expect(chunks).toHaveLength(packets.length + 1);
+        expect(new TextDecoder().decode(chunks[0]!.subarray(21, 25))).toBe('Info');
+        expect(chunks.slice(1)).toEqual(packets);
     });
 
     it('should reject a stream the Info frame does not describe', async () => {
