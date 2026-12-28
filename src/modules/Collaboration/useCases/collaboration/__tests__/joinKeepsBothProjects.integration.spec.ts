@@ -282,6 +282,8 @@ const opener = {
     gate: null as Promise<void> | null,
     /** Holds the answer back once the switch has happened. */
     returnGate: null as Promise<void> | null,
+    /** The production opener consults caller disposal after the switch too. */
+    shouldContinueAfterSwitch: null as (() => boolean) | null,
     open: vi.fn(
         async ({
             document,
@@ -299,7 +301,11 @@ const opener = {
                 replaceCrdtDocInLineage({ id: 'root', doc: shared });
                 publishOpenProject(shared.projectMeta!.projectId, shared.projectMeta!.name);
             }
+            opener.shouldContinueAfterSwitch = shouldContinue;
             await opener.returnGate;
+            // The switch already committed. The real opener finishes hydration
+            // even when the join it was serving is no longer current.
+            shouldContinue();
             return opener.outcome;
         }
     ),
@@ -352,6 +358,7 @@ describe('joining with a project already open', () => {
         opener.outcome = 'opened';
         opener.gate = null;
         opener.returnGate = null;
+        opener.shouldContinueAfterSwitch = null;
         configureSharedProjectOpener({ openSharedProject: opener.open });
         hostProject = createProject(HOST_PROJECT, 'Night Drive', 'HostDrums');
         joinerProject = createProject(JOINER_PROJECT, 'My Song', 'MyBass');
@@ -404,8 +411,46 @@ describe('joining with a project already open', () => {
         vi.useRealTimers();
     });
 
+    it('does not start the playhead broadcast when the host leaves during go-live', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const host = createHost(clone(hostProject));
+        const branchSession = await beginBranchSession();
+        const starting = Promise.withResolvers<void>();
+        vi.mocked(beginBranchSession).mockClear();
+        vi.mocked(beginBranchSession).mockImplementationOnce(async () => {
+            await starting.promise;
+            return branchSession;
+        });
+        await connect();
+        await vi.waitFor(() => expect(beginBranchSession).toHaveBeenCalled());
+
+        fromHost({ type: 'peer-leave', peerId: 'host-peer' });
+        starting.resolve();
+        await vi.waitFor(() => expect(collaborationStore.value?.error).toMatch(/session host disconnected/));
+        vi.advanceTimersByTime(1000);
+
+        expect(wire.presence).not.toHaveBeenCalled();
+        vi.useRealTimers();
+    });
+
     it('says where the own project is after leaving a session that opened another one', async () => {
         createHost(clone(hostProject));
+        await connect();
+        await untilLive();
+        vi.mocked(notifyUser).mockClear();
+
+        await leaveSession();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'You left the session. "Night Drive" is still open here. Your own project is in Recent.',
+            'info'
+        );
+    });
+
+    it('keeps the own-project notice when a second join resumes the switched project', async () => {
+        createHost(clone(hostProject));
+        await connect();
+        await untilLive();
         await connect();
         await untilLive();
         vi.mocked(notifyUser).mockClear();
@@ -453,6 +498,51 @@ describe('joining with a project already open', () => {
 
         await vi.waitFor(() => expect(notifyUser).toHaveBeenCalled());
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
+    });
+
+    it('finishes opening before ending when the host leaves during opening', async () => {
+        createHost(clone(hostProject));
+        const { answer } = await switchWithoutAnswering();
+
+        fromHost({ type: 'peer-leave', peerId: 'host-peer' });
+        expect(opener.shouldContinueAfterSwitch?.()).toBe(false);
+        expect(collaborationStore.value).toMatchObject({
+            isEnabled: true,
+            connectionStatus: 'connecting',
+            error: null,
+        });
+
+        answer();
+        const message = 'Could not join: the connection to the host was lost.';
+        await vi.waitFor(() => expect(collaborationStore.value?.error).toBe(message));
+        expect(collaborationStore.value).toMatchObject({ isEnabled: false, connectionStatus: 'error' });
+        expect(trackNames(openRoot())).toEqual(['HostDrums']);
+        expect(notifyUser).toHaveBeenCalledWith(entered, 'info');
+        expect(notifyUser).toHaveBeenCalledWith(message, 'error');
+        expect(notifyUser).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a second join waiting while the first opener is still hydrating the switch', async () => {
+        createHost(clone(hostProject));
+        const { answer } = await switchWithoutAnswering();
+        await join();
+        expect(opener.shouldContinueAfterSwitch?.()).toBe(false);
+        const receiver = sessionRuntimePrimitives.captureOwner()!.receiver!;
+        wire.deliverToHost = null;
+        receiver.hostConnected('host-peer');
+        for (const data of createPeerSyncMessages({ remote: hostProject, local: init<Root>() })) {
+            receiver.receive({ peerId: 'host-peer', message: { type: 'crdt-sync', docId: 'root', data } });
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        expect(sessionRuntimePrimitives.state.automergeSync).toBeNull();
+        expect(collaborationStore.value?.connectionStatus).not.toBe('connected');
+
+        answer();
+        await untilLive();
+
+        expect(opener.open).toHaveBeenCalledTimes(1);
+        expect(trackNames(openRoot())).toEqual(['HostDrums']);
     });
 
     it('keeps a second join going when the first one stops after it started', async () => {
@@ -600,6 +690,28 @@ describe('joining with a project already open', () => {
         expect(collaborationStore.value).toMatchObject({ isEnabled: false, connectionStatus: 'error' });
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'error');
         expect(getHeads(openRoot())).toEqual(heads);
+        expect(getHeads(host.document)).toEqual(hostHeads);
+    });
+
+    it('does not go live when the opened project has the received origins but another ID', async () => {
+        const host = createHost(clone(hostProject));
+        const hostHeads = getHeads(host.document);
+        const sibling = change(clone(hostProject), (draft) => {
+            draft.projectMeta!.projectId = JOINER_PROJECT;
+        });
+        opener.open.mockImplementationOnce(async () => {
+            replaceCrdtDocInLineage({ id: 'root', doc: sibling });
+            publishOpenProject(sibling.projectMeta!.projectId, sibling.projectMeta!.name);
+            return 'opened';
+        });
+
+        await connect();
+
+        const message = 'Could not open the shared project.';
+        await vi.waitFor(() => expect(collaborationStore.value?.error).toBe(message));
+        expect(collaborationStore.value).toMatchObject({ isEnabled: false, connectionStatus: 'error' });
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'error');
+        expect(getHeads(openRoot())).toEqual(getHeads(sibling));
         expect(getHeads(host.document)).toEqual(hostHeads);
     });
 

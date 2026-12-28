@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     confirmBranchLoss: vi.fn<() => Promise<'leave' | 'stay'>>(),
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
+    keepOwnSavedVersion: vi.fn<() => Promise<{ status: 'none' }>>(),
     saveProjectBeforeReplacement:
         vi.fn<
             (options?: {
@@ -49,7 +50,7 @@ vi.mock('../saveProject/saveProjectBeforeReplacement', () => ({
 }));
 vi.mock('../saveProject/confirmBranchLoss', () => ({ confirmBranchLoss: mocks.confirmBranchLoss }));
 vi.mock('../helpers/keepOwnSavedVersion', () => ({
-    keepOwnSavedVersion: () => Promise.resolve({ status: 'none' }),
+    keepOwnSavedVersion: mocks.keepOwnSavedVersion,
 }));
 vi.mock('../helpers/detachSharedProjectFolder', () => ({
     detachSharedProjectFolder: () => Promise.resolve({ folderCopyName: null, restore: () => Promise.resolve() }),
@@ -88,6 +89,7 @@ beforeEach(() => {
         mocks.events.push('save');
         return Promise.resolve('save-closed-takes');
     });
+    mocks.keepOwnSavedVersion.mockReset().mockResolvedValue({ status: 'none' });
     retainedProjectTransition.commitAuthority();
     branchStore.set(initialBranches);
     projectLoadFailureStore.set(null);
@@ -220,6 +222,58 @@ describe("openSharedProject after choosing Don't Save for a dirty project", () =
             markDirty();
             return Promise.resolve(shouldProceed?.() ?? true);
         });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
+    it('stays when a hosted plugin edits while the own version is being kept', async () => {
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+        mocks.keepOwnSavedVersion.mockImplementationOnce(() => {
+            pluginStateEditCount.record();
+            return Promise.resolve({ status: 'none' });
+        });
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => Promise.resolve(shouldProceed?.() ?? true));
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+});
+
+describe('openSharedProject while the own saved version is copied', () => {
+    it('stays when an edit lands before the next await', async () => {
+        mocks.keepOwnSavedVersion.mockImplementationOnce(() => {
+            markDirty();
+            return Promise.resolve({ status: 'none' });
+        });
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => Promise.resolve(shouldProceed?.() ?? true));
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
+    it('stays when a successful save is already dirty at the watch', async () => {
+        mocks.saveProjectBeforeReplacement.mockImplementationOnce(() => {
+            projectStore.set({ ...projectStore.value!, dirty: true });
+            return Promise.resolve('save-closed-takes');
+        });
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => Promise.resolve(shouldProceed?.() ?? true));
 
         expect(await join()).toBe('stayed');
 

@@ -12,15 +12,16 @@ import { retainedProjectTransition } from './retainedProjectTransition';
  * up to the switch itself.
  * `takesAtSave` is the settled-take count read before that save.
  */
-export function watchOutgoingProject(takesAtSave: number) {
-    let edited = false;
-
-    // Don't Save leaves the project dirty already, so compare against the state
-    // at the watch: only a change after this point is a later edit. The
-    // content-addressed heads ignore a transient store flush that changes no
+export function watchOutgoingProject(takesAtSave: number, outgoingProject: 'save-closed-takes' | 'discard') {
+    // The content-addressed heads ignore a transient store flush that changes no
     // project content, such as the loading flag.
     const contentAtWatch = captureDurableDocumentWitness();
     const dirtyAtWatch = projectStore.value?.dirty === true;
+    // A successful save is clean when it returns. If it is dirty by the time
+    // this baseline is taken, something changed while the save was finishing
+    // and is not in the saved copy. Don't Save is dirty by design; only an edit
+    // after this baseline is a later one.
+    let edited = outgoingProject === 'save-closed-takes' && dirtyAtWatch;
     const pendingOutgoingEditAtWatch = retainedProjectTransition.hasPendingOutgoingEdit();
     // A hosted plugin changes its own state outside the project document until the next save.
     const pluginEditsAtWatch = pluginStateEditCount.read();

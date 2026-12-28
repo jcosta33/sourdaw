@@ -17,6 +17,7 @@ export type PreparedDirectoryAudio = NonNullable<Awaited<ReturnType<typeof impor
 
 type DirectoryLoadOutcome =
     | { status: 'aborted' }
+    | { status: 'declined' }
     | {
           status: 'ready';
           preparedDirectoryAudio: PreparedDirectoryAudio | null;
@@ -26,6 +27,7 @@ type DirectoryLoadOutcome =
 
 export type IncomingProjectSourceResult =
     | { status: 'aborted' }
+    | { status: 'declined' }
     | {
           status: 'ready';
           preparedDirectoryAudio: PreparedDirectoryAudio | null;
@@ -161,6 +163,9 @@ async function loadIncomingDirectorySource({
     });
     if (switched.status === 'aborted') {
         return { status: 'aborted' };
+    }
+    if (switched.status === 'declined') {
+        return { status: 'declined' };
     }
     return {
         status: 'ready',

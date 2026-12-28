@@ -713,6 +713,9 @@ function createPeer(own: Doc<Root>) {
         mergeOwnProject(): void {
             document = merge(clone(own), document);
         },
+        mergeIncoming(incoming: Doc<Root>): void {
+            document = merge(clone(incoming), document);
+        },
         reconnect(): void {
             syncState = initSyncState();
         },
@@ -869,6 +872,43 @@ describe.each([
             expect(trackIds).toContain('track-joiner');
             expect(document.midi.notesByClipId['clip-joiner']).toEqual([note('note-joiner')]);
         }
+    });
+
+    it('holds a later applicable change while the changes in its channel still wait', async () => {
+        const scenario = threeCommitScenario();
+        const receiver = receiverFor(scenario.host);
+        const peer = createPeer(scenario.joiner);
+        await rejoinUntilChangesWait(receiver, peer);
+        const liveBefore = openRoot();
+        const headsBefore = getHeads(liveBefore);
+
+        const independent = addThreeCommits(clone(scenario.host, { actor: 'ee'.repeat(16) }), 'independent', 0);
+        const newestIndependent = changeHashes(independent).at(-1)!;
+        peer.mergeIncoming(independent);
+        const message = peer.next();
+        expect(message).not.toBeNull();
+        const messageChanges = decodeSyncMessage(message!).changes.map((bytes) => decodeChange(bytes).hash);
+        expect(messageChanges).toContain(newestIndependent);
+        expect(messageChanges).not.toContain(scenario.withheld);
+
+        receiver.deliver(message!);
+        await receiver.settle();
+
+        expect(openRoot()).toBe(liveBefore);
+        expect(getHeads(openRoot())).toEqual(headsBefore);
+        expect(getMissingDeps(openRoot(), [])).toEqual([]);
+        expect(receiver.onSyncApplied).not.toHaveBeenCalled();
+        expect(receiver.inbox.some((reply) => asksFor(reply, scenario.withheld))).toBe(true);
+
+        for (const reply of receiver.inbox.splice(0)) {
+            peer.receive(reply);
+        }
+        await runUntilQuiet(receiver, peer);
+
+        const expected = merge(merge(clone(scenario.host), clone(scenario.joiner)), clone(independent));
+        expect(changeHashes(openRoot()).toSorted()).toEqual(changeHashes(expected).toSorted());
+        expect(changeHashes(peer.document).toSorted()).toEqual(changeHashes(expected).toSorted());
+        expect(receiver.onSyncApplied).toHaveBeenCalled();
     });
 
     it('refuses another project whose later changes arrive first, storing none of it', async () => {

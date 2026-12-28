@@ -114,7 +114,7 @@ describe('resetCrdtProjectWithTransportStopped', () => {
 
         await expect(resetCrdtProjectWithTransportStopped('Song', onReplaced, () => true)).resolves.toEqual({
             status: 'refused',
-            reason: 'superseded',
+            reason: 'declined',
         });
 
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);

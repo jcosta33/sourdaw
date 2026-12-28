@@ -54,7 +54,7 @@ function areCopiesOfOneProject(open: Doc<unknown>, received: Doc<unknown>): bool
 /** Whether the open project is still the one that was received. */
 function isOpenProject(received: Doc<unknown>): boolean {
     const open = getCrdtDoc(DOC_PREFIX_ROOT);
-    return open ? haveSameOrigins(open, received) : false;
+    return open ? areCopiesOfOneProject(open, received) : false;
 }
 
 /** What opening the host's project did with the project that was open. */
@@ -79,10 +79,35 @@ type HostProjectJoin = {
     /** Everything the holding document does not take, in arrival order. */
     readonly kept: { peerId: PeerId; message: PeerMessage }[];
     phase: JoinPhase;
+    /** Reported while the opener is in flight, and acted on once it settles. */
+    departedWhileOpening: (() => void) | null;
 };
 
 function isCurrent({ joinAttempt, owner }: HostProjectJoin): boolean {
     return joinAttemptAuthority.isCurrent(joinAttempt) && runtime.canWrite(owner);
+}
+
+/** Openers still replacing the open project, so a superseding join settles after them. */
+const pendingSharedOpenings = new Set<Promise<void>>();
+
+function trackSharedOpening(operation: Promise<OpenedShared | null>): Promise<OpenedShared | null> {
+    const settled = operation.then(
+        () => undefined,
+        () => undefined
+    );
+    pendingSharedOpenings.add(settled);
+    void settled.then(() => {
+        pendingSharedOpenings.delete(settled);
+    });
+    return operation;
+}
+
+async function waitForPendingSharedOpenings(): Promise<void> {
+    // Let a join admitted in this turn register its opener before checking.
+    await Promise.resolve();
+    while (pendingSharedOpenings.size > 0) {
+        await Promise.all([...pendingSharedOpenings]);
+    }
 }
 
 /** Leave a join that will not go live. Does nothing once something newer owns the session. */
@@ -125,6 +150,17 @@ async function endJoin(join: HostProjectJoin, reason: string | null, { notify }:
     });
 }
 
+/** The opener settled with the host already gone: remove it and end without going live. */
+async function endJoinAfterHostLoss(join: HostProjectJoin): Promise<void> {
+    if (!isCurrent(join)) {
+        return;
+    }
+    const removeHost = join.departedWhileOpening;
+    join.departedWhileOpening = null;
+    removeHost?.();
+    await endJoin(join, HOST_LOST_WHILE_OPENING_MESSAGE, { notify: true });
+}
+
 function departedHostRemoval({ phase }: HostProjectJoin): (() => void) | null {
     return typeof phase === 'object' ? phase.removeDepartedHost : null;
 }
@@ -135,7 +171,6 @@ async function startLiveSession(join: HostProjectJoin): Promise<void> {
     }
     const { owner, hostPeerId } = join;
     const automergeSync = runtime.startSubsystems(owner, collaborationAssetOwnership.getOwnerId());
-    runtime.startPlayheadBroadcast();
     const { document, syncState } = join.holding.read();
     automergeSync.adoptPeer({ peerId: hostPeerId, syncState, receivedRoot: document });
     await runtime.startBranchSync(false);
@@ -154,6 +189,7 @@ async function startLiveSession(join: HostProjectJoin): Promise<void> {
         runtime.endSessionAfterHostDeparture();
         return;
     }
+    runtime.startPlayheadBroadcast();
     const hostConnected = owner.peerManager?.getConnectedPeerIds().includes(hostPeerId) ?? false;
     collaborationStore.update((state) =>
         state ? { ...state, connectionStatus: hostConnected ? 'connected' : 'disconnected' } : state
@@ -192,8 +228,15 @@ function goLive(join: HostProjectJoin, shared: OpenedShared | null, received: Do
 async function openHostProject(join: HostProjectJoin, received: Doc<unknown>): Promise<OpenedShared | null> {
     const outcome = await sharedProjectOpening.openSharedProject({
         document: save(sanitizeIncomingCrdtDocument(received)),
-        shouldContinue: () => isCurrent(join),
+        shouldContinue: () => isCurrent(join) && join.departedWhileOpening === null,
     });
+    if (join.departedWhileOpening !== null && isCurrent(join)) {
+        if ((outcome === 'opened' || outcome === 'opened-without-saving') && isOpenProject(received)) {
+            reportOpenedProject(join, { ownProjectSaved: outcome === 'opened' }, received);
+        }
+        await endJoinAfterHostLoss(join);
+        return null;
+    }
     if (outcome === 'stayed' || outcome === 'superseded') {
         await endJoin(join, null, { notify: false });
         return null;
@@ -214,12 +257,17 @@ async function openHostProject(join: HostProjectJoin, received: Doc<unknown>): P
 /** Act on the host's complete root: merge it or open it, then go live. */
 async function settle(join: HostProjectJoin): Promise<void> {
     flushAutomergeStorageWrites();
+    await waitForPendingSharedOpenings();
+    if (join.departedWhileOpening !== null && isCurrent(join)) {
+        await endJoinAfterHostLoss(join);
+        return;
+    }
     const received = join.holding.read().document;
     const open = getCrdtDoc(DOC_PREFIX_ROOT);
     const isRejoin = open !== undefined && areCopiesOfOneProject(open, received);
     let shared: OpenedShared | null = null;
     if (!isRejoin) {
-        shared = await openHostProject(join, received);
+        shared = await trackSharedOpening(openHostProject(join, received));
         if (!shared) {
             return;
         }
@@ -271,6 +319,10 @@ function hostLost(join: HostProjectJoin, removeHost: () => void): void {
     if (typeof join.phase === 'object') {
         return;
     }
+    if (join.phase === 'opening') {
+        join.departedWhileOpening ??= removeHost;
+        return;
+    }
     removeHost();
     if (join.phase === 'live' || join.phase === 'ended') {
         return;
@@ -303,6 +355,7 @@ export function receiveHostProject({
         ),
         kept: [],
         phase: 'receiving',
+        departedWhileOpening: null,
     };
     return {
         receive: (delivery) => receiveDelivery(join, delivery),

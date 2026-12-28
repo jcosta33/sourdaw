@@ -57,6 +57,8 @@ type LoadProjectInput = {
     outgoingProject?: OutgoingProjectDisposition;
     shouldProceed?: () => boolean;
     shouldContinue?: () => boolean;
+    /** The user canceled a question late in the switch; the open project is intact. */
+    onUserDeclined?: () => void;
 };
 
 type PreparedBuffers =
@@ -244,6 +246,7 @@ export async function loadProject({
     outgoingProject,
     shouldProceed,
     shouldContinue = () => true,
+    onUserDeclined,
 }: LoadProjectInput = {}): Promise<boolean> {
     const canContinue = () => shouldContinue() && shouldProceed?.() !== false;
     await whenProjectIdentityTransitionDependenciesConfigured();
@@ -287,6 +290,10 @@ export async function loadProject({
         isTransactionCurrent,
         transaction,
     });
+    if (sourceOutcome.status === 'declined') {
+        onUserDeclined?.();
+        return false;
+    }
     if (sourceOutcome.status === 'aborted') {
         return false;
     }

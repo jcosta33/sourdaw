@@ -137,9 +137,9 @@ type PreparedOutgoingProject =
     | { outcome: OpenSharedProjectOutcome }
     | {
           outcome: null;
-          takesAtSave: number;
           outgoingProject: Exclude<Awaited<ReturnType<typeof saveProjectBeforeReplacement>>, 'stay'>;
           kept: Exclude<KeptOwnVersion, { status: 'failed' }>;
+          watch: ReturnType<typeof watchOutgoingProject>;
       };
 
 /** A save only logs a failed Recent write, and an unlisted project is one the user cannot reopen. */
@@ -179,6 +179,9 @@ async function prepareOutgoingProject(
     if (outgoingProject === 'stay') {
         return { outcome: 'stayed' };
     }
+    // Capture what the save closed before anything else can await: an edit made
+    // while the own version is copied must stay later than this baseline.
+    const watch = watchOutgoingProject(takesAtSave, outgoingProject);
     const unlistedName = outgoingProject === 'save-closed-takes' ? unlistedOpenProjectName() : null;
     if (unlistedName !== null) {
         notifyUser(
@@ -192,7 +195,7 @@ async function prepareOutgoingProject(
         notifyUser('Joining stopped: your own saved version could not be kept.', 'error');
         return { outcome: 'failed' };
     }
-    return { outcome: null, takesAtSave, outgoingProject, kept };
+    return { outcome: null, outgoingProject, kept, watch };
 }
 
 async function switchToSharedProject({
@@ -205,13 +208,13 @@ async function switchToSharedProject({
     if (prepared.outcome !== null) {
         return prepared.outcome;
     }
-    const { takesAtSave, outgoingProject, kept } = prepared;
+    const { outgoingProject, kept, watch } = prepared;
 
-    const watch = watchOutgoingProject(takesAtSave);
     let folder: Awaited<ReturnType<typeof detachSharedProjectFolder>> = {
         folderCopyName: null,
         restore: () => Promise.resolve(),
     };
+    let declinedByUser = false;
     // A property, because a `let` set only inside the callback below reads as always false.
     const replacement = { switched: false };
     let loaded = false;
@@ -242,6 +245,9 @@ async function switchToSharedProject({
             // Work that lands after the save is in no saved copy the user chose, and a take could
             // be written under the shared project's own key, so it keeps the user where they are.
             shouldProceed: () => isStillWanted() && watch.isUnchanged(),
+            onUserDeclined: () => {
+                declinedByUser = true;
+            },
         });
     } finally {
         if (!replacement.switched) {
@@ -253,6 +259,9 @@ async function switchToSharedProject({
     }
 
     if (!loaded) {
+        if (declinedByUser) {
+            return 'stayed';
+        }
         const stopNotice = replacement.switched ? null : watch.stopNotice();
         return explainUnloaded({ stopNotice, transaction, isStillWanted, failureBefore });
     }

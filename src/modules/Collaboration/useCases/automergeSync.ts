@@ -769,13 +769,17 @@ export class AutomergeSync {
         const converged = Boolean(
             newSyncState.theirHeads && haveSameHeads(getHeads(sanitized_doc), newSyncState.theirHeads)
         );
-        // A change that waits for a dependency moves no head, yet the sync state
-        // counts it as delivered and the peer never sends it again.
-        if (!documentChanged && !converged && awaitsDependencies(sanitized_doc)) {
+        // The peer's sync state counts these changes as delivered and never
+        // sends them again. Hold the whole document beside that state, even
+        // when this delivery also moved a head or converged: the live document
+        // must not gain either until every dependency is here.
+        if (awaitsDependencies(sanitized_doc)) {
             const waiting = { document: sanitized_doc, liveHeads: before_heads };
             peerStates.set(docId, { syncState: newSyncState, waiting });
             this.syncStates.set(peerId, peerStates);
-            this.scheduleAcceptedSyncProgress({ peerId, docId, documentChanged, generation });
+            // Nothing reached the live document, so only this peer needs the
+            // reply that asks for what is still missing.
+            this.scheduleAcceptedSyncProgress({ peerId, docId, documentChanged: false, generation });
             return;
         }
         const rootHeads =

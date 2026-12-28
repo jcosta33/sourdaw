@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     beforeWrite: null as ((key: string) => void) | null,
     beforeFolderClear: null as (() => Promise<void>) | null,
     failLinkRestore: false,
+    afterNamedProjectRead: null as ((key: string) => Promise<void> | void) | null,
     links: new Map<string, FolderLink>(),
 }));
 
@@ -38,6 +39,16 @@ vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmU
 vi.mock('../../../repositories/project/projectDirectory', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../repositories/project/projectDirectory')>();
     return { projectDirectory: { ...actual.projectDirectory, write: () => Promise.resolve() } };
+});
+vi.mock('../../../repositories/project/readNamedProjectJsonOrThrow', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../repositories/project/readNamedProjectJsonOrThrow')>();
+    return {
+        readNamedProjectJsonOrThrow: async (key: string) => {
+            const json = await actual.readNamedProjectJsonOrThrow(key);
+            await mocks.afterNamedProjectRead?.(key);
+            return json;
+        },
+    };
 });
 vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     projectDirectoryBinding: {
@@ -524,6 +535,7 @@ function resetMocks(): void {
     mocks.beforeWrite = null;
     mocks.beforeFolderClear = null;
     mocks.failLinkRestore = false;
+    mocks.afterNamedProjectRead = null;
     mocks.links.clear();
 }
 
@@ -680,6 +692,36 @@ describe('openSharedProject', () => {
 
         expect(await join(document)).toBe('stayed');
 
+        expect(openName()).toBe('Own');
+        expect(trackNames()).toContain('Late track');
+        expect(trackNames()).not.toContain('Host track');
+        expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Save failed — your latest changes could not be persisted.',
+            'error'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
+    it("stays in the open project when it is edited after choosing Don't Save while its own version is kept", async () => {
+        const { document, hostKey } = await createHostThenOwn();
+        mocks.failWriteOf = () => true;
+        mocks.confirmUser.mockResolvedValue(true);
+        let edited = false;
+        mocks.afterNamedProjectRead = async (key) => {
+            if (key !== hostKey || edited) {
+                return;
+            }
+            edited = true;
+            await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Late track', kind: 'midi' } });
+        };
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(edited).toBe(true);
         expect(openName()).toBe('Own');
         expect(trackNames()).toContain('Late track');
         expect(trackNames()).not.toContain('Host track');
@@ -940,7 +982,7 @@ describe('openSharedProject', () => {
             });
         };
 
-        expect(await join(document)).toBe('failed');
+        expect(await join(document)).toBe('stayed');
 
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
         expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave "Own" and delete 1 branch?');
@@ -952,6 +994,7 @@ describe('openSharedProject', () => {
         expect(openName()).toBe('Own');
         expect(branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
         expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('removes the folder links of the shared project, so its Save reaches no old folder', async () => {

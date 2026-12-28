@@ -51,14 +51,21 @@ export async function joinSession(inviteString: string, name: string): Promise<s
         (error: unknown) => ({ status: 'failed' as const, error })
     );
     let installedOwner: ReturnType<typeof runtime.captureOwner> = null;
+    let openedSharedProject: typeof runtime.state.openedSharedProject = null;
 
     try {
         await runtime.runLifecycle(async () => {
             const outgoingOwner = runtime.captureOwner();
             const outgoingRequestWitness = joinAttemptAuthority.capture();
+            openedSharedProject = runtime.state.openedSharedProject;
             runtime.cleanup(outgoingOwner, outgoingRequestWitness);
             await runtime.settleRetainedTeardown();
         });
+        if (joinAttemptAuthority.isCurrent(joinAttempt)) {
+            // A superseding join of the same project does not replace it again,
+            // so remember whose project was saved when this one opened it.
+            runtime.state.openedSharedProject = openedSharedProject;
+        }
         const prepared = await invitePreparation;
         if (prepared.status === 'failed') {
             throw prepared.error;
