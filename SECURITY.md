@@ -35,3 +35,5 @@ for vulnerabilities and do not open a public issue first.
 These are implementation bounds, not a guarantee that the surrounding platform,
 provider, operating system, or plugin is harmless. Report a bypass through the
 private channel above.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
