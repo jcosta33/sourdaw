@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Device } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { DEFAULT_PATCH } from '../../models/FermenterPatch';
@@ -22,10 +22,9 @@ function defaultValues(): Record<string, number> {
     return values;
 }
 
-function trackWithDevice(device: {
-    parameterValues: Record<string, number>;
-    deviceState?: unknown;
-}): ReturnType<typeof createTrack> {
+type TrackDeviceSeed = Pick<Device, 'parameterValues' | 'deviceState'>;
+
+function trackWithDevice(device: TrackDeviceSeed): ReturnType<typeof createTrack> {
     return {
         ...createTrack({ id: 'track-1', name: 'Synth', kind: 'midi' }),
         devices: [
@@ -75,6 +74,10 @@ describe('readFermenterEngineParameterValues', () => {
         expect(values).not.toHaveProperty('name');
         expect(values).not.toHaveProperty('macros');
         expect(values).not.toHaveProperty('macroMappings');
+    });
+
+    it('reads the panel defaults for a legacy record without parameterValues', () => {
+        expect(readFermenterEngineParameterValues({})).toEqual(defaultValues());
     });
 
     it('keeps explicit stored values over the panel defaults', () => {
@@ -128,7 +131,7 @@ describe('readFermenterEngineParameterValues', () => {
     });
 
     it.each([
-        ['a legacy sparse record', { filterCutoff: 640, eqLowFreq: 240, macro2: 0.7 }],
+        ['a legacy sparse record', { parameterValues: { filterCutoff: 640, eqLowFreq: 240, macro2: 0.7 } }],
         [
             'a whole snapshot with a stored override',
             {

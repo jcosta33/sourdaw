@@ -1,7 +1,7 @@
 import { readFermenterPatchFromProjectDevice } from '../models/FermenterPatchState';
 
 type FermenterProjectDevice = {
-    parameterValues: Readonly<Record<string, number>>;
+    parameterValues?: Readonly<Record<string, number>>;
     deviceState?: unknown;
 };
 
@@ -11,7 +11,7 @@ type FermenterProjectDevice = {
  * may hold only the values that differ from the panel defaults.
  */
 export function readFermenterEngineParameterValues(device: FermenterProjectDevice): Readonly<Record<string, number>> {
-    const parameterValues = device.parameterValues ?? {};
+    const parameterValues: Readonly<Record<string, number>> = device.parameterValues ?? {};
     const patch = readFermenterPatchFromProjectDevice({
         parameterValues,
         deviceState: device.deviceState,
