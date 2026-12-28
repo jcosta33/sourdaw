@@ -81,7 +81,7 @@ type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'
  * {@link resolveLinkedLane}, the same link walk the export runs before it
  * compiles the source's points into that group.
  */
-function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane): string {
+function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane, tracks: typeof automationState.trackIndex): string {
     const rawKey = `${lane.trackId}::${lane.parameterId}`;
     if (
         lane.parameterId === 'gain' ||
@@ -90,7 +90,7 @@ function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane): string {
     ) {
         return rawKey;
     }
-    const track = automationState.trackIndex.get(lane.trackId);
+    const track = tracks.get(lane.trackId);
     if (!track) {
         return rawKey;
     }
@@ -131,7 +131,10 @@ function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane): string {
  * and every lane applies as before — a lone single-point lane still drives, and
  * equal zero-span duplicates keep the merge's last-terminator-wins order.
  */
-function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationLane[]): Set<string> {
+export function resolveZeroSpanDuplicateTrackLanes(
+    lanes: readonly SchedulerAutomationLane[],
+    tracks: typeof automationState.trackIndex
+): Set<string> {
     const laneById = new Map<string, SchedulerAutomationLane>();
     for (const lane of lanes) {
         laneById.set(lane.id, lane);
@@ -142,7 +145,7 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
         if (lane.clipId !== undefined || lane.enabled === false) {
             continue;
         }
-        const groupKey = resolveTrackLaneGroupKey(lane);
+        const groupKey = resolveTrackLaneGroupKey(lane, tracks);
         const source = resolveLinkedLane(lane.id, (id) => laneById.get(id));
         const sourcePoints = source ? (laneById.get(source.sourceLaneId)?.points ?? []) : [];
         if (sourcePoints.length === 0) {
@@ -533,7 +536,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // #4928: equal-scope duplicate track lanes resolve the way every export
     // family does — a lane whose curve covers no span contributes nothing to a
     // sibling with material. See resolveZeroSpanDuplicateTrackLanes.
-    const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(autoState.lanes);
+    const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(autoState.lanes, automationState.trackIndex);
 
     for (const lane of autoState.lanes) {
         // A follower's material belongs to its source, resolved by the real
@@ -587,8 +590,30 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // held value once (the #4741 entry law) instead of gliding from stale
         // state.
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
-            automationState.drivingLanes.delete(lane.id);
+            const wasDriving = automationState.drivingLanes.delete(lane.id);
             automationState.pluginParamSlew.delete(lane.id);
+            const index = resolveDeviceAutomationTargetIndex(
+                lane.parameterId,
+                track.devices,
+                deviceAcceptsAutomationParameter
+            );
+            const paramId = getDeviceAutomationParameterId(lane.parameterId);
+            const device = track.devices[index];
+            if (wasDriving && device && paramId) {
+                deferLinkedRestore(() => {
+                    if (!readAppliedAutomationValue(device.id, paramId)) return;
+                    restoreAutomationBaseValue({
+                        lane,
+                        track,
+                        landTime: now + compensationFor(lane.trackId),
+                        linkedRelease: {
+                            defer: (restore) => restore(),
+                            recordModulation: recordLinkedModulation,
+                            readValue: (deviceId, parameterId) => readLinkedValue(lane.trackId, deviceId, parameterId),
+                        },
+                    });
+                });
+            }
             continue;
         }
 

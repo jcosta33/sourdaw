@@ -8,6 +8,7 @@ import { resolveLinkedLane } from '#/utils/automationLaneLink';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { automationState } from './automationState';
+import { resolveZeroSpanDuplicateTrackLanes } from './applyAutomation';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceReadBeatByTrack } from './deviceReadBeatByTrack';
@@ -36,7 +37,11 @@ function readCurrentTarget(
     paramId: string
 ): number | undefined {
     let value: number | undefined;
-    for (const lane of automationStore.value?.lanes ?? []) {
+    const lanes = automationStore.value?.lanes ?? [];
+    const tracks = new Map((trackStore.value?.tracks ?? []).map((item) => [item.id, item]));
+    const suppressed = resolveZeroSpanDuplicateTrackLanes(lanes, tracks);
+    for (const lane of lanes) {
+        if (suppressed.has(lane.id)) continue;
         if (!isCurrentDriver(lane, track, track.id)) {
             continue;
         }
