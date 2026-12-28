@@ -35,8 +35,9 @@ export function findLoudestExcerptStart(input: {
     let loudestEnergy = currentEnergy;
     while (currentStart < lastStart) {
         const nextStart = Math.min(currentStart + step, lastStart);
-        currentEnergy -= sumOfSquares(channels, currentStart, nextStart);
-        currentEnergy += sumOfSquares(channels, currentStart + excerptFrames, nextStart + excerptFrames);
+        const leavingEnergy = sumOfSquares(channels, currentStart, nextStart);
+        const enteringEnergy = sumOfSquares(channels, currentStart + excerptFrames, nextStart + excerptFrames);
+        currentEnergy += enteringEnergy - leavingEnergy;
         if (currentEnergy > loudestEnergy) {
             loudestStart = nextStart;
             loudestEnergy = currentEnergy;

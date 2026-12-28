@@ -336,13 +336,13 @@ describe('the loudest excerpt position', () => {
     });
 
     it('scores the final legal window when it is off the step grid', () => {
-        const samples = Float32Array.from({ length: 11 }, (_unused, frame) => {
-            if (frame === 5) return 0.7;
-            if (frame === 10) return 0.9;
+        const samples = Float32Array.from({ length: 12 }, (_unused, frame) => {
+            if (frame === 6) return 0.7;
+            if (frame === 11) return 0.9;
             return 0;
         });
 
-        expect(findLoudestExcerptStart({ channels: [samples], excerptFrames: 5, stepFrames: 2 })).toBe(6);
+        expect(findLoudestExcerptStart({ channels: [samples], excerptFrames: 5, stepFrames: 2 })).toBe(7);
     });
 
     it('ends on the last frame when the loudest audio is at the end', () => {
