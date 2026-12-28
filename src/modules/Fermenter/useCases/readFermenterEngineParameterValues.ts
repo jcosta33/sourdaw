@@ -25,8 +25,8 @@ export function readFermenterEngineParameterValues(device: FermenterProjectDevic
             values[key] = value;
         }
     }
-    for (let index = 0; index < 8; index += 1) {
-        values[`macro${index}`] = patch.macros[index];
+    for (const [index, value] of patch.macros.entries()) {
+        values[`macro${index}`] = value;
     }
     return values;
 }

@@ -16,8 +16,8 @@ function defaultValues(): Record<string, number> {
             values[key] = value;
         }
     }
-    for (let index = 0; index < 8; index += 1) {
-        values[`macro${index}`] = DEFAULT_PATCH.macros[index];
+    for (const [index, value] of DEFAULT_PATCH.macros.entries()) {
+        values[`macro${index}`] = value;
     }
     return values;
 }
@@ -160,8 +160,8 @@ describe('readFermenterEngineParameterValues', () => {
                 panelValues[key] = value;
             }
         }
-        for (let index = 0; index < 8; index += 1) {
-            panelValues[`macro${index}`] = hydrated.macros[index];
+        for (const [index, value] of hydrated.macros.entries()) {
+            panelValues[`macro${index}`] = value;
         }
 
         expect(readFermenterEngineParameterValues(device)).toEqual(panelValues);
