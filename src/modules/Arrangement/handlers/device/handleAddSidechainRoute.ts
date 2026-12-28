@@ -143,10 +143,12 @@ function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
 export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) =>
-        action.payload.clapDetector !== undefined
-            ? action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined
-            : hasCompleteSnapshot(action),
+    canReapplyAfterDivergence: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            return action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined;
+        }
+        return hasCompleteSnapshot(action);
+    },
     validate: validateRoute,
     materializeCommandArguments: (action) => {
         if (action.payload.clapDetector !== undefined) {

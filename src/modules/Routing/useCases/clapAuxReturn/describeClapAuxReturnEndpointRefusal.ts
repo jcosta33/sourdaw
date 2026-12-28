@@ -3,8 +3,8 @@ import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapAuxReturn } from '../../events/routingAppActions';
 import { describeClapAuxReturnPairRefusal, getClapAuxReturns } from '../../stores/clapAuxReturnStore';
-
 import { getAllSidechainRoutes } from '../sidechain/getAllSidechainRoutes';
+
 import { getClapAuxReturn } from './getClapAuxReturn';
 
 function remainingClapAuxReturns(busId: string, projected?: ClapAuxReturn[]): ClapAuxReturn[] {

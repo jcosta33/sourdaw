@@ -56,12 +56,12 @@ import {
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
-import { nativeClapDetectorStatusStore } from '../../../stores/nativeClapDetectorStatusStore';
 import {
     excludeRecordingForNativeClapAuxReturnRemoval,
     nativeClapAuxReturnStatusStore,
     readNativeClapAuxReturnRecordingRefusal,
 } from '../../../stores/nativeClapAuxReturnStatusStore';
+import { nativeClapDetectorStatusStore } from '../../../stores/nativeClapDetectorStatusStore';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
 import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
