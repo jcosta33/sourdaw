@@ -86,6 +86,10 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { hashBytesSha256 } from '#/infra/archive/contentHash';
 import { createFloat32WavStreamDecoder } from '#/infra/archive/float32WavCodec';
 import { Container } from '#/infra/di/Container';
@@ -94,10 +98,6 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import {
-    installNativePreparationWorker,
-    settleNativePreparationWorkers,
-} from '#/helpers/__tests__/nativePreparationWorker';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
@@ -129,12 +129,12 @@ import { deriveDeterministicProjectId, type ProjectData } from '../../../../mode
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../../stores/projectStore';
+import { reportProjectLoadFailure } from '../../../reportProjectLoadFailure';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
 import { installMultiDatabaseIndexedDb } from '../../saveProject/__tests__/multiDatabaseIndexedDb';
 import { saveProject } from '../../saveProject/saveProject';
-import { reportProjectLoadFailure } from '../../../reportProjectLoadFailure';
 import { applyImportedProjectData } from '../applyImportedProjectData';
 import { buildProjectData } from '../buildProjectData';
 import { exportProjectFile } from '../exportProjectFile';
@@ -158,8 +158,6 @@ const TOO_LARGE = 'Project not exported — it holds too much audio for one proj
 
 const successMessage = (fileName: string): string => `Project exported to "${fileName}". ${SETLIST_SENTENCE}`;
 const successWithChangesMessage = (fileName: string): string => `${successMessage(fileName)} ${CHANGES_SENTENCE}`;
-
-type CoherentProjectSnapshot = Pick<ProjectData, 'arrangement' | 'audioBuffers' | 'markers' | 'meta' | 'tempoMap'>;
 
 const idleTransport = {
     isIdle: () => true,

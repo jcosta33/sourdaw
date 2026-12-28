@@ -556,18 +556,19 @@ describe('portableProjectRoundTrip integration', () => {
         trackStore.set({ ...liveTrackState, tracks: legacyTracks });
         arrangementStore.set({
             ...currentArr,
-            arrangements: currentArr.arrangements.map((arrangement) =>
-                arrangement.id === currentArr.activeArrangementId
-                    ? {
-                          ...arrangement,
-                          tracks: {
-                              ...arrangement.tracks,
-                              selectedTrackId: liveTrackState.selectedTrackId,
-                              tracks: legacyTracks,
-                          },
-                      }
-                    : arrangement
-            ),
+            arrangements: currentArr.arrangements.map((arrangement) => {
+                if (arrangement.id !== currentArr.activeArrangementId) {
+                    return arrangement;
+                }
+                return {
+                    ...arrangement,
+                    tracks: {
+                        ...arrangement.tracks,
+                        selectedTrackId: liveTrackState.selectedTrackId,
+                        tracks: legacyTracks,
+                    },
+                };
+            }),
         });
         flushAutomergeStorageWrites();
 

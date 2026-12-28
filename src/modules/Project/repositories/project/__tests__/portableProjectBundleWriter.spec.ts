@@ -15,8 +15,8 @@ vi.mock('#/infra/archive/createStreamingStoreZipWriter', () => ({
     })),
 }));
 
-import { ProjectFileTooLargeError } from '../../../models/ProjectFileTooLargeError';
 import { deriveDeterministicProjectId, type ProjectData } from '../../../models/ProjectData';
+import { ProjectFileTooLargeError } from '../../../models/ProjectFileTooLargeError';
 import { writePortableProjectBundle } from '../portableProjectBundleWriter';
 
 function createEmptySnapshot(projectId: string): ProjectData {
