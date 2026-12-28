@@ -3,7 +3,9 @@ import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 import { contains, statOf } from './deliveryTreePaths.ts';
+import { githubAuthorizationGitEnv, spawnCapture } from './githubAppIdentity.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
+import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 
 import type { ExactRange } from './deliveryTree.ts';
 
@@ -119,6 +121,14 @@ function reviewPolicy(manifest: Record<string, unknown>): ReviewPolicy {
     return fail('invalid manifest');
 }
 
+function expectedReviewPolicy(primary: string, base: string): ReviewPolicy {
+    const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
+        cwd: primary,
+        env: githubAuthorizationGitEnv(),
+    });
+    return readGeneralReviewPolicy(primary, base, pin, spawnCapture) ? 'general-v1' : 'legacy';
+}
+
 function safeRelativePath(name: string): boolean {
     if (name === '' || isAbsolute(name)) {
         return false;
@@ -182,7 +192,12 @@ export function verifyBundle(
     }
     const manifest = manifestFields(readManifest(bundle));
     assertManifestMatches(manifest, pr, range);
-    validateGeneratedArtifacts(bundle, generatedNames(manifest), reviewPolicy(manifest));
+    const declaredPolicy = reviewPolicy(manifest);
+    const expectedPolicy = expectedReviewPolicy(primary, range.baseSha);
+    if (declaredPolicy !== expectedPolicy) {
+        fail('review bundle policy does not match the signed base');
+    }
+    validateGeneratedArtifacts(bundle, generatedNames(manifest), expectedPolicy);
     verifyDiffDigest(bundle, digest);
     return bundle;
 }

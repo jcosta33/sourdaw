@@ -32,6 +32,7 @@ import { githubAuthorizationGitEnv, spawnCapture } from '../githubAppIdentity.ts
 import { shellPort } from '../prepareReview.ts';
 import { readLiveReviewComparison } from '../reviewApprovalContext.ts';
 import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
+import { GENERAL_REVIEW_POLICY_MARKER } from '../reviewPolicyMarker.ts';
 
 const root = process.cwd();
 const temp = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-tree-'));
@@ -369,7 +370,10 @@ function expectRawDiff(
     expect(createHash('sha256').update(raw).digest('hex')).toBe(range.digest);
     return raw;
 }
-function createFixtureRepository(name: string): { repository: string; worktree: string } {
+function createFixtureRepository(
+    name: string,
+    options: { generalReviewPolicy?: boolean } = {}
+): { repository: string; worktree: string } {
     const repository = join(temp, `${name}-primary`);
     const worktree = join(temp, `${name}-lane`);
     mkdirSync(repository);
@@ -388,12 +392,30 @@ function createFixtureRepository(name: string): { repository: string; worktree: 
     git(repository, 'config', 'user.name', 'Fixture');
     git(repository, 'config', 'user.email', 'fixture@example.invalid');
     writeFileSync(join(repository, 'example'), 'base\n');
-    git(repository, 'add', 'example', 'package.json');
+    writeFileSync(
+        join(repository, 'AGENTS.md'),
+        options.generalReviewPolicy === false ? '# Agent rules\n' : `# Agent rules\n\n${GENERAL_REVIEW_POLICY_MARKER}\n`
+    );
+    git(repository, 'add', 'example', 'package.json', 'AGENTS.md');
     git(repository, 'commit', '-m', 'base');
     git(repository, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
     git(repository, 'worktree', 'add', '-b', `feat/${name}`, worktree);
     git(repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', worktree);
     return { repository, worktree };
+}
+function createReviewPolicyFixture(
+    name: string,
+    options: { generalReviewPolicy: boolean }
+): { repository: string; baseSha: string; headSha: string } {
+    const fixture = createFixtureRepository(name, options);
+    writeFileSync(join(fixture.worktree, 'example'), 'head\n');
+    git(fixture.worktree, 'add', 'example');
+    git(fixture.worktree, 'commit', '-m', 'head');
+    return {
+        repository: fixture.repository,
+        baseSha: git(fixture.repository, 'rev-parse', 'HEAD'),
+        headSha: git(fixture.worktree, 'rev-parse', 'HEAD'),
+    };
 }
 function latestStorePath(storeDirectory: string): string {
     const latest = readdirSync(storeDirectory)
@@ -549,6 +571,49 @@ describe('store location predicates', () => {
         expect(readdirSync(live)).toEqual(before);
         expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
     });
+    it.skipIf(!caseInsensitive)('refuses an alias probe anchored through a case-variant live worktree spelling', () => {
+        const base = join(temp, 'predicate-probe-case-variant');
+        mkdirSync(base);
+        const live = join(base, 'CaseLive');
+        mkdirSync(live);
+        const missing = join(base, 'caselive', 'Deleted');
+        const before = readdirSync(live);
+        const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
+        expect(
+            storeWithinAnyRegisteredWorktree(
+                join(base, 'caselive', 'store'),
+                [missing, live],
+                base,
+                filesystemIdentity,
+                (path) => statOf(path)?.dev
+            )
+        ).toBe(true);
+        expect(readdirSync(live)).toEqual(before);
+        expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
+    });
+    it.skipIf(!caseInsensitive)(
+        'refuses an alias probe anchored through a Unicode-normalized live worktree spelling',
+        () => {
+            const base = join(temp, 'predicate-probe-unicode-variant');
+            mkdirSync(base);
+            const live = join(base, 'Caf\u00E9');
+            mkdirSync(live);
+            const missing = join(base, 'Cafe\u0301', 'Deleted');
+            const before = readdirSync(live);
+            const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
+            expect(
+                storeWithinAnyRegisteredWorktree(
+                    join(base, 'Cafe\u0301', 'store'),
+                    [missing, live],
+                    base,
+                    filesystemIdentity,
+                    (path) => statOf(path)?.dev
+                )
+            ).toBe(true);
+            expect(readdirSync(live)).toEqual(before);
+            expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
+        }
+    );
     it.skipIf(!caseInsensitive)('detects sharp-s alias spellings of a missing registered worktree', () => {
         const base = join(temp, 'predicate-sharp-s');
         mkdirSync(base);
@@ -661,7 +726,8 @@ describe('delivery entry points', () => {
         git(primary, 'config', 'user.name', 'Fixture');
         git(primary, 'config', 'user.email', 'fixture@example.invalid');
         writeFileSync(join(primary, 'example'), 'base\n');
-        git(primary, 'add', 'example', 'package.json');
+        writeFileSync(join(primary, 'AGENTS.md'), `# Agent rules\n\n${GENERAL_REVIEW_POLICY_MARKER}\n`);
+        git(primary, 'add', 'example', 'package.json', 'AGENTS.md');
         git(primary, 'commit', '-m', 'base');
         git(primary, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
         git(primary, 'worktree', 'add', '-b', 'feat/example', lane);
@@ -2426,40 +2492,119 @@ describe('delivery entry points', () => {
         ).toThrow('bundle is not the canonical protected review bundle');
         expect(readLatestStore(bundleStore).revision).toBe(boundRevision);
     }, 60000);
-    it('requires the review policy artifact set and rejects a general bundle risk plan', () => {
-        const bundleRoot = realpathSync(mkdtempSync(join(temp, 'bundle-policy-')));
-        const range = { baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40) };
+    it('derives the review policy from the signed base and rejects relabeled bundles', () => {
         const patch = Buffer.from('diff --git a/example b/example\n');
         const digest = createHash('sha256').update(patch).digest('hex');
-        const bundle = join(bundleRoot, '.agents', 'review-bundles', `42-${range.headSha}`);
-        const verify = (): void => {
-            verifyBundle(bundleRoot, 42, { ...range, digest }, digest, bundle);
+
+        const generalFixture = createReviewPolicyFixture('bundle-policy-general', { generalReviewPolicy: true });
+        const generalRange = { baseSha: generalFixture.baseSha, headSha: generalFixture.headSha };
+        const generalBundle = join(
+            generalFixture.repository,
+            '.agents',
+            'review-bundles',
+            `42-${generalRange.headSha}`
+        );
+        const verifyGeneral = (): void => {
+            verifyBundle(generalFixture.repository, 42, { ...generalRange, digest }, digest, generalBundle);
         };
 
-        writeBundle(bundle, 42, range, patch);
-        expect(verify).not.toThrow();
+        writeBundle(generalBundle, 42, generalRange, patch);
+        expect(verifyGeneral).not.toThrow();
 
-        writeBundle(bundle, 42, range, patch, { generated: [...requiredBundleArtifacts, 'risk-plan.json'] });
-        writeFileSync(join(bundle, 'risk-plan.json'), '{}\n');
-        expect(verify).toThrow('general review bundle must not include a risk plan');
+        writeBundle(generalBundle, 42, generalRange, patch, {
+            generated: [...requiredBundleArtifacts, 'risk-plan.json'],
+        });
+        writeFileSync(join(generalBundle, 'risk-plan.json'), '{}\n');
+        expect(verifyGeneral).toThrow('general review bundle must not include a risk plan');
 
-        writeBundle(bundle, 42, range, patch, {
+        writeBundle(generalBundle, 42, generalRange, patch, {
             generated: requiredBundleArtifacts.filter((name) => name !== 'review-size.json'),
         });
-        expect(verify).toThrow('review bundle is missing required artifacts');
+        expect(verifyGeneral).toThrow('review bundle is missing required artifacts');
 
-        writeBundle(bundle, 42, range, patch, { manifest: { reviewPolicy: 'general-v2' } });
-        expect(verify).toThrow('invalid manifest');
+        writeBundle(generalBundle, 42, generalRange, patch, { manifest: { reviewPolicy: 'general-v2' } });
+        expect(verifyGeneral).toThrow('invalid manifest');
 
-        writeBundle(bundle, 42, range, patch, { legacy: true });
-        expect(verify).not.toThrow();
+        writeBundle(generalBundle, 42, generalRange, patch, { legacy: true });
+        expect(verifyGeneral).toThrow('review bundle policy does not match the signed base');
 
-        writeBundle(bundle, 42, range, patch, {
+        const legacyFixture = createReviewPolicyFixture('bundle-policy-legacy', { generalReviewPolicy: false });
+        const legacyRange = { baseSha: legacyFixture.baseSha, headSha: legacyFixture.headSha };
+        const legacyBundle = join(legacyFixture.repository, '.agents', 'review-bundles', `43-${legacyRange.headSha}`);
+        const verifyLegacy = (): void => {
+            verifyBundle(legacyFixture.repository, 43, { ...legacyRange, digest }, digest, legacyBundle);
+        };
+
+        writeBundle(legacyBundle, 43, legacyRange, patch, { legacy: true });
+        expect(verifyLegacy).not.toThrow();
+
+        writeBundle(legacyBundle, 43, legacyRange, patch, { generated: requiredBundleArtifacts });
+        rmSync(join(legacyBundle, 'risk-plan.json'));
+        expect(verifyLegacy).toThrow('review bundle policy does not match the signed base');
+
+        writeBundle(legacyBundle, 43, legacyRange, patch, {
             legacy: true,
             generated: legacyBundleArtifacts.filter((name) => name !== 'risk-plan.json'),
         });
-        expect(verify).toThrow('review bundle is missing required artifacts');
+        expect(verifyLegacy).toThrow('review bundle is missing required artifacts');
+
+        git(legacyFixture.repository, 'update-ref', '-d', 'refs/remotes/origin/main');
+        writeBundle(legacyBundle, 43, legacyRange, patch, { legacy: true });
+        expect(verifyLegacy).toThrow('Needed a single revision');
     });
+    it('refuses a relabeled legacy bundle through worker blind and manager attach-pr', () => {
+        const fixture = createFixtureRepository('legacy-bundle-policy', { generalReviewPolicy: false });
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const legacyStore = join(temp, 'legacy-bundle-policy-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, legacyStore, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'legacy-bundle-policy-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'legacy-bundle-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/legacy-bundle-policy',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'legacy-bundle-slice' });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'legacy-bundle-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 601;
+        const bundleDir = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(bundleDir, pr, range, patch, { legacy: true });
+        expect(
+            call('worker', 'blind', 'worker', {
+                sliceId: 'legacy-bundle-slice',
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: bundleDir,
+            }).granted
+        ).toBe(true);
+        call('manager', 'attach-pr', 'manager', { sliceId: 'legacy-bundle-slice', pr });
+        writeBundle(bundleDir, pr, range, patch);
+        rmSync(join(bundleDir, 'risk-plan.json'));
+        const boundRevision = readLatestStore(legacyStore).revision;
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId: 'legacy-bundle-slice',
+                headSha: range.headSha,
+                stance: 'security',
+                bundle: bundleDir,
+            })
+        ).toThrow('review bundle policy does not match the signed base');
+        expect(readLatestStore(legacyStore).revision).toBe(boundRevision);
+    }, 60000);
     it('refuses role and authority violations without changing stored state', () => {
         const fixture = createFixtureRepository('authority');
         const repository = fixture.repository;

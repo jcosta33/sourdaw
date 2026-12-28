@@ -358,6 +358,13 @@ export function storeWithinAnyRegisteredWorktree(
 ): boolean {
     const resolvedStore = canonical(store);
     const resolvedWorktrees = worktrees.map((worktree) => canonical(worktree));
+    const liveWorktreeIdentities = new Set<string>();
+    for (const worktree of resolvedWorktrees) {
+        const worktreeIdentity = identityOf(worktree);
+        if (worktreeIdentity !== undefined) {
+            liveWorktreeIdentities.add(worktreeIdentity);
+        }
+    }
     const primaryDevice = deviceOf(primary);
     const aliasProbeAnchorAllowed = (anchor: string): boolean => {
         if (primaryDevice === undefined) {
@@ -367,6 +374,18 @@ export function storeWithinAnyRegisteredWorktree(
         const anchorStat = statOf(safeAnchor);
         if (anchorStat === undefined || !anchorStat.isDirectory() || anchorStat.dev !== primaryDevice) {
             return false;
+        }
+        let current = safeAnchor;
+        for (;;) {
+            const currentIdentity = identityOf(current);
+            if (currentIdentity !== undefined && liveWorktreeIdentities.has(currentIdentity)) {
+                return false;
+            }
+            const parent = dirname(current);
+            if (parent === current) {
+                break;
+            }
+            current = parent;
         }
         return resolvedWorktrees.every((worktree) => !contains(worktree, safeAnchor));
     };
