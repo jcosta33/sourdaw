@@ -2490,9 +2490,6 @@
     "src/modules/AiRuntime/useCases/__tests__/metricStemRecordWorkflow.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 2
-        },
-        "vitest/no-conditional-expect": {
-            "count": 17
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/midiOverlapPromptWorkflow.spec.ts": {
