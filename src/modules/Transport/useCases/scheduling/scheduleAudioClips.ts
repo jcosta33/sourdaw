@@ -113,8 +113,12 @@ type RejoinAtPlayheadInput = {
 function rejoinsTrackAtPlayhead(
     rejoinsAtPlayhead: boolean,
     reenteredTrackIds: ReadonlySet<string>,
-    trackId: string
+    trackId: string,
+    floorsToWindowStart: boolean
 ): boolean {
+    if (floorsToWindowStart) {
+        return false;
+    }
     return rejoinsAtPlayhead || reenteredTrackIds.has(trackId);
 }
 
@@ -706,8 +710,12 @@ export function scheduleAudioClips(
 
     const reenteredTrackIds = scheduledAudioPartKeys.peekReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
-        const rejoinsThisTrack =
-            !floorsToWindowStart && rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
+        const rejoinsThisTrack = rejoinsTrackAtPlayhead(
+            rejoinsAtPlayhead,
+            reenteredTrackIds,
+            track.id,
+            floorsToWindowStart
+        );
         const compensation = compensationAt(compensationByTrack, track.id);
 
         // Single source of truth for beat → audio-context time on the timeline.
