@@ -991,7 +991,16 @@ describe('mirrorDeviceChainDelta', () => {
             {
                 kind: 'insert-device',
                 trackId: 'audio-1',
-                device: { ...ferm, parameterValues: { engine: 2, cutoff: 0.5 } },
+                device: {
+                    ...ferm,
+                    parameterValues: expect.objectContaining({
+                        engine: 2,
+                        cutoff: 0.5,
+                        eq_low_freq: 100,
+                        eq_high_freq: 8000,
+                        delay_time: 375,
+                    }),
+                },
                 index: 2,
             },
         ]);
@@ -1279,7 +1288,13 @@ describe('mirrorDeviceChainDelta', () => {
             (command): command is Extract<AudioGraphCommand, { kind: 'insert-device' }> =>
                 command.kind === 'insert-device' && command.device.id === 'ferm'
         );
-        expect(insert?.device.parameterValues).toEqual({ engine: 2, cutoff: 0.5 });
+        expect(insert?.device.parameterValues).toMatchObject({
+            engine: 2,
+            cutoff: 0.5,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+        });
     });
 
     /**

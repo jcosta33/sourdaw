@@ -166,7 +166,15 @@ describe('nativeLiveGraphSessionSplice', () => {
             {
                 kind: 'insert-device',
                 trackId: 'audio-1',
-                device: { ...builtin, parameterValues: { engine: 2 } },
+                device: {
+                    ...builtin,
+                    parameterValues: expect.objectContaining({
+                        engine: 2,
+                        eq_low_freq: 100,
+                        eq_high_freq: 8000,
+                        delay_time: 375,
+                    }),
+                },
                 index: 1,
             },
         ]);

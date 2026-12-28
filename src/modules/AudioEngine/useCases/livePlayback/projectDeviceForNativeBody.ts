@@ -48,6 +48,7 @@ import { type Device, type DeviceStateChunk } from '#/modules/Arrangement/stores
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { type AudioGraphDevice as NativeBodyDevice } from '../../models/AudioGraphBackend';
 
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 import { captureNativeGrinderNeuralPatch } from './captureNativeGrinderNeuralPatch';
 import { BUILTIN_PARAM_NAME_SHAPE, nativeBuiltinBody } from './nativeBuiltinBodies';
 
@@ -141,9 +142,10 @@ export function projectDeviceForNativeBody(
     if (!body) {
         return device;
     }
+    const parameterValues = engineParameterAdmissionRegistry.resolve(device);
     const grinderModel =
-        device.type.toLowerCase() === 'grinder' ? captureNativeGrinderNeuralPatch(device.parameterValues) : undefined;
-    const patch = body.projectPatch(device.parameterValues);
+        device.type.toLowerCase() === 'grinder' ? captureNativeGrinderNeuralPatch(parameterValues) : undefined;
+    const patch = body.projectPatch(parameterValues);
     const projected: NativeBodyDevice = { ...device, parameterValues: patch };
     if (grinderModel) {
         projected.grinderModel = grinderModel;
