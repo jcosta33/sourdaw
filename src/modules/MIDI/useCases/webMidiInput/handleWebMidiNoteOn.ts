@@ -27,7 +27,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { captureBrowserEventPositionAt } from './captureEventBeat';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
-import { prepareLiveSynthOnset } from './liveSynthOnsetPort';
+import { prepareMonitoredSynthVoice } from './liveSynthOnsetPort';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
@@ -565,16 +565,35 @@ export const handleWebMidiNoteOn = inject({
             // receiver and from its defaults when the chain holds no instrument
             // live input can voice.
             const storedParams = deps.getSynthParamsForTrack(targetTrackId);
-            let synthParams = storedParams;
             if (transport?.isPlaying && receiver?.kind === 'builtin-synth') {
-                const readOnset = prepareLiveSynthOnset(instrumentTrackId, receiver.device.id, storedParams);
-                if (readOnset) {
+                const startMonitored = prepareMonitoredSynthVoice(instrumentTrackId, receiver.device.id);
+                if (startMonitored) {
                     const audioTime =
                         (dispatchFrame + 0.5) / engine.context.sampleRate -
                         deps.getCompensationDelay(instrumentTrackId);
                     const position = captureBrowserEventPositionAt(audioTime);
                     if (position) {
-                        synthParams = readOnset(position.beat) ?? storedParams;
+                        const monitored = startMonitored(
+                            position.beat,
+                            {
+                                ctx: engine.context,
+                                destination: strip.gainNode,
+                                pitch: note,
+                                startTime: dispatchTime,
+                                duration: HOLD_UNTIL_NOTE_OFF_SECONDS,
+                                velocity,
+                                params: storedParams,
+                            },
+                            openingDetuneCents
+                        );
+                        if (monitored) {
+                            noteData.osc = monitored.source;
+                            noteData.monitoredSynthVoice = {
+                                retire: monitored.retire,
+                                setPitchBend: monitored.setPitchBend,
+                            };
+                            return;
+                        }
                     }
                 }
             }
@@ -585,7 +604,7 @@ export const handleWebMidiNoteOn = inject({
                 dispatchTime,
                 HOLD_UNTIL_NOTE_OFF_SECONDS,
                 velocity,
-                synthParams
+                storedParams
             );
 
             if (oscillator) {
@@ -596,7 +615,7 @@ export const handleWebMidiNoteOn = inject({
                 // also bend the second oscillator, which stays bent after the
                 // wheel is centred.
                 if (openingDetuneCents !== undefined) {
-                    oscillator.detune.setValueAtTime(synthParams.detune + openingDetuneCents, dispatchTime);
+                    oscillator.detune.setValueAtTime(storedParams.detune + openingDetuneCents, dispatchTime);
                 }
             }
         }

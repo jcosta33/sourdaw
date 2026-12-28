@@ -13,8 +13,8 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { type RealtimeMidiInput } from '../../../repositories/webMidi/realtimeMidiProcessorState';
 
-const onset_reader = vi.hoisted(() => ({ read: null as null | ((beat: number) => unknown) }));
-vi.mock('../liveSynthOnsetPort', () => ({ prepareLiveSynthOnset: () => onset_reader.read }));
+const monitored_port = vi.hoisted(() => ({ prepare: vi.fn() }));
+vi.mock('../liveSynthOnsetPort', () => ({ prepareMonitoredSynthVoice: monitored_port.prepare }));
 
 const target_track_id = vi.hoisted<{ value: string | null }>(() => ({ value: 'track-1' }));
 const mpe_enabled = vi.hoisted(() => ({ value: false }));
@@ -232,7 +232,8 @@ function makeOscillatorRecordingContext() {
 const LIVE_DISPATCH_FRAME = 96_128;
 describe('handleWebMidiNoteOn', () => {
     beforeEach(() => {
-        onset_reader.read = null;
+        monitored_port.prepare.mockReset();
+        monitored_port.prepare.mockReturnValue(null);
         setGestureClockSource({
             getAudioTimeSeconds: () => audio_clock.currentTime,
             readNativeCursorBeats: () => null,
@@ -1515,7 +1516,7 @@ describe('handleWebMidiNoteOn', () => {
         });
     });
 
-    it('reads onset at the compensated dispatch frame without changing recording placement', async () => {
+    it('starts a monitored voice at the compensated beat while preserving recording placement', async () => {
         const previous = transportStore.value;
         const previousClock = { ...playheadClockRef };
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
@@ -1524,10 +1525,14 @@ describe('handleWebMidiNoteOn', () => {
         playheadClockRef.hold = null;
         playheadClockRef.pendingLoopSeam = null;
         const stored = getSynthParamsFromDevices([]);
-        const read = vi.fn((beat: number) => ({ ...stored, filterCutoff: beat < 4.15 ? 1000 : 9000 }));
-        onset_reader.read = read;
+        const source = { detune: { setValueAtTime: vi.fn() } };
+        const retire = vi.fn();
+        const setPitchBend = vi.fn();
+        const start = vi.fn((_beat: number, _note: unknown, _cents?: number) => ({ source, retire, setPitchBend }));
+        monitored_port.prepare.mockReturnValue(start);
         const schedule = vi.fn((..._args: Parameters<typeof scheduleNote>) => null);
-        ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
+        const destination = {};
+        ensure_track_strip.mockReturnValue({ gainNode: destination, deviceNodes: [] });
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
                 getTrackStoreState: () => ({
@@ -1541,28 +1546,52 @@ describe('handleWebMidiNoteOn', () => {
             })
         );
         try {
-            await fn(0, 60, 100, { audioTime: 2, recordingBeat: 7.5, recordingPassIndex: 0 });
-            expect(read).toHaveBeenCalledOnce();
-            expect(read.mock.calls[0]![0]).toBeCloseTo(4.105354, 5);
-            expect(schedule).toHaveBeenCalledOnce();
-            expect(schedule.mock.calls[0]![3]).toBe(96128 / 48000);
-            expect(schedule.mock.calls[0]![6].filterCutoff).toBe(1000);
-            expect(stored.filterCutoff).not.toBe(1000);
-            expect(activeNotes.get(createWebMidiNoteKey(0, 60))?.startBeat).toBe(7.5);
+            await fn(
+                0,
+                60,
+                100,
+                { audioTime: 2, recordingBeat: 7.5, recordingPassIndex: 0 },
+                { channel: 4096, master: 0 }
+            );
+            expect(monitored_port.prepare).toHaveBeenCalledExactlyOnceWith('track-1', 'syn-1');
+            expect(start).toHaveBeenCalledOnce();
+            expect(start.mock.calls[0]![0]).toBeCloseTo(4.105354, 5);
+            expect(start.mock.calls[0]![1]).toEqual({
+                ctx: audio_clock,
+                destination,
+                pitch: 60,
+                startTime: 96128 / 48000,
+                duration: 60,
+                velocity: 100,
+                params: stored,
+            });
+            expect(start.mock.calls[0]![2]).toBe(100);
+            expect(schedule).not.toHaveBeenCalled();
+            expect(source.detune.setValueAtTime).not.toHaveBeenCalled();
+            const active = activeNotes.get(createWebMidiNoteKey(0, 60));
+            expect(active?.startBeat).toBe(7.5);
+            expect(active?.osc).toBe(source);
+            expect(active?.monitoredSynthVoice).toEqual({ retire, setPitchBend });
 
-            read.mockClear();
-            schedule.mockClear();
+            monitored_port.prepare.mockClear();
             transportStore.set({ ...transportStore.value!, isPlaying: false });
             await fn(0, 61, 100);
-            expect(read).not.toHaveBeenCalled();
+            expect(monitored_port.prepare).not.toHaveBeenCalled();
             expect(schedule).toHaveBeenCalledOnce();
             expect(schedule.mock.calls[0]![6]).toBe(stored);
 
             schedule.mockClear();
             transportStore.set({ ...transportStore.value!, isPlaying: true });
-            onset_reader.read = null;
+            monitored_port.prepare.mockReturnValue(null);
             await fn(0, 62, 100);
-            expect(read).not.toHaveBeenCalled();
+            expect(schedule).toHaveBeenCalledOnce();
+            expect(schedule.mock.calls[0]![6]).toBe(stored);
+
+            schedule.mockClear();
+            const noLane = vi.fn(() => null);
+            monitored_port.prepare.mockReturnValue(noLane);
+            await fn(0, 63, 100);
+            expect(noLane).toHaveBeenCalledOnce();
             expect(schedule).toHaveBeenCalledOnce();
             expect(schedule.mock.calls[0]![6]).toBe(stored);
         } finally {
