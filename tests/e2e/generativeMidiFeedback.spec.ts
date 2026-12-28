@@ -60,7 +60,42 @@ async function readScreenshotPixels(page: Page, png: Buffer): Promise<number[]> 
 /** Every pixel of the button's painted background, against the composited label ink. */
 async function minimumButtonLabelContrast(button: Locator): Promise<number> {
     await button.scrollIntoViewIfNeeded();
-    const state = await button.evaluate((element: HTMLElement) => {
+    const state = await button.evaluate(async (element: HTMLElement) => {
+        const deadline = performance.now() + 5_000;
+        while (true) {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            const animations = element.getAnimations({ subtree: true });
+            let ancestor = element.parentElement;
+            while (ancestor !== null) {
+                animations.push(...ancestor.getAnimations());
+                ancestor = ancestor.parentElement;
+            }
+            const pending = animations.filter(
+                (animation) =>
+                    animation.playState !== 'finished' && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+            );
+            if (pending.length === 0) {
+                break;
+            }
+            const remaining = deadline - performance.now();
+            if (remaining <= 0) {
+                throw new Error('Button contrast transitions did not settle');
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                await Promise.race([
+                    Promise.all(pending.map((animation) => animation.finished.catch(() => undefined))),
+                    new Promise<never>((_, reject) => {
+                        timer = setTimeout(
+                            () => reject(new Error('Button contrast transitions did not settle')),
+                            remaining
+                        );
+                    }),
+                ]);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
         let opacity = 1;
         let current: HTMLElement | null = element;
         while (current !== null) {
@@ -82,7 +117,7 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
         // also clear the border ring. Settle the enabled transition first.
         const inset = 6;
         png = await button.page().screenshot({
-            animations: 'disabled',
+            animations: 'allow',
             clip: {
                 x: box.x + inset,
                 y: box.y + inset,
@@ -220,3 +255,20 @@ for (const theme of ['light', 'dark'] as const) {
         expect(observed.dismissPointerEvents).toBe('auto');
     });
 }
+
+test('button contrast measures ink and background after a transition', async ({ page }) => {
+    await page.setContent(`<style>
+        button { color: white; background: black; width: 160px; height: 40px; transition: color 500ms, background-color 500ms; }
+        button.ready { color: black; background-color: white; }
+    </style><button>Generate MIDI</button>`);
+    const button = page.getByRole('button', { name: 'Generate MIDI' });
+    await button.evaluate((element) => {
+        getComputedStyle(element).color;
+        element.classList.add('ready');
+    });
+    expect(await minimumButtonLabelContrast(button)).toBeGreaterThanOrEqual(4.5);
+    await button.evaluate((element) => {
+        (element as HTMLElement).style.color = '#ddd';
+    });
+    expect(await minimumButtonLabelContrast(button)).toBeLessThan(4.5);
+});
