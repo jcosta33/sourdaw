@@ -81,7 +81,10 @@ describe('watchExternalPluginService', () => {
                 .filter((entry) => entry.isFile() && entry.name.endsWith('.rs') && entry.name !== 'tests.rs')
                 .map((entry) => readFileSync(join(clapRoot, entry.name), 'utf8')),
         ].join('\n');
-        const vst3 = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper.rs'), 'utf8');
+        const vst3 = readFileSync(
+            resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper/wrapper/refusal.rs'),
+            'utf8'
+        );
         const match = /pub const PROCESSING_START_REFUSED_REASON:\s*&str\s*=\s*"([^"]+)";/.exec(traits);
 
         expect(match?.[1]).toBe(REASON);

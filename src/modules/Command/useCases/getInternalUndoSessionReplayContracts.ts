@@ -75,13 +75,12 @@ function createCapturedDeviceReplayContract(
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
     actionType:
+        | 'addGainEnvelopePoint'
         | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
-        | 'deleteTime'
         | 'detachPatternInstance'
-        | 'duplicateTimeRange'
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
@@ -89,11 +88,15 @@ function createOwnerEntryReplayContract(
         | 'moveMarker'
         | 'moveSection'
         | 'removeChordEvent'
+        | 'removeGainEnvelopePoint'
         | 'reorderSection'
+        | 'resetClipGainEnvelope'
         | 'resizeSection'
         | 'reverseClip'
         | 'scaleVelocities'
+        | 'setClipGainEnvelope'
         | 'toggleChordTrack'
+        | 'toggleClipGainEnvelope'
         | 'unfreezeTrack'
         | 'updateChordEvent'
         | 'zoomTracksVertical'
@@ -166,6 +169,21 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
         createOwnerEntryReplayContract('toggleSoloSafe'),
         createInternalReplayContract('restoreLoopRegion'),
         createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
+/**
+ * Not executable commands: the clip gain-envelope editor writes local actions whose guarded
+ * entries must hydrate through their owner validators. The five types also cover every inverse
+ * and redo action those entries can carry.
+ */
+function createGainEnvelopeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('setClipGainEnvelope'),
+        createOwnerEntryReplayContract('addGainEnvelopePoint'),
+        createOwnerEntryReplayContract('removeGainEnvelopePoint'),
+        createOwnerEntryReplayContract('resetClipGainEnvelope'),
+        createOwnerEntryReplayContract('toggleClipGainEnvelope'),
     ];
 }
 
@@ -277,11 +295,9 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         // each handler's entry validator binds the result it wrote to the source it read.
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // Not agent commands either: a person's time insertion, chord-track edits, pattern instance edits, clip
         // reversal and unfreeze undo across a reload through their own entry validators.
-        createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
-        createOwnerEntryReplayContract('duplicateTimeRange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
         createOwnerEntryReplayContract('moveChordEvent'),
@@ -291,6 +307,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createGainEnvelopeReplayContracts(),
         ...createLoopAndSoloSafeReplayContracts(),
         ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),

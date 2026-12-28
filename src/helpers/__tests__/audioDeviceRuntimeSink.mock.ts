@@ -16,6 +16,7 @@ export function createNoopAudioDeviceRuntimeSink() {
         unregisterLevainDevice: () => {},
         setLevainEngineReady: () => {},
         acquireFermenterTelemetry: () => ({ publish: () => {}, release: () => {} }),
+        updateNativeFermenterTelemetry: () => {},
         updateGlutenMeters: () => {},
         deleteGlutenMeters: () => {},
         updateCrustMeters: () => {},
