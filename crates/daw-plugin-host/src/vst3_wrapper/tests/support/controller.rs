@@ -77,6 +77,14 @@ macro_rules! fake_controller_impls {
     ($type:ty) => {
         impl IEditControllerTrait for $type {
             unsafe fn setComponentState(&self, state: *mut IBStream) -> tresult {
+                #[cfg(feature = "engine-owned-command-fixture")]
+                if self
+                    .state
+                    .refuses_controller_component_state
+                    .load(Ordering::Acquire)
+                {
+                    return kResultFalse;
+                }
                 // SAFETY: `state` is the host's stream for this call: null or live; `from_raw` maps null to `None`.
                 let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
                     return kInvalidArgument;
@@ -202,6 +210,12 @@ macro_rules! fake_controller_impls {
 
             unsafe fn getParamNormalized(&self, id: ParamID) -> ParamValue {
                 if id == GAIN_PARAM {
+                    #[cfg(feature = "engine-owned-command-fixture")]
+                    self.state
+                        .normalized_getter_threads
+                        .lock()
+                        .expect("getter thread log")
+                        .push(std::thread::current().id());
                     return self.state.controller_gain();
                 }
                 0.0

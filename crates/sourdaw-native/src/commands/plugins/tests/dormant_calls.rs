@@ -461,3 +461,84 @@ fn an_attach_with_nothing_dormant_raises_no_editor_wake() {
     assert_eq!(attached.map_err(|error| error.to_string()), Ok(0));
     assert!(!daw_plugin_host::take_pending_editor_resize_signal());
 }
+
+#[test]
+fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thread() {
+    use crate::host::hosted_reload::HostedPluginDocument;
+    use crate::host::plugin_host_requests::registered_ui_thread_guard;
+    use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+    use crate::host::ui_thread::{UiThread, UiThreadTask};
+    use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
+    use daw_plugin_host::AudioPlugin;
+    use std::sync::mpsc;
+
+    let _gate_serial = serialize_against_exclusive_gate_holds();
+    let ui = Arc::new(DedicatedUiWindowHost::start());
+    let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+    let (sender, receiver) = mpsc::channel();
+    ui.run_on_ui_thread(&UiThreadTask::new(move || {
+        let (wrapper, fixture) = native_vst3_command_fixture(0.2);
+        let prior = wrapper.get_parameters()[0].value;
+        sender.send((wrapper, fixture, prior)).unwrap();
+    }))
+    .unwrap();
+    let (wrapper, fixture, prior) = receiver.recv().unwrap();
+    assert_eq!(prior, 0.2);
+    assert_eq!(fixture.take_normalized_getter_threads(), vec![ui.thread_id]);
+    let state = AppState::default();
+    let document = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "document".into(),
+    };
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .unwrap();
+    state.plugins.lock().unwrap().insert(
+        "dormant-vst3".into(),
+        PluginInstanceData::dormant_fixture(wrapper.into()),
+    );
+    let bytes = fixture.state_for_gain(0.35);
+
+    fixture.refuse_controller_component_state(true);
+    let refused_controller = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    assert!(refused_controller
+        .apply(&state, &bytes, &document)
+        .unwrap()
+        .is_none());
+    assert_eq!(fixture.processor_gain(), 0.35);
+    assert_eq!(fixture.controller_gain(), 0.2);
+    drop(refused_controller);
+    fixture.refuse_controller_component_state(false);
+
+    let restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let parameters = restore.apply(&state, &bytes, &document).unwrap();
+    let processor = fixture.processor_gain();
+    let controller = fixture.controller_gain();
+    let read_threads = fixture.take_normalized_getter_threads();
+    drop(restore);
+    let record = state
+        .plugins
+        .lock()
+        .unwrap()
+        .remove("dormant-vst3")
+        .unwrap();
+    let runtime = Arc::try_unwrap(record.plugin)
+        .ok()
+        .expect("the dormant runtime has one owner");
+    ui.run_on_ui_thread(&UiThreadTask::new_release(move || drop(runtime)))
+        .unwrap();
+
+    assert_eq!(processor, 0.35);
+    assert_eq!(controller, 0.35);
+    let accepted = parameters.as_ref().map(|parameters| parameters[0].value);
+    assert_eq!(
+        accepted,
+        Some(0.35),
+        "the accepted dormant restore must return its controller reading"
+    );
+    assert_eq!(
+        read_threads,
+        vec![ui.thread_id],
+        "the accepted controller read must run on the registered UI thread"
+    );
+}

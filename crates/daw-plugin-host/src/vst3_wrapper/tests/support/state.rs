@@ -116,6 +116,10 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) restore_normalized_gain: AtomicBool,
     /// A processor that refuses the state a project restores into it.
     pub(in crate::vst3_wrapper::tests) refuses_set_state: AtomicBool,
+    #[cfg(feature = "engine-owned-command-fixture")]
+    pub(in crate::vst3_wrapper::tests) refuses_controller_component_state: AtomicBool,
+    #[cfg(feature = "engine-owned-command-fixture")]
+    pub(in crate::vst3_wrapper::tests) normalized_getter_threads: Mutex<Vec<ThreadId>>,
     /// A processor that will not report its own state.
     pub(in crate::vst3_wrapper::tests) fails_get_state: AtomicBool,
 

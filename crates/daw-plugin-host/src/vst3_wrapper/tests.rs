@@ -109,6 +109,20 @@ impl NativeVst3CommandFixture {
     pub fn state_for_gain(&self, gain: f64) -> Vec<u8> {
         encode_state(&gain.to_le_bytes(), b"")
     }
+    pub fn refuse_controller_component_state(&self, refuse: bool) {
+        self.state
+            .refuses_controller_component_state
+            .store(refuse, Ordering::Release);
+    }
+    pub fn take_normalized_getter_threads(&self) -> Vec<ThreadId> {
+        std::mem::take(
+            &mut *self
+                .state
+                .normalized_getter_threads
+                .lock()
+                .expect("getter thread log"),
+        )
+    }
 }
 
 /// Construct an activated split-component fixture with causal normalized state.
@@ -140,4 +154,18 @@ fn command_fixture_split_state_causally_updates_both_halves_and_refuses() {
     assert!(wrapper.set_state(&fixture.state_for_gain(0.8)).is_err());
     assert_eq!(fixture.processor_gain(), 0.35);
     assert_eq!(fixture.controller_gain(), 0.35);
+}
+
+#[cfg(all(test, feature = "engine-owned-command-fixture"))]
+#[test]
+fn command_fixture_split_controller_refusal_preserves_ordinary_restore_result() {
+    let (mut wrapper, fixture) = native_vst3_command_fixture(0.2);
+    fixture.refuse_controller_component_state(true);
+    wrapper.set_state(&fixture.state_for_gain(0.35)).unwrap();
+    assert_eq!(fixture.processor_gain(), 0.35);
+    assert_eq!(fixture.controller_gain(), 0.2);
+    assert_eq!(wrapper.get_parameters()[0].value, 0.2);
+    fixture.refuse_controller_component_state(false);
+    wrapper.set_state(&fixture.state_for_gain(0.5)).unwrap();
+    assert_eq!(fixture.controller_gain(), 0.5);
 }
