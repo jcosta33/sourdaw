@@ -85,6 +85,7 @@ export { removeTimeSignatureChange } from './timeSignatureChanges/removeTimeSign
 export { replaceTimeSignatureMap } from './timeSignatureChanges/replaceTimeSignatureMap';
 
 export { getTransportHandlers } from './getTransportHandlers';
+export { transportTimelinePayloadValidators } from './transportTimelinePayloadValidators';
 
 export { preferencesSeededTransportState } from './preferencesSeededTransportState';
 export { seedTransportForNewProject } from './seedTransportForNewProject';
@@ -105,3 +106,5 @@ export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberB
 export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';
 export { measureMusicalLength } from './transportQueries/measureMusicalLength';
+
+export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/readOwnedAppliedAutomationValue';

@@ -294,6 +294,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         captureCachedAudioBuffersForExport: vi.fn(() => Promise.resolve({})),
+        openCachedAudioBufferExport: vi.fn(),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');
@@ -351,6 +352,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
         takesCarriedNativeNotes: vi.fn(() => false),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         holdWebFallbackDeviceParam: vi.fn(),
         getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
         // The rate `projectTrackToLiveStrip` activates external plugins at. It must

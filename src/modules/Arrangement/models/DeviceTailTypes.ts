@@ -61,6 +61,21 @@ export type DeviceTailDeclaration =
           defaultLoopSeconds: number;
       }
     /**
+     * A feedback loop whose coefficient is a linear map of one control and
+     * whose loop time is fixed by the declaration. The physical-model string
+     * maps damping to feedback and uses the longest delay-line loop, because
+     * its note pitch is per-voice runtime state rather than a device value.
+     */
+    | {
+          kind: 'mappedFeedbackLoop';
+          feedbackParameterId: string;
+          defaultFeedbackControlValue: number;
+          feedbackAtZero: number;
+          feedbackPerUnit: number;
+          maxFeedback: number;
+          loopSeconds: number;
+      }
+    /**
      * A feedback loop whose controls live in the device's opaque state chunk
      * rather than the generic automation parameter map. Paths are data-only so
      * the descriptor stays serialisable and the evaluator remains device-neutral.

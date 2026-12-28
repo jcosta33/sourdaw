@@ -1,8 +1,14 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
+import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
-import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
+import {
+    cancelModulationRedelivery,
+    captureTouchAutomationRecordingAuthority,
+    isGlutenLeafModulated,
+    requestModulationRedelivery,
+} from '#/modules/Automation/useCases';
 import { getMidiTransform, getMidiTransformDescriptors, getMidiTransformNames } from '#/modules/Command/stores';
 // The kit chunk the native-device-state assertion reads comes out of Toaster's
 // own device-state serializer, not from a hand-written shape: a hand-written one
@@ -78,13 +84,19 @@ const callbackWiring = vi.hoisted(() => {
         getAudioContext: vi.fn<() => { currentTime: number }>(),
         getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
+        keptLinkedDeviceParameterValues: vi.fn(),
+        linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
+        configureCompoundModulationRestore: vi.fn(),
+        readOwnedAppliedAutomationValue: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         getTransportState: vi.fn<() => { isPlaying: boolean; playheadPosition: number } | undefined>(),
         registerLevainDevice: vi.fn(),
         setEngineReady: vi.fn<(deviceId: string, isReady: boolean) => void>(),
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
         acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
+        updateNativeFermenterTelemetry: vi.fn(),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
@@ -184,6 +196,14 @@ type RuntimeSinkUnderTest = {
         }) => void;
         release: () => void;
     };
+    updateNativeFermenterTelemetry: (
+        readings: Readonly<
+            Record<
+                string,
+                { peakL: number; peakR: number; scopeBuffer: Float32Array; activeVoices?: number | undefined }
+            >
+        >
+    ) => void;
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
@@ -541,6 +561,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
+    keptLinkedDeviceParameterValues: callbackWiring.keptLinkedDeviceParameterValues,
+    linkedDeviceParameterValues: callbackWiring.linkedDeviceParameterValues,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
     setTrackGain: setTrackGainMock,
@@ -569,7 +591,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         throw new Error('bootstrap wiring fixture does not capture device parameter write authority');
     }),
     updateDeviceParam: noop,
-    updateDeviceParameters: noop,
+    updateDeviceParameters: callbackWiring.updateDeviceParameters,
     holdWebFallbackDeviceParam: noop,
     // Same reason as `compileLoadPresetActions` above: the real Toaster barrel
     // brings its subscriber and note-release paths into this spec's graph.
@@ -607,6 +629,9 @@ vi.mock('#/modules/AudioRendering/useCases', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isGlutenLeafModulated: vi.fn(),
+    requestModulationRedelivery: vi.fn(),
+    cancelModulationRedelivery: vi.fn(),
     getAutomationHandlers: sentinelHandlers('Automation'),
     getAutomationValueAtBeat: () => null,
     captureTouchAutomationRecordingAuthority: vi.fn(() => {
@@ -709,6 +734,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
+    whenProjectLoadsSettled: () => Promise.resolve(),
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
@@ -761,7 +787,10 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({
+    acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry,
+    updateNativeFermenterTelemetry: callbackWiring.updateNativeFermenterTelemetry,
+}));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -959,6 +988,7 @@ vi.mock('#/modules/Toaster/useCases', async (importOriginal) => {
 vi.mock('#/modules/Transport/useCases', () => ({
     getTransportHandlers: sentinelHandlers('Transport'),
     getTransportState: callbackWiring.getTransportState,
+    readOwnedAppliedAutomationValue: callbackWiring.readOwnedAppliedAutomationValue,
     createMusicalPositionProjector: noop,
     createSamplePositionProjector: noop,
     projectPpqEndpoints: noop,
@@ -980,6 +1010,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     getWorkspaceHandlers: sentinelHandlers('Workspace'),
     getScratchPadHandlers: sentinelHandlers('ScratchPad'),
     setWorkspaceEventBus: noop,
+    startWindowVisibilityObservation: () => noop,
 }));
 
 vi.mock('#/modules/Yeast/stores', () => ({
@@ -1029,6 +1060,10 @@ vi.mock('../registerProjectSlotProjections', () => ({
 
 vi.mock('../registerProjectLifecycle', () => ({
     registerProjectLifecycle: registerProjectLifecycleMock,
+}));
+
+vi.mock('#/modules/Automation/ports', () => ({
+    compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({
@@ -2095,6 +2130,23 @@ describe('bootstrap', () => {
     });
 
     describe('device control dependencies', () => {
+        it('registers native Gluten modulation ownership and redelivery', () => {
+            expect(nativeGlutenModulation.read('bootstrap test')).toEqual({
+                isOwned: isGlutenLeafModulated,
+                request: requestModulationRedelivery,
+                cancel: cancelModulationRedelivery,
+            });
+        });
+
+        it('registers the linked laws, automation reader and batch writer for compound restore', () => {
+            expect(callbackWiring.configureCompoundModulationRestore).toHaveBeenCalledWith({
+                kept: callbackWiring.keptLinkedDeviceParameterValues,
+                derive: callbackWiring.linkedDeviceParameterValues,
+                readAutomation: callbackWiring.readOwnedAppliedAutomationValue,
+                write: callbackWiring.updateDeviceParameters,
+            });
+        });
+
         function getModulationDependencies(): ModulationDependencies {
             const call = callbackWiring.setModulationDependencies.mock.calls[0];
             if (!call) {
@@ -2340,6 +2392,22 @@ describe('bootstrap', () => {
             const lease = getSink().acquireFermenterTelemetry('fermenter-1');
             expect(callbackWiring.acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('fermenter-1');
             expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
+        });
+
+        it('forwards the complete native Fermenter telemetry map to the Fermenter store', () => {
+            const readings = {
+                'fermenter-1': {
+                    peakL: 0.5,
+                    peakR: 0.25,
+                    scopeBuffer: new Float32Array([0.5]),
+                    activeVoices: 3,
+                },
+            };
+            callbackWiring.updateNativeFermenterTelemetry.mockClear();
+
+            getSink().updateNativeFermenterTelemetry(readings);
+
+            expect(callbackWiring.updateNativeFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(readings);
         });
 
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {

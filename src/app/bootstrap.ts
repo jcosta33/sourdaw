@@ -140,7 +140,7 @@ import {
     repairRuntimeGraphFromProject,
     forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
@@ -160,6 +160,7 @@ import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { registerCommandPorts } from './registerCommandPorts';
+import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
@@ -313,6 +314,8 @@ function configureProjectTimeAndIdentity(): void {
 }
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
         teardownYeastRuntime();
@@ -334,6 +337,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
+        stopWindowVisibility();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -393,6 +397,8 @@ function configureDeviceControlDependencies(): void {
         getAudioContext,
         getCompensationDelay,
     });
+
+    registerCompoundModulationRestore();
 
     setModulationDependencies({
         updateDeviceParam,

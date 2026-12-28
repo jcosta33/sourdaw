@@ -377,7 +377,7 @@ async function emitDyingSeamWindow(context: WindowEmissionContext, seam: LoopSea
 function handoverSeamWindows(context: WindowEmissionContext, seam: LoopSeamEmission): void {
     const { tick, runtime } = context;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seam.seamAudioTime);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     resetMetronomeBeat(tick.current.loopStart);
     scheduleMetronome(

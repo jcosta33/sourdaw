@@ -43,6 +43,7 @@ import {
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL,
     RENDERER_SESSION_QUIESCE_CHANNEL,
     STREAM_CHANNEL,
+    WINDOW_HIDDEN_CHANGED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
 } from './channels.js';
 import { APPLY_GRAPH_COMMANDS, EXPOSED_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUGINS } from './commands.js';
@@ -105,6 +106,7 @@ import { registerVoiceDictation } from './voiceDictation.js';
 import { getWindowChromeOptions } from './windowChrome.js';
 import { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 import { askToSaveBeforeClose } from './windowCloseDialog.js';
+import { reportWindowVisibility } from './windowVisibility.js';
 
 import type { ScanSupervisor } from './scan.js';
 import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
@@ -462,6 +464,9 @@ const createWindow = (): BrowserWindow => {
     // window reports its own transitions so a recreated window is wired fresh.
     window.on('maximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, true));
     window.on('unmaximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, false));
+    reportWindowVisibility(window, (hidden) => {
+        window.webContents.send(WINDOW_HIDDEN_CHANGED_CHANNEL, hidden);
+    });
     window.on('close', (event) => {
         if (closeSessionQuiescedWindow === window || windowCloseCoordinator.permitsClose()) {
             if (process.platform === 'darwin' && closeSessionQuiescedWindow !== window) {

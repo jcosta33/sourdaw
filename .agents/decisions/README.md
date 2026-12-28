@@ -3,6 +3,12 @@
 This directory contains durable project decisions that belong with the source
 repository.
 
+The [architecture ADR series](../../docs/architecture/decisions/README.md) is a
+separate ledger. The two ledgers use independent, overlapping numbers, so a
+number can name two different decisions: `Architecture ADR NNNN` names a record
+in the architecture series, while bare `ADR NNNN` names a canonical record in
+this ledger.
+
 ## Rules
 
 - **Numbered.** Use `NNNN-short-title.md` with monotonically increasing
@@ -21,7 +27,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0005](0005-public-sample-asset-distribution.md)                                  | Treat large public samples as an explicit distribution artifact                                                                                                                                                                                                                                    |
 | [0006](0006-contract-folder-barrels-no-module-root-index.md)                      | Contract-folder barrels are the only cross-module surface; no module-root index.ts                                                                                                                                                                                                                 |
 | [0007](0007-command-definitions-out-of-models.md)                                 | Command definitions live in useCases/commands, not models/ — **superseded in part by 0058 (`AppAction` location)**                                                                                                                                                                                 |
-| [0008](0008-recent-projects-load-backend.md)                                      | Recent-projects load uses flat-JSON snapshots (Option A)                                                                                                                                                                                                                                           |
+| [0008](0008-recent-projects-load-backend.md)                                      | Recent-projects load uses flat-JSON snapshots (Option A) — **superseded by 0013**                                                                                                                                                                                                                  |
 | [0009](0009-toaster-pattern-morph-determinism.md)                                 | Toaster pattern-morph is deterministic at a 0.5 activation threshold                                                                                                                                                                                                                               |
 | [0010](0010-product-restraint-principles.md)                                      | Product restraint principles (candidate canon) — **status: proposed**, pending product-owner ratification                                                                                                                                                                                          |
 | [0011](0011-ddd-module-boundary-redraw.md)                                        | DDD module boundary redraw — decompose 7 god-modules into a 54 bounded-context set                                                                                                                                                                                                                 |
@@ -92,6 +98,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0076](0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md)                | Retire hand-rolled English prose parsing and tool-loop supervision ceremony; unlock hosted-only iterative vibe-mixing over typed validation, explicit locks, preview proofs, diffs, audition, and undo — **supersedes 0042's prose-grounding and plan-created-evidence clauses**                   |
 | [0077](0077-withhold-ddsp-checkpoints-unverified-weight-license.md)               | Withhold DDSP checkpoint downloads and release admission pending a verified checkpoint weight license, remove Magenta checkpoint egress from web and desktop CSP, and keep neutral DDSP code unexecuted — **supersedes 0035**                                                                      |
 | [0078](0078-bacteria-linear-crossover-revision.md)                                | Select Bacteria’s corrected Linear crossover at creation while preserving the original response for unmarked devices and recorded additions                                                                                                                                                        |
+| [0079](0079-claim-versus-state-advisory.md)                                       | Check an operator-facing message’s claims across an enumerated state table with one TypeSafe Noul per claim; readings are advice, never a gate, and `TYPESAFE_API_KEY` is exported from the operator’s `~/.zshenv`                                                                                 |
 
 Genuinely open decisions that are not yet ADRs live in the
 [open-decision docket](open-decision-docket.md).

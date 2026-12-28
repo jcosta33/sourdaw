@@ -63,6 +63,7 @@ export { replaceCrdtDocInLineage } from './replaceCrdtDocInLineage';
 export { sanitizeIncomingCrdtDocument } from './sanitizeIncomingCrdtDocument';
 export { initBranchState } from './initBranchState';
 export { whenBranchStateSettled } from './whenBranchStateSettled';
+export { whenProjectLoadsSettled } from './whenProjectLoadsSettled';
 export { beginBranchSession } from './beginBranchSession';
 export { projectBranchSession } from './projectBranchSession';
 export { endBranchSession } from './endBranchSession';

@@ -1,5 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { render as renderWithTestingLibrary, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
 
@@ -105,6 +109,8 @@ const probabilityFx: MidiFx = {
     parameterValues: {},
 };
 
+const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: TooltipProvider });
+
 describe('TrackMidiFxSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -170,34 +176,47 @@ describe('TrackMidiFxSection', () => {
 
         expect(screen.getByRole('button', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 2 mode' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Arpeggiator 2' }));
+        expect(mockRemoveMidiFx).toHaveBeenCalledWith('track-1', 'fx-arp-second');
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Arpeggiator 2 mode' }), { target: { value: '3' } });
+        expect(mockUpdateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-arp-second', 'mode', 3);
+    });
+
+    it.each(['Bypass Arpeggiator 1', 'Remove Arpeggiator 1'])('names the %s action', (name) => {
+        render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
+
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    });
+
+    it('names the arpeggiator mode selector', () => {
+        render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
+
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBe(screen.getByLabelText('Mode'));
     });
 
     it('should toggle bypass with the inverse of the current state', () => {
         render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
-        const bypassButton = screen.getByTestId('icon-power').closest('button');
-        if (!bypassButton) {
-            throw new Error('expected a bypass button');
-        }
+        const bypassButton = screen.getByRole('button', { name: 'Bypass Arpeggiator 1', pressed: false });
         fireEvent.click(bypassButton);
         expect(mockBypassMidiFx).toHaveBeenCalledWith('track-1', 'fx-arp', true);
     });
 
     it('should toggle bypass on for an already-bypassed fx', () => {
         render(<TrackMidiFxSection track={makeTrack([probabilityFx])} />);
-        const bypassButton = screen.getByTestId('icon-power').closest('button');
-        if (!bypassButton) {
-            throw new Error('expected a bypass button');
-        }
+        const bypassButton = screen.getByRole('button', { name: 'Bypass Probability 1', pressed: true });
         fireEvent.click(bypassButton);
         expect(mockBypassMidiFx).toHaveBeenCalledWith('track-1', 'fx-prob', false);
     });
 
     it('should remove the fx when the trash button is clicked', () => {
         render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
-        const removeButton = screen.getByTestId('icon-trash').closest('button');
-        if (!removeButton) {
-            throw new Error('expected a remove button');
-        }
+        const removeButton = screen.getByRole('button', { name: 'Remove Arpeggiator 1' });
         fireEvent.click(removeButton);
         expect(mockRemoveMidiFx).toHaveBeenCalledWith('track-1', 'fx-arp');
     });

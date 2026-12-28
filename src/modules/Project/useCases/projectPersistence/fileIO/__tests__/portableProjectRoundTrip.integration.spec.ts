@@ -99,6 +99,7 @@ import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } 
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../../stores/missingMediaStore';
@@ -136,6 +137,9 @@ describe('portableProjectRoundTrip integration', () => {
             request.onerror = () => reject(request.error ?? new Error('Failed to open sourdaw-audio IDB'));
         });
         try {
+            if (!database.objectStoreNames.contains('buffers') || !database.objectStoreNames.contains('bufferMeta')) {
+                return;
+            }
             const transaction = database.transaction(['buffers', 'bufferMeta'], 'readwrite');
             transaction.objectStore('buffers').clear();
             transaction.objectStore('bufferMeta').clear();
@@ -435,7 +439,10 @@ describe('portableProjectRoundTrip integration', () => {
         await exportProjectFile();
 
         expect(capturedFile.blob).not.toBeNull();
-        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('Project exported to "Portable_Round_Trip.sourdaw"'),
+            'info'
+        );
 
         const zip = await readRandomAccessZip(blobToRandomAccessZipSource(capturedFile.blob!));
         expect(zip.entryOrder.at(-1)).toBe('manifest.json');
@@ -513,5 +520,89 @@ describe('portableProjectRoundTrip integration', () => {
         const inactiveFrozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-frozen'));
         expect(activeFrozenAsset?.freezeProjectIds?.['buf-active-frozen']).toBe(createdAt);
         expect(inactiveFrozenAsset?.freezeProjectIds?.['buf-frozen']).toBe(createdAt);
+    });
+
+    it('exports and re-imports a freeze-only buffer named only by a top-level frozenBufferId', async () => {
+        const legacySamples = new Float32Array([0.25, -0.75, 0.5, -0.125]);
+        const createdAt = projectStore.value?.createdAt;
+        if (createdAt === undefined) {
+            throw new Error('Expected open project createdAt');
+        }
+
+        cacheAudioBuffer({
+            bufferId: 'buf-legacy-frozen',
+            buffer: makeAudioBuffer(legacySamples),
+        });
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'track-legacy-frozen', name: 'Legacy Frozen', kind: 'audio', select: false },
+        });
+        const currentArr = arrangementStore.value;
+        const liveTrackState = trackStore.value;
+        if (!currentArr || !liveTrackState) {
+            throw new Error('Expected an open arrangement');
+        }
+        const legacyTracks = liveTrackState.tracks.map((track) => {
+            if (track.id !== 'track-legacy-frozen') {
+                return track;
+            }
+            return {
+                ...track,
+                frozen: true,
+                frozenBufferId: 'buf-legacy-frozen',
+                freezeState: { status: 'unfrozen' as const },
+            };
+        });
+        trackStore.set({ ...liveTrackState, tracks: legacyTracks });
+        arrangementStore.set({
+            ...currentArr,
+            arrangements: currentArr.arrangements.map((arrangement) => {
+                if (arrangement.id !== currentArr.activeArrangementId) {
+                    return arrangement;
+                }
+                return {
+                    ...arrangement,
+                    tracks: {
+                        ...arrangement.tracks,
+                        selectedTrackId: liveTrackState.selectedTrackId,
+                        tracks: legacyTracks,
+                    },
+                };
+            }),
+        });
+        flushAutomergeStorageWrites();
+
+        await exportProjectFile();
+
+        expect(capturedFile.blob).not.toBeNull();
+        const bundle = await readPortableBundleBlob(capturedFile.blob!);
+        const legacyTrack = bundle.snapshot.arrangement.tracks.find((track) => track.id === 'track-legacy-frozen');
+        expect(legacyTrack?.frozenBufferId).toBe('buf-legacy-frozen');
+        expect(legacyTrack?.freezeState).toEqual({ status: 'unfrozen' });
+        expect(bundle.manifest.missingBufferIds).toEqual([]);
+        expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual(['buf-legacy-frozen']);
+        expect(
+            bundle.manifest.assets.find((asset) => asset.bufferIds.includes('buf-legacy-frozen'))?.freezeProjectIds?.[
+                'buf-legacy-frozen'
+            ]
+        ).toBe(createdAt);
+
+        clearCachedAudioBuffers();
+        await clearAudioIdbStores();
+        projectStore.set(null);
+        vi.mocked(notifyUser).mockClear();
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        const importedTrack = trackStore.value?.tracks.find((track) => track.id === 'track-legacy-frozen');
+        expect(importedTrack?.frozenBufferId).toBe('buf-legacy-frozen');
+        expect(importedTrack?.freezeState).toEqual({ status: 'unfrozen' });
+
+        await clearRuntimeCachedAudioBuffers();
+        const reloaded = await captureCachedAudioBuffersForExport({ bufferIds: ['buf-legacy-frozen'] });
+        const reader = reloaded['buf-legacy-frozen'];
+        expect(reader).toBeDefined();
+        const actual = await reader!.readChannelSlice(0, 0, legacySamples.length);
+        expect(Array.from(actual)).toEqual(Array.from(legacySamples));
+        expect(reader?.freezeProjectId).toBe(createdAt);
     });
 });
