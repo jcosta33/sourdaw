@@ -45,6 +45,18 @@ type HandlerMintedIdReader = (argumentsValue: CommandArguments) => CommandApplic
 
 const noHandlerMintedIds = null;
 
+function readGlobalTimeReplayPlanIds(argumentsValue: CommandArguments): CommandApplicationAssignedId[] {
+    const replayPlan = argumentsValue.replayPlan;
+    if (!isRecord(replayPlan)) {
+        return [];
+    }
+    const midi = isRecord(replayPlan.midi) ? replayPlan.midi : null;
+    return [
+        ...readListedIds(replayPlan, 'replayPlan.', 'clips', 'targetClipId'),
+        ...readListedIds(midi, 'replayPlan.midi.', 'notes', 'targetNoteId'),
+    ];
+}
+
 /**
  * Commands whose arguments are derived from project state when they compile, so the ids they
  * create cannot be drawn before the handler or the state guards run: how many lanes a glue migrates
@@ -333,9 +345,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     clearSolos: noHandlerMintedIds,
     restoreTrackSoloStates: noHandlerMintedIds,
     setTrackNotes: noHandlerMintedIds,
-    deleteTime: noHandlerMintedIds,
+    deleteTime: readGlobalTimeReplayPlanIds,
     insertTime: noHandlerMintedIds,
-    duplicateTimeRange: noHandlerMintedIds,
+    duplicateTimeRange: readGlobalTimeReplayPlanIds,
     restoreTimeOperationState: noHandlerMintedIds,
     restoreTrackHeights: noHandlerMintedIds,
     restoreTrackGroupMemberships: noHandlerMintedIds,

@@ -1,9 +1,8 @@
 import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { isFocusStillOn } from '#/components/useItemFocusRecovery';
 import { cn } from '#/utils/Styles/cn';
-
-import { isFocusStillOn } from './useItemFocusRecovery';
 
 export type NameFieldPlace = { left: number; width: number };
 

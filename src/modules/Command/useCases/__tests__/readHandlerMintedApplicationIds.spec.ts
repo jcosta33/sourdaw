@@ -18,6 +18,10 @@ const richArguments = {
     addedNotes: [{ id: 'note-a' }],
     targetNoteIds: ['note-b'],
     sectionIds: ['pad-a'],
+    replayPlan: {
+        clips: [{ targetClipId: 'clip-minted' }],
+        midi: { notes: [{ targetNoteId: 'note-minted' }] },
+    },
 };
 
 const actionTypesWithHandlerMintedIds = [
@@ -30,6 +34,8 @@ const actionTypesWithHandlerMintedIds = [
     'splitClip',
     'captureScratchPad',
     'addYeastProcessor',
+    'deleteTime',
+    'duplicateTimeRange',
 ];
 
 describe('readHandlerMintedApplicationIds', () => {
@@ -71,6 +77,14 @@ describe('readHandlerMintedApplicationIds', () => {
         ]);
         expect(readHandlerMintedApplicationIds('captureScratchPad', richArguments)).toEqual([
             { argument: 'sectionIds[0]', value: 'pad-a' },
+        ]);
+        expect(readHandlerMintedApplicationIds('deleteTime', richArguments)).toEqual([
+            { argument: 'replayPlan.clips[0].targetClipId', value: 'clip-minted' },
+            { argument: 'replayPlan.midi.notes[0].targetNoteId', value: 'note-minted' },
+        ]);
+        expect(readHandlerMintedApplicationIds('duplicateTimeRange', richArguments)).toEqual([
+            { argument: 'replayPlan.clips[0].targetClipId', value: 'clip-minted' },
+            { argument: 'replayPlan.midi.notes[0].targetNoteId', value: 'note-minted' },
         ]);
     });
 

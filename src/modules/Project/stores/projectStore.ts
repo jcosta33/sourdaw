@@ -1,5 +1,9 @@
 import { createStore } from '#/infra/store/createStore';
-import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    createAutomergeStorage,
+    hasForeignPendingAutomergeStorageWrites,
+    hasOwnedPendingAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { SCALE_PATTERNS } from '#/utils/Music/MusicalScale';
 
 import { createDefaultProductionBrief, isProductionBrief, type ProductionBrief } from '../models/ProductionBrief';
@@ -350,8 +354,23 @@ function sanitize_project_store_state(value: unknown): ProjectStoreState {
     return normalize_project_store_state(value, get_valid_transient_state(value) ?? defaultProjectTransientState);
 }
 
+function hasSettledLifecycle(state: ProjectStoreState): boolean {
+    return state.initialized && !state.loading && !state.identityMigrationPending;
+}
+
 export const projectStore = createStore<ProjectStoreState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'projectMeta', {
+        isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
+            currentValue.dirty &&
+            !nextValue.dirty &&
+            hasSettledLifecycle(currentValue) &&
+            hasSettledLifecycle(nextValue) &&
+            isCanonicalProjectId(currentValue.projectId) &&
+            (!nextValue.identityPersistencePending ||
+                currentValue.identityPersistencePending === nextValue.identityPersistencePending) &&
+            DURABLE_PROJECT_META_KEYS.every((key) => currentValue[key] === nextValue[key]) &&
+            !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT) &&
+            !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),
         toCrdt: (state) => {
             const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } = state;
             const durableState = {
