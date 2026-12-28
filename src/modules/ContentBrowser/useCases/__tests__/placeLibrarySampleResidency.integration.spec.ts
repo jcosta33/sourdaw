@@ -1164,7 +1164,7 @@ describe('imported sample placement after real cache eviction', () => {
         const realStage = transfer.stageLocalAsset.bind(transfer);
         const entered = deferred<void>();
         const continueStaging = deferred<void>();
-        let staged: Awaited<ReturnType<typeof stageAudioBufferAsset>> | undefined;
+        let staged: Awaited<ReturnType<typeof realStage>> | undefined;
         const staging = vi.spyOn(transfer, 'stageLocalAsset').mockImplementation(async (blob, name) => {
             entered.resolve();
             await continueStaging.promise;

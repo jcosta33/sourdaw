@@ -2,7 +2,7 @@ import { collaborationStore } from '#/modules/Collaboration/stores';
 import {
     getAssetTransfer,
     isCurrentAssetTransfer,
-    MAX_ASSET_SIZE,
+    exceedsAssetSizeLimit,
     SharedAssetSizeError,
 } from '#/modules/Collaboration/useCases';
 
@@ -42,7 +42,7 @@ export async function stageAudioBufferAsset(buffer: AudioBuffer, name: string): 
     if (!assetTransfer) {
         return null;
     }
-    const oversized = getWavByteLength(buffer, 32) > MAX_ASSET_SIZE;
+    const oversized = exceedsAssetSizeLimit(getWavByteLength(buffer, 32));
     if (oversized && collaborationStore.value?.isEnabled) {
         throw new SharedAssetSizeError();
     }
