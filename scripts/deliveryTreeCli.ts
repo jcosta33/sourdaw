@@ -10,11 +10,11 @@ import {
     load,
     nextBlindTicketId,
     parseInput,
-    pathWithinWorktree,
     replacePendingBlindBundle,
     required,
     retirePriorBlindTickets,
     storeOnRepositoryVolume,
+    storeWithinAnyRegisteredWorktree,
     update,
     type Slice,
     type Dispatch,
@@ -184,7 +184,7 @@ try {
         .split('\0')
         .filter((entry) => entry.startsWith('worktree '))
         .map((entry) => canonical(entry.slice('worktree '.length)));
-    if (worktrees.some((worktree) => pathWithinWorktree(store, worktree, identity))) {
+    if (storeWithinAnyRegisteredWorktree(store, worktrees, primary, identity, (path) => statOf(path)?.dev)) {
         fail('store must be outside all registered worktrees');
     }
     if (!storeOnRepositoryVolume(store, primary, (path) => statOf(path)?.dev)) {

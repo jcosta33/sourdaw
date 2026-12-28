@@ -25,7 +25,7 @@ import { deflateSync } from 'node:zlib';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { pathWithinWorktree, storeOnRepositoryVolume } from '../deliveryTree.ts';
+import { pathWithinWorktree, storeOnRepositoryVolume, storeWithinAnyRegisteredWorktree } from '../deliveryTree.ts';
 import { verifyBundle } from '../deliveryTreeBundle.ts';
 import { githubAuthorizationGitEnv, spawnCapture } from '../githubAppIdentity.ts';
 import { shellPort } from '../prepareReview.ts';
@@ -478,6 +478,54 @@ describe('store location predicates', () => {
         expect(pathWithinWorktree(join(base, 'lane-other', 'store'), worktree, filesystemIdentity)).toBe(false);
         expect(pathWithinWorktree(join(base, 'other', 'store'), worktree, filesystemIdentity)).toBe(false);
         expect(readdirSync(base)).toEqual([]);
+    });
+    it('probes only after the caller verifies the anchor, and leaves no residue', () => {
+        const base = join(temp, 'predicate-probe-anchor');
+        mkdirSync(base);
+        const worktree = join(base, 'lane');
+        let refusedProbeCalls = 0;
+        expect(
+            pathWithinWorktree(
+                join(base, 'lane', 'store'),
+                worktree,
+                filesystemIdentity,
+                () => {
+                    refusedProbeCalls += 1;
+                    return false;
+                },
+                () => false
+            )
+        ).toBe(true);
+        expect(refusedProbeCalls).toBe(0);
+        let allowedAnchorChecks = 0;
+        expect(
+            pathWithinWorktree(join(base, 'lane', 'store'), worktree, filesystemIdentity, undefined, (anchor) => {
+                allowedAnchorChecks += 1;
+                return anchor === base;
+            })
+        ).toBe(true);
+        expect(allowedAnchorChecks).toBe(1);
+        expect(readdirSync(base)).toEqual([]);
+    });
+    it('refuses an alias probe anchored in a registered worktree before probing', () => {
+        const base = join(temp, 'predicate-unsafe-probe-anchor');
+        mkdirSync(base);
+        const live = join(base, 'live');
+        mkdirSync(live);
+        const missing = join(live, 'missing');
+        const before = readdirSync(live);
+        const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
+        expect(
+            storeWithinAnyRegisteredWorktree(join(live, 'store'), [missing, live], base, filesystemIdentity, (path) => {
+                try {
+                    return statSync(path).dev;
+                } catch {
+                    return undefined;
+                }
+            })
+        ).toBe(true);
+        expect(readdirSync(live)).toEqual(before);
+        expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
     });
     it.skipIf(!caseInsensitive)('detects sharp-s alias spellings of a missing registered worktree', () => {
         const base = join(temp, 'predicate-sharp-s');
@@ -1501,6 +1549,86 @@ describe('delivery entry points', () => {
             ).pr
         ).toBe(44);
     }, 180000);
+    it('rejects missing, self-referencing and cyclic slice dependencies at load', () => {
+        const fixture = createFixtureRepository('dependency-graph');
+        const graphStore = join(temp, 'dependency-graph-store');
+        cli(
+            'manager',
+            'init',
+            'manager',
+            { projectId: 'dependency-graph-project' },
+            graphStore,
+            undefined,
+            fixture.repository
+        );
+        for (const [sliceId, dependencies] of [
+            ['a', []],
+            ['b', ['a']],
+        ] as const) {
+            cli(
+                'manager',
+                'register',
+                'manager',
+                {
+                    sliceId,
+                    dependencies,
+                    worker: 'worker',
+                    lead: 'lead',
+                    coder: 'coder',
+                    lane: fixture.worktree,
+                    branch: 'feat/dependency-graph',
+                    priority: 'high',
+                    budget: 'small',
+                },
+                graphStore,
+                undefined,
+                fixture.repository
+            );
+        }
+        expect(
+            cli('worker', 'resume', 'worker', {}, graphStore, undefined, fixture.repository)
+                .slices.map((slice: { id: string }) => slice.id)
+                .sort()
+        ).toEqual(['a', 'b']);
+        const valid = readLatestStore(graphStore);
+        const seed = (name: string, edit: (tree: any) => void): string => {
+            const directory = join(temp, name);
+            mkdirSync(directory, { recursive: true });
+            const tree = structuredClone(valid);
+            edit(tree);
+            writeFileSync(join(directory, `${String(tree.revision).padStart(12, '0')}.json`), JSON.stringify(tree));
+            return directory;
+        };
+        const cases: Array<[string, (tree: any) => void]> = [
+            [
+                'dependency-missing-target',
+                (tree) => {
+                    tree.slices.a.dependencies = ['missing'];
+                },
+            ],
+            [
+                'dependency-self-reference',
+                (tree) => {
+                    tree.slices.a.dependencies = ['a'];
+                },
+            ],
+            [
+                'dependency-cycle',
+                (tree) => {
+                    tree.slices.a.dependencies = ['b'];
+                    tree.slices.b.dependencies = ['a'];
+                },
+            ],
+        ];
+        for (const [name, edit] of cases) {
+            const directory = seed(name, edit);
+            const files = readdirSync(directory).sort();
+            expect(() => cli('worker', 'resume', 'worker', {}, directory, undefined, fixture.repository)).toThrow(
+                'invalid tree version or revision'
+            );
+            expect(readdirSync(directory).sort()).toEqual(files);
+        }
+    }, 60000);
     it('refuses a store inside a deleted registered worktree', () => {
         const fixture = createFixtureRepository('deleted-worktree');
         const deletedWorktree = join(temp, 'deleted-lane');
@@ -1673,6 +1801,33 @@ describe('delivery entry points', () => {
         },
         60000
     );
+    it('refuses a store beneath a missing worktree anchored in a live worktree without probing there', () => {
+        const fixture = createFixtureRepository('live-anchor');
+        const live = join(fixture.worktree, 'nested-live');
+        git(fixture.repository, 'worktree', 'add', '-b', 'feat/live-anchor-nested', live);
+        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', live);
+        const missing = join(live, 'deleted');
+        git(fixture.repository, 'worktree', 'add', '-b', 'feat/live-anchor-deleted', missing);
+        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', missing);
+        rmSync(missing, { recursive: true, force: true });
+        const before = readdirSync(live);
+        const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
+        const attemptedStore = join(live, 'store');
+        expect(() =>
+            cli(
+                'manager',
+                'init',
+                'manager',
+                { projectId: 'live-anchor-project' },
+                attemptedStore,
+                undefined,
+                fixture.repository
+            )
+        ).toThrow('store must be outside all registered worktrees');
+        expect(readdirSync(live)).toEqual(before);
+        expect(readdirSync(live).filter((name) => name.startsWith('.sourdaw-delivery-alias-'))).toEqual([]);
+        expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
+    }, 60000);
     it('revalidates every blind ticket when attaching a PR', () => {
         const fixture = createFixtureRepository('revalidation');
         const repository = fixture.repository;

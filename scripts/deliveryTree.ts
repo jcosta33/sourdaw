@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { canonical, contains, statOf } from './deliveryTreePaths.ts';
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 
 export type ExactRange = { baseSha: string; headSha: string; digest: string };
@@ -134,6 +135,37 @@ function dispatch(value: unknown): value is Dispatch {
             (record(value.session) && strings(value.session, ['id']) && optionalStrings(value.session, ['headSha'])))
     );
 }
+const prototypeDependencyKeys = new Set(['__proto__', 'constructor', 'prototype']);
+function validDependencyGraph(slices: Record<string, unknown>): boolean {
+    const status = new Map<string, 'visiting' | 'done'>();
+    const visit = (id: string): boolean => {
+        const current = status.get(id);
+        if (current === 'visiting') {
+            return false;
+        }
+        if (current === 'done') {
+            return true;
+        }
+        const item = slices[id];
+        if (item === undefined || !slice(item)) {
+            return false;
+        }
+        status.set(id, 'visiting');
+        for (const dependency of item.dependencies) {
+            if (
+                dependency === id ||
+                prototypeDependencyKeys.has(dependency) ||
+                !Object.hasOwn(slices, dependency) ||
+                !visit(dependency)
+            ) {
+                return false;
+            }
+        }
+        status.set(id, 'done');
+        return true;
+    };
+    return Object.keys(slices).every((id) => visit(id));
+}
 function isTree(value: unknown): value is Tree {
     if (!record(value)) {
         return false;
@@ -151,6 +183,7 @@ function isTree(value: unknown): value is Tree {
             ([key, item]) =>
                 slice(item) && item.id === key && distinctRoleIdentities([manager, item.lead, item.worker, item.coder])
         ) &&
+        validDependencyGraph(slices) &&
         Array.isArray(handoffs) &&
         handoffs.every(handoff) &&
         record(dispatches) &&
@@ -259,7 +292,8 @@ export function pathWithinWorktree(
     store: string,
     worktree: string,
     identityOf: (path: string) => string | undefined,
-    aliasProbe: AliasProbe = probeFilesystemAlias
+    aliasProbe: AliasProbe = probeFilesystemAlias,
+    aliasProbeAnchorAllowed?: (anchor: string) => boolean
 ): boolean {
     const resolvedStore = resolve(store);
     const resolvedWorktree = resolve(worktree);
@@ -273,6 +307,10 @@ export function pathWithinWorktree(
             const storeParts = relativePartsToIdentity(resolvedStore, anchor.identity, identityOf);
             if (storeParts === undefined) {
                 return false;
+            }
+            if (aliasProbeAnchorAllowed !== undefined && !aliasProbeAnchorAllowed(anchor.path)) {
+                // An unverified anchor could sit inside another live worktree, so refuse instead of probing.
+                return true;
             }
             return aliasProbe(anchor.path, anchor.parts, storeParts);
         } catch {
@@ -310,6 +348,29 @@ export function storeOnRepositoryVolume(
         }
         ancestor = parent;
     }
+}
+export function storeWithinAnyRegisteredWorktree(
+    store: string,
+    worktrees: readonly string[],
+    primary: string,
+    identityOf: (path: string) => string | undefined,
+    deviceOf: (path: string) => number | undefined
+): boolean {
+    const primaryDevice = deviceOf(primary);
+    const aliasProbeAnchorAllowed = (anchor: string): boolean => {
+        if (primaryDevice === undefined) {
+            return false;
+        }
+        const safeAnchor = canonical(anchor);
+        const anchorStat = statOf(safeAnchor);
+        if (anchorStat === undefined || !anchorStat.isDirectory() || anchorStat.dev !== primaryDevice) {
+            return false;
+        }
+        return worktrees.every((worktree) => !contains(worktree, safeAnchor));
+    };
+    return worktrees.some((worktree) =>
+        pathWithinWorktree(store, worktree, identityOf, undefined, aliasProbeAnchorAllowed)
+    );
 }
 export function load(store: string): Tree | undefined {
     if (!existsSync(store)) {
