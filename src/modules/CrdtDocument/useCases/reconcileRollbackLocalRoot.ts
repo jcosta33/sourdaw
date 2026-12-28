@@ -7,6 +7,7 @@ import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { type CrdtPersistenceSnapshot } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
+import { settleMergedDuplicateClipIds } from '../repositories/settleMergedDuplicateClipIds';
 import { branchStore } from '../stores/branchStore';
 
 import { type AdoptInstalledSnapshotInput } from './crdtPersistenceQueueCoordinator';
@@ -86,7 +87,7 @@ function mergeRollbackIntoOutgoingRoot(
     const loadedRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
     if (loadedRoot) {
         const loadedHeads = getHeads(loadedRoot).map(String);
-        const merged = mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc));
+        const merged = settleMergedDuplicateClipIds(mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc)));
         if (!haveSameHeads(loadedHeads, getHeads(merged).map(String))) {
             automergeRepository.replaceRootContentPreservingIdentity(merged);
         }

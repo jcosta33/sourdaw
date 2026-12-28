@@ -71,6 +71,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
@@ -262,6 +269,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         resolveClipsWithComping: vi.fn(),
         restoreArrangementMetadataSnapshot: actual.restoreArrangementMetadataSnapshot,
         restoreTrackSnapshot: actual.restoreTrackSnapshot,
+        runtimeGraphTopology: actual.runtimeGraphTopology,
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         updateClip: vi.fn(),

@@ -16,6 +16,13 @@ const NUDGE_BEATS = 0.25;
 const LARGE_NUDGE_BEATS = 1;
 
 export type RegionEdge = 'start' | 'end';
+export type RegionFade = 'fadeIn' | 'fadeOut';
+
+/** The longest fade allowed without overlapping the opposite fade inside the region. */
+export const getMaxFadeBeats = (region: { startBeat: number; endBeat: number }, otherFadeBeats: number): number => {
+    const regionWidthBeats = Math.max(0.0001, region.endBeat - region.startBeat);
+    return Math.max(0, regionWidthBeats - otherFadeBeats);
+};
 
 type MenuPosition = { x: number; y: number };
 
@@ -152,4 +159,66 @@ export const handleRegionEdgeKeyDown = (
     if (endBeat !== region.endBeat) {
         move(region.startBeat, endBeat);
     }
+};
+
+type FadeKeyTarget = { claim: true; nextFade: number | null } | { claim: false };
+
+const computeFadeKeyTarget = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    currentFade: number,
+    maxFade: number
+): FadeKeyTarget => {
+    const step = event.shiftKey ? LARGE_NUDGE_BEATS : NUDGE_BEATS;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+        return {
+            claim: true,
+            nextFade: currentFade >= maxFade ? null : Math.max(0, Math.min(maxFade, currentFade + step)),
+        };
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+        return { claim: true, nextFade: Math.max(0, Math.min(maxFade, currentFade - step)) };
+    }
+    if (event.shiftKey) {
+        return { claim: false };
+    }
+    if (event.key === 'Home') {
+        return { claim: true, nextFade: 0 };
+    }
+    if (event.key === 'End') {
+        return { claim: true, nextFade: currentFade >= maxFade ? null : maxFade };
+    }
+    return { claim: false };
+};
+
+export const handleRegionFadeKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    region: AdjustmentRegion,
+    fade: RegionFade,
+    setFades: (fadeInBeats: number, fadeOutBeats: number) => void
+): void => {
+    if (isDestructiveKey(event)) {
+        claimKey(event);
+        return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+    }
+
+    const currentFade = fade === 'fadeIn' ? region.fadeInBeats : region.fadeOutBeats;
+    const otherFade = fade === 'fadeIn' ? region.fadeOutBeats : region.fadeInBeats;
+    const maxFade = getMaxFadeBeats(region, otherFade);
+    const target = computeFadeKeyTarget(event, currentFade, maxFade);
+    if (!target.claim) {
+        return;
+    }
+
+    claimKey(event);
+    if (target.nextFade === null || target.nextFade === currentFade) {
+        return;
+    }
+    if (fade === 'fadeIn') {
+        setFades(target.nextFade, otherFade);
+        return;
+    }
+    setFades(otherFade, target.nextFade);
 };

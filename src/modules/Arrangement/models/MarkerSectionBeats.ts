@@ -50,9 +50,14 @@ export function clampSectionStartBeat(startBeat: number): number {
     return Math.max(0, startBeat);
 }
 
-export function computeResizedSectionSpan(startBeat: number, endBeat: number): SectionSpan {
+export function getMinResizedSectionDuration(currentDuration: number): number {
+    return Math.min(MIN_SECTION_DURATION, Math.max(0, currentDuration));
+}
+
+export function computeResizedSectionSpan(startBeat: number, endBeat: number, currentDuration: number): SectionSpan {
     const clampedStart = Math.max(0, startBeat);
-    return { startBeat: clampedStart, endBeat: Math.max(clampedStart + MIN_SECTION_DURATION, endBeat) };
+    const minDuration = getMinResizedSectionDuration(currentDuration);
+    return { startBeat: clampedStart, endBeat: Math.max(clampedStart + minDuration, endBeat) };
 }
 
 export function computeReorderedSectionPair(

@@ -293,31 +293,44 @@ function pushTexturedQuad(
     return offset + FLOATS_PER_TEXT_QUAD;
 }
 
+export type WebGpuRendererOptions = {
+    onDeviceLost?: () => void;
+    onContextLocked?: () => void;
+};
+
 // ─── Main factory ─────────────────────────────────────────────────────────────
-export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<TimelineRenderer | null> {
+export async function createWebGpuRenderer(
+    canvas: HTMLCanvasElement,
+    options?: WebGpuRendererOptions
+): Promise<TimelineRenderer | null> {
     if (!navigator.gpu) {
         return null;
     }
 
+    let device: GPUDevice | null = null;
     try {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) {
             return null;
         }
 
-        const device = await adapter.requestDevice();
+        const activeDevice = await adapter.requestDevice();
+        device = activeDevice;
         const gpuContext = canvas.getContext('webgpu');
         if (!gpuContext) {
+            activeDevice.destroy();
+            device = null;
             return null;
         }
+        options?.onContextLocked?.();
 
         const format = navigator.gpu.getPreferredCanvasFormat();
-        gpuContext.configure({ device, format, alphaMode: 'premultiplied' });
+        gpuContext.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });
 
         // ─── Shader & pipeline ────────────────────────────────────────────
-        const shaderModule = device.createShaderModule({ code: WGSL_SHADER });
+        const shaderModule = activeDevice.createShaderModule({ code: WGSL_SHADER });
 
-        const pipeline = device.createRenderPipeline({
+        const pipeline = activeDevice.createRenderPipeline({
             layout: 'auto',
             vertex: {
                 module: shaderModule,
@@ -361,8 +374,8 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         // canvas's 2D context, uploaded as textures and composited here
         // as one quad each. Alpha is premultiplied by the upload, so the source
         // factor is `one` rather than `src-alpha`.
-        const textShaderModule = device.createShaderModule({ code: WGSL_TEXT_SHADER });
-        const textPipeline = device.createRenderPipeline({
+        const textShaderModule = activeDevice.createShaderModule({ code: WGSL_TEXT_SHADER });
+        const textPipeline = activeDevice.createRenderPipeline({
             layout: 'auto',
             vertex: {
                 module: textShaderModule,
@@ -393,9 +406,9 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             primitive: { topology: 'triangle-list' },
         });
 
-        const labelSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+        const labelSampler = activeDevice.createSampler({ magFilter: 'linear', minFilter: 'linear' });
         const labelCache = createClipLabelTextureCache({
-            device,
+            device: activeDevice,
             bindGroupLayout: textPipeline.getBindGroupLayout(0),
             sampler: labelSampler,
             // One frame can draw up to `MAX_LABELS` distinct names, so the cache
@@ -407,11 +420,11 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         });
 
         // ─── Vertex buffer (CPU-mapped every frame) ───────────────────────
-        const ceiling = Math.min(MAX_QUADS, Math.floor(device.limits.maxBufferSize / BYTES_PER_QUAD));
+        const ceiling = Math.min(MAX_QUADS, Math.floor(activeDevice.limits.maxBufferSize / BYTES_PER_QUAD));
         const batch = createQuadBatch(INITIAL_QUADS, ceiling);
 
         function createRectBuffer(): GPUBuffer {
-            return device.createBuffer({
+            return activeDevice.createBuffer({
                 size: batch.data.byteLength,
                 usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
             });
@@ -420,16 +433,37 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         let waveformBinStep = 1;
 
         const textCpuBuf = new Float32Array(MAX_LABELS * FLOATS_PER_TEXT_QUAD);
-        const textGpuBuf = device.createBuffer({
+        const textGpuBuf = activeDevice.createBuffer({
             size: MAX_LABELS * FLOATS_PER_TEXT_QUAD * 4,
             usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         });
 
         let canvasW = canvas.width;
         let canvasH = canvas.height;
+        let disposed = false;
+        let lost = false;
+
+        const watchDeviceLoss = async (): Promise<void> => {
+            try {
+                const info = await activeDevice.lost;
+                lost = true;
+                if (!disposed && info.reason !== 'destroyed') {
+                    options?.onDeviceLost?.();
+                }
+            } catch {
+                lost = true;
+                if (!disposed) {
+                    options?.onDeviceLost?.();
+                }
+            }
+        };
+        void watchDeviceLoss();
 
         // ─── Per-frame render ─────────────────────────────────────────────
         function render(model: TimelineRenderModel): void {
+            if (disposed || lost) {
+                return;
+            }
             const w = canvasW;
             const h = canvasH;
             if (w <= 0 || h <= 0) {
@@ -580,13 +614,25 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             }
 
             // Upload vertex data
-            device.queue.writeBuffer(gpuBuf, 0, batch.data, 0, batch.count * VERTICES_PER_QUAD * FLOATS_PER_VERTEX);
+            activeDevice.queue.writeBuffer(
+                gpuBuf,
+                0,
+                batch.data,
+                0,
+                batch.count * VERTICES_PER_QUAD * FLOATS_PER_VERTEX
+            );
             if (labelBindGroups.length > 0) {
-                device.queue.writeBuffer(textGpuBuf, 0, textCpuBuf, 0, labelBindGroups.length * FLOATS_PER_TEXT_QUAD);
+                activeDevice.queue.writeBuffer(
+                    textGpuBuf,
+                    0,
+                    textCpuBuf,
+                    0,
+                    labelBindGroups.length * FLOATS_PER_TEXT_QUAD
+                );
             }
 
             // Record + submit
-            const encoder = device.createCommandEncoder();
+            const encoder = activeDevice.createCommandEncoder();
             const textureView = gpuContext!.getCurrentTexture().createView();
             const [red, green, blue, alpha] = palette.lane.rgba;
             const renderPass = encoder.beginRenderPass({
@@ -631,7 +677,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             drawQuads(overlayQuads, batch.count);
 
             renderPass.end();
-            device.queue.submit([encoder.finish()]);
+            activeDevice.queue.submit([encoder.finish()]);
 
             // Only now is it safe to destroy anything this frame's eviction
             // wanted gone: the command buffer referencing those textures has
@@ -641,6 +687,9 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         }
 
         function resize(w: number, h: number): void {
+            if (disposed || lost) {
+                return;
+            }
             const dpr = window.devicePixelRatio || 1;
             const pw = Math.round(w * dpr);
             const ph = Math.round(h * dpr);
@@ -653,18 +702,23 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             canvas.height = ph;
             canvas.style.width = `${w}px`;
             canvas.style.height = `${h}px`;
-            gpuContext!.configure({ device, format, alphaMode: 'premultiplied' });
+            gpuContext!.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });
         }
 
         function dispose(): void {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
             labelCache.dispose();
             textGpuBuf.destroy();
             gpuBuf.destroy();
-            device.destroy();
+            activeDevice.destroy();
         }
 
         return { backend: 'webgpu', render, resize, dispose };
     } catch {
+        device?.destroy();
         return null;
     }
 }

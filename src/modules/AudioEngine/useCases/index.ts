@@ -156,6 +156,7 @@ export { getDeviceOutputNode } from './engineAccess/getDeviceOutputNode';
 export { getFaustMeterReading } from './engineAccess/getFaustMeterReading';
 export { getBuiltinLufsMeterReading } from './engineAccess/getBuiltinLufsMeterReading';
 export { getTrackStrip } from './engineAccess/getTrackStrip';
+export { listLiveRuntimeGraphTopology } from './engineAccess/listLiveRuntimeGraphTopology';
 export { getToasterDeviceControls } from './engineAccess/getToasterDeviceControls';
 export { ensureTrackStrip } from './engineAccess/ensureTrackStrip';
 export { removeTrackStrip } from './engineAccess/removeTrackStrip';

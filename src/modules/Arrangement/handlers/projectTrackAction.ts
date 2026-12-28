@@ -23,7 +23,10 @@ function keepTrack(): void {
     // An action that leaves no mark on the projected track.
 }
 
-function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
+function projectDiscardedClip(
+    action: ActionOf<'discardDuplicatedClip'> | ActionOf<'discardDrawnClip'>,
+    projected: Track
+): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
 }
 
@@ -281,7 +284,7 @@ export const trackProjectionByActionType: {
     restoreAudioClipSlip: keepTrack,
     slipClipContent: projectClipFields,
     drawClip: keepTrack,
-    discardDrawnClip: keepTrack,
+    discardDrawnClip: projectDiscardedClip,
     restoreDrawnClip: keepTrack,
     duplicateClipAt: keepTrack,
     moveClips: keepTrack,

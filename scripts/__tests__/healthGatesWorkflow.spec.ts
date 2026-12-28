@@ -1248,4 +1248,125 @@ print('fixture passed')
             ).toThrow('GIT_CONFIG entry 1');
         });
     });
+
+    describe('Production build checkout bounds', () => {
+        const assertProductionBuildCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'build');
+            const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            if (!checkout) {
+                throw new Error('validation.yml build must define Checkout');
+            }
+            if (typeof checkout.uses !== 'string' || !/^actions\/checkout@[0-9a-f]{40}$/.test(checkout.uses)) {
+                throw new Error('Production build Checkout must use a pinned actions/checkout SHA');
+            }
+            if (checkout['continue-on-error'] !== undefined) {
+                throw new Error('Production build Checkout must not set continue-on-error');
+            }
+            const timeout = checkout['timeout-minutes'];
+            if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
+                throw new Error('Production build Checkout timeout-minutes must be an integer between 1 and 4');
+            }
+            const env = toObject(checkout.env, 'Production build Checkout env');
+            if (env.GIT_CONFIG_COUNT !== '2') {
+                throw new Error('Production build Checkout must set GIT_CONFIG_COUNT to "2"');
+            }
+            const gitConfig = new Map<string, string>();
+            for (const index of ['0', '1']) {
+                const key = env[`GIT_CONFIG_KEY_${index}`];
+                const value = env[`GIT_CONFIG_VALUE_${index}`];
+                if (typeof key !== 'string' || typeof value !== 'string') {
+                    throw new TypeError(`Production build Checkout GIT_CONFIG entry ${index} must be strings`);
+                }
+                gitConfig.set(key, value);
+            }
+            if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
+                throw new Error('Production build Checkout must abort low-speed fetches (1000 bytes/s for 60s)');
+            }
+        };
+
+        const mutateBuildCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'build');
+            const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
+            const index = steps.findIndex((step) => step.name === 'Checkout');
+            if (index < 0) {
+                throw new Error('missing Production build Checkout');
+            }
+            const step = toObject(steps[index], 'Checkout');
+            mutate(step);
+            steps[index] = step;
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'build', job);
+            return cloned;
+        };
+
+        it('bounds Production build Checkout with a 4-minute timeout and low-speed abort config', () => {
+            expect(() => assertProductionBuildCheckoutBounds(workflows)).not.toThrow();
+        });
+
+        it('rejects missing or widened timeout-minutes, continue-on-error, unpinned action, and missing or altered low-speed config', () => {
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        delete step['timeout-minutes'];
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step['timeout-minutes'] = 5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step['continue-on-error'] = true;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step.uses = 'actions/checkout@v7';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_COUNT = '1';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG_COUNT');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_VALUE_0 = '0';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('low-speed');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        delete env.GIT_CONFIG_KEY_1;
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG entry 1');
+        });
+    });
 });

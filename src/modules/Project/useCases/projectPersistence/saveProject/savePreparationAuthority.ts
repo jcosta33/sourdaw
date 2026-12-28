@@ -7,14 +7,7 @@ export type SavePreparationIntent = NonNullable<Extract<AppAction, { type: 'save
 type SavePreparationRequest = {
     readonly readProject: () => ProjectStoreState;
     initializedLegacyArrangement: boolean;
+    stale: boolean;
 };
 
 export const authorizedPreparations = new WeakMap<SavePreparationIntent, SavePreparationRequest>();
-
-/** A retry is safe only when the caller still owns the same active project. */
-export class ProjectSavePreparationStaleError extends Error {
-    constructor() {
-        super('Project Save inputs changed during preparation');
-        this.name = 'ProjectSavePreparationStaleError';
-    }
-}

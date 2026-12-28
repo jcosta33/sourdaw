@@ -41,6 +41,25 @@ type ScheduleBuiltinSynthNoteInput = {
     connectSum?: OfflineSumConnector;
 };
 
+// Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
+// callbacks fire at a varying render quantum while the offline render thread
+// advances, mutating the live graph mid-render. Offline contexts and all their
+// nodes are discarded after `startRendering()`.
+function disconnectOnEnded(ctx: BaseAudioContext, source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
+        return;
+    }
+    source.onended = () => {
+        for (const node of nodes) {
+            try {
+                node.disconnect();
+            } catch {
+                /* already disconnected */
+            }
+        }
+    };
+}
+
 export function scheduleBuiltinSynthNote({
     ctx,
     destination,
@@ -282,15 +301,7 @@ export function scheduleBuiltinSynthNote({
         vibratoLfo.stop(releaseEnd + 0.01);
     }
 
-    osc1.onended = () => {
-        for (const node of cleanupNodes) {
-            try {
-                node.disconnect();
-            } catch {
-                /* already disconnected */
-            }
-        }
-    };
+    disconnectOnEnded(ctx, osc1, cleanupNodes);
 
     // Expose the amplitude-envelope GainNode on the returned oscillator so
     // note-off handlers (audition, live MIDI, MIDI reset) can apply the

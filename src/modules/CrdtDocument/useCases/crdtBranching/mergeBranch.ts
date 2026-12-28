@@ -5,6 +5,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { createBranchError } from '../../errors/BranchError';
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
+import { settleMergedDuplicateClipIds } from '../../repositories/settleMergedDuplicateClipIds';
 import { branchStore } from '../../stores/branchStore';
 import { isUnreadableStoredDocument } from '../isUnreadableStoredDocument';
 
@@ -56,7 +57,7 @@ export async function mergeBranch(sourceBranchId: string): Promise<void> {
         previousState: state,
         to: state.activeBranchId,
         apply: () => {
-            const merged = merge(targetDoc, sourceDoc);
+            const merged = settleMergedDuplicateClipIds(merge(targetDoc, sourceDoc));
             automergeRepository.replaceRootContentPreservingIdentity(merged);
             if (activeBranch.rootDocId !== DOC_PREFIX_ROOT) {
                 automergeRepository.replaceDoc(activeBranch.rootDocId, cloneDoc(merged));

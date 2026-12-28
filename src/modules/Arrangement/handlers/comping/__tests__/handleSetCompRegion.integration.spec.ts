@@ -57,7 +57,7 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
-import { trackStore } from '../../../stores/trackStore';
+import { trackStore, type Track } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { addTake } from '../../../useCases/comping/addTake';
 import { compRegionInterval } from '../../../useCases/comping/compRegionInterval';
@@ -66,6 +66,15 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 
 import type { TrackRemovedPayload } from '../../../events/TrackRemovedEvent';
 import type { TrackSelectionChangedPayload } from '../../../events/TrackSelectionChangedEvent';
+
+function dummyTrack(overrides: Partial<Track> & { id: string }): Track {
+    const id = overrides.id;
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -270,7 +279,7 @@ describe('setCompRegion command integration', () => {
         transportStore.set({ ...defaultTransportState, tempo: 120 });
         tempoMapStore.set({ changes: [] });
         trackStore.set({
-            tracks: [TrackDummy.create({ id: 'track-1', clips: compedTrackClips() })],
+            tracks: [dummyTrack({ id: 'track-1', clips: compedTrackClips() })],
             selectedTrackId: 'track-1',
             ghostClips: [],
         });
@@ -1294,8 +1303,8 @@ describe('setCompRegion command integration', () => {
                 removedEvents.push(event);
             });
             setArrangementEventBus(arrangementEvents);
-            const track1 = TrackDummy.create({ id: 'track-1', name: 'Comped vocal', clips: compedTrackClips() });
-            const track2 = TrackDummy.create({ id: 'track-2', name: 'Peer track' });
+            const track1 = dummyTrack({ id: 'track-1', name: 'Comped vocal', clips: compedTrackClips() });
+            const track2 = dummyTrack({ id: 'track-2', name: 'Peer track' });
             trackStore.set({ tracks: [track1, track2], selectedTrackId: 'track-1', ghostClips: [] });
             flushAutomergeStorageWrites();
             const expectedCompLane = {
@@ -1409,8 +1418,8 @@ describe('setCompRegion command integration', () => {
             removedEvents.push(event);
         });
         setArrangementEventBus(arrangementEvents);
-        const track1 = TrackDummy.create({ id: 'track-1', name: 'Selected vocal', clips: compedTrackClips() });
-        const track2 = TrackDummy.create({ id: 'track-2', name: 'Peer track' });
+        const track1 = dummyTrack({ id: 'track-1', name: 'Selected vocal', clips: compedTrackClips() });
+        const track2 = dummyTrack({ id: 'track-2', name: 'Peer track' });
         trackStore.set({ tracks: [track1, track2], selectedTrackId: 'track-1', ghostClips: [] });
         flushAutomergeStorageWrites();
         const selectedLane = {

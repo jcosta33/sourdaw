@@ -257,7 +257,9 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
         if (visible || document.activeElement !== buttonRef.current) {
             return;
         }
-        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+        // The affordance hides when the strip reaches this end; focusing the selected tab must not
+        // scroll it back into view and undo the scroll that reached the end.
+        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus({ preventScroll: true });
     }, [scrollRef, visible]);
 
     return (

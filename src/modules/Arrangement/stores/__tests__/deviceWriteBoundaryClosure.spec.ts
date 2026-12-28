@@ -337,7 +337,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
         // The remaining two references are the DI field and the flush call;
         // its callable type now comes from Levain's local port.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
@@ -473,7 +474,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // calls; every engine-spelled write in the bridge now funnels through
         // `setRuntimeParam`, which writes the worklet *and* the native session,
         // so a natively carried Levain hears a macro move.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `setParam`. The file reads the persisted chain order off the project
         // and posts one `reorder` message to the offline worklet port; the
@@ -735,6 +737,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
         'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: new with the scheduling-owner split — each file
+        // carries one type-only `compileAutomationEvents` module-path reference
+        // for the moved event types; neither calls a compiler or writes state.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
@@ -796,7 +803,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 3,
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/loadSamplesForInstrument.ts': 2,
         // The adapter declares loadInstrument and delegates to commitLevainIdentity.
         'src/modules/Levain/useCases/loadPreset.ts': 1,
@@ -1341,7 +1349,12 @@ const DEVICE_DATA_COUNTS = {
         // with the save-written fields set aside, compared against the restore's
         // expected snapshot. A pure comparison; nothing is published.
         'src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts': 1,
-        'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
+        // Count provenance: 1 -> 3, measured. The entity-id guard extraction added
+        // two read-only id-source descriptors: the `DuplicateTrackCopies` type's
+        // `devices` field and the `copiedTrackParts` return property. Both copy
+        // device rows to mint ids; neither is a device-data write. The remaining
+        // `devices:` is still the updateTrack call's duplicated track shape.
+        'src/modules/Arrangement/useCases/duplicateTrack.ts': 3,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,
         // Count provenance: 0 -> 1. Freeze now sizes its tail from the device
         // tail declarations instead of a substring test on the device type, so
@@ -1560,7 +1573,9 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
     'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
-    'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',

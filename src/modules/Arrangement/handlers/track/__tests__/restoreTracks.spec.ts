@@ -18,12 +18,14 @@ type RestoreTrackExecutionResult =
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn<(action: RestoreTrackAction) => RestoreTrackExecutionResult | undefined>(),
+    validate: vi.fn(() => true),
     getTrackStoreState: vi.fn(),
 }));
 
 vi.mock('../../restore/handleRestoreTrack', () => ({
     handleRestoreTrack: {
         execute: mocks.execute,
+        validate: mocks.validate,
     },
 }));
 
@@ -31,6 +33,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleRestoreTracks } from '../restoreTracks';
 
 // `execute` is declared as possibly async on the shared contract even though this
@@ -49,7 +52,11 @@ function requireSynchronousResult(
 function createRestore(trackId: string, trackIndex: number) {
     return {
         trackId,
-        trackSnapshot: { id: trackId },
+        trackSnapshot: TrackDummy.create({
+            id: trackId,
+            activeAlternativeId: `alt-${trackId}`,
+            alternatives: [{ id: `alt-${trackId}`, name: 'Alternative 1', clips: [] }],
+        }),
         trackName: trackId,
         trackKind: 'audio' as const,
         trackGain: 1,
@@ -72,6 +79,7 @@ function createRestore(trackId: string, trackIndex: number) {
 describe('handleRestoreTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.validate.mockReturnValue(true);
         mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
     });
 
