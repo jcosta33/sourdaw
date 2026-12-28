@@ -11,7 +11,7 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 import { useStore } from '#/infra/store/useStore';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
+import { beginDeviceParameterPreview, createTrack, getPluginById } from '#/modules/Arrangement/useCases';
 import {
     captureDeviceParameterRuntimeWriteAuthority,
     initEngineDeviceCollaborators,
@@ -35,6 +35,7 @@ import {
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     captureDurableDocumentWitness,
+    captureProjectRootIdentity,
     clearActionHistory,
     compactProject,
     createCrdtDoc,
@@ -56,6 +57,7 @@ import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } f
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { useDeviceParameterGroupGesture } from '../../../../hooks/useDeviceParameterGroupGesture';
 import { resolveDeviceLayout } from '../../deviceLayoutRegistry';
 
 import '../EQLayout';
@@ -198,6 +200,24 @@ function Layout() {
         throw new Error('Missing real EQ descriptor');
     }
     return <RegisteredEQLayout device={device} parameters={descriptor.parameters} trackId={TRACK_ID} />;
+}
+
+function GroupPreviewProbe({ device }: { device: Device }) {
+    const params = (getPluginById(device.type)?.parameters ?? []).filter(
+        (param) => param.id === MID_GAIN || param.id === MID_FREQ
+    );
+    const gesture = useDeviceParameterGroupGesture({
+        device,
+        trackId: TRACK_ID,
+        params,
+        groupLabel: 'Change EQ band',
+    });
+    return (
+        <>
+            <output data-testid="preview-keys">{Object.keys(gesture.previews).join(',')}</output>
+            <output data-testid="preview-value">{String(gesture.previews[MID_GAIN])}</output>
+        </>
+    );
 }
 
 function curve(): HTMLCanvasElement {
@@ -527,5 +547,26 @@ describe('actual registered EQ graph gesture through real project and history', 
         expect(rawValues()[MID_GAIN]).toBe(0);
         expect(rawValues()[MID_FREQ]).toBe(1000);
         expect(rawTracks()[0]?.devices.some((device) => device.id === DEVICE_ID)).toBe(true);
+    });
+
+    it('omits a current preview until it holds a finite value', async () => {
+        const preview = beginDeviceParameterPreview(
+            JSON.stringify([captureProjectRootIdentity(), TRACK_ID, DEVICE_ID, MID_GAIN]),
+            Symbol('unset EQ preview'),
+            () => true
+        );
+        try {
+            render(<GroupPreviewProbe device={makeDevice()} />);
+            expect(screen.getByTestId('preview-keys').textContent).toBe('');
+            await act(() => preview.update(-7.5));
+            expect(screen.getByTestId('preview-keys').textContent).toBe(MID_GAIN);
+            expect(screen.getByTestId('preview-value').textContent).toBe('-7.5');
+            await act(() => preview.update(Number.NaN));
+            expect(screen.getByTestId('preview-keys').textContent).toBe('');
+            await act(() => preview.update(Number.POSITIVE_INFINITY));
+            expect(screen.getByTestId('preview-keys').textContent).toBe('');
+        } finally {
+            await act(() => preview.release());
+        }
     });
 });
