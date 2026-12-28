@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Flame, Radio, Sun, Zap } from 'lucide-react';
 
@@ -394,35 +394,53 @@ const Knob = ({
     gate: GlutenControlGate;
     /** Selected-engine travel; `min`/`max` remain the persisted parameter domain. */
     activeRange?: GlutenControlRange;
-}): ReactElement => (
-    <Stack align="center" gap={1}>
-        <RotaryKnob
-            value={value}
-            onChange={(nextValue, isTransient) =>
-                setGlutenParamWithAudio(deviceId, param, nextValue as GlutenPatch[typeof param], isTransient)
-            }
-            min={activeRange?.min ?? min}
-            max={activeRange?.max ?? max}
-            step={step}
-            defaultValue={defaultValue}
-            size="sm"
-            tone="lavender"
-            // The visible label is drawn in the sibling below, so the knob
-            // carries none of its own — and `RotaryKnob` falls back to the
-            // shared "Parameter control" name when given nothing, which is what
-            // all eighteen knobs on this panel were called. Naming it here
-            // leaves the layout untouched and makes the disabled ones
-            // identifiable to anyone not reading the pixels.
-            aria-label={label}
-            disabled={gate.isInert}
-            title={gate.explanation ?? undefined}
-        />
-        <div className="text-center">
-            <div className="text-micro uppercase tracking-[0.2em] text-muted-foreground/60">{label}</div>
-            <div className="font-mono text-caption text-foreground/85">{formatValue(value, unit)}</div>
-        </div>
-    </Stack>
-);
+}): ReactElement => {
+    const [preview, setPreview] = useState<{ deviceId: string; param: keyof GlutenPatch; value: number } | null>(null);
+    const mounted = useRef(true);
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
+
+    const displayValue = preview?.deviceId === deviceId && preview.param === param ? preview.value : value;
+    return (
+        <Stack align="center" gap={1}>
+            <RotaryKnob
+                value={displayValue}
+                gestureOwner={`${deviceId}:${param}`}
+                onGestureEnd={() => {
+                    if (mounted.current) setPreview(null);
+                }}
+                onChange={(nextValue, isTransient) => {
+                    if (isTransient) setPreview({ deviceId, param, value: nextValue });
+                    else setPreview(null);
+                    setGlutenParamWithAudio(deviceId, param, nextValue as GlutenPatch[typeof param], isTransient);
+                }}
+                min={activeRange?.min ?? min}
+                max={activeRange?.max ?? max}
+                step={step}
+                defaultValue={defaultValue}
+                size="sm"
+                tone="lavender"
+                // The visible label is drawn in the sibling below, so the knob
+                // carries none of its own — and `RotaryKnob` falls back to the
+                // shared "Parameter control" name when given nothing, which is what
+                // all eighteen knobs on this panel were called. Naming it here
+                // leaves the layout untouched and makes the disabled ones
+                // identifiable to anyone not reading the pixels.
+                aria-label={label}
+                disabled={gate.isInert}
+                title={gate.explanation ?? undefined}
+            />
+            <div className="text-center">
+                <div className="text-micro uppercase tracking-[0.2em] text-muted-foreground/60">{label}</div>
+                <div className="font-mono text-caption text-foreground/85">{formatValue(displayValue, unit)}</div>
+            </div>
+        </Stack>
+    );
+};
 
 const defaultGlutenInstances: Record<string, GlutenState> = {};
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };

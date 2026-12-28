@@ -65,6 +65,22 @@ const createProtocolAuthority = (): GestureAuthority => {
 };
 
 describe('RotaryKnob', () => {
+    it('notifies once when a drag ends without changing pointer cancellation behavior', () => {
+        const onChange = vi.fn();
+        const onGestureEnd = vi.fn();
+        const { container } = render(<RotaryKnob value={50} onChange={onChange} onGestureEnd={onGestureEnd} />);
+        const root = getRoot(container);
+        fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(root, { pointerId: 1, clientY: 80 });
+        fireEvent.pointerCancel(root, { pointerId: 2 });
+        expect(onGestureEnd).not.toHaveBeenCalled();
+        fireEvent.pointerCancel(root, { pointerId: 1 });
+        expect(onGestureEnd).toHaveBeenCalledOnce();
+        expect(onChange.mock.calls.at(-1)).toEqual([expect.any(Number), false]);
+        fireEvent.pointerUp(root, { pointerId: 1 });
+        expect(onGestureEnd).toHaveBeenCalledOnce();
+    });
+
     it('should render label', () => {
         render(<RotaryKnob value={50} onChange={vi.fn()} label="Gain" />);
         expect(screen.getByText('Gain')).toBeInTheDocument();

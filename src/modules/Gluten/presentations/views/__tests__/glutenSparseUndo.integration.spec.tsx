@@ -131,6 +131,32 @@ afterEach(() => {
 });
 
 describe('Gluten sparse parameter undo', () => {
+    it('keeps the held Stage 2 preview visible when Undo removes its saved value', async () => {
+        act(() => setGlutenParamWithAudio(DEVICE, 'blendAmount', 1));
+        await waitFor(() => expect(rawParameters().blendAmount).toBe(1));
+        render(<GlutenPanel deviceId={DEVICE} />);
+        const stage = screen.getByRole('slider', { name: 'Stage 2' });
+        Object.defineProperties(stage, {
+            setPointerCapture: { configurable: true, value: vi.fn() },
+            releasePointerCapture: { configurable: true, value: vi.fn() },
+        });
+        fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(stage, { pointerId: 1, clientY: 160 });
+        const preview = stage.getAttribute('aria-valuenow');
+        expect(preview).not.toBe('1');
+        expect(preview).not.toBe('0');
+        const readout = stage.parentElement?.parentElement;
+        const previewText = readout?.textContent;
+        await act(() => undo());
+        expect(rawParameters()).not.toHaveProperty('blendAmount');
+        expect(stage).toHaveAttribute('aria-valuenow', preview!);
+        expect(readout?.textContent).toBe(previewText);
+        fireEvent.pointerMove(stage, { pointerId: 1, clientY: 170 });
+        const final = Number(stage.getAttribute('aria-valuenow'));
+        fireEvent.pointerUp(stage, { pointerId: 1 });
+        await waitFor(() => expect(rawParameters().blendAmount).toBe(final));
+    });
+
     it('rehydrates a refused saved value on the next successful edit', async () => {
         act(() => setGlutenParamWithAudio(DEVICE, 'attack', 20));
         await waitFor(() => expect(rawParameters().attack).toBe(20));

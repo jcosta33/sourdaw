@@ -122,6 +122,8 @@ export type RotaryKnobProps = {
     gestureAuthority?: GestureAuthority;
     /** Cancel an active drag when its pointer or view is lost. */
     onGestureCancel?: () => void;
+    /** Observe the end of an owned drag without changing cancellation behavior. */
+    onGestureEnd?: () => void;
     /**
      * R-C1: Active modulation sources displayed as colored conic-gradient halo arcs.
      * Each entry represents one modulator connected to this parameter.
@@ -172,6 +174,7 @@ export const RotaryKnob = ({
     gestureOwner,
     gestureAuthority,
     onGestureCancel,
+    onGestureEnd,
     'aria-label': ariaLabel,
     'aria-valuetext': ariaValueText,
     'aria-describedby': ariaDescribedBy,
@@ -193,6 +196,7 @@ export const RotaryKnob = ({
     const { px, ring: ringPx, pointer } = KNOB_SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
+    const onGestureEndRef = useRef(onGestureEnd);
     const gestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
     const gestureAuthorityRef = useRef<GestureAuthority | undefined>(gestureAuthority);
     const finalizeDragRef = useRef<(pointerId?: number) => boolean>(() => false);
@@ -219,6 +223,7 @@ export const RotaryKnob = ({
         endDragGestureRef.current = null;
         rootRef.current?.removeAttribute('data-dragging');
         releasePointerCapture(pointerId);
+        onGestureEndRef.current?.();
     };
 
     const ownsGesture = (): boolean => {
@@ -233,6 +238,7 @@ export const RotaryKnob = ({
     useLayoutEffect(() => {
         onChangeRef.current = onChange;
         onGestureCancelRef.current = onGestureCancel;
+        onGestureEndRef.current = onGestureEnd;
         gestureAuthorityRef.current = gestureAuthority;
 
         cancelDragRef.current = () => {
