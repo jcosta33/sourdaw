@@ -15,6 +15,7 @@ import {
 import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { createBuiltinSynthVoiceFollower } from './builtinSynthVoiceFollower';
+import { completeBuiltinSynthVoice, type BuiltinSynthSource } from './completeBuiltinSynthVoice';
 import {
     DEFAULT_VIBRATO_DELAY_SECONDS,
     NOISE_BURST_SECONDS,
@@ -61,8 +62,6 @@ type ScheduleBuiltinSynthNoteInput = {
     monitoredPitchBend?: { initialCents: number };
 };
 
-type BuiltinSynthSource = OscillatorNode & { _env: GainNode };
-
 type AutomatedBuiltinSynthNote = {
     source: BuiltinSynthSource;
     advance: BuiltinSynthAdvance;
@@ -72,31 +71,6 @@ type AutomatedBuiltinSynthNote = {
 type MonitoredBuiltinSynthNote = AutomatedBuiltinSynthNote & {
     setPitchBend: (cents: number, audioTime: number) => void;
 };
-
-// Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
-// callbacks fire at a varying render quantum while the offline render thread
-// advances, mutating the live graph mid-render. Offline contexts and all their
-// nodes are discarded after `startRendering()`.
-function disconnectOnEnded(
-    ctx: BaseAudioContext,
-    source: AudioScheduledSourceNode,
-    nodes: AudioNode[],
-    onEnded?: () => void
-): void {
-    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
-        return;
-    }
-    source.onended = () => {
-        onEnded?.();
-        for (const node of nodes) {
-            try {
-                node.disconnect();
-            } catch {
-                /* already disconnected */
-            }
-        }
-    };
-}
 
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & {
@@ -110,20 +84,11 @@ export function scheduleBuiltinSynthNote(
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation?: undefined }
 ): BuiltinSynthSource;
-export function scheduleBuiltinSynthNote({
-    ctx,
-    destination,
-    pitch,
-    startTime,
-    duration,
-    velocity,
-    params,
-    mpe,
-    clipGain,
-    connectSum,
-    automation,
-    monitoredPitchBend,
-}: ScheduleBuiltinSynthNoteInput): BuiltinSynthSource | AutomatedBuiltinSynthNote | MonitoredBuiltinSynthNote {
+export function scheduleBuiltinSynthNote(
+    input: ScheduleBuiltinSynthNoteInput
+): BuiltinSynthSource | AutomatedBuiltinSynthNote | MonitoredBuiltinSynthNote {
+    const { ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain, connectSum, automation } =
+        input;
     // Clamp velocity to MIDI range before it drives any timing/gain math. An
     // out-of-range value would make velAttack negative (velocity > 190.5),
     // scheduling envelope/filter events in the past. Mirrors the clamp in
@@ -398,51 +363,5 @@ export function scheduleBuiltinSynthNote({
     // Expose the amplitude-envelope GainNode for live note-off handling.
     const result = osc1 as BuiltinSynthSource;
     result._env = env;
-    if (!follower || !monitoredPitchBend) {
-        disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
-        if (!follower) {
-            return result;
-        }
-        return { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation };
-    }
-
-    const monitoredFollower = follower;
-    let pitchOffset: ConstantSourceNode | null = null;
-    let pitchControlRetired = false;
-    let sourceEnded = false;
-    const createPitchOffset = (cents: number, audioTime: number): ConstantSourceNode => {
-        const offset = ctx.createConstantSource();
-        offset.offset.setValueAtTime(cents, audioTime);
-        offset.connect(osc1.detune);
-        offset.start(audioTime);
-        pitchOffset = offset;
-        return offset;
-    };
-    if (monitoredPitchBend.initialCents !== 0) {
-        createPitchOffset(monitoredPitchBend.initialCents, startTime);
-    }
-    const setPitchBend = (cents: number, audioTime: number): void => {
-        if (pitchControlRetired || (!pitchOffset && cents === 0)) {
-            return;
-        }
-        const offset = pitchOffset ?? createPitchOffset(0, audioTime);
-        offset.offset.setTargetAtTime(cents, audioTime, 0.003);
-    };
-    const retireAutomation = (audioTime: number): boolean => {
-        pitchControlRetired = true;
-        return monitoredFollower.retireAutomation(audioTime);
-    };
-    disconnectOnEnded(ctx, osc1, cleanupNodes, () => {
-        if (sourceEnded) {
-            return;
-        }
-        sourceEnded = true;
-        pitchControlRetired = true;
-        monitoredFollower.end();
-        if (pitchOffset) {
-            pitchOffset.stop();
-            pitchOffset.disconnect();
-        }
-    });
-    return { source: result, advance: monitoredFollower.advance, retireAutomation, setPitchBend };
+    return completeBuiltinSynthVoice(input, result, cleanupNodes, follower);
 }
