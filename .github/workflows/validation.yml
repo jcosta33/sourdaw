@@ -863,8 +863,9 @@ jobs:
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
       # rather than the Corepack download path that failed in #3851.
+      # Allow setup-node manifest retries and its direct download fallback to finish.
       - name: Set up pnpm
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json
@@ -1183,7 +1184,30 @@ jobs:
     steps:
       # Rebuild from the exact PR head, not the merged test commit, so the
       # comparison observes the same tree whose committed artifacts gate.
+      # A checkout fetch can stall before transfer speed is observed. The
+      # 4-minute cap bounds the whole attempt and kills the action before its
+      # internal retry sees a failed child; this soft-failed first attempt only
+      # lets the job reach the retry below.
       - name: Checkout
+        id: wasm-freshness-checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale locks from the cancelled attempt and reinitializes an unusable
+      # workspace. A failed retry is blocking; the 45-minute job budget covers
+      # 4 + 4 minutes for both checkout attempts plus the 3-minute Node setup
+      # (11 declared minutes). Every later success-gated step keeps the default
+      # success() condition, so the freshness check never runs against an
+      # incomplete tree.
+      - name: Retry stalled checkout
+        if: steps.wasm-freshness-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}

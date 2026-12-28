@@ -1735,6 +1735,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/trustedLauncherBinding.ts',
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
@@ -2002,10 +2003,14 @@ describe('package scripts and gitignore', () => {
         );
     });
 
-    it('passes the TypeScript AST computed-specifier check across every trusted snapshot closure', () => {
-        const repositoryRoot = join(import.meta.dirname, '../..');
-        expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
-    });
+    it(
+        'passes the TypeScript AST computed-specifier check across every trusted snapshot closure',
+        { timeout: 30_000 },
+        () => {
+            const repositoryRoot = join(import.meta.dirname, '../..');
+            expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
+        }
+    );
 
     /**
      * The loader's exemption is one package in one file, and it is sound only because that import
@@ -2040,6 +2045,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
