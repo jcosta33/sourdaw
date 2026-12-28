@@ -321,7 +321,8 @@ export const PluginScanSettings = (): ReactElement | null => {
                 ) : null}
 
                 {state.scannedPlugins.length > 0 &&
-                state.scanComplete !== false &&
+                state.scanComplete === true &&
+                state.scanSucceeded === true &&
                 state.errors.length === 0 &&
                 !state.isScanning ? (
                     <DawMicroBadge tone="success" className="w-fit">

@@ -203,11 +203,30 @@ describe('PluginScanSettings', () => {
         expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
     });
 
+    it.each([undefined, false])('does not claim success for hydrated scans with success %s', (scanSucceeded) => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            scanPaths: ['/path'],
+            scannedPlugins: [{ id: 'p1' }],
+            isScanning: false,
+            scanComplete: scanSucceeded === false ? true : undefined,
+            scanSucceeded,
+            errors: [],
+            notices: [],
+            lastScanTime: Date.now(),
+            quarantined: [],
+            grantedFolders: [],
+        });
+        render(<PluginScanSettings />);
+        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+    });
+
     it('should show success badge when all plugins scanned', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],
             scannedPlugins: [{ id: 'p1' }],
             isScanning: false,
+            scanComplete: true,
+            scanSucceeded: true,
             errors: [],
             notices: [],
             lastScanTime: Date.now(),

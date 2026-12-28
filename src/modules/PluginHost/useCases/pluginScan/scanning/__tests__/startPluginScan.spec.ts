@@ -186,6 +186,23 @@ describe('startPluginScan', () => {
         );
     });
 
+    it('records successful completion only for a complete scan without errors', async () => {
+        mocks.scanPlugins.mockResolvedValueOnce({
+            ran: true,
+            result: create_scan_result({ errors: ['Failed to load plugin'] }),
+        });
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value).toEqual(
+            expect.objectContaining({ scanComplete: true, scanSucceeded: false })
+        );
+
+        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result() });
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value).toEqual(
+            expect.objectContaining({ scanComplete: true, scanSucceeded: true })
+        );
+    });
+
     it('sets isScanning and then updates with results', async () => {
         const mockPlugins = [create_scanned_plugin({ id: 'p1', name: 'Synth' })];
         mocks.scanPlugins.mockResolvedValue({

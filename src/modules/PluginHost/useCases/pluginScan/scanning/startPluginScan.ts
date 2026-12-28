@@ -184,6 +184,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
                 ),
                 lastScanTime: Date.now(),
                 scanComplete: result.complete,
+                scanSucceeded: result.complete && result.errors.length === 0,
             };
         });
     } catch (error) {

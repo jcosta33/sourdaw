@@ -243,6 +243,21 @@ describe('pluginScanStore hydration', () => {
         expect(restored?.notices).toEqual([]);
     });
 
+    it.each([undefined, false, true])('preserves scan success evidence on hydration: %s', async (scanSucceeded) => {
+        const restored = await launchWithStoredScanState(
+            JSON.stringify({
+                scannedPlugins: [],
+                scanComplete: true,
+                scanSucceeded,
+                errors: ['Failed to load plugin'],
+            })
+        );
+
+        expect(restored?.scanComplete).toBe(true);
+        expect(restored?.scanSucceeded).toBe(scanSucceeded);
+        expect(restored?.errors).toEqual([]);
+    });
+
     it('should not restore granted plugin folders, whose authority is the native grant store', async () => {
         const restored = await launchWithStoredScanState(
             JSON.stringify({
