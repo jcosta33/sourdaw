@@ -7,7 +7,6 @@ import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type ToasterKit } from '../models/ToasterKit';
 import { toToasterKitState } from '../models/ToasterKitState';
 
 import { getToasterPresetKit } from './getToasterPresetKit';
