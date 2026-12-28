@@ -270,6 +270,18 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_set_state(
     };
     // SAFETY: `stream` is the live stream just wrapped, valid for the whole call.
     let bytes = unsafe { read_all(stream) };
+    if state.restore_normalized_gain.load(Ordering::Acquire) {
+        let Ok(raw) = <[u8; 8]>::try_from(bytes.as_slice()) else {
+            return kResultFalse;
+        };
+        let value = f64::from_le_bytes(raw);
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return kResultFalse;
+        }
+        state
+            .processor_gain
+            .store(value.to_bits(), Ordering::Release);
+    }
     *state.component_chunk.lock().expect("chunk mutex") = bytes;
     kResultOk
 }

@@ -8,6 +8,7 @@ use super::super::*;
 ///
 /// `kResultOk` is zero, so a default-initialised result field would read as a
 /// host that answered "yes" to a question it was never asked.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) const NO_ANSWER: tresult = tresult::MIN;
 
 /// Everything shared between the views one fake plugin creates, and everything
@@ -88,6 +89,7 @@ pub(in crate::vst3_wrapper::tests) struct FakeEditor {
 }
 
 impl FakeEditor {
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn sized(width: u32, height: u32) -> Arc<Self> {
         let editor = Arc::new(Self {
             nested_resize_result: AtomicI32::new(NO_ANSWER),
@@ -103,6 +105,7 @@ impl FakeEditor {
         self.calls.lock().expect("call log mutex").push(call);
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn calls(&self) -> Vec<&'static str> {
         self.calls.lock().expect("call log mutex").clone()
     }
@@ -116,14 +119,17 @@ impl FakeEditor {
     }
 
     /// Where a call sits in the log, which is how order is asserted.
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn position_of(&self, call: &str) -> Option<usize> {
         self.calls().iter().position(|logged| *logged == call)
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn on_size(&self) -> Option<(u32, u32)> {
         *self.on_size.lock().expect("size mutex")
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn on_size_origin(&self) -> Option<(int32, int32)> {
         *self.on_size_origin.lock().expect("size mutex")
     }
@@ -172,10 +178,12 @@ impl FakeEditor {
             );
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn content_scales(&self) -> Vec<f32> {
         self.content_scales.lock().expect("scale mutex").clone()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn create_view_threads(&self) -> Vec<ThreadId> {
         self.create_view_threads
             .lock()
@@ -183,6 +191,7 @@ impl FakeEditor {
             .clone()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn platform_types(&self) -> Vec<String> {
         self.platform_types
             .lock()

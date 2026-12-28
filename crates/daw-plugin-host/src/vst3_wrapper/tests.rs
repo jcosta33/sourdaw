@@ -7,46 +7,75 @@
 //! same `setupProcessing`, and the same `process`. What is faked is the plugin,
 //! not the path to it.
 
+#[cfg(test)]
 mod bus_activation;
+#[cfg(test)]
 mod bus_inactive;
+#[cfg(test)]
 mod bus_layout;
+#[cfg(test)]
 mod connection_messages;
+#[cfg(test)]
 mod editor_run_loop;
+#[cfg(test)]
 mod editor_view;
+#[cfg(test)]
 mod editor_window;
+#[cfg(test)]
 mod events;
+#[cfg(test)]
 mod host_parameter_queue;
+#[cfg(test)]
 mod host_stream;
+#[cfg(test)]
 mod identity;
+#[cfg(test)]
 mod latency_tail;
+#[cfg(test)]
 mod lifecycle;
 mod midi_controllers;
+#[cfg(test)]
 mod parameter_delivery;
+#[cfg(test)]
 mod parameters;
+#[cfg(test)]
 mod process_refusal;
+#[cfg(test)]
 mod rt_path_allocation;
+#[cfg(test)]
 mod service_changes;
+#[cfg(test)]
 mod state;
 mod support;
 
 use super::*;
+#[cfg(test)]
 use crate::allocation_counter::allocation_count;
+#[cfg(test)]
 use crate::runtime::HostedRuntime;
+#[cfg(test)]
 use crate::traits::{
     service_change_hint_test_guard, take_pending_process_refusal_signal, PluginHostRequest,
     PROCESS_REFUSAL_HINT_TEST_LOCK,
 };
+#[cfg(test)]
 use crate::vst3_bus_layout::permitted_programme_row;
+#[cfg(test)]
 use crate::vst3_host::tuid_from_guid;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
+#[cfg(test)]
+use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::thread::ThreadId;
 use support::*;
 use vst3::Steinberg::Vst::IMidiMapping;
 use vst3::Steinberg::Vst::{
-    BusInfo, BusInfo_::BusFlags_, BusTypes_, IComponentHandler, IComponentHandler2,
-    IComponentHandler2Trait, IComponentHandlerTrait, IHostApplication, IHostApplicationTrait,
-    IMessage, IMessageTrait, RestartFlags_, RoutingInfo, SpeakerArr, SpeakerArrangement, TChar,
+    BusInfo, BusTypes_, IComponentHandler, IComponentHandlerTrait, IHostApplication, IMessage,
+    IMessageTrait, RestartFlags_, RoutingInfo, SpeakerArr, SpeakerArrangement, TChar,
+};
+#[cfg(test)]
+use vst3::Steinberg::Vst::{
+    BusInfo_::BusFlags_, IComponentHandler2, IComponentHandler2Trait, IHostApplicationTrait,
 };
 use vst3::Steinberg::{
     char16, char8, int16, kNoInterface, kNotImplemented, kResultFalse, kResultTrue, tresult,
@@ -56,3 +85,59 @@ use vst3::Steinberg::{
     PClassInfoW, PFactoryInfo, TBool, ViewRect,
 };
 use vst3::{uid, ComRef};
+
+/// A feature-gated in-memory VST3 COM fixture for native command tests.
+#[cfg(feature = "engine-owned-command-fixture")]
+#[doc(hidden)]
+pub struct NativeVst3CommandFixture {
+    state: Arc<FakeState>,
+}
+
+#[cfg(feature = "engine-owned-command-fixture")]
+impl NativeVst3CommandFixture {
+    pub fn processor_gain(&self) -> f64 {
+        self.state.processor_gain()
+    }
+    pub fn controller_gain(&self) -> f64 {
+        self.state.controller_gain()
+    }
+    pub fn refuse_component_restore(&self, refuse: bool) {
+        self.state
+            .refuses_set_state
+            .store(refuse, Ordering::Release);
+    }
+    pub fn state_for_gain(&self, gain: f64) -> Vec<u8> {
+        encode_state(&gain.to_le_bytes(), b"")
+    }
+}
+
+/// Construct an activated split-component fixture with causal normalized state.
+#[cfg(feature = "engine-owned-command-fixture")]
+#[doc(hidden)]
+pub fn native_vst3_command_fixture(initial: f64) -> (Vst3Wrapper, NativeVst3CommandFixture) {
+    assert!(initial.is_finite() && (0.0..=1.0).contains(&initial));
+    let state = FakeState::new();
+    let wrapper = load(&state, SPLIT_COMPONENT_CID);
+    state
+        .processor_gain
+        .store(initial.to_bits(), Ordering::Release);
+    state
+        .controller_gain
+        .store(initial.to_bits(), Ordering::Release);
+    state.restore_normalized_gain.store(true, Ordering::Release);
+    (wrapper, NativeVst3CommandFixture { state })
+}
+
+#[cfg(all(test, feature = "engine-owned-command-fixture"))]
+#[test]
+fn command_fixture_split_state_causally_updates_both_halves_and_refuses() {
+    let (mut wrapper, fixture) = native_vst3_command_fixture(0.2);
+    wrapper.set_state(&fixture.state_for_gain(0.35)).unwrap();
+    assert_eq!(fixture.processor_gain(), 0.35);
+    assert_eq!(fixture.controller_gain(), 0.35);
+    assert_eq!(wrapper.get_parameters()[0].value, 0.35);
+    fixture.refuse_component_restore(true);
+    assert!(wrapper.set_state(&fixture.state_for_gain(0.8)).is_err());
+    assert_eq!(fixture.processor_gain(), 0.35);
+    assert_eq!(fixture.controller_gain(), 0.35);
+}

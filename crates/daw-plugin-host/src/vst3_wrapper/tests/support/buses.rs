@@ -37,6 +37,7 @@ impl FakeBus {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
@@ -49,6 +50,7 @@ impl FakeBus {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn default_active_aux(
         arrangement: SpeakerArrangement,
     ) -> Self {
@@ -63,6 +65,7 @@ impl FakeBus {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn undescribed(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
@@ -75,6 +78,7 @@ impl FakeBus {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn undescribed_and_unarranged() -> Self {
         Self {
             arrangement: SpeakerArr::kStereo,
@@ -87,6 +91,7 @@ impl FakeBus {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn unknown_type(
         arrangement: SpeakerArrangement,
         bus_type: int32,
@@ -143,6 +148,7 @@ pub(in crate::vst3_wrapper::tests) struct ObservedBus {
 }
 
 /// A bus the host mapped its own scratch onto.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn fed(channels: int32) -> ObservedBus {
     ObservedBus {
         channels,
@@ -152,6 +158,7 @@ pub(in crate::vst3_wrapper::tests) fn fed(channels: int32) -> ObservedBus {
 }
 
 /// A bus the host declared and has no signal for.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn unfed(channels: int32) -> ObservedBus {
     ObservedBus {
         channels,

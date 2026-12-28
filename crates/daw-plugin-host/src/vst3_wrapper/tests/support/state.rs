@@ -112,6 +112,8 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) poisoned_calls: AtomicI32,
     /// Edits the plugin's editor makes while a refused `process` call runs.
     pub(in crate::vst3_wrapper::tests) edits_during_refused_process: Mutex<Vec<(ParamID, f64)>>,
+    /// Interpret fixture state bytes as a normalized gain on restore.
+    pub(in crate::vst3_wrapper::tests) restore_normalized_gain: AtomicBool,
     /// A processor that refuses the state a project restores into it.
     pub(in crate::vst3_wrapper::tests) refuses_set_state: AtomicBool,
     /// A processor that will not report its own state.
@@ -187,12 +189,14 @@ impl FakeState {
         state
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn with_event_input() -> Arc<Self> {
         let state = Self::new();
         state.event_input_buses.store(1, Ordering::Release);
         state
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn observed_inputs(&self) -> Vec<ObservedBus> {
         self.observed_inputs
             .lock()
@@ -200,6 +204,7 @@ impl FakeState {
             .clone()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn observed_outputs(&self) -> Vec<ObservedBus> {
         self.observed_outputs
             .lock()
@@ -207,6 +212,7 @@ impl FakeState {
             .clone()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn audio_bus_activations(
         &self,
     ) -> Vec<(int32, int32, bool)> {
@@ -216,6 +222,7 @@ impl FakeState {
             .clone()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn active_buses(&self, direction: int32) -> Vec<bool> {
         self.buses
             .lock()
@@ -226,6 +233,7 @@ impl FakeState {
             .collect()
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn controller_notifications(
         &self,
     ) -> Vec<(String, ThreadId)> {
@@ -255,6 +263,7 @@ impl FakeState {
     /// The component telling its controller something, exactly the way a real
     /// one does: a message allocated from the host, handed to the connection
     /// point the host connected it to.
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn send_from_component(&self, message_id: &str) -> tresult {
         let message = self
             .new_message(message_id)
@@ -267,6 +276,7 @@ impl FakeState {
         unsafe { peer.notify(message.as_ptr()) }
     }
 
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn new_message(
         &self,
         message_id: &str,
@@ -302,6 +312,7 @@ impl FakeState {
 
     /// The plugin's own editor moving a parameter, which is how a real plugin
     /// tells the host a value changed.
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn perform_edit_from_editor(&self, value: f64) {
         self.perform_edit_on(GAIN_PARAM, value);
     }
@@ -320,6 +331,7 @@ impl FakeState {
     }
 
     /// The plugin declaring a new latency, the way a real one does.
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn declare_latency(&self, samples: u32) {
         self.latency.store(samples, Ordering::Release);
         let handler = self.handler.lock().expect("handler mutex");
@@ -333,6 +345,7 @@ impl FakeState {
     }
 
     /// The plugin announcing a bus layout change (`kIoChanged`).
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn request_io_changed(&self) {
         self.request_restart(RestartFlags_::kIoChanged);
     }
@@ -351,6 +364,7 @@ impl FakeState {
     /// The plugin's own editor reporting unsaved state, the way a real one
     /// does: `setDirty(true)` on the handler the host handed its controller,
     /// queried for `IComponentHandler2` — the only route VST3 gives it.
+    #[cfg(test)]
     pub(in crate::vst3_wrapper::tests) fn mark_own_state_dirty(&self) {
         let handler = self.handler.lock().expect("handler mutex");
         let Some(handler) = handler.as_ref() else {

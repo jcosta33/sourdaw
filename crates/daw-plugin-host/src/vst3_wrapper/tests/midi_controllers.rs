@@ -3,11 +3,17 @@
 //! offsets.
 
 use super::*;
-use vst3::Steinberg::Vst::{ControllerNumbers_, CtrlNumber, IMidiMappingTrait};
+#[cfg(test)]
+use vst3::Steinberg::Vst::ControllerNumbers_;
+use vst3::Steinberg::Vst::{CtrlNumber, IMidiMappingTrait};
 
+#[cfg(test)]
 const MOD_WHEEL_PARAM: ParamID = 100;
+#[cfg(test)]
 const SUSTAIN_PARAM: ParamID = 101;
+#[cfg(test)]
 const BEND_PARAM: ParamID = 102;
+#[cfg(test)]
 const PRESSURE_PARAM: ParamID = 103;
 
 impl IMidiMappingTrait for FakeCombined {
@@ -62,6 +68,7 @@ pub(super) unsafe fn record_parameter_points(
 
 /// An instrument with an event input that maps the mod wheel and sustain on
 /// channel 2, the pitch wheel and channel pressure on channel 0.
+#[cfg(test)]
 fn mapped_instrument() -> Arc<FakeState> {
     let state = FakeState::with_event_input();
     *state.midi_assignments.lock().expect("assignments") = vec![
@@ -73,6 +80,7 @@ fn mapped_instrument() -> Arc<FakeState> {
     state
 }
 
+#[cfg(test)]
 fn message(channel: i16, message: HostMidiMessage, frame_offset: u32) -> HostMidiEvent {
     HostMidiEvent {
         channel,
@@ -82,10 +90,12 @@ fn message(channel: i16, message: HostMidiMessage, frame_offset: u32) -> HostMid
     }
 }
 
+#[cfg(test)]
 fn control(controller: u8, value: u8) -> HostMidiMessage {
     HostMidiMessage::ControlChange { controller, value }
 }
 
+#[cfg(test)]
 fn process(wrapper: &mut Vst3Wrapper, events: &[HostMidiEvent], updates: &[HostParameterUpdate]) {
     wrapper.process_with_midi_and_parameters(
         &[&[0.0; 128], &[0.0; 128]],
@@ -96,6 +106,7 @@ fn process(wrapper: &mut Vst3Wrapper, events: &[HostMidiEvent], updates: &[HostP
     );
 }
 
+#[cfg(test)]
 fn points(state: &FakeState) -> Vec<(ParamID, int32, f64)> {
     state
         .parameter_points
@@ -286,6 +297,7 @@ fn a_mapped_controller_that_finds_the_table_full_lands_on_the_next_block() {
 /// 0.9 to `written` at `host_offset` and the mod wheel at full on
 /// `wheel_offset`; answers what the next block hands the plugin for the mod
 /// wheel's parameter.
+#[cfg(test)]
 fn held_from_a_host_write_and_a_mod_wheel(
     written: ParamID,
     host_offset: u32,
@@ -353,10 +365,12 @@ fn a_later_write_to_another_parameter_does_not_hold_back_a_mapped_controller() {
 }
 
 /// What one block carries: its channel messages and its host writes.
+#[cfg(test)]
 type Block<'a> = (&'a [HostMidiEvent], &'a [HostParameterUpdate]);
 
 /// Offer each block while the plugin refuses to start, then answer what the
 /// first block it is handed carries.
+#[cfg(test)]
 fn served_after_refused_blocks(refused: &[Block]) -> Vec<(ParamID, int32, f64)> {
     let _service = service_change_hint_test_guard();
     let state = mapped_instrument();
@@ -377,6 +391,7 @@ fn served_after_refused_blocks(refused: &[Block]) -> Vec<(ParamID, int32, f64)> 
     points(&state)
 }
 
+#[cfg(test)]
 fn mod_wheel_write(value: f64, sample_offset: u32) -> HostParameterUpdate {
     HostParameterUpdate {
         param_id: MOD_WHEEL_PARAM,
@@ -431,6 +446,7 @@ fn a_mapped_value_on_a_later_refused_block_wins() {
 
 /// The last value of each parameter across the first successful block and the
 /// one after it, which carries the writes of a block whose `process` call failed.
+#[cfg(test)]
 fn delivered_after_a_failed_process_call(
     gesture_before: Option<(ParamID, f64)>,
     gesture_during: Option<(ParamID, f64)>,
@@ -575,6 +591,7 @@ fn a_write_made_while_a_reactivation_is_refused_replaces_the_failed_one() {
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
 }
 
+#[cfg(test)]
 fn host_write(param_id: ParamID, value: f64, sample_offset: u32) -> HostParameterUpdate {
     HostParameterUpdate {
         param_id,

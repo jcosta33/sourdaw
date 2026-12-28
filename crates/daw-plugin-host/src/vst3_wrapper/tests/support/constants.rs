@@ -12,6 +12,7 @@ pub(in crate::vst3_wrapper::tests) const SPLIT_CONTROLLER_CID: TUID =
 /// factory row says it is: an instrument rather than an effect.
 pub(in crate::vst3_wrapper::tests) const INSTRUMENT_CID: TUID =
     uid(0x11111111, 0x22222222, 0x33333333, 0x55555555);
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) const UNKNOWN_CID: TUID =
     uid(0x00000000, 0x00000000, 0x00000000, 0x0000BEEF);
 /// A component with no edit controller, neither its own nor a named class.
@@ -25,6 +26,7 @@ pub(in crate::vst3_wrapper::tests) const METER_PARAM: ParamID = 2;
 /// A six-channel speaker bitmask, for a plugin that ships wider than the host
 /// carries. Any six bits will do: the host reads the speaker count out of an
 /// arrangement and nothing else.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) const SIX_CHANNELS: SpeakerArrangement = 0b111111;
 
 /// Bus observations reserved per direction, so recording one costs no

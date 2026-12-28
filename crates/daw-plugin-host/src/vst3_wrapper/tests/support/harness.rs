@@ -39,6 +39,7 @@ pub(in crate::vst3_wrapper::tests) fn try_load(
     Vst3Wrapper::activated(instantiate(state, class_id), class_id, 48_000.0)
 }
 
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn load_in_mode(
     state: &Arc<FakeState>,
     class_id: TUID,
@@ -49,6 +50,7 @@ pub(in crate::vst3_wrapper::tests) fn load_in_mode(
 }
 
 /// Leave the instance inactive the way a refused reactivation does.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn switch_off(wrapper: &mut Vst3Wrapper, state: &FakeState) {
     state.refuses_activation.store(true, Ordering::Release);
     wrapper
@@ -57,6 +59,7 @@ pub(in crate::vst3_wrapper::tests) fn switch_off(wrapper: &mut Vst3Wrapper, stat
     state.refuses_activation.store(false, Ordering::Release);
 }
 
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn switch_on(wrapper: &mut Vst3Wrapper) {
     wrapper
         .reactivate_for_latency()
@@ -65,6 +68,7 @@ pub(in crate::vst3_wrapper::tests) fn switch_on(wrapper: &mut Vst3Wrapper) {
 
 /// A plugin that offers the given editor. Without one, `createView` answers
 /// null, which is how VST3 says "no editor".
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn state_with_editor(
     editor: &Arc<FakeEditor>,
 ) -> Arc<FakeState> {
@@ -74,10 +78,12 @@ pub(in crate::vst3_wrapper::tests) fn state_with_editor(
 }
 
 /// The `(width, height)` sizes a recording window was told, in order.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) type WindowSizes = Arc<Mutex<Vec<(u32, u32)>>>;
 
 /// The host's native-window resizer, recording every size it was told into the
 /// editor's own call log so the order of the handshake is observable.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn recording_window(
     editor: &Arc<FakeEditor>,
 ) -> (EditorWindowResizer, WindowSizes) {
@@ -101,6 +107,7 @@ pub(in crate::vst3_wrapper::tests) fn recording_window(
 /// What the engine's output buffer already holds when a block starts — the
 /// previous block, which a host that neither writes nor silences leaves
 /// sounding.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) const STALE_SAMPLE: f32 = -0.5;
 
 /// Render one block into an output bus that already holds the previous block,
@@ -111,6 +118,7 @@ pub(in crate::vst3_wrapper::tests) const STALE_SAMPLE: f32 = -0.5;
 /// cannot tell a host that wrote silence from one that wrote nothing, and VST3
 /// zeroes only its own scratch — never the caller's outputs — so "wrote nothing"
 /// is the previous block playing again.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn render_over_stale_output(
     wrapper: &mut Vst3Wrapper,
     level: f32,
@@ -130,6 +138,7 @@ pub(in crate::vst3_wrapper::tests) fn render_over_stale_output(
 
 /// Hand the plugin one block of a constant signal and read what came back.
 /// One note as the engine hands it over, offset included.
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn host_note(
     note: u8,
     velocity: u8,
@@ -147,6 +156,7 @@ pub(in crate::vst3_wrapper::tests) fn host_note(
     }
 }
 
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn render(
     wrapper: &mut Vst3Wrapper,
     level: f32,
@@ -169,6 +179,7 @@ pub(in crate::vst3_wrapper::tests) fn render(
 /// its pump from Electron's main loop calling `service_editor_run_loops`, and
 /// here the test drives that same call itself, standing in for Electron.
 #[cfg(target_os = "linux")]
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
@@ -185,6 +196,7 @@ pub(in crate::vst3_wrapper::tests) fn wait_until(mut condition: impl FnMut() -> 
 /// dominate the suite. Pumps the same way `wait_until` does, so a handler
 /// that should not fire yet is given every chance to fire wrongly.
 #[cfg(target_os = "linux")]
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn wait_briefly(mut condition: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
     while std::time::Instant::now() < deadline {
@@ -202,6 +214,7 @@ pub(in crate::vst3_wrapper::tests) fn wait_briefly(mut condition: impl FnMut() -
 /// Used to prove that pumping after an `unregister*` call does not wake a
 /// handler that is no longer registered.
 #[cfg(target_os = "linux")]
+#[cfg(test)]
 pub(in crate::vst3_wrapper::tests) fn pump_for(duration: std::time::Duration) {
     let deadline = std::time::Instant::now() + duration;
     while std::time::Instant::now() < deadline {

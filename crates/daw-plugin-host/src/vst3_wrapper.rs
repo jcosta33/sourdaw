@@ -141,5 +141,9 @@ use instance::DetectorConfiguration;
 use parameters::read_only_parameter_ids;
 use processing::*;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "engine-owned-command-fixture"))]
 mod tests;
+
+#[cfg(feature = "engine-owned-command-fixture")]
+#[doc(hidden)]
+pub use tests::{native_vst3_command_fixture, NativeVst3CommandFixture};
