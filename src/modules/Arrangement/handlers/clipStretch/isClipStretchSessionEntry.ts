@@ -1,5 +1,5 @@
-import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { holdsLoopAnchorBeat } from '#/utils/clipLoopOrigin';
+import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';

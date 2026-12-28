@@ -1,6 +1,6 @@
 import { holdsLoopAnchorBeat, unstoredLoopLengthEntry } from '#/utils/clipLoopOrigin';
 
-import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipAppActions';
+import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
 import { type Clip } from '../../models/Track';
 
 import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';

@@ -4,6 +4,7 @@ import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 
+import { type ClipEndTrimActionPayload } from './arrangementClipLoopFieldSnapshots';
 import {
     type ClipAutomationLaneActionSnapshot,
     type ClipShiftSnapshot,
@@ -66,11 +67,6 @@ export type ClipStretchStateSnapshot = {
     loopLength?: number;
     loopOriginBeat?: number;
     audioLoopPassOriginBeat?: number;
-};
-/** The loop fields one side of an edit holds. An absent key is untouched by it; `null` is a field the clip lacks. */
-export type ClipLoopFieldsSnapshot = {
-    loopLength?: number | null;
-    loopOriginBeat?: number | null;
 };
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
@@ -281,20 +277,7 @@ export type ArrangementClipAppAction =
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
       }
-    | {
-          type: 'trimClipEnd';
-          payload: {
-              clipId: string;
-              newEndBeat: number;
-              expectedEndBeat?: number;
-              /**
-               * The loop fields a recorded inverse or redo writes: `to`, and only while the clip still
-               * holds `from`, so a later edit of them survives the replay. Only a trim that writes a
-               * loop field records it, so a replay without it leaves them.
-               */
-              loopChange?: { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
-          };
-      }
+    | { type: 'trimClipEnd'; payload: ClipEndTrimActionPayload }
     | {
           /** Internal exact audio-head replay; never a public trim source override. */
           type: 'restoreAudioClipStartTrim';

@@ -1,4 +1,4 @@
-import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipAppActions';
+import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
 import { type Clip } from '../../models/Track';
 
 /** The loop fields an end trim writes, as each side holds them, or `undefined` when it writes none. */

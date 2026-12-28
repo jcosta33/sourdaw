@@ -1,4 +1,4 @@
-import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipAppActions';
+import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
 
 /**
  * What a trim of the end does to a clip's loop fields. `played` is a fresh trim:
