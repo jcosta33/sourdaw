@@ -146,13 +146,12 @@ export function buildGuardedSpecsEnv(
     parentEnv: NodeJS.ProcessEnv = process.env,
     platform: NodeJS.Platform = process.platform
 ): NodeJS.ProcessEnv {
-    const env = { ...parentEnv, VITEST_MAX_WORKERS: '1' };
     if (platform === 'win32') {
-        return env;
+        return parentEnv;
     }
     const existing = (parentEnv.PATH ?? '').split(delimiter).filter((entry) => entry.length > 0);
     const pathEntries = [...new Set([...existing, ...POSIX_SYSTEM_PATH_DIRS])];
-    return { ...env, PATH: pathEntries.join(delimiter) };
+    return { ...parentEnv, PATH: pathEntries.join(delimiter) };
 }
 
 export type GuardedSpawnResult = {
