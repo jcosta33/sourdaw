@@ -2981,23 +2981,6 @@
             "count": 4
         }
     },
-    "src/modules/AiRuntime/useCases/agentRequestOrchestration/orchestratePromptChatRequest.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 7
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/persistPromptActionConfirmation.ts": {
         "eslint/complexity": {
             "count": 1
