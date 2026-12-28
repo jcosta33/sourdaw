@@ -725,6 +725,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
+    whenProjectLoadsSettled: () => Promise.resolve(),
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
