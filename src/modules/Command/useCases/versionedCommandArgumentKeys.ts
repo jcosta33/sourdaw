@@ -7818,8 +7818,10 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deleteParameter: 44,
             deviceId: 1,
             expectedValue: 0,
+            expectedValuePresent: 44,
             paramId: 1,
             processorId: 1,
             value: 0,

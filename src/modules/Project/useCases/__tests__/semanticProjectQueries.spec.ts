@@ -345,6 +345,7 @@ describe('semantic project queries', () => {
         yeastGroundingPort.configure({
             read: () => ({ deviceId: 'other-device', processors: [] }),
             parsePattern: () => null,
+            validateScalar: () => false,
         });
         expect(readYeastCommandGrounding('device-b')).toBeNull();
         registerSupportingServicePorts();

@@ -908,7 +908,21 @@ const validators = {
     // (same treatment as selectTake's expectedSelectedTakeId).
     setYeastProcessorParam: (param): param is PayloadOf<'setYeastProcessorParam'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'paramId', 'value']) &&
+        (hasExactKeys(param, ['processorId', 'paramId', 'value']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'paramId', 'value', 'expectedValuePresent']) &&
+                isNonEmptyString(param.deviceId) &&
+                param.expectedValuePresent === false) ||
+            (hasExactKeys(param, [
+                'deviceId',
+                'processorId',
+                'paramId',
+                'value',
+                'expectedValuePresent',
+                'expectedValue',
+            ]) &&
+                isNonEmptyString(param.deviceId) &&
+                param.expectedValuePresent === true &&
+                isNumber(param.expectedValue))) &&
         isNonEmptyString(param.processorId) &&
         isNonEmptyString(param.paramId) &&
         isNumber(param.value),

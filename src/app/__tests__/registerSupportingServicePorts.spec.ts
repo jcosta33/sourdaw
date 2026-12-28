@@ -139,6 +139,9 @@ describe('registerSupportingServicePorts before registration', () => {
         expect(() => modules.projectPorts.yeastGroundingPort.parsePattern([])).toThrow(
             'registerSupportingServicePorts()'
         );
+        expect(() => modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toThrow(
+            'registerSupportingServicePorts()'
+        );
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(
@@ -159,6 +162,8 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
         expect(modules.projectPorts.yeastGroundingPort.read('missing')).toBeNull();
         expect(modules.projectPorts.yeastGroundingPort.parsePattern([])).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toBe(true);
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 101)).toBe(false);
     });
 
     it('registers Arrangement operations and the active root witness for Knead', () => {

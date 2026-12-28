@@ -18,3 +18,7 @@ export function readYeastCommandGrounding(deviceId: string) {
 export function parseYeastCommandArpPattern(value: unknown) {
     return yeastGroundingPort.parsePattern(value);
 }
+
+export function isYeastCommandScalarValue(type: string, id: string, value: number): boolean {
+    return yeastGroundingPort.validateScalar(type, id, value);
+}

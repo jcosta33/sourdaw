@@ -5,6 +5,7 @@ import {
     isYeastProcessorActionType,
 } from '#/modules/Command/useCases';
 import {
+    isYeastCommandScalarValue,
     parseYeastCommandArpPattern,
     readYeastCommandGrounding,
     readYeastDeviceControls,
@@ -333,7 +334,7 @@ function finalizeBridgedBatch(input: {
                       trackId: rack.trackId,
                       trackFrozen: rack.trackFrozen,
                       processorTypes: rack.processorTypes,
-                      processors: rack.processors.map(({ id, bypassed }) => ({ id, bypassed })),
+                      processors: rack.processors,
                       grounding: groundedCalls.some(
                           (call) =>
                               (call.name === 'removeYeastProcessor' || call.name === 'setYeastArpPattern') &&
@@ -356,6 +357,7 @@ function finalizeBridgedBatch(input: {
         timelineEditPorts,
         yeastRacks,
         parseYeastArpPattern: parseYeastCommandArpPattern,
+        isYeastScalarValue: isYeastCommandScalarValue,
         mintYeastProcessorId: createYeastProcessorApplicationId,
     });
     if (bridged.rejections.length > 0) {

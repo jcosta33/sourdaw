@@ -1140,6 +1140,18 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step] })).toBe(false);
     });
 
+    it('accepts scalar presence guards without accepting incomplete or delete-bearing provider actions', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorParam;
+        if (validate === 'unchecked') throw new Error('Expected validator');
+        const base = { deviceId: 'device-b', processorId: 'processor', paramId: 'strum_ms', value: 42 };
+        expect(validate({ processorId: 'processor', paramId: 'strum_ms', value: 42 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: false })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: false, expectedValue: 0 })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0, deleteParameter: true })).toBe(false);
+    });
+
     it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
         const add = PAYLOAD_VALIDATORS.addYeastProcessor;
         const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;

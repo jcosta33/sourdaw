@@ -14,6 +14,8 @@ import {
     createVersionedCommandEnvelope,
     executeAppAction,
     executeAppActionBatch,
+    clearUndoHistory,
+    redo,
     registerProductionCommandHandlers,
     undo,
 } from '#/modules/Command/useCases';
@@ -274,6 +276,304 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             groupId,
         });
     }
+
+    it('round-trips guarded atomic scalar edits from absent and explicit defaults', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastRack(DEVICE_A));
+        const beforeB = structuredClone(readYeastRack(DEVICE_B));
+        const control = readYeastDeviceScalarControls(DEVICE_B)?.processors[0]?.parameters.find(
+            (entry) => entry.id === 'strum_ms'
+        );
+        expect(control).toMatchObject({ value: 0, valuePresent: false });
+        const absent = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'strum_ms',
+                        value: 42,
+                        expectedValuePresent: false,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'scalar-absent', groupLabel: 'Scalar absent' }
+        );
+        expect(absent.status).toBe('committed');
+        const absentChanged = structuredClone(readYeastRack(DEVICE_B));
+        await undo();
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+        expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+        expect(
+            readYeastDeviceScalarControls(DEVICE_B)?.processors[0]?.parameters.find((entry) => entry.id === 'strum_ms')
+        ).toMatchObject({ value: 0, valuePresent: false });
+        await redo();
+        expect(readYeastRack(DEVICE_B)).toEqual(absentChanged);
+        await undo();
+        clearUndoHistory();
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 0 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const explicit = structuredClone(readYeastRack(DEVICE_B));
+        expect(
+            readYeastDeviceScalarControls(DEVICE_B)?.processors[0]?.parameters.find((entry) => entry.id === 'strum_ms')
+        ).toMatchObject({ value: 0, valuePresent: true });
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'strum_ms',
+                        value: 42,
+                        expectedValue: 0,
+                        expectedValuePresent: true,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'scalar-explicit', groupLabel: 'Scalar explicit' }
+        );
+        expect(result.status).toBe('committed');
+        const changed = structuredClone(readYeastRack(DEVICE_B));
+        await undo();
+        expect(readYeastRack(DEVICE_B)).toEqual(explicit);
+        await redo();
+        expect(readYeastRack(DEVICE_B)).toEqual(changed);
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+    });
+
+    it('round-trips a guarded same-field atomic sequence from absence', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastRack(DEVICE_A));
+        const beforeB = structuredClone(readYeastRack(DEVICE_B));
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'strum_ms',
+                        value: 15,
+                        expectedValuePresent: false,
+                    },
+                },
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'strum_ms',
+                        value: 42,
+                        expectedValuePresent: true,
+                        expectedValue: 15,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'scalar-sequence', groupLabel: 'Scalar sequence' }
+        );
+        expect(result.status).toBe('committed');
+        const changed = structuredClone(readYeastRack(DEVICE_B));
+        await undo();
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+        expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+        await redo();
+        expect(readYeastRack(DEVICE_B)).toEqual(changed);
+    });
+
+    it('refuses invalid or stale guarded scalar values while preserving legacy out-of-range replay', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastRack(DEVICE_A));
+        const beforeB = structuredClone(readYeastRack(DEVICE_B));
+        for (const [paramId, value] of [
+            ['strum_ms', -1],
+            ['strum_ms', 101],
+            ['strum_ms', Number.NaN],
+            ['strum_ms', Infinity],
+            ['voicing', 1.5],
+            ['voicing', 4],
+            ['pattern_len', 1],
+            ['amount', 0.5],
+            ['learn', 1],
+            ['not-a-control', 1],
+        ] as const) {
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: {
+                            deviceId: DEVICE_B,
+                            processorId: PROCESSOR_ID,
+                            paramId,
+                            value,
+                            expectedValuePresent: false,
+                        },
+                    },
+                ],
+                { source: 'prompt', requireCompensation: true, groupId: 'invalid-scalar', groupLabel: 'Invalid scalar' }
+            );
+            expect(result.status).not.toBe('committed');
+            expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+            expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+        }
+        for (const forged of [
+            { deleteParameter: true },
+            { expectedValuePresent: true },
+            { expectedValuePresent: false, expectedValue: 0 },
+            { expectedValuePresent: false, deleteParameter: true },
+        ] as const) {
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: {
+                            deviceId: DEVICE_B,
+                            processorId: PROCESSOR_ID,
+                            paramId: 'strum_ms',
+                            value: 42,
+                            ...forged,
+                        },
+                    },
+                ],
+                { source: 'prompt', requireCompensation: true, groupId: 'invalid-guard', groupLabel: 'Invalid guard' }
+            );
+            expect(result.status).not.toBe('committed');
+            expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+        }
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 500 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const old = structuredClone(readYeastRack(DEVICE_B));
+        const guarded = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'strum_ms',
+                        value: 42,
+                        expectedValuePresent: true,
+                        expectedValue: 500,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'old-scalar', groupLabel: 'Old scalar' }
+        );
+        expect(guarded.status).not.toBe('committed');
+        expect(readYeastRack(DEVICE_B)).toEqual(old);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: {
+                deviceId: DEVICE_B,
+                processorId: PROCESSOR_ID,
+                paramId: 'strum_ms',
+                value: 42,
+                expectedValue: 500,
+            },
+        });
+        await undo();
+        expect(readYeastRack(DEVICE_B)).toEqual(old);
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+    });
+
+    it('refuses stale presence and value even when the requested scalar equals the live value', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 0 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastRack(DEVICE_A));
+        const beforeB = structuredClone(readYeastRack(DEVICE_B));
+        for (const guard of [
+            { expectedValuePresent: false },
+            { expectedValuePresent: true, expectedValue: 1 },
+        ] as const) {
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: {
+                            deviceId: DEVICE_B,
+                            processorId: PROCESSOR_ID,
+                            paramId: 'strum_ms',
+                            value: 0,
+                            ...guard,
+                        },
+                    },
+                ],
+                { source: 'prompt', requireCompensation: true, groupId: 'stale-scalar', groupLabel: 'Stale scalar' }
+            );
+            expect(result.status).not.toBe('committed');
+            expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+            expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+        }
+    });
+
+    it('refuses guarded Groove, Learn/Clear and arp codec keys without a write', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const [processorId, type] of [
+            ['groove', 'groove'],
+            ['memory', 'chordMemory'],
+            ['arp', 'arpeggiator'],
+        ] as const) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: DEVICE_B, processorId, type, name: processorId },
+            });
+        }
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const before = structuredClone(readYeastRack(DEVICE_B));
+        for (const [processorId, paramId, value] of [
+            ['groove', 'amount', 0.5],
+            ['memory', 'learn', 1],
+            ['memory', 'clear', 1],
+            ['arp', 'pattern_len', 8],
+        ] as const) {
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: { deviceId: DEVICE_B, processorId, paramId, value, expectedValuePresent: false },
+                    },
+                ],
+                { source: 'prompt', requireCompensation: true, groupId: 'special-scalar', groupLabel: 'Special scalar' }
+            );
+            expect(result.status).not.toBe('committed');
+            expect(readYeastRack(DEVICE_B)).toEqual(before);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+        }
+    });
 
     it('captures exact saved owner preimages on the named nonselected rack', async () => {
         seedTwoYeastTracksSelectedA();

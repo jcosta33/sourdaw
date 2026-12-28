@@ -27,6 +27,7 @@ import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
 import {
+    isYeastScalarControlValue,
     parseYeastArpPattern,
     readYeastDeviceGrounding,
     readYeastDeviceScalarControls,
@@ -97,7 +98,11 @@ export function registerSupportingServicePorts(): void {
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
     loopStationCapturePort.configure(productionPorts.loopStationCapture);
     yeastScalarReadPort.configure(readYeastDeviceScalarControls);
-    yeastGroundingPort.configure({ read: readYeastDeviceGrounding, parsePattern: parseYeastArpPattern });
+    yeastGroundingPort.configure({
+        read: readYeastDeviceGrounding,
+        parsePattern: parseYeastArpPattern,
+        validateScalar: isYeastScalarControlValue,
+    });
     setElasticRootIdentityProvider(captureProjectRootIdentity);
     setElasticSensitivityRootIdentityCapture(captureProjectRootIdentity);
 }

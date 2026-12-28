@@ -210,6 +210,32 @@ function readYeastPairingFailure(
         ) {
             return 'The executable Yeast command does not match the approved target.';
         }
+        if (action.type === 'setYeastProcessorParam') {
+            if (
+                typeof payload.paramId !== 'string' ||
+                !payload.paramId.trim() ||
+                payload.paramId.startsWith('$') ||
+                payload.paramId !== approvedPayload.paramId ||
+                payload.paramId !== argumentsValue.paramId ||
+                typeof payload.value !== 'number' ||
+                !Number.isFinite(payload.value) ||
+                payload.value !== approvedPayload.value ||
+                payload.value !== argumentsValue.value ||
+                typeof payload.expectedValuePresent !== 'boolean' ||
+                (payload.expectedValuePresent &&
+                    (typeof payload.expectedValue !== 'number' || !Number.isFinite(payload.expectedValue))) ||
+                (!payload.expectedValuePresent && payload.expectedValue !== undefined) ||
+                payload.expectedValuePresent !== approvedPayload.expectedValuePresent ||
+                payload.expectedValuePresent !== argumentsValue.expectedValuePresent ||
+                payload.expectedValue !== approvedPayload.expectedValue ||
+                payload.expectedValue !== argumentsValue.expectedValue ||
+                payload.deleteParameter !== undefined ||
+                approvedPayload.deleteParameter !== undefined ||
+                argumentsValue.deleteParameter !== undefined
+            ) {
+                return 'The executable Yeast command does not match the approved target.';
+            }
+        }
         const owner = readYeastDeviceControls(payload.deviceId);
         if (!owner || owner.trackFrozen) {
             return 'The approved Yeast rack is unavailable or frozen.';

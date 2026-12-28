@@ -1,4 +1,9 @@
-import { type parseYeastCommandArpPattern, type readYeastCommandGrounding } from '#/modules/Project/useCases';
+import {
+    type isYeastCommandScalarValue,
+    type parseYeastCommandArpPattern,
+    type readYeastCommandGrounding,
+    type readYeastDeviceControls,
+} from '#/modules/Project/useCases';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 
 import { type ProjectContext } from '../../models/ProjectContext';
@@ -29,6 +34,7 @@ export const deviceActionNames = [
     'reorderYeastProcessor',
     'removeYeastProcessor',
     'setYeastArpPattern',
+    'setYeastProcessorParam',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type DeviceCallName = (typeof deviceActionNames)[number];
@@ -46,10 +52,13 @@ type DeviceStrategyInput = {
             type: Extract<RuntimeAction, { type: 'addYeastProcessor' }>['payload']['type'];
             name: string;
         }[];
-        processors: readonly { id: string; bypassed: boolean }[];
+        processors: readonly ({ id: string; bypassed: boolean } & Partial<
+            Pick<NonNullable<ReturnType<typeof readYeastDeviceControls>>['processors'][number], 'type' | 'parameters'>
+        >)[];
         grounding?: NonNullable<ReturnType<typeof readYeastCommandGrounding>>;
     }[];
     parseYeastArpPattern?: typeof parseYeastCommandArpPattern;
+    isYeastScalarValue?: typeof isYeastCommandScalarValue;
     mintYeastProcessorId?: () => string;
 };
 
@@ -416,6 +425,59 @@ const deviceStrategyDefinitions = [
                     processorId: match.snapshot.id,
                     steps,
                     expectedSteps: structuredClone(match.arpSteps),
+                },
+            };
+        },
+    },
+    {
+        name: 'setYeastProcessorParam',
+        transform: ({ call, context, index, yeastRacks = [], isYeastScalarValue }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'processorId', 'paramId', 'value']) ||
+                typeof args.deviceId !== 'string' ||
+                !args.deviceId.trim() ||
+                args.deviceId.startsWith('$') ||
+                typeof args.processorId !== 'string' ||
+                !args.processorId.trim() ||
+                args.processorId.startsWith('$') ||
+                typeof args.paramId !== 'string' ||
+                !args.paramId.trim() ||
+                typeof args.value !== 'number' ||
+                !Number.isFinite(args.value) ||
+                !isYeastScalarValue
+            ) {
+                return rejection(index, call.name, 'Expected an exact Yeast device, processor and scalar value');
+            }
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const matches = rack?.processors.filter((processor) => processor.id === args.processorId) ?? [];
+            const processor = matches[0];
+            const controls = processor?.parameters?.filter((control) => control.id === args.paramId) ?? [];
+            const control = controls[0];
+            if (
+                !rack ||
+                matches.length !== 1 ||
+                !processor?.type ||
+                controls.length !== 1 ||
+                !control ||
+                !isYeastScalarValue(processor.type, args.paramId, args.value) ||
+                (control.valuePresent && !isYeastScalarValue(processor.type, args.paramId, control.value))
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected one plain scalar control with valid saved and requested values'
+                );
+            }
+            return {
+                type: 'setYeastProcessorParam',
+                payload: {
+                    deviceId: rack.deviceId,
+                    processorId: processor.id,
+                    paramId: control.id,
+                    value: args.value,
+                    expectedValuePresent: control.valuePresent,
+                    ...(control.valuePresent ? { expectedValue: control.value } : {}),
                 },
             };
         },

@@ -3,7 +3,11 @@ import { type AppAction } from '#/utils/handlerContract';
 type Snapshot = Extract<AppAction, { type: 'removeYeastProcessor' }>['payload']['expectedProcessor'];
 type Steps = Extract<AppAction, { type: 'setYeastArpPattern' }>['payload']['steps'];
 type Rack = { deviceId: string; processors: readonly { snapshot: Snapshot; arpSteps: Steps | null }[] };
-type Provider = { read(deviceId: string): Rack | null; parsePattern(value: unknown): Steps | null };
+type Provider = {
+    read(deviceId: string): Rack | null;
+    parsePattern(value: unknown): Steps | null;
+    validateScalar(type: string, id: string, value: number): boolean;
+};
 let provider: Provider | null = null;
 
 function registered(): Provider {
@@ -24,5 +28,8 @@ export const yeastGroundingPort = {
     },
     parsePattern(value: unknown): Steps | null {
         return registered().parsePattern(value);
+    },
+    validateScalar(type: string, id: string, value: number): boolean {
+        return registered().validateScalar(type, id, value);
     },
 };

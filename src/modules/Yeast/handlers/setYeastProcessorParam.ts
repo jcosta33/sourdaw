@@ -1,8 +1,10 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
+import { isProcessorScalarValue } from '../models/ProcessorScalarControls';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import {
     CHORD_MEMORY_COMMAND_PARAMS,
@@ -91,10 +93,13 @@ function projectProcessorAction(
     if (!processor) {
         return undefined;
     }
-    return {
-        ...processor,
-        params: { ...processor.params, [action.payload.paramId]: action.payload.value },
-    };
+    const params = { ...processor.params };
+    if (action.payload.deleteParameter) {
+        delete params[action.payload.paramId];
+    } else {
+        params[action.payload.paramId] = action.payload.value;
+    }
+    return { ...processor, params };
 }
 
 /**
@@ -115,10 +120,65 @@ function plannedProcessor(
     return processor;
 }
 
-/** `undefined` carries no assertion — fresh user intent may write over any
- *  current value; a number expects itself. */
-function valueMatchesExpected(expectedValue: number | undefined, currentValue: number | undefined): boolean {
-    return expectedValue === undefined || expectedValue === currentValue;
+/** The old value-only guard remains valid for legacy actions. */
+function valueMatchesExpected(payload: ParamAction['payload'], currentValue: number | undefined): boolean {
+    if (payload.expectedValuePresent !== undefined && payload.expectedValuePresent !== (currentValue !== undefined)) {
+        return false;
+    }
+    return payload.expectedValue === undefined || payload.expectedValue === currentValue;
+}
+
+function admitsGuardedScalar(
+    action: ParamAction,
+    processor: YeastProcessorInfo,
+    currentValue: number | undefined
+): boolean {
+    const { deviceId, processorId, paramId, value, expectedValue, expectedValuePresent, deleteParameter } =
+        action.payload;
+    if (expectedValuePresent === undefined && deleteParameter === undefined) {
+        return true;
+    }
+    if (
+        !deviceId?.trim() ||
+        deviceId.startsWith('$') ||
+        !processorId.trim() ||
+        processorId.startsWith('$') ||
+        expectedValuePresent === undefined
+    ) {
+        return false;
+    }
+    if (expectedValuePresent !== (expectedValue !== undefined)) {
+        return false;
+    }
+    if (deleteParameter && (!expectedValuePresent || expectedValue === undefined)) {
+        return false;
+    }
+    if (!isProcessorScalarValue(processor.type, paramId, value)) {
+        return false;
+    }
+    if (currentValue !== undefined && !isProcessorScalarValue(processor.type, paramId, currentValue)) {
+        return false;
+    }
+    return true;
+}
+
+function hasGuardedTarget(action: ParamAction, rack: ReturnType<typeof resolveProcessorRack>): boolean {
+    if (action.payload.expectedValuePresent === undefined && action.payload.deleteParameter === undefined) {
+        return true;
+    }
+    const deviceId = action.payload.deviceId;
+    if (!deviceId || !rack) {
+        return false;
+    }
+    const owners = (trackStore.value?.tracks ?? []).flatMap((track) =>
+        track.devices.filter((device) => device.id === deviceId).map((device) => ({ track, device }))
+    );
+    return (
+        owners.length === 1 &&
+        owners[0]?.device.type === 'yeast' &&
+        owners[0].track.frozen !== true &&
+        rack.state.processors.filter((processor) => processor.id === action.payload.processorId).length === 1
+    );
 }
 
 export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorParam'>({
@@ -129,10 +189,11 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const liveProcessor = findRackProcessor(
-            resolveProcessorRack(action.payload, context),
-            action.payload.processorId
-        );
+        const rack = resolveProcessorRack(action.payload, context);
+        if (!hasGuardedTarget(action, rack)) {
+            return false;
+        }
+        const liveProcessor = findRackProcessor(rack, action.payload.processorId);
         const processor = plannedProcessor(liveProcessor, context, action);
         if (!processor) {
             return false;
@@ -149,16 +210,22 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             return false;
         }
         const plannedValue = liveParamValue(processor, action.payload.paramId);
-        // A batch's grouped undo restores the value the edit replaces, which a parameter the processor never held lacks.
-        if (context.actions.length > 1 && plannedValue === undefined) {
+        // Legacy value-only batches have no inverse for a parameter the processor never held.
+        if (
+            context.actions.length > 1 &&
+            plannedValue === undefined &&
+            action.payload.expectedValuePresent === undefined
+        ) {
             return false;
         }
-        return valueMatchesExpected(action.payload.expectedValue, plannedValue);
+        return (
+            admitsGuardedScalar(action, processor, plannedValue) && valueMatchesExpected(action.payload, plannedValue)
+        );
     },
     execute: async (action, context) => {
         const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
-        if (!rack || !processor) {
+        if (!rack || !processor || !hasGuardedTarget(action, rack)) {
             return { status: 'conflict' };
         }
         if (isGrooveAmount(processor, action.payload.paramId)) {
@@ -170,7 +237,11 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (isChordMemoryCommand(processor, action.payload.paramId)) {
             return { status: 'no-write' };
         }
-        if (!valueMatchesExpected(action.payload.expectedValue, liveParamValue(processor, action.payload.paramId))) {
+        const currentValue = liveParamValue(processor, action.payload.paramId);
+        if (
+            !admitsGuardedScalar(action, processor, currentValue) ||
+            !valueMatchesExpected(action.payload, currentValue)
+        ) {
             return { status: 'conflict' };
         }
         // The use case writes the store before its first await, so the write
@@ -180,6 +251,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         const write = {
             name: action.payload.paramId,
             value: action.payload.value,
+            deleteParameter: action.payload.deleteParameter,
         };
         if (context?.executionMode === 'isolated-preview') {
             grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, write, {
@@ -198,27 +270,70 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         };
     },
     isNoop: (action, context) => {
-        const processor = findRackProcessor(
-            resolveNoopProcessorRack(action.payload, context),
-            action.payload.processorId
-        );
-        if (!processor) {
+        const rack = resolveNoopProcessorRack(action.payload, context);
+        const processor = findRackProcessor(rack, action.payload.processorId);
+        if (!hasGuardedTarget(action, rack) || !processor) {
             return false;
         }
         if (
             isGrooveAmount(processor, action.payload.paramId) ||
             isChordMemoryCommand(processor, action.payload.paramId)
         ) {
-            return true;
+            return action.payload.expectedValuePresent === undefined && action.payload.deleteParameter === undefined;
         }
-        return liveParamValue(processor, action.payload.paramId) === action.payload.value;
+        const currentValue = liveParamValue(processor, action.payload.paramId);
+        if (
+            (action.payload.expectedValuePresent !== undefined || action.payload.deleteParameter !== undefined) &&
+            (!admitsGuardedScalar(action, processor, currentValue) ||
+                !valueMatchesExpected(action.payload, currentValue))
+        ) {
+            return false;
+        }
+        return action.payload.deleteParameter ? currentValue === undefined : currentValue === action.payload.value;
     },
-    canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedValuePresent !== undefined || action.payload.expectedValue !== undefined,
     describe: (action, context) => {
         const rack = resolveDescribedProcessorRack(action.payload, context);
         const liveProcessor = findRackProcessor(rack, action.payload.processorId);
         const processor = context ? plannedProcessor(liveProcessor, context, action) : liveProcessor;
         const previousValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
+        if (action.payload.expectedValuePresent !== undefined) {
+            const wasPresent = previousValue !== undefined;
+            const deletes = action.payload.deleteParameter === true;
+            let inverseAction: ParamAction | null = null;
+            if (wasPresent !== !deletes || (wasPresent && !deletes && previousValue !== action.payload.value)) {
+                inverseAction = {
+                    type: 'setYeastProcessorParam',
+                    payload: withRackDevice(
+                        {
+                            processorId: action.payload.processorId,
+                            paramId: action.payload.paramId,
+                            value: previousValue ?? action.payload.value,
+                            expectedValuePresent: !deletes,
+                            ...(!deletes ? { expectedValue: action.payload.value } : {}),
+                            ...(!wasPresent ? { deleteParameter: true } : {}),
+                        },
+                        rack
+                    ),
+                };
+            }
+            const redoAction: ParamAction = {
+                type: 'setYeastProcessorParam',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        paramId: action.payload.paramId,
+                        value: action.payload.value,
+                        expectedValuePresent: wasPresent,
+                        ...(wasPresent ? { expectedValue: previousValue } : {}),
+                        ...(deletes ? { deleteParameter: true } : {}),
+                    },
+                    rack
+                ),
+            };
+            return { label: 'Set Yeast parameter', inverseAction, redoAction };
+        }
         // Restores the pre-gesture value; no inverse when the parameter was
         // unset before (there is no "clear parameter" action) or when the
         // request rewrote the value it already had.

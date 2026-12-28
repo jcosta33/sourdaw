@@ -23,3 +23,5 @@ export { copyYeastRack } from './copyYeastRack';
 export { readYeastDeviceScalarControls } from './readYeastDeviceScalarControls';
 
 export { readYeastDeviceGrounding, parseYeastArpPattern } from './readYeastDeviceGrounding';
+
+export { isYeastScalarControlValue } from './isYeastScalarControlValue';

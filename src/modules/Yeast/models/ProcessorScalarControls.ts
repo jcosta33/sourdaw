@@ -169,3 +169,19 @@ export const PROCESSOR_SCALAR_CONTROLS: Record<ProcessorType, readonly Processor
     ],
     mutation: [knob('mutation', 'depth', 'Depth', 0, 1, 0.01), knob('mutation', 'rate', 'Rate', 0.1, 10, 0.1)],
 };
+
+/** Whether a value is legal for one plain scalar control exposed by its owner. */
+export function isProcessorScalarValue(type: string, id: string, value: number): boolean {
+    if (!Number.isFinite(value)) {
+        return false;
+    }
+    const controls = Object.entries(PROCESSOR_SCALAR_CONTROLS).find(([name]) => name === type)?.[1];
+    const control = controls?.find((candidate) => candidate.id === id);
+    if (!control) {
+        return false;
+    }
+    if (control.kind === 'choice') {
+        return control.options.some((option) => option.value === value);
+    }
+    return value >= control.min && value <= control.max;
+}

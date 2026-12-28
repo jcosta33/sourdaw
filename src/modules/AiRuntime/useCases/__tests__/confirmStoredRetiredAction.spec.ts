@@ -550,7 +550,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
         removeCrdtDoc('root');
     });
 
-    async function seedRealYeastPair(): Promise<void> {
+    async function seedRealYeastPair(processorType: 'arpeggiator' | 'chord' = 'arpeggiator'): Promise<void> {
         registerSupportingServicePorts();
         registerHandlerMap(getYeastHandlers());
         const tracks = ['a', 'b'].map((id) => {
@@ -566,7 +566,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
         for (const deviceId of ['device-a', 'device-b']) {
             await executeAppAction({
                 type: 'addYeastProcessor',
-                payload: { deviceId, processorId: 'same-id', type: 'arpeggiator', name: 'Arp' },
+                payload: { deviceId, processorId: 'same-id', type: processorType, name: 'Processor' },
             });
         }
         flushAutomergeStorageWrites();
@@ -1502,6 +1502,373 @@ describe('confirming stored proposals with retired runtime actions', () => {
             expect(grooveTemplateStore.value?.assignments).toEqual([]);
         } finally {
             grooveTemplateStore.set(previousGroove);
+        }
+    });
+
+    it.each([false, true])(
+        'grounds and confirms a scalar edit with prior explicit default %s on nonselected rack B',
+        async (explicit) => {
+            visibility.stagedActions = ['setYeastProcessorParam'];
+            await seedRealYeastPair('chord');
+            await executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'voicing', value: 2 },
+            });
+            if (explicit)
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 0 },
+                });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [
+                    {
+                        name: 'setYeastProcessorParam',
+                        arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+                    },
+                ],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== 'setYeastProcessorParam') throw new Error('Expected grounded scalar');
+            expect(action.payload.expectedValuePresent).toBe(explicit);
+            expect(Object.hasOwn(action.payload, 'expectedValue')).toBe(explicit);
+            if (explicit) expect(action.payload.expectedValue).toBe(0);
+            const id = `confirm-scalar-${String(explicit)}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            const afterB = structuredClone(readYeastCommandGrounding('device-b'));
+            expect(afterB?.processors[0]?.snapshot.params).toMatchObject({ voicing: 2, strum_ms: 42 });
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+            await undo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            await redo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(afterB);
+        }
+    );
+
+    it('rejects invalid and forged provider-looking scalar calls against exact owner controls', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const base = { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 };
+        for (const args of [
+            { ...base, value: -1 },
+            { ...base, value: 101 },
+            { ...base, value: Number.NaN },
+            { ...base, value: Infinity },
+            { ...base, paramId: 'voicing', value: 1.5 },
+            { ...base, paramId: 'voicing', value: 4 },
+            { ...base, paramId: 'not-a-control' },
+            { ...base, paramId: 'pattern_len' },
+            { ...base, paramId: 'amount' },
+            { ...base, paramId: 'learn' },
+            { ...base, deviceId: '$rack' },
+            { ...base, processorId: '$processor' },
+            { ...base, processorId: 'missing' },
+            { ...base, expectedValuePresent: false },
+            { ...base, expectedValue: 0 },
+            { ...base, deleteParameter: true },
+        ]) {
+            const result = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name: 'setYeastProcessorParam', arguments: args }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(1);
+        }
+        for (const value of [0, 3]) {
+            const result = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name: 'setYeastProcessorParam', arguments: { ...base, paramId: 'voicing', value } }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        }
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('rejects provider-looking special controls on their actual owner processor kinds', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair();
+        for (const [processorId, type] of [
+            ['groove', 'groove'],
+            ['memory', 'chordMemory'],
+        ] as const) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: 'device-b', processorId, type, name: processorId },
+            });
+        }
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        for (const [processorId, paramId, value] of [
+            ['groove', 'amount', 0.5],
+            ['memory', 'learn', 1],
+            ['memory', 'clear', 1],
+            ['same-id', 'pattern_len', 8],
+            ['same-id', 'latch', 1],
+        ] as const) {
+            const result = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [
+                    {
+                        name: 'setYeastProcessorParam',
+                        arguments: { deviceId: 'device-b', processorId, paramId, value },
+                    },
+                ],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(1);
+        }
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it.each([false, true])(
+        'refuses a stale scalar presence/value guard after grounding (initially present: %s)',
+        async (present) => {
+            visibility.stagedActions = ['setYeastProcessorParam'];
+            await seedRealYeastPair('chord');
+            if (present)
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 0 },
+                });
+            flushAutomergeStorageWrites();
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [
+                    {
+                        name: 'setYeastProcessorParam',
+                        arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+                    },
+                ],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== 'setYeastProcessorParam') throw new Error('Expected scalar');
+            await executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: present ? 10 : 0 },
+            });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const history = structuredClone(undoHistoryStore.value);
+            const id = `confirm-stale-scalar-${String(present)}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect((await confirmPendingChatActions({ confirmationId: id })).status).not.toBe('executed');
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it('refuses scalar targets and internal guards changed only in a risk-bound serialized operation', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 0 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const bridged = bridgeLlmCommandBatch({
+            context: getProjectContext(),
+            calls: [
+                {
+                    name: 'setYeastProcessorParam',
+                    arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+                },
+            ],
+            projectRevision: captureProjectRevision(),
+        });
+        expect(bridged.rejections).toEqual([]);
+        const action = bridged.actions[0];
+        if (!action || action.type !== 'setYeastProcessorParam') throw new Error('Expected scalar');
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const changes = [
+            { paramId: 'voicing' },
+            { value: 43 },
+            { expectedValue: 1 },
+            { expectedValuePresent: false },
+            { deleteParameter: true },
+        ];
+        for (const [index, change] of changes.entries()) {
+            const forged = { ...action, payload: { ...action.payload, ...change } };
+            const id = `confirm-forged-scalar-${String(index)}`;
+            setupCompiledProposal({ id, declaredActions: [action], batchActions: [forged], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'The executable Yeast command does not match the approved target.',
+            });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    });
+
+    it.each(['frozen', 'wrong-kind'] as const)('rejects scalar grounding for an owner that is %s', async (kind) => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        const state = trackStore.value;
+        if (!state) throw new Error('Expected tracks');
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) =>
+                track.id !== 'track-b'
+                    ? track
+                    : kind === 'frozen'
+                      ? { ...track, frozen: true }
+                      : {
+                            ...track,
+                            devices: track.devices.map((device) => ({
+                                ...device,
+                                type: 'builtin-compressor' as const,
+                            })),
+                        }
+            ),
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const history = structuredClone(undoHistoryStore.value);
+        const result = bridgeLlmCommandBatch({
+            context: getProjectContext(),
+            calls: [
+                {
+                    name: 'setYeastProcessorParam',
+                    arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+                },
+            ],
+            projectRevision: captureProjectRevision(),
+        });
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('refuses a newly protected scalar owner before any write', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        const bridged = bridgeLlmCommandBatch({
+            context: getProjectContext(),
+            calls: [
+                {
+                    name: 'setYeastProcessorParam',
+                    arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+                },
+            ],
+            projectRevision: captureProjectRevision(),
+        });
+        expect(bridged.rejections).toEqual([]);
+        const action = bridged.actions[0];
+        if (!action || action.type !== 'setYeastProcessorParam') throw new Error('Expected scalar');
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const id = 'confirm-protected-scalar';
+        setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+        const state = pendingActionConfirmationStore.value;
+        if (!state) throw new Error('Expected confirmation');
+        const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
+        pendingActionConfirmationStore.set({
+            confirmations: state.confirmations.map((entry) =>
+                entry.id === id
+                    ? {
+                          ...entry,
+                          protectedUnchanged,
+                          approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                      }
+                    : entry
+            ),
+        });
+        expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+            status: 'failed',
+            reason: 'The executable action batch targets protected IDs: track-b.',
+        });
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('confirms a scalar negative zero without rejecting JSON numeric normalization', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        const before = structuredClone(readYeastCommandGrounding('device-b'));
+        const bridged = bridgeLlmCommandBatch({
+            context: getProjectContext(),
+            calls: [
+                {
+                    name: 'setYeastProcessorParam',
+                    arguments: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: -0 },
+                },
+            ],
+            projectRevision: captureProjectRevision(),
+        });
+        expect(bridged.rejections).toEqual([]);
+        const action = bridged.actions[0];
+        if (!action || action.type !== 'setYeastProcessorParam') throw new Error('Expected scalar');
+        const id = 'confirm-negative-zero-scalar';
+        setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+        expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+        await undo();
+        expect(readYeastCommandGrounding('device-b')).toEqual(before);
+    });
+
+    it('refuses a fresh legacy-shaped or delete-bearing scalar even if its serialized action matches', async () => {
+        visibility.stagedActions = ['setYeastProcessorParam'];
+        await seedRealYeastPair('chord');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 0 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const before = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const base = { deviceId: 'device-b', processorId: 'same-id', paramId: 'strum_ms', value: 42 };
+        const actions = [
+            { type: 'setYeastProcessorParam', payload: base },
+            { type: 'setYeastProcessorParam', payload: { ...base, expectedValuePresent: true } },
+            { type: 'setYeastProcessorParam', payload: { ...base, expectedValuePresent: false, expectedValue: 0 } },
+            {
+                type: 'setYeastProcessorParam',
+                payload: { ...base, expectedValuePresent: true, expectedValue: 0, deleteParameter: true },
+            },
+        ] satisfies AppAction[];
+        for (const [index, action] of actions.entries()) {
+            const id = `confirm-unguarded-scalar-${String(index)}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'The executable Yeast command does not match the approved target.',
+            });
+            expect(readYeastCommandGrounding('device-b')).toEqual(before);
+            expect(undoHistoryStore.value).toEqual(history);
         }
     });
 

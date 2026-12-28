@@ -51,6 +51,7 @@ type BridgeLlmToolCallsInput = {
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
     yeastRacks?: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
     parseYeastArpPattern?: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
+    isYeastScalarValue?: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
     mintYeastProcessorId?: () => string;
     timelineEditPorts?: TimelineEditPorts;
 };
@@ -74,6 +75,7 @@ function bridgeToolCall({
     timelineEditPorts,
     yeastRacks,
     parseYeastArpPattern,
+    isYeastScalarValue,
     mintYeastProcessorId,
 }: {
     acceptsSidechainInput: (deviceType: string) => boolean;
@@ -87,6 +89,7 @@ function bridgeToolCall({
     timelineEditPorts: TimelineEditPorts | undefined;
     yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
     parseYeastArpPattern: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
+    isYeastScalarValue: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
     mintYeastProcessorId: (() => string) | undefined;
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
@@ -132,6 +135,7 @@ function bridgeToolCall({
         sectionSignatures,
         yeastRacks,
         parseYeastArpPattern,
+        isYeastScalarValue,
         mintYeastProcessorId,
     });
     if (deviceResult !== null) {
@@ -206,6 +210,7 @@ export function bridgeLlmToolCalls({
     timelineEditPorts,
     yeastRacks,
     parseYeastArpPattern,
+    isYeastScalarValue,
     mintYeastProcessorId,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
@@ -328,6 +333,7 @@ export function bridgeLlmToolCalls({
             timelineEditPorts,
             yeastRacks,
             parseYeastArpPattern,
+            isYeastScalarValue,
             mintYeastProcessorId,
         });
         if ('type' in result) {

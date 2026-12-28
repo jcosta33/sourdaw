@@ -2946,6 +2946,13 @@ describe('withheld Yeast MIDI-effect tools', () => {
                 allowBatchLocal: false,
             });
         }
+        const scalar = registrations.find((registration) => registration.actionType === 'setYeastProcessorParam');
+        expect(Object.keys(scalar?.providerSchema.properties ?? {})).toEqual([
+            'deviceId',
+            'processorId',
+            'paramId',
+            'value',
+        ]);
         const bypass = registrations.find((registration) => registration.actionType === 'setYeastProcessorBypass');
         expect(bypass?.mutationIdentityRules).toContainEqual({
             arguments: [{ argument: 'deviceId' }, { argument: 'processorId' }],
