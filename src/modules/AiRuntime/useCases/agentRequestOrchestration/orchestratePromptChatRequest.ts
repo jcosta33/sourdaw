@@ -45,7 +45,8 @@ import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
-import { readPendingCreation, readPendingCreationRows } from '../readPendingCreationRows';
+import { readPendingCreation } from '../readPendingCreation';
+import { readPendingCreationRows } from '../readPendingCreationRows';
 import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
@@ -398,37 +399,12 @@ type RefinementAdmission =
     | Extract<ReturnType<typeof refinedProposalSupersession.admit>, { status: 'admitted' }>
     | { status: 'none' };
 
-/**
- * Whether a plan that refines the pending card may replace it. The card is read here rather than
- * from the thread the plan was made from, and nothing between this read and the replacement's
- * persistence awaits, so the card cannot settle in between: confirmed, cancelled, re-previewed or
- * left behind by a project switch while the planner ran, it is refused and the run ends with that
- * reason instead of leaving a second applicable card for the same change.
- */
-function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResult): RefinementAdmission {
-    const { refines, removePendingCreations, actions } = result;
-    if (refines === undefined) {
-        if (removePendingCreations !== undefined) {
-            return {
-                status: 'refused',
-                reason: 'Removing a pending creation requires a refinement.',
-                category: 'conflict',
-            };
-        }
-        return { status: 'none' };
-    }
-    if (!proposesForApproval(request)) {
-        return {
-            status: 'refused',
-            reason: `Refining a pending proposal replaces it with a new one for approval, which ${request.interactionMode} mode never proposes.`,
-            category: 'authorization',
-        };
-    }
-    const refined = refinedProposalSupersession.admit(refines);
-    if (refined.status === 'refused') {
-        return { status: 'refused', reason: refined.reason, category: 'conflict' };
-    }
-    const rows = readPendingCreationRows(refined.confirmation.approvalSnapshot);
+function checkPendingCreations(
+    confirmation: Extract<RefinementAdmission, { status: 'admitted' }>['confirmation'],
+    result: PromptPlanResult
+): RefinementAdmission | null {
+    const { removePendingCreations, actions } = result;
+    const rows = readPendingCreationRows(confirmation.approvalSnapshot);
     const removed = new Set(removePendingCreations ?? []);
     if (
         removed.size !== (removePendingCreations?.length ?? 0) ||
@@ -457,6 +433,43 @@ function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResu
             };
         }
         remaining.splice(index, 1);
+    }
+    return null;
+}
+
+/**
+ * Whether a plan that refines the pending card may replace it. The card is read here rather than
+ * from the thread the plan was made from, and nothing between this read and the replacement's
+ * persistence awaits, so the card cannot settle in between: confirmed, cancelled, re-previewed or
+ * left behind by a project switch while the planner ran, it is refused and the run ends with that
+ * reason instead of leaving a second applicable card for the same change.
+ */
+function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResult): RefinementAdmission {
+    const { refines, removePendingCreations } = result;
+    if (refines === undefined) {
+        if (removePendingCreations !== undefined) {
+            return {
+                status: 'refused',
+                reason: 'Removing a pending creation requires a refinement.',
+                category: 'conflict',
+            };
+        }
+        return { status: 'none' };
+    }
+    if (!proposesForApproval(request)) {
+        return {
+            status: 'refused',
+            reason: `Refining a pending proposal replaces it with a new one for approval, which ${request.interactionMode} mode never proposes.`,
+            category: 'authorization',
+        };
+    }
+    const refined = refinedProposalSupersession.admit(refines);
+    if (refined.status === 'refused') {
+        return { status: 'refused', reason: refined.reason, category: 'conflict' };
+    }
+    const refusal = checkPendingCreations(refined.confirmation, result);
+    if (refusal !== null) {
+        return refusal;
     }
     return refined;
 }

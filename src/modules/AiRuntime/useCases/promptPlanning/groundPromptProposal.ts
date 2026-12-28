@@ -233,6 +233,19 @@ function applyGroundedScheduleFields(
     result.protectionFacts = grounded.protectionFacts;
 }
 
+function requiresExplicitCreationConfirmation(
+    run: PromptPlanningRun,
+    proposal: PromptPlanningProposal,
+    grounded: GroundedProposal
+): boolean {
+    const singletonAction = grounded.actions.length === 1 ? grounded.actions[0] : undefined;
+    return (
+        run.input.chatHandOff !== true &&
+        proposal.proposedBatch?.arguments.requiresConfirmation === true &&
+        (singletonAction?.type === 'addMarker' || singletonAction?.type === 'addSection')
+    );
+}
+
 function createGroundedResult(input: {
     run: PromptPlanningRun;
     proposal: PromptPlanningProposal;
@@ -244,11 +257,7 @@ function createGroundedResult(input: {
     const { run, proposal, compilation, grounded, metricGoalState, scheduledProtections } = input;
     const { prompt } = run.input;
     const { refinementFields } = proposal;
-    const singletonAction = grounded.actions.length === 1 ? grounded.actions[0] : undefined;
-    const explicitConfirmation =
-        run.input.chatHandOff !== true &&
-        proposal.proposedBatch?.arguments.requiresConfirmation === true &&
-        (singletonAction?.type === 'addMarker' || singletonAction?.type === 'addSection');
+    const explicitConfirmation = requiresExplicitCreationConfirmation(run, proposal, grounded);
     const result: IntentResult = {
         metricGoalState,
         actions: grounded.actions,

@@ -125,6 +125,18 @@ function readProposalCommands(
     return { commands: listItems, kind: 'list' };
 }
 
+function validProposalControls(call: ToolCallResult): boolean {
+    return !(
+        Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
+        !validRefinement(call.arguments.refines) ||
+        !validPendingCreationRemovals(call.arguments.removePendingCreations) ||
+        (call.arguments.requiresConfirmation !== undefined &&
+            call.arguments.requiresConfirmation !== null &&
+            call.arguments.requiresConfirmation !== true) ||
+        readToolPerceptualConstraintReading(call.arguments.constraints) === null
+    );
+}
+
 export function validateCommandBatchProposal(
     call: ToolCallResult,
     retainedCompilations: ReadonlyMap<string, RetainedCompilation>
@@ -135,15 +147,7 @@ export function validateCommandBatchProposal(
     }
     const selectedCount =
         references?.reduce((count, callId) => count + (retainedCompilations.get(callId)?.commands.length ?? 0), 0) ?? 0;
-    if (
-        Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
-        !validRefinement(call.arguments.refines) ||
-        !validPendingCreationRemovals(call.arguments.removePendingCreations) ||
-        (call.arguments.requiresConfirmation !== undefined &&
-            call.arguments.requiresConfirmation !== null &&
-            call.arguments.requiresConfirmation !== true) ||
-        readToolPerceptualConstraintReading(call.arguments.constraints) === null
-    ) {
+    if (!validProposalControls(call)) {
         return STRICT_CATALOG_REFUSAL;
     }
     const proposal = readProposalCommands(call.arguments);

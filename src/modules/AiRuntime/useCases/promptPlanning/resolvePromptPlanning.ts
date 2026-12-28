@@ -267,6 +267,27 @@ function readInheritedMetricState(refinedCard: PromptPlanningProposal['refinedCa
     };
 }
 
+function readRefinementRemovals(
+    value: unknown,
+    status: ResolvedRefinement['refinement']['status']
+): string[] | undefined | null {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (status !== 'refines' || !Array.isArray(value)) {
+        return null;
+    }
+    const entries: unknown[] = value;
+    const ids: string[] = [];
+    for (const entry of entries) {
+        if (typeof entry !== 'string') {
+            return null;
+        }
+        ids.push(entry);
+    }
+    return ids;
+}
+
 function resolveRefinement(
     run: PromptPlanningRun,
     planningOutcome: CompletePlanningOutcome,
@@ -290,11 +311,9 @@ function resolveRefinement(
             },
         });
     }
-    const removals: unknown = proposedBatch?.arguments.removePendingCreations;
-    if (
-        removals !== undefined &&
-        (refinement.status !== 'refines' || !Array.isArray(removals) || !removals.every((id) => typeof id === 'string'))
-    ) {
+    const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
+    const removals = readRefinementRemovals(proposedBatch?.arguments.removePendingCreations, refinement.status);
+    if (removals === null) {
         return createResolutionRejection({
             prompt,
             applicationToolReceiptFields: run.applicationToolReceiptFields,
@@ -302,10 +321,8 @@ function resolveRefinement(
             reason: 'Provider action rejected: removePendingCreations requires a valid pending refinement.',
         });
     }
-    const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
-    if (Array.isArray(removals)) {
-        const ids: unknown[] = removals;
-        refinementFields.removePendingCreations = ids.filter((id): id is string => typeof id === 'string');
+    if (removals !== undefined) {
+        refinementFields.removePendingCreations = removals;
     }
     const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
         planningOutcome,

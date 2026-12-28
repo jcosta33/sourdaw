@@ -216,11 +216,13 @@ function asCommandBatchProposal(
                 scope: {
                     targetIds: [
                         ...new Set(
-                            calls.flatMap((call) =>
-                                typeof call.arguments.trackId === 'string' && !call.arguments.trackId.startsWith('$')
-                                    ? [call.arguments.trackId]
-                                    : []
-                            )
+                            calls.flatMap((call) => {
+                                const trackId = call.arguments.trackId;
+                                if (typeof trackId !== 'string' || trackId.startsWith('$')) {
+                                    return [];
+                                }
+                                return [trackId];
+                            })
                         ),
                     ],
                     targetRanges: [],
