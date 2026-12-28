@@ -681,9 +681,14 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                 target.deviceState = { version: 1, data: { mode: 'quick', activeSample: null } };
             });
         const installation = captureProjectRootIdentity();
-        // Keep the view on its preceding projection while committed truth changes.
-        // This is the window before native cleanup; no newer load/leaf may mask the lifetime guard.
-        disposeProjection();
+        const replacesRoot = replacement === 'root' || replacement === 'root-recreate';
+        // Non-root replacements keep the view on its preceding projection while committed
+        // truth changes: this is the window before native cleanup; no newer load/leaf may
+        // mask the lifetime guard. Root/root-recreate keep projection active so the required
+        // rebuild hydrates the new empty successor tracks instead of the outgoing view.
+        if (!replacesRoot) {
+            disposeProjection();
+        }
         await act(async () => {
             if (replacement === 'root') {
                 replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
@@ -760,7 +765,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                 expect(getObjectId(rawDevice())).toBe(getObjectId(saved.tracks.tracks[0]?.devices[0]));
             }
         });
-        disposeProjection = setupProjectionBridge();
+        if (!replacesRoot) {
+            disposeProjection = setupProjectionBridge();
+        }
         paint.mockClear();
         const modesBeforeOldCompletion = modeCompletions();
         await act(async () => {
