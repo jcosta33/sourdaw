@@ -54,6 +54,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
+use daw_engine::scheduler::FermenterReading;
+
 /// One tempo segment of the arrangement's map, in seconds on the engine clock.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -255,6 +257,20 @@ pub struct EngineTransportPosition {
     /// the rate a needle is painted at, and a tuner body has no port of its
     /// own to push a reading over the way the Web Audio twin's worklet does.
     pub tuner_telemetry: BTreeMap<String, TunerTelemetryPayload>,
+    /// What every native Fermenter body last rendered, keyed by the device id
+    /// the renderer knows it by — one entry per Fermenter device the registry
+    /// holds, on whatever strip and whether or not that strip is the one the
+    /// musician is hearing. That is the same law `tunerTelemetry` states above:
+    /// the registry holds all readings, and the renderer filters them by its
+    /// own audible carried set. An absent entry means "no such device", never
+    /// "not yours to read".
+    ///
+    /// It rides this reply for the same reason `masterPeak` does: the renderer
+    /// already polls this command once per animation frame, which is exactly
+    /// the rate a meter is painted at, and a Fermenter body has no port of its
+    /// own to push a reading over the way the Web Audio twin's worklet does.
+    #[serde(default)]
+    pub fermenter_telemetry: BTreeMap<String, FermenterTelemetryPayload>,
     pub capture_clock: Option<EngineCaptureClock>,
     pub capture_clock_query: Option<EngineCaptureClockQuery>,
 }
@@ -342,6 +358,38 @@ impl From<ScoringReading> for TunerTelemetryPayload {
     }
 }
 
+/// One Fermenter body's meter and voice count, in the wire's units.
+///
+/// The engine reads and publishes `f32`; the wire is `f64` like every other
+/// number on this payload, and the widening is the only thing done to it. The
+/// scope is the instrument's fixed 128-sample left-channel window, widened
+/// sample for sample.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FermenterTelemetryPayload {
+    pub active_voices: u32,
+    #[serde(serialize_with = "serialize_peak")]
+    pub peak_l: f64,
+    #[serde(serialize_with = "serialize_peak")]
+    pub peak_r: f64,
+    pub scope: Vec<f64>,
+}
+
+impl From<FermenterReading> for FermenterTelemetryPayload {
+    fn from(reading: FermenterReading) -> Self {
+        Self {
+            active_voices: reading.active_voices,
+            peak_l: f64::from(reading.peak_l),
+            peak_r: f64::from(reading.peak_r),
+            scope: reading
+                .scope
+                .iter()
+                .map(|sample| f64::from(*sample))
+                .collect(),
+        }
+    }
+}
+
 /// The engine's own snapshot, in the wire's units.
 ///
 /// `rendering` is the render-callback liveness verdict
@@ -355,6 +403,7 @@ fn transport_position_payload(
     master_peak: f32,
     strip_peaks: BTreeMap<String, f64>,
     tuner_telemetry: BTreeMap<String, TunerTelemetryPayload>,
+    fermenter_telemetry: BTreeMap<String, FermenterTelemetryPayload>,
     sample_rate: f64,
     rendering: bool,
 ) -> EngineTransportPosition {
@@ -376,6 +425,7 @@ fn transport_position_payload(
         master_peak: f64::from(master_peak),
         strip_peaks,
         tuner_telemetry,
+        fermenter_telemetry,
         capture_clock: snapshot.capture_clock.map(EngineCaptureClock::from),
         capture_clock_query: None,
     }
@@ -393,6 +443,21 @@ fn tuner_telemetry_payload(
     readings
         .into_iter()
         .map(|(device_id, reading)| (device_id, TunerTelemetryPayload::from(reading)))
+        .collect()
+}
+
+/// Every Fermenter device's reading, widened onto the wire.
+///
+/// The registry's own map is already keyed by device id and already holds an
+/// entry for exactly the devices with a body publishing into it
+/// ([`crate::commands::graph::GraphRegistry::fermenter_readings`]), so there
+/// is nothing to select here — only the widening.
+fn fermenter_telemetry_payload(
+    readings: BTreeMap<String, FermenterReading>,
+) -> BTreeMap<String, FermenterTelemetryPayload> {
+    readings
+        .into_iter()
+        .map(|(device_id, reading)| (device_id, FermenterTelemetryPayload::from(reading)))
         .collect()
 }
 
@@ -797,12 +862,14 @@ pub async fn engine_transport_position(
     // themselves are atomics the audio thread publishes into, so taking them
     // here costs the callback nothing and needs no channel of its own.
     let tuner_telemetry = tuner_telemetry_payload(registry_guard.scoring_readings());
+    let fermenter_telemetry = fermenter_telemetry_payload(registry_guard.fermenter_readings());
 
     let mut payload = transport_position_payload(
         snapshot,
         meter.master_peak,
         strip_peaks,
         tuner_telemetry,
+        fermenter_telemetry,
         sample_rate,
         rendering,
     );
@@ -1424,6 +1491,7 @@ mod tests {
             )]
             .into_iter()
             .collect(),
+            fermenter_telemetry: BTreeMap::new(),
         })
         .expect("position should serialize");
 
@@ -1436,6 +1504,7 @@ mod tests {
                 r#""stripPeaks":{"strip-a":0.25,"strip-b":0.5},"#,
                 r#""tunerTelemetry":{"d-tuner":{"active":true,"frequency":440.5,"#,
                 r#""cents":-2.5,"confidence":0.75,"noteIndex":9,"octave":4,"midiNote":69}},"#,
+                r#""fermenterTelemetry":{},"#,
                 r#""captureClock":{"epoch":7,"streamEpoch":2,"sampleRate":48000.0,"presentationSeconds":12.25,"quality":"estimated","uncertaintySeconds":null},"#,
                 r#""captureClockQuery":{"epoch":7,"enteredSeconds":12.3,"leavingSeconds":12.35}}"#
             )
@@ -1483,6 +1552,7 @@ mod tests {
                 "masterPeak": 0.0,
                 "stripPeaks": {},
                 "tunerTelemetry": {},
+                "fermenterTelemetry": {},
                 "captureClock": null,
                 "captureClockQuery": null
             })
@@ -1588,6 +1658,7 @@ mod tests {
             0.25,
             BTreeMap::new(),
             BTreeMap::new(),
+            BTreeMap::new(),
             48_000.0,
             true,
         );
@@ -1658,6 +1729,7 @@ mod tests {
             0.0,
             BTreeMap::new(),
             BTreeMap::new(),
+            BTreeMap::new(),
             48_000.0,
             true,
         );
@@ -1694,6 +1766,7 @@ mod tests {
         let position = transport_position_payload(
             snapshot,
             0.5,
+            BTreeMap::new(),
             BTreeMap::new(),
             BTreeMap::new(),
             48_000.0,
@@ -1845,5 +1918,142 @@ mod tests {
             Some(applied.admitted_batch + 1),
             "a graph batch is numbered after the install's fence, not over it"
         );
+    }
+
+    /// Every Fermenter reading reaches the wire widened and otherwise
+    /// untouched, keyed by device id, with its fixed 128-sample scope.
+    #[test]
+    fn the_payload_carries_every_fermenter_reading_the_registry_holds() {
+        let scope: [f32; 128] = std::array::from_fn(|index| index as f32 / 128.0);
+        let readings: BTreeMap<String, FermenterReading> = [
+            (
+                "d-sounding".to_string(),
+                FermenterReading {
+                    active_voices: 3,
+                    peak_l: 0.5,
+                    peak_r: 0.25,
+                    scope,
+                },
+            ),
+            ("d-silent".to_string(), FermenterReading::default()),
+        ]
+        .into_iter()
+        .collect();
+
+        let payload = fermenter_telemetry_payload(readings);
+
+        let sounding = payload
+            .get("d-sounding")
+            .expect("a sounding Fermenter reading was dropped");
+        assert_eq!(sounding.active_voices, 3);
+        assert_eq!(sounding.peak_l, 0.5);
+        assert_eq!(sounding.peak_r, 0.25);
+        assert_eq!(sounding.scope.len(), 128);
+        assert_eq!(sounding.scope[0], 0.0);
+        assert_eq!(sounding.scope[127], f64::from(scope[127]));
+
+        let silent = payload
+            .get("d-silent")
+            .expect("a silent Fermenter reading was dropped");
+        assert_eq!(silent.active_voices, 0);
+        assert_eq!(silent.peak_l, 0.0);
+        assert_eq!(silent.peak_r, 0.0);
+        assert_eq!(silent.scope.len(), 128);
+        assert!(silent.scope.iter().all(|sample| *sample == 0.0));
+    }
+
+    /// The hand-written frontend mirror is a wire contract: camelCase keys,
+    /// the widened peaks and the 128-sample scope must all be present.
+    #[test]
+    fn fermenter_readings_cross_the_wire_with_camel_case_keys_and_128_scope_samples() {
+        let scope: [f32; 128] = std::array::from_fn(|index| index as f32 / 128.0);
+        let reading = FermenterReading {
+            active_voices: 4,
+            peak_l: 0.5,
+            peak_r: f32::INFINITY,
+            scope,
+        };
+        let position = transport_position_payload(
+            TransportPositionSnapshot::default(),
+            0.0,
+            BTreeMap::new(),
+            BTreeMap::new(),
+            [(
+                "d-ferm".to_string(),
+                FermenterTelemetryPayload::from(reading),
+            )]
+            .into_iter()
+            .collect(),
+            48_000.0,
+            true,
+        );
+
+        let wire = serde_json::to_value(&position).expect("position serializes");
+
+        assert_eq!(
+            wire["fermenterTelemetry"]["d-ferm"]["activeVoices"],
+            serde_json::json!(4)
+        );
+        assert_eq!(
+            wire["fermenterTelemetry"]["d-ferm"]["peakL"],
+            serde_json::json!(0.5)
+        );
+        assert_eq!(
+            wire["fermenterTelemetry"]["d-ferm"]["peakR"],
+            serde_json::json!("Infinity")
+        );
+        let scope = wire["fermenterTelemetry"]["d-ferm"]["scope"]
+            .as_array()
+            .expect("the scope array reached the wire");
+        assert_eq!(scope.len(), 128);
+        assert_eq!(scope[127], serde_json::json!(f64::from(reading.scope[127])));
+        assert!(EngineTransportPosition::default()
+            .fermenter_telemetry
+            .is_empty());
+    }
+
+    /// The engine transport reader carries the registry's Fermenter map, so a
+    /// mapped native Fermenter appears in the poll even before its first
+    /// window renders (as a zero reading, not an invented one).
+    #[test]
+    fn the_engine_position_carries_the_fermenter_map_the_registry_holds() {
+        use crate::commands::crumbs::CrumbsState;
+        use crate::commands::graph::apply_graph_commands;
+
+        let state = AppState::default();
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        let applied = crate::block_on_test(apply_graph_commands(
+            serde_json::json!({
+                "schemaVersion": 1,
+                "commands": [{
+                    "kind": "create-track-strip",
+                    "trackId": "t-ferm",
+                    "name": "Lead",
+                    "state": {"gain": 1.0, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1},
+                    "devices": [{ "id": "d-ferm", "type": "fermenter", "bypassed": false, "parameterValues": {} }],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                }]
+            }),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .expect("the graph batch resolves to a result");
+        assert_eq!(applied["application"], "applied", "{applied}");
+
+        let position = crate::block_on_test(engine_transport_position(&state))
+            .expect("the engine position is readable");
+
+        let reading = position
+            .fermenter_telemetry
+            .get("d-ferm")
+            .expect("the mapped Fermenter is missing from the transport map");
+        assert_eq!(reading.active_voices, 0);
+        assert_eq!(reading.peak_l, 0.0);
+        assert_eq!(reading.peak_r, 0.0);
+        assert_eq!(reading.scope.len(), 128);
+        assert!(reading.scope.iter().all(|sample| *sample == 0.0));
     }
 }
