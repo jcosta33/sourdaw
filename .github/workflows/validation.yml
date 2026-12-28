@@ -1691,7 +1691,7 @@ jobs:
     # Scan the PR delta with trusted base configuration; nightly scans full history.
     if: github.event.pull_request != null
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 18
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -1738,8 +1738,9 @@ jobs:
       # The retry re-enters the pinned action as a fresh step, which removes
       # stale locks from a canceled attempt and reinitializes an unusable
       # workspace. A failed retry is blocking; every later step keeps the
-      # default success() condition. The 14-minute job budget covers 4 + 4
-      # minutes for both attempts and the 4-minute base fetch.
+      # default success() condition. The 18-minute job budget covers 4 + 4
+      # minutes for both checkout attempts and 4 + 4 minutes for both base
+      # fetch attempts.
       - name: Retry stalled scan target checkout
         if: steps.scan-target-checkout.outcome == 'failure'
         timeout-minutes: 4
@@ -1756,29 +1757,57 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # A fetch can stall before any transfer speed is observed (for example
+      # while connecting), so the low-speed limit never aborts it. This step
+      # runs one bounded attempt; the retry below re-runs the same script as a
+      # fresh step and connection with its own 4-minute cap. A failed retry is
+      # blocking; every later pr-secrets step keeps the default success()
+      # condition, so no scan runs against incomplete history.
       - name: Fetch immutable base SHA
+        id: fetch-immutable-base
+        working-directory: scan-target
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          is_shallow=$(git rev-parse --is-shallow-repository)
+          if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            fetch_args=(--no-tags --no-recurse-submodules)
+            if [ "$is_shallow" = true ]; then
+              fetch_args+=(--unshallow)
+            fi
+            fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
+            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+          fi
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            printf 'PR secret scan requires complete pinned histories\n' >&2
+            exit 1
+          fi
+          git cat-file -e "$BASE_SHA^{commit}"
+          git cat-file -e "$HEAD_SHA^{commit}"
+          if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then
+            printf 'PR secret scan requires a common ancestor between %s and %s\n' "$BASE_SHA" "$HEAD_SHA" >&2
+            exit 1
+          fi
+
+      # The retry re-runs the fetch script in a fresh step and connection,
+      # giving the second attempt its own 4-minute cap. A failed retry is
+      # blocking; every later pr-secrets step keeps the default success()
+      # condition, so no scan runs against incomplete history.
+      - name: Retry stalled immutable base fetch
+        if: steps.fetch-immutable-base.outcome == 'failure'
         working-directory: scan-target
         timeout-minutes: 4
         run: |
           set -euo pipefail
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
-            for attempt in 1 2; do
-              is_shallow=$(git rev-parse --is-shallow-repository)
-              fetch_args=(--no-tags --no-recurse-submodules)
-              if [ "$is_shallow" = true ]; then
-                fetch_args+=(--unshallow)
-              fi
-              fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-              if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
-                break
-              fi
-              if [ "$attempt" -eq 2 ]; then
-                printf 'PR secret scan failed to fetch pinned histories after %s attempts\n' "$attempt" >&2
-                exit 1
-              fi
-              sleep 5
-            done
+            fetch_args=(--no-tags --no-recurse-submodules)
+            if [ "$is_shallow" = true ]; then
+              fetch_args+=(--unshallow)
+            fi
+            fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
+            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
