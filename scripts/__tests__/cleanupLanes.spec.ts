@@ -2259,7 +2259,9 @@ describe('Darwin cohort lane activity proof', () => {
     const newBirth = 'Sun Jan  2 00:00:00 2000';
     const catalog = `p${process.pid}\0\nfcwd\0tDIR\0n/repo\0\n`;
     const entry = (pid: number, path = '/repo') => `p${pid}\0\nfcwd\0tDIR\0n${path}\0\n`;
-    const identityRow = (pid: number, stat = 'S', birth = oldBirth) => `${pid} ${uid} ${stat} ${birth}`;
+    const identityRowFor = (user: number, pid: number, stat = 'S', birth = oldBirth) =>
+        `${pid} ${user} ${stat} ${birth}`;
+    const identityRow = (pid: number, stat = 'S', birth = oldBirth) => identityRowFor(uid, pid, stat, birth);
     const processRow = (pid: number, stat = 'S') => `${pid} ${uid} ${stat}`;
 
     function withDarwinPlatform<Result>(run: () => Result): Result {
@@ -2507,6 +2509,10 @@ describe('Darwin cohort lane activity proof', () => {
         { name: 'unreadable output', rows: () => 'unreadable' },
         { name: 'missing supervisor', rows: () => identityRow(900101) },
         { name: 'defunct supervisor', rows: (pid: number) => identityRow(pid, 'Z') },
+        {
+            name: 'malformed foreign row',
+            rows: (pid: number) => `${identityRow(pid)}\n${identityRowFor(uid + 1, 900103, 'S', 'not-a-birth')}`,
+        },
     ])('retries an identity sample with $name and refuses without scanning', ({ rows }) => {
         withDarwinPlatform(() => {
             const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
@@ -2595,6 +2601,58 @@ describe('Darwin cohort lane activity proof', () => {
                 expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS * 2);
                 expect(census.selections()).toEqual(Array.from({ length: CENSUS_ATTEMPTS }, () => String(child.pid)));
                 expect(census.identitySamples()).toBe(CENSUS_ATTEMPTS * 3);
+            } finally {
+                await child.stop();
+            }
+        });
+    });
+
+    it('resolves a cohort member whose PID is replaced by a foreign-user occupant', async () => {
+        await withDarwinPlatformAsync(async () => {
+            const child = await startLiveChild();
+            try {
+                const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+                const withCohortMember = [identityRow(process.pid), identityRow(child.pid)].join('\n');
+                const foreignReplacement = [
+                    identityRow(process.pid),
+                    identityRowFor(uid + 1, child.pid, 'S', newBirth),
+                ].join('\n');
+                const census = cohortShell({
+                    identities: (sample) => (sample === 0 ? withCohortMember : foreignReplacement),
+                    broad: () => catalog,
+                    targeted: () => {
+                        throw new Error('unexpected scoped inspection');
+                    },
+                });
+                expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+                expect(census.broadCalls()).toBe(1);
+                expect(census.lsofCalls()).toBe(1);
+                expect(census.selections()).toEqual([]);
+            } finally {
+                await child.stop();
+            }
+        });
+    });
+
+    it('keeps a same-birth foreign-user occupant unresolved and inspects the PID', async () => {
+        await withDarwinPlatformAsync(async () => {
+            const child = await startLiveChild();
+            try {
+                const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+                const withCohortMember = [identityRow(process.pid), identityRow(child.pid)].join('\n');
+                const foreignSameBirth = [
+                    identityRow(process.pid),
+                    identityRowFor(uid + 1, child.pid, 'S', oldBirth),
+                ].join('\n');
+                const census = cohortShell({
+                    identities: (sample) => (sample === 0 ? withCohortMember : foreignSameBirth),
+                    broad: () => catalog,
+                    targeted: () => entry(child.pid, '/repo/lane'),
+                });
+                expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(true);
+                expect(census.broadCalls()).toBe(1);
+                expect(census.lsofCalls()).toBe(2);
+                expect(census.selections()).toEqual([String(child.pid)]);
             } finally {
                 await child.stop();
             }

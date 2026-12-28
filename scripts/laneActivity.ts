@@ -233,7 +233,12 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
 
 type ProcessIdentity = { birth: number; defunct: boolean };
 
-function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity> | undefined {
+type IdentitySample = {
+    sameUser: Map<number, ProcessIdentity>;
+    allUsers: Map<number, ProcessIdentity>;
+};
+
+function identitySample(shell: Shell, uid: number): IdentitySample | undefined {
     let inspectorPid: number | undefined;
     const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], {
         processClock: 'utc',
@@ -241,7 +246,8 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
             inspectorPid = pid;
         },
     });
-    const identities = new Map<number, ProcessIdentity>();
+    const sameUser = new Map<number, ProcessIdentity>();
+    const allUsers = new Map<number, ProcessIdentity>();
     const seen = new Set<number>();
     for (const line of output.trim().split('\n')) {
         const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s+(.+?)\s*$/.exec(line);
@@ -265,9 +271,6 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
             return undefined;
         }
         seen.add(pid);
-        if (user !== uid) {
-            continue;
-        }
         if (!/^[A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/.test(start)) {
             return undefined;
         }
@@ -281,15 +284,17 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
         if (canonical.replaceAll(/ +/g, ' ') !== start.replaceAll(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
             return undefined;
         }
-        if (pid !== inspectorPid) {
-            identities.set(pid, { birth, defunct: stat.startsWith('Z') });
+        const identity = { birth, defunct: stat.startsWith('Z') };
+        allUsers.set(pid, identity);
+        if (user === uid && pid !== inspectorPid) {
+            sameUser.set(pid, identity);
         }
     }
-    const self = identities.get(process.pid);
+    const self = sameUser.get(process.pid);
     if (self === undefined || self.defunct) {
         return undefined;
     }
-    return identities;
+    return { sameUser, allUsers };
 }
 
 function liveIdentities(identities: ReadonlyMap<number, ProcessIdentity>): Map<number, ProcessIdentity> {
@@ -326,6 +331,18 @@ function creditableScanStart(cohort: ReadonlyMap<number, ProcessIdentity>, clock
     return latestBirth < laterScanStart ? laterScanStart : undefined;
 }
 
+function missingSameUserIdentityIsLive(
+    pid: number,
+    identity: ProcessIdentity,
+    occupants: ReadonlyMap<number, ProcessIdentity>
+): boolean {
+    const occupant = occupants.get(pid);
+    if (occupant !== undefined) {
+        return !occupant.defunct && occupant.birth === identity.birth;
+    }
+    return !processIsGone(pid);
+}
+
 function inspectCohortDirectly(
     target: string,
     uid: number,
@@ -351,9 +368,9 @@ function inspectCohortDirectly(
         return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
     }
     for (const [pid, identity] of cohort) {
-        const current = after.get(pid);
+        const current = after.sameUser.get(pid);
         if (current === undefined) {
-            if (processIsGone(pid)) {
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
                 continue;
             }
             return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
@@ -375,7 +392,7 @@ function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: C
     if (sample === undefined) {
         return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
     }
-    const cohort = liveIdentities(sample);
+    const cohort = liveIdentities(sample.sameUser);
     const scanStart = creditableScanStart(cohort, clock);
     if (scanStart === undefined) {
         return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
@@ -396,9 +413,9 @@ function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: C
 
     const unresolved = new Map<number, ProcessIdentity>();
     for (const [pid, identity] of cohort) {
-        const current = after.get(pid);
+        const current = after.sameUser.get(pid);
         if (current === undefined) {
-            if (processIsGone(pid)) {
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
                 continue;
             }
             unresolved.set(pid, identity);
