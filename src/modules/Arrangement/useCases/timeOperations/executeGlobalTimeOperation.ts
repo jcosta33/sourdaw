@@ -1,5 +1,6 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { markerStore } from '../../stores/markerStore';
@@ -18,7 +19,6 @@ import {
 import {
     type ClipReplayIdentity,
     type ExecuteGlobalTimeOperationInput,
-    type GlobalTimeReplayPlan,
     type GlobalTimeResult,
     type RejectedGlobalTimeResult,
     globalTimeOperationInput,
@@ -31,6 +31,8 @@ import { type TimeOperationDependencies, timeOperationDependencies } from './tim
 
 export { UnrecoveredGlobalTimeStateError };
 
+type GlobalTimeOperationPhase = 'execute' | 'prepare';
+
 function rejectResult(): RejectedGlobalTimeResult {
     return {
         status: 'rejected',
@@ -40,7 +42,10 @@ function rejectResult(): RejectedGlobalTimeResult {
     };
 }
 
-export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInput): GlobalTimeResult {
+function runGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: GlobalTimeOperationPhase
+): GlobalTimeResult {
     const deps = timeOperationDependencies.read('executeGlobalTimeOperation');
 
     const validatedInput = globalTimeOperationInput.validateInput(input);
@@ -166,6 +171,10 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
             clips: local.clipIdentities,
             midi: midiPreparation.replayPlan,
         };
+    }
+
+    if (phase === 'prepare') {
+        return { status: 'no-change', hasChanges: false, replayPlan, inversePlan: null };
     }
 
     const handles: PreparedHandle[] = [
@@ -296,4 +305,11 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         replayPlan,
         inversePlan,
     };
+}
+
+export function executeGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: 'execute' | 'prepare' = 'execute'
+): GlobalTimeResult {
+    return runGlobalTimeOperation(input, phase);
 }
