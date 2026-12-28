@@ -5,6 +5,23 @@ use super::*;
 // ---------------------------------------------------------------------------
 // The wrapper
 // ---------------------------------------------------------------------------
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Vst3ForwardedTarget {
+    pub param_id: u32,
+    pub report_ordinal: Option<u64>,
+    pub known_read_only: bool,
+    pub accepted: bool,
+}
+
+pub struct Vst3ControllerCohort {
+    pub source_cut: Option<usize>,
+    pub report_cut: Option<(u64, u32)>,
+    pub roster_revision: Option<usize>,
+    pub targets: [Vst3ForwardedTarget; MAX_PARAMETER_GESTURES],
+    pub target_count: usize,
+    pub complete: bool,
+}
+
 /// A loaded, activated VST3 plugin, in the vocabulary the seam speaks.
 ///
 /// Field order is drop order: the wrapper's own `Drop` leaves the processing and
@@ -57,6 +74,7 @@ pub struct Vst3Wrapper {
     /// controller. Read at construction, on a component reload, and after
     /// `kParamTitlesChanged` or `kMidiCCAssignmentChanged`.
     pub(super) read_only_parameters: Vec<ParamID>,
+    pub(super) controller_cohort: Option<Vst3ControllerCohort>,
     process_context: Box<ProcessContext>,
     has_transport: bool,
     /// Scratch the audio thread drains editor gestures into, so draining costs

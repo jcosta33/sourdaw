@@ -120,6 +120,22 @@ impl NativeVst3CommandFixture {
             .request_restart(RestartFlags_::kParamTitlesChanged);
     }
 
+    /// Permit the fake controller to accept meter values from the host.
+    pub fn accept_meter_setter(&self) {
+        self.state
+            .accept_meter_setter
+            .store(true, Ordering::Release);
+    }
+
+    /// Make the fake processor report a gain correction on the next block.
+    pub fn report_gain_correction(&self, value: f64) {
+        *self
+            .state
+            .output_reports
+            .lock()
+            .expect("processor report log") = vec![(GAIN_PARAM, value)];
+    }
+
     /// Make the fake processor report its read-only meter on the next block.
     pub fn report_read_only_meter(&self, value: f64) {
         *self

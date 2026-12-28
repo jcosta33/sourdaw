@@ -176,19 +176,56 @@ impl AudioPlugin for Vst3Wrapper {
     /// [`Vst3HostState::record_processor_output`], answered on the same hint
     /// and the same drain tick a CLAP flush request is.
     fn flush_parameters_off_audio_thread(&mut self) -> bool {
+        self.controller_cohort = None;
         let Some(controller) = self.instance.controller() else {
             return false;
         };
+        let state = &self.instance.host.state;
+        let queue = state.parameter_event_queue();
+        let source_before = queue.vst3_quiescent_cut();
+        let report_before = state.controller_report_cut();
+        let roster_before = queue.vst3_roster_revision();
+        let refresh_before = state.re_read_is_pending() || state.component_restart_pending();
         let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
-        let drained = self
-            .instance
-            .host
-            .state
-            .drain_controller_updates(&mut updates);
-        for update in &updates[..drained] {
+        let mut ordinals = [None; MAX_PARAMETER_GESTURES];
+        let drained = state.drain_controller_updates_with_ordinals(&mut updates, &mut ordinals);
+        let mut targets = [Vst3ForwardedTarget::default(); MAX_PARAMETER_GESTURES];
+        for (index, update) in updates[..drained].iter().enumerate() {
             // SAFETY: control path, under the caller's exclusive access; the
             // controller is live and the id is one the processor reported.
-            unsafe { controller.setParamNormalized(update.param_id, update.value) };
+            let accepted = unsafe { controller.setParamNormalized(update.param_id, update.value) }
+                == kResultOk;
+            targets[index] = Vst3ForwardedTarget {
+                param_id: update.param_id,
+                report_ordinal: ordinals[index],
+                known_read_only: self
+                    .read_only_parameters
+                    .binary_search(&update.param_id)
+                    .is_ok(),
+                accepted,
+            };
+        }
+        if drained != 0 {
+            let complete = source_before.is_some()
+                && source_before == queue.vst3_quiescent_cut()
+                && report_before.is_some()
+                && report_before == state.controller_report_cut()
+                && roster_before.is_some()
+                && roster_before == queue.vst3_roster_revision()
+                && !refresh_before
+                && !state.re_read_is_pending()
+                && !state.component_restart_pending()
+                && targets[..drained]
+                    .iter()
+                    .all(|target| target.accepted && target.report_ordinal.is_some());
+            self.controller_cohort = Some(Vst3ControllerCohort {
+                source_cut: source_before,
+                report_cut: report_before,
+                roster_revision: roster_before,
+                targets,
+                target_count: drained,
+                complete,
+            });
         }
         drained > 0
     }
@@ -199,6 +236,12 @@ impl AudioPlugin for Vst3Wrapper {
 
     fn parameter_event_queue(&self) -> Option<Arc<PluginParameterEventQueue>> {
         Some(Vst3Wrapper::parameter_event_queue(self))
+    }
+}
+
+impl Vst3Wrapper {
+    pub fn take_controller_report_cohort(&mut self) -> Option<Vst3ControllerCohort> {
+        self.controller_cohort.take()
     }
 }
 

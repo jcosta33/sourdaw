@@ -32,7 +32,7 @@
 
 use crate::parameter_events::{
     signal_pending_parameter_flush, PluginParameterEvent, PluginParameterEventQueue,
-    ProcessorReportProducer,
+    ProcessorReportProducer, Vst3ReportCoordinate,
 };
 use crate::traits::{
     signal_pending_process_refusal, HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest,
@@ -199,7 +199,7 @@ impl ParameterGestureQueue {
     /// Store a value into a slot this caller holds in `SLOT_WRITING`, stamped
     /// newer than every value stored before it. The caller's `Release` store
     /// of `SLOT_READY` publishes both.
-    fn store_value<const CONTROLLER: bool>(&self, slot: &GestureSlot, value_bits: u64) {
+    fn store_value<const CONTROLLER: bool>(&self, slot: &GestureSlot, value_bits: u64) -> u64 {
         slot.value_bits.store(value_bits, Ordering::Relaxed);
         let sequence = self.next_sequence.fetch_add(
             1,
@@ -225,6 +225,7 @@ impl ParameterGestureQueue {
             self.controller_terminal.store(true, Ordering::SeqCst);
         }
         slot.sequence.store(sequence, Ordering::Relaxed);
+        sequence
     }
 
     fn count_controller_dropped(&self, lost: u32) {
@@ -267,6 +268,21 @@ impl ParameterGestureQueue {
         }
     }
 
+    fn controller_boundary(&self) -> Option<Vst3ReportCoordinate> {
+        let issued = self.next_sequence.load(Ordering::SeqCst);
+        let dropped = self.dropped.load(Ordering::SeqCst);
+        if issued >= CONTROLLER_SEQUENCE_LIMIT
+            || dropped >= CONTROLLER_DROP_LIMIT
+            || self.controller_terminal.load(Ordering::SeqCst)
+            || self.next_sequence.load(Ordering::SeqCst) != issued
+            || self.dropped.load(Ordering::SeqCst) != dropped
+            || self.controller_terminal.load(Ordering::SeqCst)
+        {
+            return None;
+        }
+        Some(Vst3ReportCoordinate { issued, dropped })
+    }
+
     /// A control-seam sample; it is not valid without excluding the real producer.
     fn controller_cut(&self) -> Option<(u64, u32)> {
         let sequence = self.next_sequence.load(Ordering::SeqCst);
@@ -292,17 +308,27 @@ impl ParameterGestureQueue {
     /// user landed on, and a drag that outran the block rate would otherwise
     /// fill the queue with values nobody will ever hear.
     fn record(&self, param_id: ParamID, value: ParamValue) {
-        self.record_inner::<false>(param_id, value);
+        let _ = self.record_inner::<false>(param_id, value);
     }
 
-    fn record_controller(&self, param_id: ParamID, value: ParamValue) {
-        self.record_inner::<true>(param_id, value);
+    fn record_controller(&self, param_id: ParamID, value: ParamValue) -> Option<u64> {
+        let sequence = self.record_inner::<true>(param_id, value)?;
+        if sequence >= CONTROLLER_SEQUENCE_LIMIT - 1
+            || self.controller_terminal.load(Ordering::SeqCst)
+        {
+            return None;
+        }
+        Some(sequence + 1)
     }
 
-    fn record_inner<const CONTROLLER: bool>(&self, param_id: ParamID, value: ParamValue) {
+    fn record_inner<const CONTROLLER: bool>(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+    ) -> Option<u64> {
         let value_bits = value.to_bits();
-        if self.overwrite::<CONTROLLER>(param_id, value_bits) {
-            return;
+        if let Some(sequence) = self.overwrite::<CONTROLLER>(param_id, value_bits) {
+            return Some(sequence);
         }
 
         for slot in &self.slots {
@@ -319,22 +345,24 @@ impl ParameterGestureQueue {
                 continue;
             }
             slot.param_id.store(param_id, Ordering::Relaxed);
-            self.store_value::<CONTROLLER>(slot, value_bits);
+            let sequence = self.store_value::<CONTROLLER>(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
-            return;
+            return Some(sequence);
         }
 
         // Every slot is taken by a different parameter and the drain has not
         // run. Retry the overwrite once — a slot may have been claimed by this
         // same parameter in between — and otherwise drop the gesture, which is
         // the only option that does not allocate here.
-        if !self.overwrite::<CONTROLLER>(param_id, value_bits) {
-            if CONTROLLER {
-                self.count_controller_dropped(1);
-            } else {
-                self.count_dropped(1);
-            }
+        if let Some(sequence) = self.overwrite::<CONTROLLER>(param_id, value_bits) {
+            return Some(sequence);
         }
+        if CONTROLLER {
+            self.count_controller_dropped(1);
+        } else {
+            self.count_dropped(1);
+        }
+        None
     }
 
     /// Replace the value waiting for `param_id`, if one is. Only ever that
@@ -349,7 +377,7 @@ impl ParameterGestureQueue {
     /// through to a free slot. A slot reclaimed for this same id needs no
     /// generation counter: the overwrite then lands after that racing edit, and
     /// the processor is owed whichever of the two arrived last.
-    fn overwrite<const CONTROLLER: bool>(&self, param_id: ParamID, value_bits: u64) -> bool {
+    fn overwrite<const CONTROLLER: bool>(&self, param_id: ParamID, value_bits: u64) -> Option<u64> {
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != SLOT_READY
                 || slot.param_id.load(Ordering::Relaxed) != param_id
@@ -374,11 +402,11 @@ impl ParameterGestureQueue {
                 slot.state.store(SLOT_READY, Ordering::Release);
                 continue;
             }
-            self.store_value::<CONTROLLER>(slot, value_bits);
+            let sequence = self.store_value::<CONTROLLER>(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
-            return true;
+            return Some(sequence);
         }
-        false
+        None
     }
 
     /// Move every waiting gesture into `out`, one per parameter carrying the
@@ -389,6 +417,14 @@ impl ParameterGestureQueue {
     /// one block, or in an order that varies between blocks, makes the automation
     /// a plugin sees depend on which slot happened to be free.
     fn drain(&self, out: &mut [HostParameterUpdate]) -> usize {
+        self.drain_with(out, |_, _| {})
+    }
+
+    fn drain_with(
+        &self,
+        out: &mut [HostParameterUpdate],
+        on_entry: impl FnMut(usize, u64),
+    ) -> usize {
         let mut taken = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
         let limit = out.len().min(MAX_PARAMETER_GESTURES);
         let mut count = 0;
@@ -416,7 +452,7 @@ impl ParameterGestureQueue {
             count += 1;
             slot.state.store(SLOT_EMPTY, Ordering::Release);
         }
-        coalesce_newest(&mut taken[..count], out)
+        coalesce_newest_with(&mut taken[..count], out, on_entry)
     }
 
     /// Copy every waiting value into `out`, in ascending parameter id, and
@@ -538,6 +574,14 @@ impl ParameterGestureQueue {
 /// runs on the audio thread. Nothing is lost by it: the key includes the
 /// sequence, which no two stored values share, so there are no equal keys.
 fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]) -> usize {
+    coalesce_newest_with(waiting, out, |_, _| {})
+}
+
+fn coalesce_newest_with(
+    waiting: &mut [WaitingValue],
+    out: &mut [HostParameterUpdate],
+    mut on_entry: impl FnMut(usize, u64),
+) -> usize {
     waiting.sort_unstable_by_key(|entry| (entry.param_id, entry.sequence));
     let mut count = 0;
     for (index, entry) in waiting.iter().enumerate() {
@@ -552,6 +596,7 @@ fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]
             value: entry.value,
             sample_offset: 0,
         };
+        on_entry(count, entry.sequence);
         count += 1;
     }
     count
@@ -889,14 +934,20 @@ impl Vst3HostState {
 
     /// Record that the plugin opened an edit on one parameter.
     pub fn record_gesture_begin(&self, param_id: ParamID) {
-        self.parameter_events
-            .push_vst3_controller(PluginParameterEvent::gesture_begin(param_id), || {});
+        self.parameter_events.push_vst3_controller_with_boundary(
+            PluginParameterEvent::gesture_begin(param_id),
+            || self.controller_updates.controller_boundary(),
+            || {},
+        );
     }
 
     /// Record that the plugin closed the edit it opened.
     pub fn record_gesture_end(&self, param_id: ParamID) {
-        self.parameter_events
-            .push_vst3_controller(PluginParameterEvent::gesture_end(param_id), || {});
+        self.parameter_events.push_vst3_controller_with_boundary(
+            PluginParameterEvent::gesture_end(param_id),
+            || self.controller_updates.controller_boundary(),
+            || {},
+        );
     }
 
     /// Record a value the processor reported for one of its parameters.
@@ -926,11 +977,12 @@ impl Vst3HostState {
         }
         if observed {
             processor_reports.push_with(PluginParameterEvent::value(param_id, value), || {
-                self.controller_updates.record_controller(param_id, value);
+                let reservation = self.controller_updates.record_controller(param_id, value);
                 signal_pending_parameter_flush();
+                reservation
             });
         } else {
-            self.controller_updates.record_controller(param_id, value);
+            let _ = self.controller_updates.record_controller(param_id, value);
             signal_pending_parameter_flush();
         }
     }
@@ -952,6 +1004,20 @@ impl Vst3HostState {
     /// `out`, in ascending parameter id. Control path.
     pub fn drain_controller_updates(&self, out: &mut [HostParameterUpdate]) -> usize {
         self.controller_updates.drain(out)
+    }
+
+    pub(crate) fn drain_controller_updates_with_ordinals(
+        &self,
+        out: &mut [HostParameterUpdate; MAX_PARAMETER_GESTURES],
+        ordinals: &mut [Option<u64>; MAX_PARAMETER_GESTURES],
+    ) -> usize {
+        self.controller_updates.drain_with(out, |index, sequence| {
+            ordinals[index] = if sequence < CONTROLLER_SEQUENCE_LIMIT - 1 {
+                Some(sequence + 1)
+            } else {
+                None
+            };
+        })
     }
 
     /// The queue this plugin's own parameter events land in.
@@ -1762,6 +1828,74 @@ mod tests {
         worker.join().unwrap();
         assert!(state.take_parameter_values_dirty());
         assert_eq!(queue.vst3_roster_revision(), None);
+    }
+
+    #[test]
+    fn vst3_report_association_keeps_real_boundaries_and_processor_reservation() {
+        use crate::parameter_events::{PluginParameterEventKind, Vst3EventOrigin};
+        let (state, mut producer) = Vst3HostState::with_processor_producer();
+        state.record_gesture_begin(4);
+        state.record_processor_output(8, 0.25, false, &mut producer);
+        state.record_processor_output(4, 0.41, true, &mut producer);
+        state.record_gesture_end(4);
+        let batch = state.parameter_event_queue().drain_vst3().unwrap();
+        assert!(batch.history_eligible);
+        let begin = batch
+            .events
+            .iter()
+            .find(|event| event.event.kind == PluginParameterEventKind::GestureBegin)
+            .unwrap();
+        let end = batch
+            .events
+            .iter()
+            .find(|event| event.event.kind == PluginParameterEventKind::GestureEnd)
+            .unwrap();
+        let report = batch
+            .events
+            .iter()
+            .find(|event| event.origin == Some(Vst3EventOrigin::Processor))
+            .unwrap();
+        assert_eq!(
+            begin.report_boundary,
+            Some(Vst3ReportCoordinate {
+                issued: 0,
+                dropped: 0
+            })
+        );
+        assert_eq!(
+            end.report_boundary,
+            Some(Vst3ReportCoordinate {
+                issued: 2,
+                dropped: 0
+            })
+        );
+        assert_eq!(report.report_ordinal, Some(2));
+        assert!(begin.ordinal < report.ordinal && report.ordinal < end.ordinal);
+        let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(state.drain_controller_updates(&mut updates), 2);
+        assert_eq!((updates[0].param_id, updates[1].param_id), (4, 8));
+    }
+
+    #[test]
+    fn vst3_report_association_refused_controller_store_has_no_reservation() {
+        use crate::parameter_events::Vst3EventOrigin;
+        let (state, mut producer) = Vst3HostState::with_processor_producer();
+        for id in 0..MAX_PARAMETER_GESTURES as u32 {
+            state.record_processor_output(id, 0.2, false, &mut producer);
+        }
+        state.record_gesture_begin(1000);
+        state.record_processor_output(1000, 0.4, true, &mut producer);
+        state.record_gesture_end(1000);
+        let batch = state.parameter_event_queue().drain_vst3().unwrap();
+        let report = batch
+            .events
+            .iter()
+            .find(|event| event.origin == Some(Vst3EventOrigin::Processor))
+            .unwrap();
+        assert_eq!(report.report_ordinal, None);
+        assert_eq!(state.dropped_controller_updates(), 1);
+        assert!(batch.events.iter().any(|event| event.event.param_id == 1000
+            && event.report_boundary.is_some_and(|cut| cut.dropped == 1)));
     }
 
     #[test]

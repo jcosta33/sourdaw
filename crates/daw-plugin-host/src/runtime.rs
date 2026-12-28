@@ -20,7 +20,7 @@ use crate::traits::{
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
     Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
+use crate::vst3_wrapper::{PreparedVst3Detector, Vst3ControllerCohort, Vst3Wrapper};
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -52,6 +52,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Take the cohort produced by this runtime's immediately preceding VST3 flush.
+    pub fn take_vst3_controller_cohort(&mut self) -> Option<Vst3ControllerCohort> {
+        match self {
+            Self::Vst3(plugin) => plugin.take_controller_report_cohort(),
+            Self::Clap(_) => None,
+        }
+    }
+
     /// Whether a successful state restore can establish a hosted reload receipt.
     pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {

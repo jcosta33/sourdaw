@@ -71,6 +71,7 @@ impl super::Vst3Wrapper {
             output_note_producer,
             output_notes,
             read_only_parameters: Vec::new(),
+            controller_cohort: None,
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),

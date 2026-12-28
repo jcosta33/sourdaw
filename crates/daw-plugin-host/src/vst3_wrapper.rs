@@ -129,7 +129,7 @@ pub use host_stream::HostStream;
 pub use instance::{PreparedVst3Detector, Vst3Instance};
 pub use parameters::{read_parameter_text, read_parameters};
 pub use state::{decode_state, encode_state};
-pub use wrapper::Vst3Wrapper;
+pub use wrapper::{Vst3ControllerCohort, Vst3ForwardedTarget, Vst3Wrapper};
 
 use connection::ConnectionProxyPair;
 use error::truncate_utf8_with_ellipsis;

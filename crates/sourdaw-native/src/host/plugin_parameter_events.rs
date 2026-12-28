@@ -56,7 +56,7 @@
 //! rather than parking the feed.
 
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::hosted_reload::HostedReloadReceipt;
+use crate::host::hosted_reload::{HostedPluginDocument, HostedReloadReceipt};
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::plugin_editor_asks::answer_pending_editor_window_asks;
 use crate::host::plugin_host_requests::{
@@ -67,7 +67,8 @@ use crate::host::service_watcher::publish_pending_service_changes;
 use crate::host::tail_watcher::publish_pending_tail_changes;
 use crate::host::{all_engine_runtimes, CommandPlugins};
 use crate::state::EnginePluginInstanceData;
-use daw_plugin_host::parameter_events::{pair_vst3_gestures, Vst3EventOrigin};
+use daw_plugin_host::parameter_events::{pair_vst3_gestures, Vst3EventOrigin, Vst3PairedEvents};
+use daw_plugin_host::vst3_wrapper::Vst3ControllerCohort;
 use daw_plugin_host::{
     is_empty_batch, pair_gestures, signal_pending_parameter_flush,
     take_pending_editor_resize_signal, take_pending_parameter_events_signal,
@@ -163,7 +164,35 @@ type OpenGestures = HashMap<String, OpenGestureState>;
 struct Vst3EventEvidence {
     source: Option<&'static str>,
     ordinal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_boundary: Option<Vst3ReportBoundary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_ordinal: Option<String>,
     synthetic: bool,
+}
+
+#[derive(Serialize)]
+struct Vst3ReportBoundary {
+    issued: String,
+    dropped: u32,
+}
+
+#[derive(Serialize)]
+struct Vst3ReportTarget {
+    param_id: u32,
+    report_ordinal: Option<String>,
+    known_read_only: bool,
+    accepted: bool,
+}
+
+#[derive(Serialize)]
+struct Vst3ReportCohort {
+    source_cut: Option<String>,
+    report_boundary: Option<Vst3ReportBoundary>,
+    roster_revision: Option<String>,
+    source_ordinals: Vec<String>,
+    targets: Vec<Vst3ReportTarget>,
+    complete: bool,
 }
 
 #[derive(Serialize)]
@@ -172,6 +201,8 @@ struct Vst3CaptureEvidence {
     capture_complete: bool,
     history_eligible: bool,
     events: Vec<Vst3EventEvidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_cohort: Option<Vst3ReportCohort>,
 }
 
 #[derive(Serialize)]
@@ -179,6 +210,130 @@ struct Vst3ParameterEvents {
     #[serde(flatten)]
     legacy: PluginParameterEvents,
     vst3_capture: Vst3CaptureEvidence,
+}
+
+const MAX_TICK_STREAMS: usize = 128;
+const MAX_TICK_SOURCES: usize = 128;
+
+#[derive(Default)]
+struct TickEvidence {
+    streams: Vec<TickStreamEvidence>,
+    overflow: bool,
+}
+
+struct TickStreamEvidence {
+    instance_id: String,
+    stream_id: String,
+    ordinals: Vec<usize>,
+    invalid: bool,
+}
+
+impl TickEvidence {
+    fn observe(
+        &mut self,
+        instance_id: &str,
+        stream_id: &str,
+        mut open: HashSet<u32>,
+        paired: &Vst3PairedEvents,
+        complete: bool,
+    ) {
+        let index =
+            match self.streams.iter().position(|stream| {
+                stream.instance_id == instance_id && stream.stream_id == stream_id
+            }) {
+                Some(index) => index,
+                None if self.streams.len() < MAX_TICK_STREAMS => {
+                    self.streams.push(TickStreamEvidence {
+                        instance_id: instance_id.to_string(),
+                        stream_id: stream_id.to_string(),
+                        ordinals: Vec::new(),
+                        invalid: false,
+                    });
+                    self.streams.len() - 1
+                }
+                None => {
+                    self.overflow = true;
+                    return;
+                }
+            };
+        let stream = &mut self.streams[index];
+        if !complete {
+            stream.invalid = true;
+            return;
+        }
+        if paired.events.len() > MAX_TICK_SOURCES {
+            stream.invalid = true;
+            return;
+        }
+        let mut last_controller = HashMap::new();
+        for event in &paired.events {
+            if event.origin == Some(Vst3EventOrigin::Controller) {
+                let Some(ordinal) = event.ordinal else {
+                    stream.invalid = true;
+                    return;
+                };
+                if last_controller
+                    .insert(event.event.param_id, ordinal)
+                    .is_some_and(|previous| previous >= ordinal)
+                {
+                    stream.invalid = true;
+                    return;
+                }
+            }
+        }
+        let mut ordered: Vec<_> = paired
+            .events
+            .iter()
+            .filter(|event| !event.synthetic)
+            .collect();
+        if ordered.iter().any(|event| event.ordinal.is_none()) {
+            stream.invalid = true;
+            return;
+        }
+        ordered.sort_unstable_by_key(|event| event.ordinal);
+        for event in ordered {
+            let candidate = match (event.origin, event.event.kind) {
+                (Some(Vst3EventOrigin::Controller), PluginParameterEventKind::GestureBegin) => {
+                    if event.report_boundary.is_none() {
+                        stream.invalid = true;
+                        return;
+                    }
+                    open.insert(event.event.param_id);
+                    true
+                }
+                (Some(Vst3EventOrigin::Controller), PluginParameterEventKind::GestureEnd) => {
+                    let was_open = open.remove(&event.event.param_id);
+                    if was_open && event.report_boundary.is_none() {
+                        stream.invalid = true;
+                        return;
+                    }
+                    was_open
+                }
+                (Some(Vst3EventOrigin::Controller), PluginParameterEventKind::Value) => {
+                    open.contains(&event.event.param_id)
+                }
+                (Some(Vst3EventOrigin::Processor), PluginParameterEventKind::Value) => {
+                    if open.contains(&event.event.param_id) && event.report_ordinal.is_none() {
+                        stream.invalid = true;
+                        return;
+                    }
+                    open.contains(&event.event.param_id)
+                }
+                _ => false,
+            };
+            if candidate {
+                let Some(ordinal) = event.ordinal else {
+                    stream.invalid = true;
+                    return;
+                };
+                if stream.ordinals.len() == MAX_TICK_SOURCES {
+                    stream.invalid = true;
+                    return;
+                }
+                stream.ordinals.push(ordinal);
+            }
+        }
+    }
 }
 
 struct DrainTarget {
@@ -267,6 +422,7 @@ fn queues_to_drain(engine_plugins: &EnginePlugins) -> Vec<DrainTarget> {
 }
 
 /// One drain pass over every instance.
+#[cfg(test)]
 fn drain_once(
     engine_plugins: &EnginePlugins,
     open_gestures: &mut OpenGestures,
@@ -276,10 +432,20 @@ fn drain_once(
     drain_targets(queues, open_gestures, events);
 }
 
+#[cfg(test)]
 fn drain_targets(
     queues: Vec<DrainTarget>,
     open_gestures: &mut OpenGestures,
     events: &dyn EventSink,
+) {
+    drain_targets_with_evidence(queues, open_gestures, events, &mut TickEvidence::default());
+}
+
+fn drain_targets_with_evidence(
+    queues: Vec<DrainTarget>,
+    open_gestures: &mut OpenGestures,
+    events: &dyn EventSink,
+    tick: &mut TickEvidence,
 ) {
     open_gestures.retain(|id, _| queues.iter().any(|target| &target.instance_id == id));
     for target in queues {
@@ -326,7 +492,7 @@ fn drain_targets(
             eprintln!("[Plugin] dropped {} parameter events from instance {}: the drain fell behind the plugin", batch.dropped, target.instance_id);
         }
         let floor = stream.floor;
-        let current = batch
+        let current: Vec<_> = batch
             .events
             .into_iter()
             .filter(|event| match event.ordinal {
@@ -336,11 +502,32 @@ fn drain_targets(
             .collect();
         let release =
             batch.unknown_refusal || batch.refused_ordinal.is_some_and(|ordinal| ordinal > floor);
+        let evidence_overflow = current.len() > MAX_TICK_SOURCES;
+        let open_before = if evidence_overflow {
+            HashSet::new()
+        } else {
+            current
+                .iter()
+                .filter_map(|event| {
+                    state
+                        .open
+                        .contains(&event.event.param_id)
+                        .then_some(event.event.param_id)
+                })
+                .collect()
+        };
         let paired = pair_vst3_gestures(&mut state.open, current, u32::from(release));
         let capture_complete = batch.history_eligible && !paired.malformed_controller;
         if paired.events.is_empty() && capture_complete {
             continue;
         }
+        tick.observe(
+            &target.instance_id,
+            &stream.id,
+            open_before,
+            &paired,
+            capture_complete && !evidence_overflow,
+        );
         let mut raw = Vec::with_capacity(paired.events.len());
         let mut evidence = Vec::with_capacity(paired.events.len());
         for event in paired.events {
@@ -351,6 +538,11 @@ fn drain_targets(
                     Vst3EventOrigin::Processor => "processor",
                 }),
                 ordinal: event.ordinal.map(|ordinal| ordinal.to_string()),
+                report_boundary: event.report_boundary.map(|cut| Vst3ReportBoundary {
+                    issued: cut.issued.to_string(),
+                    dropped: cut.dropped,
+                }),
+                report_ordinal: event.report_ordinal.map(|ordinal| ordinal.to_string()),
                 synthetic: event.synthetic,
             });
         }
@@ -366,6 +558,7 @@ fn drain_targets(
                     capture_complete,
                     history_eligible: false,
                     events: evidence,
+                    report_cohort: None,
                 },
             },
         );
@@ -418,9 +611,147 @@ enum InactiveFlushResult {
     Stale,
 }
 
+struct PendingCohort {
+    instance_id: String,
+    runtime: Arc<SharedHostedPlugin>,
+    receipt: Arc<Mutex<HostedReloadReceipt>>,
+    owner: HostedPluginDocument,
+    stream_id: String,
+    queue: Arc<PluginParameterEventQueue>,
+    cohort: Vst3ControllerCohort,
+}
+
+fn selected_vst3_owner(
+    runtime: &Arc<SharedHostedPlugin>,
+) -> Option<(
+    Arc<Mutex<HostedReloadReceipt>>,
+    HostedPluginDocument,
+    String,
+    Arc<PluginParameterEventQueue>,
+)> {
+    let receipt = Arc::clone(runtime.reload_receipt.as_ref()?);
+    let (owner, stream_id, queue) = {
+        let current = receipt.try_lock().ok()?;
+        if !current.is_vst3 {
+            return None;
+        }
+        let stream = current.vst3_stream.as_ref()?;
+        (
+            current.owner.clone(),
+            stream.id.clone(),
+            Arc::clone(&stream.queue),
+        )
+    };
+    Some((receipt, owner, stream_id, queue))
+}
+
+fn emit_vst3_cohorts(
+    engine_plugins: &EnginePlugins,
+    tick: &TickEvidence,
+    cohorts: Vec<PendingCohort>,
+    events: &dyn EventSink,
+) {
+    if tick.overflow {
+        return;
+    }
+    for pending in cohorts {
+        let Some(source) = tick.streams.iter().find(|source| {
+            source.instance_id == pending.instance_id
+                && source.stream_id == pending.stream_id
+                && !source.invalid
+                && !source.ordinals.is_empty()
+        }) else {
+            continue;
+        };
+        let Some(source_cut) = pending.cohort.source_cut else {
+            continue;
+        };
+        let Some(roster_revision) = pending.cohort.roster_revision else {
+            continue;
+        };
+        if source.ordinals.iter().any(|ordinal| *ordinal > source_cut) {
+            continue;
+        }
+        let still_current = engine_plugins
+            .try_lock()
+            .ok()
+            .and_then(|map| {
+                map.get(&pending.instance_id).map(|entry| {
+                    Arc::ptr_eq(&entry.runtime, &pending.runtime)
+                        && entry
+                            .parameter_events
+                            .as_ref()
+                            .is_some_and(|queue| Arc::ptr_eq(queue, &pending.queue))
+                        && entry
+                            .runtime
+                            .reload_receipt
+                            .as_ref()
+                            .is_some_and(|receipt| Arc::ptr_eq(receipt, &pending.receipt))
+                })
+            })
+            .unwrap_or(false);
+        if !still_current {
+            continue;
+        }
+        let owner_matches = pending.receipt.try_lock().ok().is_some_and(|receipt| {
+            receipt.owner == pending.owner
+                && receipt.vst3_stream.as_ref().is_some_and(|stream| {
+                    stream.id == pending.stream_id
+                        && Arc::ptr_eq(&stream.queue, &pending.queue)
+                        && stream.queue.vst3_quiescent_cut() == Some(source_cut)
+                        && stream.queue.vst3_roster_revision() == Some(roster_revision)
+                })
+        });
+        if !owner_matches {
+            continue;
+        }
+        let report_boundary =
+            pending
+                .cohort
+                .report_cut
+                .map(|(issued, dropped)| Vst3ReportBoundary {
+                    issued: issued.to_string(),
+                    dropped,
+                });
+        let targets = pending.cohort.targets[..pending.cohort.target_count]
+            .iter()
+            .map(|target| Vst3ReportTarget {
+                param_id: target.param_id,
+                report_ordinal: target.report_ordinal.map(|ordinal| ordinal.to_string()),
+                known_read_only: target.known_read_only,
+                accepted: target.accepted,
+            })
+            .collect();
+        events.emit(
+            PLUGIN_PARAMETER_EVENTS_EVENT,
+            Vst3ParameterEvents {
+                legacy: PluginParameterEvents {
+                    instance_id: pending.instance_id,
+                    events: Vec::new(),
+                },
+                vst3_capture: Vst3CaptureEvidence {
+                    stream_id: pending.stream_id,
+                    capture_complete: pending.cohort.complete,
+                    history_eligible: false,
+                    events: Vec::new(),
+                    report_cohort: Some(Vst3ReportCohort {
+                        source_cut: Some(source_cut.to_string()),
+                        report_boundary,
+                        roster_revision: Some(roster_revision.to_string()),
+                        source_ordinals: source.ordinals.iter().map(usize::to_string).collect(),
+                        targets,
+                        complete: pending.cohort.complete,
+                    }),
+                },
+            },
+        );
+    }
+}
+
 /// Visit active runtimes directly and carry one inactive CLAP flush to the UI.
-fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
+fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> (bool, Vec<PendingCohort>) {
     let mut answered = false;
+    let mut cohorts = Vec::new();
     let mut inactive = Vec::new();
     for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "parameter flush") {
         let visit = match runtime.try_control_visit() {
@@ -430,24 +761,46 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
                 continue;
             }
         };
+        let selected = selected_vst3_owner(&runtime);
+        let selected_queue = selected.as_ref().map(|(_, _, _, queue)| queue);
         let pending = visit.with_seam(FLUSH_CONTROL_TIMEOUT, |plugin| {
             if plugin.has_inactive_parameter_flush() {
-                return Ok::<_, std::convert::Infallible>(true);
+                return Ok::<_, std::convert::Infallible>((true, None));
             }
             plugin.flush_parameters_off_audio_thread();
-            Ok(false)
+            let cohort = plugin.take_vst3_controller_cohort();
+            let same_queue = selected_queue.is_some_and(|expected| {
+                plugin
+                    .parameter_event_queue()
+                    .is_some_and(|actual| Arc::ptr_eq(&actual, expected))
+            });
+            Ok((false, cohort.filter(|_| same_queue)))
         });
         match pending {
-            Ok(true) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
-            Ok(false) => {
+            Ok((true, _)) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
+            Ok((false, cohort)) => {
                 clear_inactive_flush_retry(&runtime);
                 answered = true;
+                if let (Some(cohort), Some((receipt, owner, stream_id, queue))) = (cohort, selected)
+                {
+                    if cohorts.len() < MAX_TICK_STREAMS {
+                        cohorts.push(PendingCohort {
+                            instance_id: instance_id.clone(),
+                            runtime: Arc::clone(&runtime),
+                            receipt,
+                            owner,
+                            stream_id,
+                            queue,
+                            cohort,
+                        });
+                    }
+                }
             }
             Err(error) => retry_unanswered_flush(&runtime, &instance_id, &error),
         }
     }
     if inactive.is_empty() {
-        return answered;
+        return (answered, cohorts);
     }
     inactive.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     let pending_count = inactive.len();
@@ -457,7 +810,7 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
         .collect();
     if admitted.is_empty() {
         signal_pending_parameter_flush();
-        return answered;
+        return (answered, cohorts);
     }
     if pending_count > 1 {
         signal_pending_parameter_flush();
@@ -476,12 +829,12 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
         Ok(visit) => visit,
         Err(error) => {
             retry_unanswered_flush(runtime, instance_id, &error);
-            return answered;
+            return (answered, cohorts);
         }
     };
     let Some(ui) = registered_ui_thread() else {
         retry_inactive_flush(runtime);
-        return answered;
+        return (answered, cohorts);
     };
     let expected_ui = Arc::clone(&ui);
     let owner = Arc::clone(runtime);
@@ -524,7 +877,7 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
         }
         Ok(InactiveFlushResult::Retry) | Err(_) => retry_inactive_flush(runtime),
     }
-    answered
+    (answered, cohorts)
 }
 
 /// Raise the hint again for an instance the flush could not reach.
@@ -561,17 +914,29 @@ fn run_tick(
     open_gestures: &mut OpenGestures,
     events: &dyn EventSink,
 ) {
+    let mut tick = TickEvidence::default();
     if take_pending_parameter_events_signal() {
-        drain_once(engine_plugins, open_gestures, events);
+        drain_targets_with_evidence(
+            queues_to_drain(engine_plugins),
+            open_gestures,
+            events,
+            &mut tick,
+        );
     }
 
-    if take_pending_parameter_flush_signal() && flush_pending_parameters(engine_plugins) {
-        // A flush exists to make the plugin hand its parameter changes over, and
-        // they land in the same queues this thread drains. Publishing them on
-        // this pass rather than the next halves the delay on the one path that
-        // asked the host for help.
-        take_pending_parameter_events_signal();
-        drain_once(engine_plugins, open_gestures, events);
+    if take_pending_parameter_flush_signal() {
+        let (answered, cohorts) = flush_pending_parameters(engine_plugins);
+        if answered {
+            // Preserve the ordinary second drain before supplemental evidence.
+            take_pending_parameter_events_signal();
+            drain_targets_with_evidence(
+                queues_to_drain(engine_plugins),
+                open_gestures,
+                events,
+                &mut tick,
+            );
+        }
+        emit_vst3_cohorts(engine_plugins, &tick, cohorts, events);
     }
 
     if take_pending_tail_change_signal() {
@@ -733,6 +1098,345 @@ mod tests {
         );
 
         (Arc::new(Mutex::new(map)), queue, runtime)
+    }
+
+    #[test]
+    fn vst3_tick_supplements_a_gesture_with_its_real_meter_flush_only() {
+        use crate::host::hosted_reload::{
+            HostedPluginDocument, HostedReloadReceipt, HostedVst3Stream,
+        };
+        use crate::host::native_bridge::HostedPluginSlot;
+        use crate::host::ui_thread::{UiThread, UiThreadTask};
+        use daw_engine::plugin_slot::NativePlugin;
+        use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
+        use std::sync::mpsc;
+
+        let _hint = hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let (tx, rx) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            let (wrapper, fixture) = native_vst3_command_fixture(0.2);
+            let parameters = wrapper.get_parameters();
+            let gain = parameters
+                .iter()
+                .find(|parameter| !parameter.is_read_only)
+                .unwrap()
+                .id;
+            let meter = parameters
+                .iter()
+                .find(|parameter| parameter.is_read_only)
+                .unwrap()
+                .id;
+            fixture.accept_meter_setter();
+            tx.send((wrapper, fixture, gain, meter)).unwrap();
+        }))
+        .unwrap();
+        let (wrapper, fixture, gain, meter) = rx.recv().unwrap();
+        let host = wrapper.host_state();
+        let queue = wrapper.parameter_event_queue();
+        let stream = HostedVst3Stream::new(Arc::clone(&queue)).unwrap();
+        let fence = Arc::clone(&stream.write_fence);
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: HostedPluginDocument {
+                window_id: "window".into(),
+                document_id: "old".into(),
+            },
+            adoption: None,
+            is_vst3: true,
+            vst3_stream: Some(stream),
+        }));
+        let mut owner = SharedHostedPlugin::new(wrapper.into());
+        owner.reload_receipt = Some(Arc::clone(&receipt));
+        owner.vst3_write_fence = Some(fence);
+        let runtime = Arc::new(owner);
+        let mut map = HashMap::new();
+        map.insert(
+            "inst-1".to_string(),
+            EnginePluginInstanceData {
+                engine_plugin_id: 11,
+                runtime: Arc::clone(&runtime),
+                name: "VST3 fixture".into(),
+                parameters: Vec::new(),
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                parameter_events: Some(Arc::clone(&queue)),
+                load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+            },
+        );
+        let instances = Arc::new(Mutex::new(map));
+        let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
+        let mut left = [1.0; 16];
+        let mut right = [1.0; 16];
+        let (tx, rx) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            fixture.perform_editor_gesture(0.75);
+            fixture.report_read_only_meter(0.25);
+            tx.send(fixture).unwrap();
+        }))
+        .unwrap();
+        let fixture = rx.recv().unwrap();
+        slot.process_audio(&mut left, &mut right, 16);
+        let sink = RecordingEventSink::default();
+        let mut open = OpenGestures::new();
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        let first = sink.events();
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].1["events"].as_array().unwrap().len(), 3);
+        assert!(first[1].1["events"].as_array().unwrap().is_empty());
+        assert_eq!(first[1].1["vst3_capture"]["history_eligible"], false);
+        let cohort = &first[1].1["vst3_capture"]["report_cohort"];
+        assert_eq!(cohort["complete"], true);
+        assert_eq!(cohort["targets"].as_array().unwrap().len(), 1);
+        assert_eq!(cohort["targets"][0]["param_id"], meter);
+        assert_eq!(cohort["targets"][0]["known_read_only"], true);
+        assert_eq!(cohort["targets"][0]["accepted"], true);
+        assert_eq!(cohort["source_ordinals"].as_array().unwrap().len(), 3);
+
+        fixture.report_read_only_meter(0.5);
+        slot.process_audio(&mut left, &mut right, 16);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert_eq!(sink.events().len(), 2, "a meter-only tick adds no packet");
+
+        host.record_gesture_begin(gain);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert_eq!(sink.events().len(), 3);
+        host.record_gesture_end(gain);
+        fixture.report_read_only_meter(0.6);
+        slot.process_audio(&mut left, &mut right, 16);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        let split = sink.events();
+        assert_eq!(split.len(), 5);
+        assert_eq!(split[3].1["events"][0]["kind"], "gesture_end");
+        assert_eq!(
+            split[4].1["vst3_capture"]["report_cohort"]["complete"],
+            true
+        );
+        assert_eq!(
+            split[4].1["vst3_capture"]["report_cohort"]["source_ordinals"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        host.record_gesture_begin(gain);
+        fixture.report_gain_correction(0.41);
+        slot.process_audio(&mut left, &mut right, 16);
+        host.record_gesture_end(gain);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        let corrected = sink.events();
+        assert_eq!(corrected.len(), 7);
+        let ordinary = &corrected[5].1;
+        let rows = ordinary["events"].as_array().unwrap();
+        let provenance = ordinary["vst3_capture"]["events"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row["kind"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["gesture_begin", "gesture_end", "value"]
+        );
+        assert_eq!(provenance[2]["source"], "processor");
+        assert_eq!(rows[2]["value"], 0.41);
+        let begin_ordinal = provenance[0]["ordinal"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let end_ordinal = provenance[1]["ordinal"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let correction_ordinal = provenance[2]["ordinal"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        assert!(begin_ordinal < correction_ordinal && correction_ordinal < end_ordinal);
+        let cohort = &corrected[6].1["vst3_capture"]["report_cohort"];
+        assert_eq!(cohort["complete"], true);
+        assert_eq!(cohort["targets"][0]["param_id"], gain);
+        assert_eq!(
+            cohort["targets"][0]["report_ordinal"],
+            provenance[2]["report_ordinal"]
+        );
+        assert_eq!(cohort["source_ordinals"].as_array().unwrap().len(), 3);
+
+        host.record_gesture_begin(gain);
+        host.record_gesture_end(gain);
+        fixture.report_read_only_meter(0.7);
+        slot.process_audio(&mut left, &mut right, 16);
+        let mut owner_tick = TickEvidence::default();
+        drain_targets_with_evidence(
+            queues_to_drain(&instances),
+            &mut open,
+            &sink,
+            &mut owner_tick,
+        );
+        let selected = selected_vst3_owner(&runtime).unwrap();
+        let visit = runtime.try_control_visit().unwrap();
+        let cohort = visit
+            .with_seam(FLUSH_CONTROL_TIMEOUT, |plugin| {
+                plugin.flush_parameters_off_audio_thread();
+                Ok::<_, std::convert::Infallible>(plugin.take_vst3_controller_cohort())
+            })
+            .unwrap()
+            .unwrap();
+        drop(visit);
+        assert!(cohort.complete && !owner_tick.streams[0].ordinals.is_empty());
+        let (selected_receipt, selected_owner, selected_stream, selected_queue) = selected;
+        {
+            let mut changed = receipt.lock().unwrap();
+            let successor = changed.vst3_stream.as_ref().unwrap().successor().unwrap();
+            changed.owner.document_id = "new".into();
+            changed.vst3_stream = Some(successor);
+        }
+        let before_stale = sink.events().len();
+        emit_vst3_cohorts(
+            &instances,
+            &owner_tick,
+            vec![PendingCohort {
+                instance_id: "inst-1".into(),
+                runtime: Arc::clone(&runtime),
+                receipt: selected_receipt,
+                owner: selected_owner,
+                stream_id: selected_stream,
+                queue: selected_queue,
+                cohort,
+            }],
+            &sink,
+        );
+        assert_eq!(
+            sink.events().len(),
+            before_stale,
+            "an adopted owner cannot receive the previous cohort"
+        );
+        let foreign_queue =
+            daw_plugin_host::vst3_host::Vst3HostState::default().parameter_event_queue();
+        receipt.lock().unwrap().vst3_stream = HostedVst3Stream::new(foreign_queue);
+        fixture.report_gain_correction(0.33);
+        slot.process_audio(&mut left, &mut right, 16);
+        let (answered, mismatched) = flush_pending_parameters(&instances);
+        assert!(answered && mismatched.is_empty());
+        assert_eq!(
+            fixture.controller_gain(),
+            0.33,
+            "ordinary forwarding survives a mismatched receipt queue"
+        );
+        let held_receipt = receipt.lock().unwrap();
+        fixture.report_gain_correction(0.34);
+        slot.process_audio(&mut left, &mut right, 16);
+        let (answered, contended) = flush_pending_parameters(&instances);
+        drop(held_receipt);
+        assert!(answered && contended.is_empty());
+        assert_eq!(
+            fixture.controller_gain(),
+            0.34,
+            "ordinary forwarding does not wait for the receipt"
+        );
+        take_pending_parameter_events_signal();
+        take_pending_parameter_flush_signal();
+
+        drop(slot);
+        instances.lock().unwrap().remove("inst-1");
+        let runtime = Arc::try_unwrap(runtime).ok().expect("one runtime owner");
+        ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
+            drop(runtime);
+            drop(fixture);
+        }))
+        .unwrap();
+    }
+
+    #[test]
+    fn vst3_tick_evidence_orders_real_host_correction_without_reordering_events() {
+        use crate::host::hosted_reload::{
+            HostedPluginDocument, HostedReloadReceipt, HostedVst3Stream,
+        };
+        use daw_plugin_host::vst3_host::Vst3HostState;
+
+        let (host, mut producer) = Vst3HostState::with_processor_producer();
+        let queue = host.parameter_event_queue();
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: HostedPluginDocument {
+                window_id: "window".into(),
+                document_id: "old".into(),
+            },
+            adoption: None,
+            is_vst3: true,
+            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+        }));
+        let (instances, _, _) = instance_map(fixture_wrapper());
+        let mut owner = SharedHostedPlugin::new(fixture_wrapper().into());
+        owner.reload_receipt = Some(receipt);
+        {
+            let mut map = instances.lock().unwrap();
+            let instance = map.get_mut("inst-1").unwrap();
+            instance.runtime = Arc::new(owner);
+            instance.parameter_events = Some(Arc::clone(&queue));
+        }
+        host.record_gesture_begin(4);
+        host.record_processor_output(4, 0.41, true, &mut producer);
+        host.record_gesture_end(4);
+        let sink = RecordingEventSink::default();
+        let mut tick = TickEvidence::default();
+        drain_targets_with_evidence(
+            queues_to_drain(&instances),
+            &mut OpenGestures::new(),
+            &sink,
+            &mut tick,
+        );
+        let packets = sink.events();
+        let events = packets[0].1["events"].as_array().unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event["kind"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["gesture_begin", "gesture_end", "value"]
+        );
+        let source = packets[0].1["vst3_capture"]["events"].as_array().unwrap();
+        let ordinals = source
+            .iter()
+            .map(|event| event["ordinal"].as_str().unwrap().parse::<usize>().unwrap())
+            .collect::<Vec<_>>();
+        assert!(ordinals[0] < ordinals[2] && ordinals[2] < ordinals[1]);
+        assert_eq!(source[2]["report_ordinal"], "1");
+        assert_eq!(tick.streams.len(), 1);
+        assert!(!tick.streams[0].invalid);
+        assert_eq!(
+            tick.streams[0].ordinals,
+            vec![ordinals[0], ordinals[2], ordinals[1]]
+        );
+
+        let mut updates = [daw_plugin_host::HostParameterUpdate::default(); 64];
+        host.drain_controller_updates(&mut updates);
+        for id in 0..64 {
+            host.record_processor_output(id, 0.2, false, &mut producer);
+        }
+        host.record_gesture_begin(1000);
+        host.record_processor_output(1000, 0.4, true, &mut producer);
+        host.record_gesture_end(1000);
+        let mut refused_tick = TickEvidence::default();
+        drain_targets_with_evidence(
+            queues_to_drain(&instances),
+            &mut OpenGestures::new(),
+            &sink,
+            &mut refused_tick,
+        );
+        assert!(
+            refused_tick.streams[0].invalid,
+            "an open target with no report reservation is not certifiable"
+        );
+
+        let other = Vst3HostState::default();
+        other.record_gesture_begin(5);
+        other.record_gesture_end(5);
+        let mut batch = other.parameter_event_queue().drain_vst3().unwrap();
+        batch.events[0].report_boundary = None;
+        let paired = pair_vst3_gestures(&mut HashSet::new(), batch.events, 0);
+        let mut missing_boundary = TickEvidence::default();
+        missing_boundary.observe("instance", "stream", HashSet::new(), &paired, true);
+        assert!(missing_boundary.streams[0].invalid);
     }
 
     #[test]

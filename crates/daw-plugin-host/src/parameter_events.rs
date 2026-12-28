@@ -122,11 +122,20 @@ pub enum Vst3EventOrigin {
     Processor,
 }
 
+/// Scalar controller-report words captured at a VST3 gesture boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Vst3ReportCoordinate {
+    pub issued: u64,
+    pub dropped: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct QueuedParameterEvent {
     event: PluginParameterEvent,
     origin: Option<Vst3EventOrigin>,
     ordinal: usize,
+    report_boundary: Option<Vst3ReportCoordinate>,
+    report_ordinal: Option<u64>,
 }
 
 impl QueuedParameterEvent {
@@ -135,6 +144,8 @@ impl QueuedParameterEvent {
             event,
             origin: None,
             ordinal: 0,
+            report_boundary: None,
+            report_ordinal: None,
         }
     }
 }
@@ -201,6 +212,8 @@ impl Vst3EventClock {
                 event,
                 origin: Some(origin),
                 ordinal: 0,
+                report_boundary: None,
+                report_ordinal: None,
             };
         }
         let previous = self.issued.fetch_add(1, Ordering::SeqCst);
@@ -211,12 +224,16 @@ impl Vst3EventClock {
                 event,
                 origin: Some(origin),
                 ordinal: 0,
+                report_boundary: None,
+                report_ordinal: None,
             };
         }
         QueuedParameterEvent {
             event,
             origin: Some(origin),
             ordinal,
+            report_boundary: None,
+            report_ordinal: None,
         }
     }
 
@@ -260,6 +277,8 @@ pub struct Vst3CapturedEvent {
     pub event: PluginParameterEvent,
     pub origin: Option<Vst3EventOrigin>,
     pub ordinal: Option<usize>,
+    pub report_boundary: Option<Vst3ReportCoordinate>,
+    pub report_ordinal: Option<u64>,
 }
 
 /// Events drained from VST3, and whether the sampled cut can support history.
@@ -434,8 +453,18 @@ impl PluginParameterEventQueue {
     }
 
     pub(crate) fn push_vst3_controller(&self, event: PluginParameterEvent, deliver: impl FnOnce()) {
+        self.push_vst3_controller_with_boundary(event, || None, deliver);
+    }
+
+    pub(crate) fn push_vst3_controller_with_boundary(
+        &self,
+        event: PluginParameterEvent,
+        boundary: impl FnOnce() -> Option<Vst3ReportCoordinate>,
+        deliver: impl FnOnce(),
+    ) {
         let clock = self.vst3_clock.as_ref().expect("VST3 event clock");
-        let queued = clock.issue(event, Vst3EventOrigin::Controller);
+        let mut queued = clock.issue(event, Vst3EventOrigin::Controller);
+        queued.report_boundary = boundary();
         #[cfg(test)]
         {
             let hook = self.vst3_interposition.lock().unwrap().take();
@@ -513,6 +542,8 @@ impl PluginParameterEventQueue {
                 event: queued.event,
                 origin: queued.origin,
                 ordinal: (queued.ordinal != 0).then_some(queued.ordinal),
+                report_boundary: queued.report_boundary,
+                report_ordinal: queued.report_ordinal,
             });
         };
         self.edits.drain(&mut collect);
@@ -586,20 +617,20 @@ impl ProcessorReportProducer {
     /// Record one event on the processor-report lane. **Wait-free; safe on the
     /// audio thread.**
     pub fn push(&mut self, event: PluginParameterEvent) -> bool {
-        self.push_with(event, || {})
+        self.push_with(event, || None)
     }
 
     pub(crate) fn push_with(
         &mut self,
         event: PluginParameterEvent,
-        deliver: impl FnOnce(),
+        deliver: impl FnOnce() -> Option<u64>,
     ) -> bool {
         let Some(clock) = &self.vst3_clock else {
             deliver();
             return self.producer.push(QueuedParameterEvent::raw(event));
         };
-        let queued = clock.issue(event, Vst3EventOrigin::Processor);
-        deliver();
+        let mut queued = clock.issue(event, Vst3EventOrigin::Processor);
+        queued.report_ordinal = deliver();
         let accepted = self.producer.push(queued);
         clock.settle(accepted, queued.ordinal);
         accepted
@@ -1005,6 +1036,8 @@ pub struct Vst3PairedEvent {
     pub event: PluginParameterEvent,
     pub origin: Option<Vst3EventOrigin>,
     pub ordinal: Option<usize>,
+    pub report_boundary: Option<Vst3ReportCoordinate>,
+    pub report_ordinal: Option<u64>,
     pub synthetic: bool,
 }
 
@@ -1027,6 +1060,8 @@ pub fn pair_vst3_gestures(
                 event: captured.event,
                 origin: captured.origin,
                 ordinal: captured.ordinal,
+                report_boundary: captured.report_boundary,
+                report_ordinal: captured.report_ordinal,
                 synthetic: false,
             });
         } else if captured.origin == Some(Vst3EventOrigin::Controller) {
@@ -1040,6 +1075,8 @@ pub fn pair_vst3_gestures(
             event: PluginParameterEvent::gesture_end(param_id),
             origin: None,
             ordinal: None,
+            report_boundary: None,
+            report_ordinal: None,
             synthetic: true,
         }));
     }

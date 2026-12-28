@@ -145,6 +145,10 @@ macro_rules! fake_controller_impls {
                 param_index: int32,
                 info: *mut ParameterInfo,
             ) -> tresult {
+                #[cfg(test)]
+                if param_index == 2 && self.state.refuse_meter_info.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
                 // SAFETY: `info` is the host's `getParameterInfo` out-parameter: null or writable.
                 let result = unsafe { controller_parameter_info(param_index, info) };
                 if result == kResultOk && self.state.meter_writable.load(Ordering::Acquire) {
@@ -222,6 +226,24 @@ macro_rules! fake_controller_impls {
             }
 
             unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
+                #[cfg(test)]
+                {
+                    if self
+                        .state
+                        .reenter_editor_on_setter
+                        .swap(false, Ordering::AcqRel)
+                    {
+                        self.state.perform_edit_on(GAIN_PARAM, value);
+                    }
+                    if self.state.retitle_on_setter.swap(false, Ordering::AcqRel) {
+                        self.state
+                            .request_restart(RestartFlags_::kParamTitlesChanged);
+                    }
+                }
+                #[cfg(any(test, feature = "engine-owned-command-fixture"))]
+                if id == METER_PARAM && self.state.accept_meter_setter.load(Ordering::Acquire) {
+                    return kResultOk;
+                }
                 if id != GAIN_PARAM {
                     return kInvalidArgument;
                 }

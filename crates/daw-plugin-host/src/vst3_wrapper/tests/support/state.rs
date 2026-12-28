@@ -56,6 +56,14 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) handler: Mutex<Option<ComPtr<IComponentHandler>>>,
     /// Whether the controller has stopped declaring the meter read-only.
     pub(in crate::vst3_wrapper::tests) meter_writable: AtomicBool,
+    #[cfg(any(test, feature = "engine-owned-command-fixture"))]
+    pub(in crate::vst3_wrapper::tests) accept_meter_setter: AtomicBool,
+    #[cfg(test)]
+    pub(in crate::vst3_wrapper::tests) reenter_editor_on_setter: AtomicBool,
+    #[cfg(test)]
+    pub(in crate::vst3_wrapper::tests) retitle_on_setter: AtomicBool,
+    #[cfg(test)]
+    pub(in crate::vst3_wrapper::tests) refuse_meter_info: AtomicBool,
     /// During the next activation, make the meter writable and raise
     /// `kParamTitlesChanged`.
     pub(in crate::vst3_wrapper::tests) retitle_during_activation: AtomicBool,

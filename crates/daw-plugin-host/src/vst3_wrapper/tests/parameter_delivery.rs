@@ -875,3 +875,98 @@ fn a_failed_block_allocates_nothing() {
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), TABLE as u32);
     assert_eq!(after - before, 0);
 }
+
+#[test]
+fn vst3_forwarded_cohort_matches_real_writable_and_meter_targets() {
+    let state = FakeState::new();
+    state.accept_meter_setter.store(true, Ordering::Release);
+    let mut wrapper = running(&state);
+    let host = wrapper.host_state();
+    host.record_gesture_begin(GAIN_PARAM);
+    *state.output_reports.lock().unwrap() = vec![(GAIN_PARAM, 0.4), (METER_PARAM, 0.25)];
+    block(&mut wrapper, &state, &[]);
+    host.record_gesture_end(GAIN_PARAM);
+    let source = wrapper.parameter_event_queue().drain_vst3().unwrap();
+    let correction = source
+        .events
+        .iter()
+        .find(|event| {
+            event.event.param_id == GAIN_PARAM
+                && event.origin == Some(crate::parameter_events::Vst3EventOrigin::Processor)
+        })
+        .unwrap();
+    assert!(wrapper.flush_parameters_off_audio_thread());
+    let cohort = wrapper.take_controller_report_cohort().unwrap();
+    assert!(cohort.complete);
+    assert!(
+        cohort.source_cut.is_some()
+            && cohort.report_cut.is_some()
+            && cohort.roster_revision.is_some()
+    );
+    let targets = &cohort.targets[..cohort.target_count];
+    assert_eq!(targets.len(), 2);
+    let gain = targets
+        .iter()
+        .find(|target| target.param_id == GAIN_PARAM)
+        .unwrap();
+    let meter = targets
+        .iter()
+        .find(|target| target.param_id == METER_PARAM)
+        .unwrap();
+    assert!(gain.accepted && !gain.known_read_only);
+    assert_eq!(gain.report_ordinal, correction.report_ordinal);
+    assert!(meter.accepted && meter.known_read_only && meter.report_ordinal.is_some());
+    assert_eq!(state.controller_gain(), 0.4);
+}
+
+#[test]
+fn vst3_forwarded_cohort_withholds_refusal_and_reentrant_changes() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().unwrap() = vec![(METER_PARAM, 0.25)];
+    block(&mut wrapper, &state, &[]);
+    assert!(wrapper.flush_parameters_off_audio_thread());
+    let refused = wrapper.take_controller_report_cohort().unwrap();
+    assert!(!refused.complete);
+    assert!(!refused.targets[0].accepted);
+
+    state
+        .reenter_editor_on_setter
+        .store(true, Ordering::Release);
+    *state.output_reports.lock().unwrap() = vec![(GAIN_PARAM, 0.4)];
+    block(&mut wrapper, &state, &[]);
+    assert!(wrapper.flush_parameters_off_audio_thread());
+    let reentrant = wrapper.take_controller_report_cohort().unwrap();
+    assert!(!reentrant.complete);
+    assert!(reentrant.targets[0].accepted);
+    assert_eq!(state.controller_gain(), 0.4);
+
+    state.retitle_on_setter.store(true, Ordering::Release);
+    *state.output_reports.lock().unwrap() = vec![(GAIN_PARAM, 0.5)];
+    block(&mut wrapper, &state, &[]);
+    assert!(wrapper.flush_parameters_off_audio_thread());
+    let changed_roster = wrapper.take_controller_report_cohort().unwrap();
+    assert!(!changed_roster.complete);
+    assert!(changed_roster.targets[0].accepted);
+    assert_eq!(state.controller_gain(), 0.5);
+}
+
+#[test]
+fn vst3_forwarded_cohort_does_not_infer_a_missing_read_only_row() {
+    let state = FakeState::new();
+    state.refuse_meter_info.store(true, Ordering::Release);
+    state.accept_meter_setter.store(true, Ordering::Release);
+    let mut wrapper = running(&state);
+    assert!(!wrapper.read_only_parameters.contains(&METER_PARAM));
+    assert!(!wrapper
+        .get_parameters()
+        .iter()
+        .any(|parameter| parameter.id == METER_PARAM));
+    *state.output_reports.lock().unwrap() = vec![(METER_PARAM, 0.25)];
+    block(&mut wrapper, &state, &[]);
+    assert!(wrapper.flush_parameters_off_audio_thread());
+    let cohort = wrapper.take_controller_report_cohort().unwrap();
+    assert_eq!(cohort.target_count, 1);
+    assert_eq!(cohort.targets[0].param_id, METER_PARAM);
+    assert!(!cohort.targets[0].known_read_only);
+}
