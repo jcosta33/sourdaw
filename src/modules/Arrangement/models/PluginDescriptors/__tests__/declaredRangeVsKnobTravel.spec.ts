@@ -649,33 +649,38 @@ function readTranslationSwitch(source: string): Map<string, string> {
     return new Map([...text.matchAll(arm)].map((match) => [match[1]!, match[2]!]));
 }
 
-/** Follow the panel's dedicated ceiling branch to the action's imported parameter id. */
+/** Follow the panel's limiter control to the parameter passed to its owning action. */
 function readProofCeilingTranslation(panel: string): { key: string; parameterId: string } | null {
     const panelFile = join(REPO_ROOT, panel);
     const text = stripComments(readFileSync(panelFile, 'utf8'));
-    const branch = /if\s*\(edit\.key\s*===\s*'([\w-]+)'\)\s*\{/.exec(text);
-    const key = branch?.[1];
-    if (!branch || !key) {
+    const branch = /if\s*\(edit\.key\s*===\s*'limCeiling'\s*\|\|[^)]*\)\s*\{/.exec(text);
+    if (!branch) {
         return null;
     }
     const body = readBraced(text, branch.index + branch[0].length - 1);
-    if (!/\bproofLimiterCeiling\.change\s*\(/.test(body)) {
+    const control = /const\s+(\w+)\s*=\s*edit\.key\s*===\s*'limCeiling'\s*\?\s*(\w+)\s*:/.exec(body);
+    if (!control || !new RegExp('\\b' + control[1] + '\\.change\\s*\\(').test(body)) {
         return null;
     }
-    const gestureFile = readImportedReferences(panelFile).importedFilePath('proofLimiterCeiling');
+    const gestureFile = readImportedReferences(panelFile).importedFilePath(control[2]!);
     if (gestureFile === null) {
         return null;
     }
     const gesture = stripComments(readFileSync(gestureFile, 'utf8')).replaceAll(/\s+/g, ' ');
-    const action = /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: (\w+),/.exec(
-        gesture
-    );
-    const parameter = action?.[1];
-    if (!parameter) {
+    const name = control[2]!;
+    const binding = new RegExp(
+        'export const ' + name + " = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),"
+    ).exec(gesture);
+    const action =
+        /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: this\.parameterId,/.test(
+            gesture
+        );
+    const parameter = binding?.[1];
+    if (!action || !parameter || !/private readonly parameterId: string/.test(gesture)) {
         return null;
     }
     const parameterId = readImportedReferences(gestureFile).string(parameter);
-    return parameterId === null ? null : { key, parameterId };
+    return parameterId === null ? null : { key: 'limCeiling', parameterId };
 }
 
 // ── Leg 2: knob travel ─────────────────────────────────────────────────────
