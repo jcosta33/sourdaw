@@ -153,6 +153,28 @@ type ProjectSources = {
     arrState: ArrangementStoreState;
 };
 
+function readSnapshotSources(): ProjectSources | null {
+    const tracks = trackStore.value;
+    const transport = transportStore.value;
+    const automation = automationStore.value;
+    const midi = midiStore.value;
+    const project = projectStore.value;
+    const arrState = arrangementStore.value;
+    if (
+        !tracks ||
+        !transport ||
+        !automation ||
+        !midi ||
+        !project ||
+        !arrState ||
+        project.identityMigrationPending ||
+        !isCanonicalProjectId(project.projectId)
+    ) {
+        return null;
+    }
+    return { tracks, transport, automation, midi, project, arrState };
+}
+
 /**
  * The arrangement list as the file holds it. Save has already synced the active
  * entry into the document; a pre-save read (or the export) gets it straight
@@ -225,7 +247,7 @@ function collectReferencedBufferIds(
     }
     return {
         audioBufferIds: [...allBufferIds],
-        freezeOnlyBufferIds: [...frozenBufferIds].filter((id) => !ordinaryBufferIds.has(id)),
+        freezeOnlyBufferIds: Array.from(frozenBufferIds).filter((id) => !ordinaryBufferIds.has(id)),
     };
 }
 
@@ -279,6 +301,57 @@ function readMidiLearn(): ProjectData['midiLearn'] {
         mappingsSchemaVersion: liveMidiLearn.mappingsSchemaVersion,
         mappings: structuredClone(liveMidiLearn.mappings),
     };
+}
+
+function readGainEnvelopes(): ProjectData['gainEnvelopes'] {
+    return Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) => structuredClone(envelope));
+}
+
+function readWarpStates(): ProjectData['warpStates'] {
+    return Object.entries(warpStateStore.value?.states ?? {}).map(([clipId, state]) =>
+        structuredClone({ clipId, ...state })
+    );
+}
+
+function readModulation(): ProjectData['modulation'] {
+    return { modulators: structuredClone(modulationStore.value?.modulators ?? []) };
+}
+
+function readChordTrack(): ProjectData['chordTrack'] {
+    return structuredClone(chordTrackStore.value ?? defaultChordTrackState);
+}
+
+function readGrooves(): ProjectData['grooves'] {
+    return serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState);
+}
+
+function readTempoMap(): ProjectData['tempoMap'] {
+    return tempoMapStore.value ?? undefined;
+}
+
+function readTimeSignatureMap(): ProjectData['timeSignatureMap'] {
+    return timeSignatureMapStore.value ?? undefined;
+}
+
+function readMarkerName(message: { name?: string; label?: string }): string {
+    return message.name || message.label || 'Untitled';
+}
+
+function readMarkers(): ProjectData['markers'] {
+    return (markerStore.value?.markers || []).map((message) => ({
+        id: message.id,
+        beat: message.beat,
+        name: readMarkerName(message),
+        color: message.color,
+    }));
+}
+
+function readTakeLanes(): ProjectData['takeLanes'] {
+    return takeLaneStore.value ?? undefined;
+}
+
+function readAdjustmentLayers(): ProjectData['adjustmentLayers'] {
+    return { layers: adjustmentLayerStore.value?.layers ?? [] };
 }
 
 function serializeStoredArrangement(snapshot: ArrangementSnapshot): NonNullable<ProjectData['arrangements']>[number] {
@@ -357,33 +430,24 @@ function serializeProjectData(
             buses: [],
         },
         vcaTracksMigrated: readVcaTracksMigratedFlag(arrState),
-        gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
-            structuredClone(envelope)
-        ),
-        warpStates: Object.entries(warpStateStore.value?.states ?? {}).map(([clipId, state]) =>
-            structuredClone({ clipId, ...state })
-        ),
-        modulation: { modulators: structuredClone(modulationStore.value?.modulators ?? []) },
+        gainEnvelopes: readGainEnvelopes(),
+        warpStates: readWarpStates(),
+        modulation: readModulation(),
         cvGate: readCvGate(),
         midi: serializeProjectMidi(midi),
-        chordTrack: structuredClone(chordTrackStore.value ?? defaultChordTrackState),
-        grooves: serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState),
+        chordTrack: readChordTrack(),
+        grooves: readGrooves(),
         yeast: readYeastRacks(tracks, arrangements),
-        tempoMap: tempoMapStore.value ?? undefined,
-        timeSignatureMap: timeSignatureMapStore.value ?? undefined,
-        markers: (markerStore.value?.markers || []).map((message) => ({
-            id: message.id,
-            beat: message.beat,
-            name: message.name || (message as { label?: string }).label || 'Untitled',
-            color: message.color,
-        })),
+        tempoMap: readTempoMap(),
+        timeSignatureMap: readTimeSignatureMap(),
+        markers: readMarkers(),
         midiLearn: readMidiLearn(),
-        takeLanes: takeLaneStore.value ?? undefined,
+        takeLanes: readTakeLanes(),
         ...routing,
         arrangements: arrangements.map(serializeStoredArrangement),
         activeArrangementId: arrState.activeArrangementId,
         audioBuffers: undefined,
-        adjustmentLayers: { layers: adjustmentLayerStore.value?.layers ?? [] },
+        adjustmentLayers: readAdjustmentLayers(),
         history: { checkpoints: [] },
     };
 }
@@ -410,32 +474,14 @@ export function captureProjectSnapshot({
         return null;
     }
 
-    const tracks = trackStore.value;
-    const transport = transportStore.value;
-    const automation = automationStore.value;
-    const midi = midiStore.value;
-    const project = projectStore.value;
-    const arrState = arrangementStore.value;
-    if (
-        !tracks ||
-        !transport ||
-        !automation ||
-        !midi ||
-        !project ||
-        !arrState ||
-        project.identityMigrationPending ||
-        !isCanonicalProjectId(project.projectId)
-    ) {
+    const sources = readSnapshotSources();
+    if (!sources) {
         return null;
     }
 
-    const arrangements = readArrangements(arrState, readLiveActiveArrangement);
-    const bufferIds = collectReferencedBufferIds(tracks, arrangements);
-    const data = serializeProjectData(
-        { tracks, transport, automation, midi, project, arrState },
-        arrangements,
-        preparedRevision
-    );
+    const arrangements = readArrangements(sources.arrState, readLiveActiveArrangement);
+    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements);
+    const data = serializeProjectData(sources, arrangements, preparedRevision);
     return {
         data: structuredClone(data),
         snapshotRevision,
