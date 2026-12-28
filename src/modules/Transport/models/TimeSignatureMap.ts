@@ -140,7 +140,8 @@ export function getMetricalBeatsBetween(
     fromBeat: number,
     toBeat: number,
     defaultNumerator: number,
-    defaultDenominator: number
+    defaultDenominator: number,
+    beforeBeat = Infinity
 ): number[] {
     const beats: number[] = [];
     if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || toBeat < fromBeat) {
@@ -152,9 +153,8 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
-    let beat =
-        segment.startBeat +
-        Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON) * segment.beatUnit;
+    let ordinal = Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON);
+    let beat = segment.startBeat + ordinal * segment.beatUnit;
 
     while (beat <= toBeat + GRID_EPSILON || segment.endBeat <= toBeat + GRID_EPSILON) {
         // A visible change must be visited even when the outgoing next tick is
@@ -165,12 +165,16 @@ export function getMetricalBeatsBetween(
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
+            ordinal = 0;
             beat = segment.startBeat;
         }
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        beats.push(beat);
+        if (ordinal * segment.beatUnit < beforeBeat - segment.startBeat) {
+            beats.push(beat);
+        }
+        ordinal++;
         const nextBeat = beat + segment.beatUnit;
         if (!Number.isFinite(nextBeat) || nextBeat <= beat) {
             break;

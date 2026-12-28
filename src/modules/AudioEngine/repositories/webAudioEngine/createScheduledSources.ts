@@ -4,8 +4,8 @@ export type ScheduledSources = {
     scheduleOscillator(frequency: number, startTime: number, duration: number, gain?: number): void;
     scheduleClick(time: number, accent: boolean, volume?: number): void;
     register(node: AudioScheduledSourceNode): void;
-    /** Stops every tracked source at the context's current time and empties the list. */
-    stopAll(): void;
+    /** Stops tracked sources; an edit preserves clicks already started at its cutoff. */
+    stopAll(editCutoff?: number): void;
 };
 
 export type ScheduledSourcesPorts = Readonly<{
@@ -24,15 +24,23 @@ export function createScheduledSources({
     isFallback,
 }: ScheduledSourcesPorts): ScheduledSources {
     const scheduledNodes: AudioScheduledSourceNode[] = [];
+    const clickStartTimes = new Map<AudioScheduledSourceNode, number>();
 
     function untrack(node: AudioScheduledSourceNode): void {
+        clickStartTimes.delete(node);
         const index = scheduledNodes.indexOf(node);
         if (index >= 0) {
             scheduledNodes.splice(index, 1);
         }
     }
 
-    function scheduleOscillator(frequency: number, startTime: number, duration: number, gain = 0.3): void {
+    function scheduleOscillator(
+        frequency: number,
+        startTime: number,
+        duration: number,
+        gain = 0.3,
+        click = false
+    ): void {
         assertActive();
         if (isFallback()) {
             return;
@@ -50,6 +58,9 @@ export function createScheduledSources({
         osc.start(startTime);
         osc.stop(startTime + duration);
         scheduledNodes.push(osc);
+        if (click) {
+            clickStartTimes.set(osc, startTime);
+        }
         osc.onended = () => {
             untrack(osc);
             env.disconnect();
@@ -60,7 +71,7 @@ export function createScheduledSources({
         const freq = accent ? 1500 : 1000;
         const dur = accent ? 0.04 : 0.03;
         const baseVol = accent ? 0.4 : 0.25;
-        scheduleOscillator(freq, time, dur, baseVol * volume);
+        scheduleOscillator(freq, time, dur, baseVol * volume, true);
     }
 
     function register(node: AudioScheduledSourceNode): void {
@@ -77,16 +88,20 @@ export function createScheduledSources({
         node.addEventListener('ended', () => untrack(node));
     }
 
-    function stopAll(): void {
-        const now = readContext().currentTime;
+    function stopAll(editCutoff?: number): void {
+        const now = editCutoff ?? readContext().currentTime;
         for (const node of [...scheduledNodes]) {
+            const clickStart = clickStartTimes.get(node);
+            if (editCutoff !== undefined && clickStart !== undefined && clickStart <= editCutoff) {
+                continue;
+            }
             try {
                 node.stop(now);
             } catch {
                 // ignore
             }
+            untrack(node);
         }
-        scheduledNodes.length = 0;
     }
 
     return {

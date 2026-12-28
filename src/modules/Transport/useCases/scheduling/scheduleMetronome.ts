@@ -32,7 +32,8 @@ export function scheduleMetronome(
     toBeat: number,
     accumulatedPosition: number,
     transport: TransportState,
-    eventSchedulingAnchor?: number
+    eventSchedulingAnchor?: number,
+    editCutoff?: number
 ): void {
     if (!transport.metronomeEnabled) {
         return;
@@ -55,22 +56,17 @@ export function scheduleMetronome(
     // 6/8 project a quarter-note click while its own count-in pulsed eighths, and
     // never landed on the odd bar lines of a meter whose bar is a fractional
     // number of quarters (7/8 is 3.5), so the accent fired every other bar.
+    const loopEnd = engagedLoopEnd(transport, accumulatedPosition);
     const clickBeats = getMetricalBeatsBetween(
         tsChanges,
         fromBeat,
         toBeat,
         transport.timeSignatureNumerator,
-        transport.timeSignatureDenominator
+        transport.timeSignatureDenominator,
+        loopEnd
     );
 
-    const loopEnd = engagedLoopEnd(transport, accumulatedPosition);
-
     for (const beat of clickBeats) {
-        // Fenced before `lastBeat` and the time key move, so the incoming pass
-        // can still claim the seam instant with its own beat.
-        if (beat >= loopEnd) {
-            continue;
-        }
         if (beat <= metronomeSchedulingState.lastBeat) {
             continue;
         }
@@ -85,6 +81,10 @@ export function scheduleMetronome(
         const time =
             (eventSchedulingAnchor ?? nowTime) +
             secondsBetweenBeats(tempoChanges, accumulatedPosition, beat, transport.tempo);
+
+        if (editCutoff !== undefined && time <= editCutoff) {
+            continue;
+        }
 
         // Suppress a second click at an instant this window already scheduled.
         const timeKey = Math.round(time / CLICK_TIME_EPSILON);
