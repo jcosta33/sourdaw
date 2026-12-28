@@ -1,14 +1,33 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 import { readEndTrimLoopChange } from '../../useCases/clipEditing/readEndTrimLoopChange';
-import { readEndTrimLoopWrite } from '../../useCases/clipEditing/readEndTrimLoopWrite';
+import { type ClipEndTrimLoopWrite, readEndTrimLoopWrite } from '../../useCases/clipEditing/readEndTrimLoopWrite';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { isTrimClipEndSessionEntry } from './isTrimClipEndSessionEntry';
 import { readPlannedClip } from './readPlannedClip';
+
+type TrimClipEndPayload = Extract<AppAction, { type: 'trimClipEnd' }>['payload'];
+
+/**
+ * A legacy trim recorded before redo carried neither the guarded end nor a
+ * loop capture. Its recorded replay must not be mistaken for a fresh trim,
+ * which stores the length the clip played (#8996).
+ */
+function readTrimEndLoopWrite(
+    payload: TrimClipEndPayload,
+    context: HandlerValidationContext | undefined
+): ClipEndTrimLoopWrite {
+    const recorded = context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
+    if (recorded && payload.expectedEndBeat === undefined && payload.loopChange === undefined) {
+        return 'unchanged';
+    }
+    return readEndTrimLoopWrite(payload);
+}
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     canReportConflict: true,
@@ -24,14 +43,7 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         ) {
             return { status: 'conflict' };
         }
-        // Legacy entries recorded before redo carried neither the guarded end
-        // nor the loop change. Their recorded replay must not be mistaken for
-        // a fresh trim, which stores the length the clip played (#8996).
-        const replaysLegacyTrim =
-            (context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined) &&
-            alpha.payload.expectedEndBeat === undefined &&
-            alpha.payload.loopChange === undefined;
-        const loopWrite = replaysLegacyTrim ? 'unchanged' : readEndTrimLoopWrite(alpha.payload);
+        const loopWrite = readTrimEndLoopWrite(alpha.payload, context);
         if (loopWrite !== 'played' && loopWrite !== 'unchanged') {
             const clip = readPlannedClip(alpha.payload.clipId);
             if (!clip || planEndTrim(clip, alpha.payload.newEndBeat, loopWrite) === null) {
