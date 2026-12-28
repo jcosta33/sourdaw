@@ -52,14 +52,18 @@ describe('readSoloWithheldPadIndexes', () => {
         );
     });
 
-    it('keeps only the pad tracks that are not withheld of a withheld kit', () => {
-        const padA = { ...padTrack('pad-a'), soloed: true };
-        publish([kitTrack(), padA, padTrack('pad-b')]);
+    it.each(['sip', 'pfl'] as const)(
+        'keeps only the pad tracks that are not withheld of a withheld kit in %s',
+        (soloMode) => {
+            soloModeStore.set({ soloMode });
+            const padA = { ...padTrack('pad-a'), soloed: true };
+            publish([kitTrack(), padA, padTrack('pad-b')]);
 
-        expect([...readSoloWithheldPadIndexes('kit-device')].sort((left, right) => left - right)).toEqual(
-            Array.from({ length: 15 }, (_, index) => index + 1)
-        );
-    });
+            expect([...readSoloWithheldPadIndexes('kit-device')].sort((left, right) => left - right)).toEqual(
+                Array.from({ length: 15 }, (_, index) => index + 1)
+            );
+        }
+    );
 
     it('withholds nothing from a Solo Safe kit', () => {
         publish([
