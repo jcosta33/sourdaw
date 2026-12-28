@@ -88,7 +88,7 @@ function collectClipAudioBufferIds(
 function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<string> {
     const ids = new Set<string>();
     for (const track of trackState?.tracks ?? []) {
-        const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
+        const frozenBufferId = track.freezeState.frozenBufferId ?? track.frozenBufferId;
         if (frozenBufferId) {
             ids.add(frozenBufferId);
         }
@@ -107,7 +107,7 @@ function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<s
 function collectFrozenBufferIds(trackState: TrackStoreState | null | undefined): Set<string> {
     const ids = new Set<string>();
     for (const track of trackState?.tracks ?? []) {
-        const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
+        const frozenBufferId = track.freezeState.frozenBufferId ?? track.frozenBufferId;
         if (frozenBufferId) {
             ids.add(frozenBufferId);
         }

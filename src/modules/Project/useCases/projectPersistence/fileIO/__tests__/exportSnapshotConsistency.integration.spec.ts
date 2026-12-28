@@ -206,7 +206,7 @@ function makeAudioBuffer(samples: Float32Array): AudioBuffer {
         copyToChannel: (source: Float32Array<ArrayBuffer>, _channelNumber: number, startInChannel = 0) => {
             channel.set(source, startInChannel);
         },
-    } as AudioBuffer;
+    };
 }
 
 async function cacheDurably(bufferId: string, samples: Float32Array): Promise<void> {
@@ -421,7 +421,7 @@ describe('project export snapshot consistency integration', () => {
             const media = new Map<string, Blob>();
             for (const hash of hashes) {
                 if (hash !== ORIGINAL_HASH) {
-                    throw new Error(`Unexpected original hash ${hash}`);
+                    throw new Error(`Unexpected original hash ${String(hash)}`);
                 }
                 media.set(hash, new Blob([ORIGINAL_BYTES]));
             }
