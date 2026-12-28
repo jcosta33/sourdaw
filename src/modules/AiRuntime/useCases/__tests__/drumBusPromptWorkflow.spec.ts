@@ -19,7 +19,6 @@ import {
     MF01_PARAPHRASE,
     settleFixtureProjectWrites,
     sendChatMessage,
-    mf01ProviderPlan,
     createTrack,
     getTrack,
     ensureRealTrackStrips,
@@ -28,18 +27,13 @@ import {
     setMf01Project,
     getHostedRequestBody,
     isRecord,
-    getHostedUserMessage,
-    getProviderContext,
     asCommandBatchProposal,
     createTurnTrackedWebLlmResponder,
-    createTurnTrackedHostedResponder,
     useMf01WebLlmFixture,
-    useMf01HostedFixture,
     configureDrumBusPromptWorkflowRuntime,
     setupDrumBusPromptWorkflow,
     teardownDrumBusPromptWorkflow,
 } from './drumBusPromptWorkflowFixture';
-import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 const fixtureStorageOwners = vi.hoisted(() => new Map<string, { flushPendingUnscopedWrite(): void }>());
 

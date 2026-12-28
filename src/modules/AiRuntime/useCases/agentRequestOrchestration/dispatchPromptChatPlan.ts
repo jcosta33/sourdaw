@@ -164,12 +164,17 @@ async function completePromptChatRevertOrHandoff(input: {
     return false;
 }
 
-export async function dispatchPromptChatPlan(
-    input: DispatchPromptChatPlanInput
-): Promise<AgentApplyReceipt | undefined> {
-    const { request, admission, aborter, state, context, projectRevision } = input;
-    const result = getPromptPlanResult(request, input.result);
-    const planningOutcome = readPromptPlanningOutcome(result);
+async function completePromptChatNonActionOutcome(input: {
+    request: PromptChatRequestInput;
+    admission: PromptRequestAdmission;
+    aborter: AbortController;
+    releaseStop: () => void;
+    state: PromptRequestState;
+    result: PromptPlanResult;
+    planningOutcome: PromptPlanResult['planningOutcome'] | undefined;
+    projectRevision: string;
+}): Promise<boolean> {
+    const { request, admission, aborter, releaseStop, state, result, planningOutcome, projectRevision } = input;
     // The outcome kind is read before the actions: an answer says the run changes nothing, so no
     // batch that arrived beside it may run.
     if (planningOutcome?.kind === 'answer') {
@@ -181,20 +186,38 @@ export async function dispatchPromptChatPlan(
             projectRevision,
             outcome: planningOutcome,
         });
-        return undefined;
+        return true;
     }
     if (request.interactionMode === 'explain') {
         await completeExplainPromptChatPlan({ request, admission, aborter, result, projectRevision });
-        return undefined;
+        return true;
     }
+    return completePromptChatRevertOrHandoff({
+        request,
+        admission,
+        aborter,
+        releaseStop,
+        state,
+        planningOutcome,
+    });
+}
+
+export async function dispatchPromptChatPlan(
+    input: DispatchPromptChatPlanInput
+): Promise<AgentApplyReceipt | undefined> {
+    const { request, admission, aborter, state, context, projectRevision } = input;
+    const result = getPromptPlanResult(request, input.result);
+    const planningOutcome = readPromptPlanningOutcome(result);
     if (
-        await completePromptChatRevertOrHandoff({
+        await completePromptChatNonActionOutcome({
             request,
             admission,
             aborter,
             releaseStop: input.releaseStop,
             state,
+            result,
             planningOutcome,
+            projectRevision,
         })
     ) {
         return undefined;

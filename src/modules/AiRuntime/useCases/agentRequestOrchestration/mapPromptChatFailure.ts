@@ -4,7 +4,6 @@ import { AiProposalInvalidatedError } from '../../errors/AiProposalInvalidatedEr
 import { isAiRuntimeConfigurationChangedError } from '../../errors/AiRuntimeConfigurationChangedError';
 import { appendChatMessage, updateChatMessage } from '../../stores/chatStore';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
