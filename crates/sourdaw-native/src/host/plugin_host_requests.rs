@@ -1450,7 +1450,7 @@ mod tests {
 
     struct UnpumpedUiThread {
         queue: crate::host::ui_thread::PostedUiThread,
-        posted: Mutex<std::sync::mpsc::Sender<()>>,
+        posted: Mutex<std::sync::mpsc::Sender<Duration>>,
     }
 
     impl UiThread for UnpumpedUiThread {
@@ -1474,7 +1474,7 @@ mod tests {
                 self.posted
                     .lock()
                     .expect("posted")
-                    .send(())
+                    .send(deadline)
                     .expect("announce post");
                 Ok(())
             })
@@ -1506,13 +1506,36 @@ mod tests {
             &events,
         )
         .expect("un*pumped UI withdraws the request");
-        received.try_recv().expect("the UI accepted the task");
+        assert_eq!(
+            received.try_recv().expect("the UI accepted the task"),
+            EDITOR_DRAIN_HOP_DEADLINE
+        );
         let mut pending = HashMap::from([(id, PendingRescan::new(runtime))]);
+        let wrapper = ClapWrapper::new_engine_owned_command_fixture("Dirty Fixture", vec![], false);
+        wrapper
+            .engine_owned_command_fixture_host_state()
+            .mark_state_dirty();
+        let (other, _) = rescan_fixture(vec![], false);
+        let mut record = other
+            .lock()
+            .expect("other")
+            .remove("inst-1")
+            .expect("record");
+        record.runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
+        plugins
+            .lock()
+            .expect("plugins")
+            .insert("inst-2".to_string(), record);
         serve_channel_wake(
-            ("inst-1".to_string(), PluginHostRequest::StateDirty, 0),
+            ("inst-2".to_string(), PluginHostRequest::StateDirty, 0),
             &plugins,
             &events,
         );
+        let dirty = vec![(
+            PLUGIN_STATE_DIRTY_EVENT.to_string(),
+            serde_json::json!({"instance_id": "inst-2"}),
+        )];
+        assert_eq!(events.events(), dirty);
         ui.queue.drain();
         let stale_start = Instant::now() - Duration::from_secs(1);
         pending.get_mut("inst-1").expect("pending").next_attempt = stale_start;
@@ -1523,14 +1546,23 @@ mod tests {
         ui.queue.drain();
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert_eq!(cached_ids(&plugins, "inst-1"), vec![1]);
-        assert!(events.events().is_empty());
+        assert_eq!(events.events(), dirty);
 
         use_ui_thread(Arc::new(DedicatedUiWindowHost::start()));
         let due = pending["inst-1"].next_attempt;
         service_pending_rescans(&mut pending, &plugins, &events, due);
         assert!(pending.is_empty());
         assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
-        assert_eq!(events.events().len(), 1);
+        assert_eq!(
+            events.events(),
+            vec![
+                dirty[0].clone(),
+                (
+                    PLUGIN_PARAMETERS_RESCANNED_EVENT.to_string(),
+                    serde_json::json!({"instance_id": "inst-1"})
+                ),
+            ]
+        );
     }
 
     struct WithdrawingUiThread;
