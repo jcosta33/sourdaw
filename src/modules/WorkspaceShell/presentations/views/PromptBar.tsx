@@ -61,7 +61,8 @@ const SelectionTagChip = ({ tag, onRemove }: { tag: SelectionTag; onRemove: () =
     return (
         <DawMicroBadge tone="primary" className="shrink-0 gap-1 text-[11px]">
             <Icon className="size-2.5" aria-hidden="true" />
-            <span className="truncate max-w-28" title={tag.label}>
+            {/* 144px fits every Concrete Pulse demo selection name at 11px; longer user names keep the ellipsis and title. */}
+            <span className="truncate max-w-36" title={tag.label}>
                 {tag.label}
             </span>
             <Button

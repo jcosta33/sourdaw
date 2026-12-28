@@ -13,7 +13,7 @@ const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 const TRANSPORT_METER_MIN_WIDTH = 1328;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
-const LINE_HEIGHT = 20;
+const LINE_HEIGHT = 16;
 /** The output meter's drawn width. */
 const METER_WIDTH = 72;
 
@@ -106,7 +106,7 @@ async function runPaletteCommand(page: Page, app: FrameLocator, label: string): 
 }
 
 async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
-    return frame.evaluate(() => {
+    return frame.evaluate((lineHeight) => {
         const copy = (rect: DOMRect): Rect => ({
             left: rect.left,
             top: rect.top,
@@ -167,7 +167,7 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 continue;
             }
             const rect = item.getBoundingClientRect();
-            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / 20);
+            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / lineHeight);
             lines.set(line, Math.min(lines.get(line) ?? Number.POSITIVE_INFINITY, wordsStart(item)));
         }
         const spacer = Array.from(row.children).find(
@@ -197,7 +197,7 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             },
             controls,
         };
-    });
+    }, LINE_HEIGHT);
 }
 
 /**
