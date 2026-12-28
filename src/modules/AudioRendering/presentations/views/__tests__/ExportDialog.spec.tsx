@@ -10,6 +10,8 @@ import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/h
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { type Track } from '#/modules/Arrangement/stores';
 import { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
+import { type ModulationStoreState } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 import { externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
@@ -96,6 +98,7 @@ type Mp3Encoder = (typeof import('../../../useCases/audioBufferToMp3'))['audioBu
 type FlacEncoder = (typeof import('../../../repositories/audioEncoders/flacEncoder'))['audioBufferToFlac'];
 type RenderOffline = (typeof import('#/modules/AudioEngine/useCases'))['renderOffline'];
 type ExportStems = (typeof import('#/modules/AudioEngine/useCases'))['exportStems'];
+type DetectRenderTail = (typeof import('#/modules/AudioEngine/useCases'))['getAutoDetectedTailSeconds'];
 type RestoreAudioBuffers = (typeof import('#/modules/AudioEngine/useCases'))['restoreCachedAudioBuffersFromIdb'];
 type EncodeWav = (...args: Parameters<WavEncoder>) => Promise<Uint8Array>;
 type EncodeMp3 = (...args: Parameters<Mp3Encoder>) => Promise<Uint8Array>;
@@ -146,6 +149,7 @@ type ExportDialogMocks = {
     useStore: ReturnType<typeof vi.fn<(store: TestStore<unknown>, defaultValue?: unknown) => unknown>>;
     clipSelectionStore: TestStore<TestClipSelectionState>;
     automationStore: TestStore<TestAutomationState>;
+    modulationStore: TestStore<ModulationStoreState | null>;
     soloModeStore: TestStore<TestSoloModeState>;
     writeNativeAudioMixdownFile: ReturnType<
         typeof vi.fn<(input: { bytes: Uint8Array; format: string; selectedFilePath: string }) => Promise<void>>
@@ -170,6 +174,7 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         value: { marqueeSelection: null },
     };
     const automationStore: TestStore<TestAutomationState> = { value: { lanes: [] } };
+    const modulationStore: TestStore<ModulationStoreState | null> = { value: null };
     const soloModeStore: TestStore<TestSoloModeState> = { value: { soloMode: 'sip' } };
     const midiStore: TestStore<TestMidiState> = { value: { notesByClipId: {} } };
 
@@ -211,6 +216,7 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         useStore: vi.fn((store: TestStore<unknown>, defaultValue?: unknown) => store.value ?? defaultValue),
         clipSelectionStore,
         automationStore,
+        modulationStore,
         soloModeStore,
         writeNativeAudioMixdownFile: vi.fn(),
         exportStems: vi.fn<ExportStems>(),
@@ -363,7 +369,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Automation/stores', () => ({
     automationStore: mocks.automationStore,
     // Not exercised by this spec — stubbed for the same reason as above.
-    modulationStore: { value: null },
+    modulationStore: mocks.modulationStore,
 }));
 
 // Export assertions spy through the `mocks.*` bindings below; every other
@@ -1509,6 +1515,66 @@ describe('ExportDialog', () => {
             mocks.encodeWav.mockReset().mockResolvedValue(new Uint8Array([1, 2, 3]));
         }
     });
+
+    it.each([true, false])(
+        'retains the release rack through an asynchronous render with auto tail %s',
+        async (autoTail) => {
+            const store = mocks.modulationStore;
+            const rack: ModulationStoreState['modulators'] = [
+                {
+                    id: 'lfo',
+                    name: 'Release',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 2, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'release', amount: 1 },
+                    ],
+                    enabled: true,
+                },
+            ];
+            Object.assign(mocks.trackStore.value.tracks[0]!, {
+                devices: [{ id: 'synth-1', type: 'builtin-synth', parameterValues: { release: 0.3 } }],
+            });
+            store.value = { modulators: rack };
+            setModulationDependencies({
+                updateDeviceParam: () => {},
+                getPluginParamRange: () => ({ min: 0.001, max: 5, defaultValue: 0.3, automatable: true }),
+                quantiseValue: ({ value }) => value,
+            });
+            mocks.getAutoDetectedTailSeconds.mockImplementation((input: Parameters<DetectRenderTail>[0]) => {
+                const seconds = input.modulatorPlans?.some((plan) => plan.parameterId === 'release' && plan.canIncrease)
+                    ? 5
+                    : 0;
+                return { seconds, uncappedSeconds: seconds, clamped: false };
+            });
+            mocks.renderOffline.mockImplementationOnce(async () => {
+                store.value = { modulators: [] };
+                await Promise.resolve();
+                return MockAudioBuffer.create(2, 128, 44100);
+            });
+            try {
+                render(<ExportDialog open={true} onClose={vi.fn()} />);
+                if (!autoTail) {
+                    fireEvent.click(screen.getByRole('checkbox', { name: /auto-detect/i }));
+                    fireEvent.change(screen.getByRole('spinbutton', { name: /tail seconds/i }), {
+                        target: { value: '1.5' },
+                    });
+                }
+                fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+                await waitFor(() => expect(screen.getByText('Export complete.')).toBeInTheDocument());
+                expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+                expect(mocks.renderOffline).toHaveBeenCalledWith(
+                    expect.objectContaining({ tailSeconds: autoTail ? 5 : 1.5, modulators: rack })
+                );
+                const passed = mocks.renderOffline.mock.calls[0]![0].modulators;
+                expect(passed).not.toBe(rack);
+                expect(store.value?.modulators).toEqual([]);
+            } finally {
+                store.value = null;
+            }
+        }
+    );
 
     it('uses the detected project tail for a default mixdown export', async () => {
         mocks.getAutoDetectedTailSeconds.mockReturnValue({

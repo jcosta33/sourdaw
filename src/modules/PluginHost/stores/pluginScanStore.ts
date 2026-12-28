@@ -19,7 +19,9 @@ export type PluginScanState = {
     scanPaths: string[];
     isScanning: boolean;
     lastScanTime: number | null;
-    /** Failures from the last scan. Rendered destructively; gates the success badge. */
+    /** Whether the last scan that produced the list reached every candidate. Unknown for older stored lists. */
+    scanComplete?: boolean;
+    /** Failures from the last scan, rendered destructively. */
     errors: string[];
     /**
      * Informational messages from the last scan — the reason a recognised
@@ -94,10 +96,9 @@ function readParameter(value: unknown): ScannedPluginParameter | null {
         return null;
     }
     const parameterModule = readString(value.module);
-    return {
+    const parameter: ScannedPluginParameter = {
         id: value.id,
         name: value.name,
-        ...(parameterModule === null ? {} : { module: parameterModule }),
         min_value: value.min_value,
         max_value: value.max_value,
         default_value: value.default_value,
@@ -106,6 +107,27 @@ function readParameter(value: unknown): ScannedPluginParameter | null {
         is_stepped: value.is_stepped,
         is_enum: value.is_enum,
     };
+    if (parameterModule !== null) {
+        parameter.module = parameterModule;
+    }
+    return parameter;
+}
+
+function restorePluginMetadata(
+    plugin: ScannedPlugin,
+    parameters: ScannedPluginParameter[] | undefined,
+    parameterMetadataReason: string | null,
+    capabilityMetadataReason: string | null
+): void {
+    if (parameters !== undefined) {
+        plugin.parameters = parameters;
+    }
+    if (parameterMetadataReason !== null) {
+        plugin.parameter_metadata_reason = parameterMetadataReason;
+    }
+    if (capabilityMetadataReason !== null) {
+        plugin.capability_metadata_reason = capabilityMetadataReason;
+    }
 }
 
 /**
@@ -158,7 +180,7 @@ function readScannedPlugin(value: unknown): ScannedPlugin | null {
     // fabrication this field exists to prevent.
     const capabilityMetadataReason = readString(value.capability_metadata_reason);
 
-    return {
+    const plugin: ScannedPlugin = {
         id: value.id,
         name: value.name,
         vendor: value.vendor,
@@ -171,10 +193,9 @@ function readScannedPlugin(value: unknown): ScannedPlugin | null {
         num_outputs: value.num_outputs,
         num_parameters: value.num_parameters,
         has_custom_ui: value.has_custom_ui,
-        ...(parameters === undefined ? {} : { parameters }),
-        ...(parameterMetadataReason === null ? {} : { parameter_metadata_reason: parameterMetadataReason }),
-        ...(capabilityMetadataReason === null ? {} : { capability_metadata_reason: capabilityMetadataReason }),
     };
+    restorePluginMetadata(plugin, parameters, parameterMetadataReason, capabilityMetadataReason);
+    return plugin;
 }
 
 /**
@@ -219,7 +240,7 @@ function readPluginScanState(value: unknown): PluginScanState | null {
         ? value.quarantined.map(readQuarantinedPlugin).filter((entry): entry is QuarantinedPlugin => entry !== null)
         : [];
 
-    return {
+    const state: PluginScanState = {
         scannedPlugins,
         scanPaths: readStrings(value.scanPaths),
         isScanning: false,
@@ -229,6 +250,10 @@ function readPluginScanState(value: unknown): PluginScanState | null {
         quarantined,
         grantedFolders: [],
     };
+    if (typeof value.scanComplete === 'boolean') {
+        state.scanComplete = value.scanComplete;
+    }
+    return state;
 }
 
 /**
