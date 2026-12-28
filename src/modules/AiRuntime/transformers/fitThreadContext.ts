@@ -16,6 +16,7 @@ const MAX_THREAD_RECEIPT_ID_LENGTH = 128;
 
 type FittedThread = {
     requests: string[];
+    answers: Array<string | undefined>;
     pendingCommands: ThreadCommand[];
     pendingReading?: string;
     committedCommands: ThreadCommand[];
@@ -73,13 +74,25 @@ function serializeLastCommit(commit: ThreadContext['lastCommit'], fitted: Fitted
     };
 }
 
+function serializeThreadAnswer(answer: string) {
+    return {
+        trust: 'untrusted_provider_output' as const,
+        value: answer.slice(0, MAX_THREAD_REQUEST_LENGTH),
+        truncated: answer.length > MAX_THREAD_REQUEST_LENGTH,
+    };
+}
+
 function serializeSection(thread: ThreadContext, fitted: FittedThread): string {
     const value = {
-        requests: fitted.requests.map((request) => ({
-            trust: 'untrusted_user_string' as const,
-            value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
-            truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
-        })),
+        requests: fitted.requests.map((request, index) => {
+            const answer = fitted.answers[index];
+            return {
+                trust: 'untrusted_user_string' as const,
+                value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
+                truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
+                ...(answer === undefined ? {} : { answer: serializeThreadAnswer(answer) }),
+            };
+        }),
         omittedRequestCount: thread.requests.length - fitted.requests.length,
         pendingProposal: serializePendingProposal(thread.pendingProposal, fitted),
         lastCommit: serializeLastCommit(thread.lastCommit, fitted),
@@ -120,19 +133,22 @@ function describeFit(thread: ThreadContext, fitted: FittedThread, bytes: number)
 
 /**
  * The `thread_context` section for one message profile, within that profile's byte cap. The cap
- * is filled in the order a refinement needs: the newest earlier request, the pending proposal's
- * commands, the last commit's commands and measured deltas, and the complete readings for both.
- * Then it tries the optional cancelled batch, its commands and its complete reading, followed by
- * the earlier requests from newest back.
+ * is filled in the order a refinement needs: the newest earlier request (with its answer, when the
+ * thread is a question-and-answer thread), the pending proposal's commands, the last commit's
+ * commands and measured deltas, and the complete readings for both. Then it tries the optional
+ * cancelled batch, its commands and its complete reading, followed by the earlier requests from
+ * newest back, each with its answer.
  * A command whose arguments do not fit is kept by name and label alone, marked `argumentsOmitted`.
  * An entry that still does not fit is left out whole and counted. Later commands and deltas are
- * still tried, while requests stop at the first that does not fit. Pending proposal and last commit
- * ids and counts are always present, and their bounds keep them within either cap.
+ * still tried, while requests stop at the first that does not fit. A request whose answer does not
+ * fit is kept alone, and no older request is tried after it. Pending proposal and last commit ids
+ * and counts are always present, and their bounds keep them within either cap.
  */
 export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessageProfile): FittedThreadContext {
     const cap = THREAD_CONTEXT_MAX_BYTES[profile];
     let fitted: FittedThread = {
         requests: [],
+        answers: [],
         pendingCommands: [],
         committedCommands: [],
         measuredDeltas: [],
@@ -179,9 +195,23 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
             }
         }
     };
-    const newestFirstRequests = [...thread.requests].reverse();
-    const newestRequest = newestFirstRequests[0];
-    const requestsFit = newestRequest === undefined || tryAdd({ ...fitted, requests: [newestRequest] });
+    const addRequest = (index: number, includeAnswer: boolean): FittedThread => ({
+        ...fitted,
+        requests: [thread.requests[index]!, ...fitted.requests],
+        answers: [includeAnswer ? thread.answers?.[index] : undefined, ...fitted.answers],
+    });
+    const tryAddRequest = (index: number): 'full' | 'question-only' | 'none' => {
+        if (tryAdd(addRequest(index, true))) {
+            return 'full';
+        }
+        if (thread.answers?.[index] === undefined) {
+            return 'none';
+        }
+        return tryAdd(addRequest(index, false)) ? 'question-only' : 'none';
+    };
+    const newestRequestIndex = thread.requests.length - 1;
+    const newestAdded = newestRequestIndex < 0 ? 'full' : tryAddRequest(newestRequestIndex);
+    const requestsFit = newestAdded !== 'none';
     for (const command of thread.pendingProposal?.commands ?? []) {
         tryAddCommand(command, (entry) => ({ ...fitted, pendingCommands: [...fitted.pendingCommands, entry] }));
     }
@@ -193,9 +223,9 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
     }
     tryAddCurrentReadings();
     tryAddCancelled();
-    if (requestsFit) {
-        for (const request of newestFirstRequests.slice(1)) {
-            if (!tryAdd({ ...fitted, requests: [request, ...fitted.requests] })) {
+    if (requestsFit && newestAdded === 'full') {
+        for (let index = newestRequestIndex - 1; index >= 0; index--) {
+            if (tryAddRequest(index) !== 'full') {
                 break;
             }
         }
