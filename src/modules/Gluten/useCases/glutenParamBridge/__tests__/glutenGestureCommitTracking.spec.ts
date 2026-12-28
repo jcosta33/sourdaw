@@ -5,6 +5,7 @@ import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 const mocks = vi.hoisted(() => ({
     executeUserAppAction: vi.fn<() => Promise<void>>(),
+    updateDeviceParam: vi.fn(),
     /** Whether the next gesture ends away from where the project rests. */
     moves: false,
 }));
@@ -13,13 +14,13 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: mocks.executeUserAppAction,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: vi.fn() }));
+vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: mocks.updateDeviceParam }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
     derivedDeviceParameterValue: () => undefined,
-    planStoredLinkedParameterWrites: () => ({
-        writes: [{ paramId: 'threshold', saved: -12, engine: -12 }],
-        changesProject: mocks.moves,
+    planStoredLinkedParameterWrites: (_deviceId: string, paramId: string) => ({
+        writes: paramId === 'amount' ? [{ paramId: 'threshold', saved: -12, engine: -12 }] : [],
+        changesProject: mocks.moves && paramId === 'amount',
     }),
 }));
 

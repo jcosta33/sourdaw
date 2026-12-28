@@ -432,9 +432,7 @@ describe('Gluten parameter changes are undoable', () => {
             expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
             expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
             expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
-            expect(
-                engineWrites.slice(-3).map((write) => [write.paramId, write.value])
-            ).toEqual([
+            expect(engineWrites.slice(-3).map((write) => [write.paramId, write.value])).toEqual([
                 ['amount', 80],
                 ['threshold', -33],
                 ['ratio', 6.8],

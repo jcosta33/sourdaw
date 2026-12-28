@@ -31,6 +31,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 // Which other parameters follow a write is Arrangement's rule; none of these cases has one.
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    derivedDeviceParameterValue: () => undefined,
     planStoredLinkedParameterWrites: () => ({ writes: [], changesProject: false }),
 }));
 

@@ -6,12 +6,73 @@ import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
-import { savedGlutenValue } from './savedGlutenValue';
+import { restingGlutenEncodedValue, restingGlutenPanelValue, savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
 /** Commits from the panel not yet saved or refused, counted per device and parameter. */
 const commitsUnderWay = new Map<string, number>();
+
+/** The newest call to move each parameter, so an older refusal cannot overwrite a newer gesture. */
+const latestParameterMove = new Map<string, number>();
+
+/** Commits still referencing the newest move of each parameter. */
+const parameterMoveHolders = new Map<string, number>();
+
+function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
+    return `${deviceId}:${paramId}`;
+}
+
+function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
+    const key = parameterKey(deviceId, paramId);
+    latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
+}
+
+function latestMoveOf(deviceId: string, paramId: keyof GlutenPatch): number {
+    return latestParameterMove.get(parameterKey(deviceId, paramId)) ?? 0;
+}
+
+function holdParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
+    const key = parameterKey(deviceId, paramId);
+    parameterMoveHolders.set(key, (parameterMoveHolders.get(key) ?? 0) + 1);
+}
+
+function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
+    const key = parameterKey(deviceId, paramId);
+    const remaining = (parameterMoveHolders.get(key) ?? 1) - 1;
+    if (remaining > 0) {
+        parameterMoveHolders.set(key, remaining);
+        return;
+    }
+    parameterMoveHolders.delete(key);
+    latestParameterMove.delete(key);
+}
+
+type SettledParameterMove = {
+    paramId: keyof GlutenPatch;
+    value: number;
+    sequence: number;
+};
+
+/** Put back what the project still holds where a commit left a parameter on the value it previewed. */
+function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[]): void {
+    const target = bridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
+    if (target.status !== 'eligible') {
+        return;
+    }
+
+    for (const move of moves) {
+        if (!Object.is(latestMoveOf(deviceId, move.paramId), move.sequence)) {
+            continue;
+        }
+        const restingValue = restingGlutenEncodedValue(deviceId, move.paramId);
+        if (restingValue === undefined || Object.is(restingValue, move.value)) {
+            continue;
+        }
+        setGlutenParam(deviceId, move.paramId, restingGlutenPanelValue(deviceId, move.paramId));
+        bridgeDeps.updateDeviceParam(target.trackId, target.deviceId, move.paramId, restingValue);
+    }
+}
 
 function trackCommit(compositeKey: string, commit: Promise<void>): void {
     commitsUnderWay.set(compositeKey, (commitsUnderWay.get(compositeKey) ?? 0) + 1);
@@ -69,6 +130,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    noteParameterMove(deviceId, key);
     setGlutenParam(deviceId, key, value);
 
     const encodedValue = encodeGlutenValue(key, value);
@@ -80,6 +142,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // Back at the saved Amount they show, and play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     for (const { paramId, engine } of linked.writes) {
+        noteParameterMove(deviceId, paramId as keyof GlutenPatch);
         if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
             setGlutenParam(deviceId, paramId, engine);
         }
@@ -108,11 +171,30 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         previewParam(compositeKey, entry);
         return;
     }
-    trackCommit(
-        compositeKey,
-        bridgeDeps.executeUserAppAction({
-            type: 'setDeviceParameter',
-            payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
-        })
-    );
+
+    const moves: SettledParameterMove[] = [
+        { paramId: key, value: encodedValue, sequence: latestMoveOf(deviceId, key) },
+        ...linked.writes.map(({ paramId, engine }) => {
+            const movedParamId = paramId as keyof GlutenPatch;
+            return { paramId: movedParamId, value: engine, sequence: latestMoveOf(deviceId, movedParamId) };
+        }),
+    ];
+    const commit = bridgeDeps.executeUserAppAction({
+        type: 'setDeviceParameter',
+        payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
+    });
+    for (const move of moves) {
+        holdParameterMove(deviceId, move.paramId);
+    }
+    const settleMove = (): void => {
+        try {
+            restoreSettledMove(deviceId, moves);
+        } finally {
+            for (const move of moves) {
+                releaseParameterMove(deviceId, move.paramId);
+            }
+        }
+    };
+    void commit.then(settleMove, settleMove);
+    trackCommit(compositeKey, commit);
 }
