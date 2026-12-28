@@ -2290,7 +2290,7 @@ describe('Darwin cohort lane activity proof', () => {
 
     function reapedPid(): number {
         const pid = spawnSync(process.execPath, ['-e', '']).pid;
-        if (pid === undefined) {
+        if (!Number.isSafeInteger(pid) || pid <= 0) {
             throw new Error('reaped process inspection was incomplete');
         }
         try {
@@ -2829,7 +2829,7 @@ describe('Darwin cohort lane activity proof', () => {
         withDarwinPlatform(() => {
             const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
             const census = cohortShell({
-                identities: (sample, inspectorPid) => {
+                identities: (_sample, inspectorPid) => {
                     const rows = [identityRow(process.pid)];
                     for (let pid = 910000; pid <= inspectorPid; pid++) {
                         rows.push(identityRow(pid, 'S', newBirth));
