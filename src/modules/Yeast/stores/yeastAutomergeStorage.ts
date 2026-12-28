@@ -276,6 +276,12 @@ export type YeastAutomergeStorageView = {
      */
     withRackWrittenForDevice(deviceId: string, processors: readonly YeastProcessorInfo[], write: () => void): void;
     /**
+     * Run `write` (a store `set`) so the write it authors drops the racks stored under `deviceIds`
+     * from the document slot — the maintenance write for racks no track, device or undo entry can
+     * reach any more. It edits no rack and writes no processors.
+     */
+    withRacksRemoved(deviceIds: readonly string[], write: () => void): void;
+    /**
      * Every device id the adapter holds a rack for — document-decoded and
      * locally written alike, including the parked legacy key. The union the
      * whole-project readers (groove-assignment reconcile) iterate; unlike a
@@ -294,6 +300,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     /** The device-addressed rack write being authored, read by the write-metadata capture. */
     let deviceRackWriteInProgress: Extract<RackWriteIntent, { kind: 'device' }> | null = null;
+    /** The racks being retired by the maintenance write being authored, read by the write-metadata capture. */
+    let racksRemovalInProgress: readonly string[] | null = null;
     /** Stamps each intent with its place in the order every owner's writes were authored. */
     let lastWriteSequence = 0;
     function nextWriteSequence(): number {
@@ -529,6 +537,48 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         }
     }
 
+    /**
+     * Drop `deviceIds`' racks from the slot. A legacy single-rack slot keys no rack by device, so it
+     * has nothing to retire; a v2 slot is mutated in place so every surviving rack keeps its causal
+     * identity, and a conflict-collapsed slot is written back as the settled value the same way a
+     * rack write settles it.
+     */
+    function removeRackSlot({
+        doc,
+        key,
+        deviceIds,
+    }: {
+        doc: MutableRecord;
+        key: string;
+        deviceIds: readonly string[];
+    }): void {
+        const current = doc[key];
+        assertSupportedSlotSchema(current);
+        const reconciled = resolveDocSlot(doc, key);
+        const slot = reconciled ?? (isSlotCrdtState(current) ? current : null);
+        if (slot === null) {
+            return;
+        }
+        let removed = false;
+        for (const deviceId of deviceIds) {
+            if (Object.hasOwn(slot.racks, deviceId)) {
+                delete slot.racks[deviceId];
+                removed = true;
+            }
+        }
+        if (!removed) {
+            return;
+        }
+        if (reconciled !== null) {
+            doc[key] = slot;
+        }
+        reconciledSlotState = null;
+        decodedRacks = new Map(decodedRacks);
+        for (const deviceId of deviceIds) {
+            decodedRacks.delete(deviceId);
+        }
+    }
+
     // The slot stays a literal: the projection-completeness guard finds CRDT root slots by scanning
     // for literal keys, and it must equal `YEAST_SLOT_KEY`.
     const rawStorage = createAutomergeStorage<YeastState, readonly RackWriteIntent[]>('root', 'yeast', {
@@ -575,6 +625,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             capture: ({ beforeValue, nextValue, operation }) => {
                 if (operation === 'clear') {
                     return null;
+                }
+                if (racksRemovalInProgress !== null) {
+                    return [{ kind: 'remove', sequence: nextWriteSequence(), deviceIds: racksRemovalInProgress }];
                 }
                 if (deviceRackWriteInProgress) {
                     return [deviceRackWriteInProgress];
@@ -625,9 +678,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             const intents = rebaseRackWriteIntents(authored, (deviceId) =>
                 hydratedProcessorsFromDoc(doc, key, deviceId)
             );
-            applyRackWriteIntents(intents, (deviceId, processors) => {
-                mutateRackSlot({ doc, key, deviceId, processors });
-            });
+            applyRackWriteIntents(
+                intents,
+                (deviceId, processors) => {
+                    mutateRackSlot({ doc, key, deviceId, processors });
+                },
+                (deviceIds) => {
+                    removeRackSlot({ doc, key, deviceIds });
+                }
+            );
         },
         pendingView: {
             readActivation: () => projectedView,
@@ -637,7 +696,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 if (deviceId === null) {
                     return buildViewState(baseline);
                 }
-                const authored = pendingRackWrites(groups).filter((intent) => intent.deviceId === deviceId);
+                const authored = pendingRackWrites(groups).filter(
+                    (intent) => intent.kind !== 'remove' && intent.deviceId === deviceId
+                );
                 const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
                 const processors = lastDeviceRackWrite(intents, deviceId);
                 const view = buildViewState(processors ? encodeRack(processors) : baseline);
@@ -764,6 +825,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 write();
             } finally {
                 deviceRackWriteInProgress = null;
+            }
+        },
+        withRacksRemoved: (deviceIds, write) => {
+            racksRemovalInProgress = deviceIds;
+            try {
+                write();
+            } finally {
+                racksRemovalInProgress = null;
             }
         },
         listRackDeviceIds: () => {

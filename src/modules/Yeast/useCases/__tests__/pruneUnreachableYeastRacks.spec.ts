@@ -1,0 +1,169 @@
+import { change, from, type Doc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initYeastRackReachability } from '#/app/initYeastRackReachability';
+import { registerDeviceStateCopiers } from '#/app/registerDeviceStateCopiers';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import { configureInputMonitoringProjectAccess } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    redo,
+    registerProductionCommandHandlers,
+    undo,
+} from '#/modules/Command/useCases';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
+
+import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { YEAST_GROOVE_OWNER_ID } from '../getYeastGrooveAssignment';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../engine/yeastRuntime')>()),
+    setYeastRuntimeProjection: vi.fn(),
+    applyYeastRuntimeProjection: vi.fn(async () => {}),
+    getYeastRuntimeStatus: () => 'ready',
+    getYeastRuntimeError: () => undefined,
+}));
+
+type RootDocument = { yeast?: unknown };
+
+const TRACK_ID = 'prune-track';
+const DEVICE_ID = 'prune-yeast';
+const GROOVE_ID = 'groove-prune';
+const CONSUMER_ID = getScopedGrooveConsumerId({ ownerId: YEAST_GROOVE_OWNER_ID, localId: GROOVE_ID });
+
+function yeastTrack(): ReturnType<typeof createTrack> {
+    return {
+        ...createTrack({
+            id: TRACK_ID,
+            initialAlternativeId: 'alt-1',
+            name: 'Prune track',
+            kind: 'midi',
+            withoutDefaultDevice: true,
+        }),
+        devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+    };
+}
+
+/** The device ids whose rack the raw yeast slot stores. */
+function storedRackDeviceIds(document: Doc<RootDocument>): string[] {
+    const slot: unknown = document.yeast ?? null;
+    if (typeof slot !== 'object' || slot === null || !('racks' in slot)) {
+        return [];
+    }
+    if (typeof slot.racks !== 'object' || slot.racks === null) {
+        return [];
+    }
+    return Object.keys(slot.racks);
+}
+
+function hasGrooveAssignment(): boolean {
+    return grooveTemplateStore.value?.assignments.some((assignment) => assignment.consumerId === CONSUMER_ID) ?? false;
+}
+
+describe('pruning a removed Yeast device rack once no undo entry can restore it', () => {
+    let document: Doc<RootDocument>;
+    let disposeReachability: () => void;
+
+    beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
+        undoHistoryStore.set({ past: [], future: [] });
+        document = from({});
+        configureAutomergeStoragePort({
+            getDoc: () => document,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+            },
+        });
+        trackStore.set({ tracks: [yeastTrack()], selectedTrackId: TRACK_ID, ghostClips: [] });
+        registerDeviceStateCopiers();
+        setArrangementEventBus({ emit: async () => {} });
+        configureInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'prune-yeast-rack',
+            hasTrack: (trackId) => trackStore.value?.tracks.some((track) => track.id === trackId) ?? false,
+            readTrack: (trackId) => trackStore.value?.tracks.find((track) => track.id === trackId) ?? null,
+            subscribe: (listener) => trackStore.subscribe(listener),
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_ID);
+        grooveTemplateStore.set({ templates: defaultGrooveTemplateState.templates, assignments: [] });
+        clearHandlerRegistry();
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        disposeReachability = initYeastRackReachability();
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { processorId: GROOVE_ID, type: 'groove', name: 'Groove' },
+        });
+        grooveTemplateStore.set({
+            templates: defaultGrooveTemplateState.templates,
+            assignments: [
+                {
+                    consumerType: 'yeast-processor',
+                    consumerId: CONSUMER_ID,
+                    templateId: 'straight',
+                    amount: 0.5,
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        disposeReachability();
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        setActiveYeastDevice(null);
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it('keeps the rack and its groove assignment while undo can restore the device, then prunes both', async () => {
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.type)).toEqual(['groove']);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: TRACK_ID } });
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks).toEqual([]);
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([TRACK_ID]);
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.type)).toEqual(['groove']);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks).toEqual([]);
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        clearUndoHistory();
+        await vi.waitFor(() => {
+            flushAutomergeStorageWrites();
+            expect(storedRackDeviceIds(document)).not.toContain(DEVICE_ID);
+        });
+
+        expect(readYeastRack(DEVICE_ID).processors).toEqual([]);
+        expect(hasGrooveAssignment()).toBe(false);
+    });
+});

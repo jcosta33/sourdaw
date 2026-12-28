@@ -85,6 +85,26 @@ describe('applyRackWriteIntents', () => {
 
         expect(writes).toEqual([['A', pending]]);
     });
+
+    it('hands a removal intent to the removal callback while leaving device listings to rack writes', () => {
+        const intents = [
+            { kind: 'active', sequence: 1, deviceId: 'A', processors: pending, baseProcessors: [] },
+            { kind: 'remove', sequence: 2, deviceIds: ['gone'] },
+        ] as const;
+        const writes: [string, readonly YeastProcessorInfo[]][] = [];
+        const removals: (readonly string[])[] = [];
+
+        applyRackWriteIntents(
+            intents,
+            (deviceId, processors) => writes.push([deviceId, processors]),
+            (deviceIds) => removals.push(deviceIds)
+        );
+
+        expect(writtenRackDeviceIds(intents)).toEqual(['A']);
+        expect(lastDeviceRackWrite(intents, 'A')).toEqual(pending);
+        expect(writes).toEqual([['A', pending]]);
+        expect(removals).toEqual([['gone']]);
+    });
 });
 
 describe('rebaseRackWriteIntents', () => {
