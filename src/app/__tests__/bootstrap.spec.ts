@@ -576,6 +576,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getToasterDeviceControls: noop,
     ensureTrackStrip: noop,
     getTrackStrip: noop,
+    findPadOutputHost: noop,
     writeNativeBuiltinParameters: noop,
     updateDevicePatch: noop,
     getAudioContext: callbackWiring.getAudioContext,
