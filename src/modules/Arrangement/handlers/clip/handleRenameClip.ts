@@ -1,12 +1,13 @@
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 
 import { renameClip } from '../../useCases/clipEditing/renameClip';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleRenameClip = createExpectedValueHandler<'renameClip', string>({
+    canReportConflict: true,
     label: (action) => `Rename clip to "${action.payload.name}"`,
     requested: (action) => action.payload.name,
     expected: (action) => action.payload.expectedName,
@@ -16,5 +17,8 @@ export const handleRenameClip = createExpectedValueHandler<'renameClip', string>
         type: 'renameClip',
         payload: { clipId: action.payload.clipId, name, expectedName },
     }),
-    write: (action) => toHandlerExecutionResult(renameClip(action.payload.clipId, action.payload.name)),
+    write: (action) =>
+        toGuardedHandlerExecutionResult(renameClip(action.payload.clipId, action.payload.name), {
+            guarded: action.payload.expectedName !== undefined,
+        }),
 });
