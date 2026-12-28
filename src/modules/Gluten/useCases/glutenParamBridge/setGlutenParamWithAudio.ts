@@ -6,7 +6,8 @@ import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
-import { restingGlutenEncodedValue, restingGlutenPanelValue, savedGlutenValue } from './savedGlutenValue';
+import { restingGlutenValue } from './restingGlutenValue';
+import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
@@ -65,12 +66,12 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
         if (!Object.is(latestMoveOf(deviceId, move.paramId), move.sequence)) {
             continue;
         }
-        const restingValue = restingGlutenEncodedValue(deviceId, move.paramId);
-        if (restingValue === undefined || Object.is(restingValue, move.value)) {
+        const resting = restingGlutenValue(deviceId, move.paramId);
+        if (resting === undefined || Object.is(resting.encoded, move.value)) {
             continue;
         }
-        setGlutenParam(deviceId, move.paramId, restingGlutenPanelValue(deviceId, move.paramId));
-        bridgeDeps.updateDeviceParam(target.trackId, target.deviceId, move.paramId, restingValue);
+        setGlutenParam(deviceId, move.paramId, resting.panel);
+        bridgeDeps.updateDeviceParam(target.trackId, target.deviceId, move.paramId, resting.encoded);
     }
 }
 
@@ -186,7 +187,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
     }
-    const settleMove = (): void => {
+    function settleMove(): void {
         try {
             restoreSettledMove(deviceId, moves);
         } finally {
@@ -194,7 +195,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
                 releaseParameterMove(deviceId, move.paramId);
             }
         }
-    };
+    }
     void commit.then(settleMove, settleMove);
     trackCommit(compositeKey, commit);
 }
