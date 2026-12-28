@@ -3113,7 +3113,7 @@ fn assert_clap_detector_layout(reordered: bool, instance_id: &str, engine_plugin
         .render(1)
         .expect("settle the connected detector fence");
     arrangement.push(connect.clone());
-    assert_refused(apply(vec![connect]), "already connected");
+    assert_refused(apply(vec![connect.clone()]), "already connected");
     assert_refused(
         apply(vec![json!({
             "kind": "set-track-input-monitoring", "trackId": "key", "enabled": true
@@ -3260,6 +3260,24 @@ fn assert_clap_detector_layout(reordered: bool, instance_id: &str, engine_plugin
         ]);
         assert_eq!(result["application"], "applied", "{result}");
     }
+
+    output
+        .render(1)
+        .expect("settle the stopped saved detector disconnect");
+    let result = apply(vec![connect.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
+    let result = apply(vec![play.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+
+    let result = apply(vec![json!({ "kind": "set-transport", "playing": false,
+                                    "positionSeconds": 0 })]);
+    assert_eq!(result["application"], "applied", "{result}");
+    output
+        .render(1)
+        .expect("settle the stopped engine-owned detector fence");
+    let result = apply(vec![disconnect.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
 }
 
 #[test]

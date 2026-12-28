@@ -2512,6 +2512,31 @@ describe('project directory save and cold Recent open', () => {
         await runtime.command.redo();
         expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
         expect(readRoute()).toEqual(route);
+
+        const removal = {
+            routeId: route.id,
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            clapDetector: route.clapDetector,
+        };
+        await runtime.command.executeAppAction({
+            type: 'removeSidechainRoute',
+            payload: removal,
+        });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({
+            label: 'Remove CLAP detector route',
+            action: { type: 'removeSidechainRoute', payload: removal },
+            inverseAction: { type: 'addSidechainRoute', payload: removal },
+        });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toEqual(route);
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        await runtime.command.redo();
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
     }, 70_000);
 
     it('keeps real saved clip Undo and Redo executable after a directory boot reopen', async () => {

@@ -772,6 +772,7 @@ const CLAP_DETECTOR_ROUTE = {
     },
 };
 const SAVED_DETECTOR_ROUTE_CHANGED = 'Saved CLAP detector route or attachment changed before playback';
+const SAVED_DETECTOR_UNVERIFIED_FENCE = 'The stopped native graph or CLAP attachment could not be verified';
 
 function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DETECTOR_ROUTE.clapDetector.pluginId) {
     const device = { ...externalPluginDevice(instanceId), id: CLAP_DETECTOR_ROUTE.targetDeviceId, externalPluginId };
@@ -2097,6 +2098,32 @@ describe('startNativeLiveGraphSession', () => {
         expect(nativeClapDetectorStatusStore.value).toMatchObject({
             state: 'unavailable',
             reason: SAVED_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('starts silently when the saved detector stopped fence cannot be verified while its attachment is current', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-unverified-fence';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(null);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound);
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result).toMatchObject({ outcome: 'started' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toHaveLength(1);
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_DETECTOR_UNVERIFIED_FENCE,
         });
         expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
     });
