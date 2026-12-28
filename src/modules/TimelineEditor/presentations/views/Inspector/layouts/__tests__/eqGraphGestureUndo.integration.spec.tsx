@@ -472,6 +472,28 @@ describe('actual registered EQ graph gesture through real project and history', 
         }
     });
 
+    it('drops an EQ drag whose dragged parameter took a newer runtime write before release', async () => {
+        render(<Layout />);
+        const canvas = begin();
+        moveTo(canvas, DRAG_FREQ, DRAG_GAIN);
+        updateDeviceParam(TRACK_ID, DEVICE_ID, MID_GAIN, 5);
+        end(canvas);
+
+        await waitFor(() => {
+            const freqWrites = engineWrites.filter(
+                (write) => write.deviceId === DEVICE_ID && write.paramId === MID_FREQ
+            );
+            expect(freqWrites.at(-1)).toMatchObject({ value: 1000 });
+        });
+        expect(rawValues()[MID_GAIN]).toBe(0.2);
+        expect(rawValues()[MID_FREQ]).toBe(1000);
+        expect(values()[MID_GAIN]).toBe(0.2);
+        expect(values()[MID_FREQ]).toBe(1000);
+        expect(depth()).toBe(0);
+        const gainWrites = engineWrites.filter((write) => write.deviceId === DEVICE_ID && write.paramId === MID_GAIN);
+        expect(gainWrites.at(-1)).toMatchObject({ value: 5 });
+    });
+
     it('keeps a newly added EQ when the graph gesture is undone first', async () => {
         readAudioEngine().ensureTrackStrip(TRACK_ID).deviceNodes.length = 0;
         trackStore.set({
