@@ -200,6 +200,13 @@ function routingRefusal(
     return retiredRefusal(input, reason) ?? { acceptance: 'rejected', application: 'not-applied', reason };
 }
 
+function hasUniqueEligibleDeviceOwners(track: Track, audioDevices: readonly Device[]): boolean {
+    return audioDevices.every((device) => {
+        const target = resolveEligibleDeviceWriteTarget(device.id);
+        return target.status === 'eligible' && target.trackId === track.id && target.deviceId === device.id;
+    });
+}
+
 export function projectTrackToLiveStrip(input: ProjectTrackSendsInput): ProjectTrackSendsResult;
 export function projectTrackToLiveStrip(input: ProjectDeviceControlsInput): void;
 export function projectTrackToLiveStrip(
@@ -266,11 +273,8 @@ export function projectTrackToLiveStrip(
         return undefined;
     }
     const audioDevices = track.devices.filter((device) => !isMidiTransformDevice(device.type));
-    for (const device of audioDevices) {
-        const target = resolveEligibleDeviceWriteTarget(device.id);
-        if (target.status !== 'eligible' || target.trackId !== track.id || target.deviceId !== device.id) {
-            return retiredRefusal(input, 'Device has no unique eligible owner');
-        }
+    if (!hasUniqueEligibleDeviceOwners(track, audioDevices)) {
+        return retiredRefusal(input, 'Device has no unique eligible owner');
     }
     if (!acceptsRoutingEndpoint(owners, track.outputId)) {
         return retiredRefusal(input, 'Output is ineligible');
