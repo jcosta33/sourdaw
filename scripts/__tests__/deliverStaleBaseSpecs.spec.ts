@@ -31,6 +31,7 @@ import {
 } from '../deliverStaleBaseSpecs.ts';
 import { resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
 import { artifactStorageRootFor } from '../resourceGuardDisk.ts';
+import { parseWorktrees } from '../removeLane.ts';
 
 const HERMETIC_GIT_ENV = {
     ...process.env,
@@ -444,7 +445,11 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
                 expect(dirname(scratch)).toBe(storage);
                 expect(statSync(worktreeDir).dev).toBe(statSync(root).dev);
                 expect(specs).toEqual(['owned.spec.mjs']);
-                expect(runGit(root, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktreeDir}`);
+                expect(
+                    parseWorktrees(runGit(root, ['worktree', 'list', '--porcelain', '-z'])).some(
+                        (entry) => realpathSync(entry.path) === realpathSync(worktreeDir)
+                    )
+                ).toBe(true);
                 expect(spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: worktreeDir }).status).toBe(1);
                 return { status: 'passed' };
             },
@@ -481,7 +486,11 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             expect(result.status).toBe('passed');
             expect(existsSync(worktreeDir)).toBe(true);
             expect(existsSync(dirname(worktreeDir))).toBe(true);
-            expect(runGit(root, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktreeDir}`);
+            expect(
+                parseWorktrees(runGit(root, ['worktree', 'list', '--porcelain', '-z'])).some(
+                    (entry) => realpathSync(entry.path) === realpathSync(worktreeDir)
+                )
+            ).toBe(true);
             expect(runGit(root, ['rev-parse', 'HEAD'])).toBe(before.head);
             expect(runGit(root, ['status', '--porcelain'])).toBe(before.status);
         } finally {
