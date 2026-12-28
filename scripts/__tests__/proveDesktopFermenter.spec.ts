@@ -606,10 +606,10 @@ const completeWorkspaceDrive: EditorWorkspaceDrive = async (_binary, observation
 
 describe('packaged editor workspace proof', () => {
     it.each([
-        [['Bars3.1.000', 'Bars3.1.000'], true],
-        [['Bars2.4.240', 'Bars2.4.240'], false],
-        [['Bars3.1.000', 'Bars3.1.001'], false],
-        [['Bars3.1.000'], false],
+        [['3.1.000', '3.1.000'], true],
+        [['2.4.240', '2.4.240'], false],
+        [['3.1.000', '3.1.001'], false],
+        [['3.1.000'], false],
     ] as const)('requires the expected beat throughout the hold window: %s', (values, expected) => {
         expect(heldReadingsMatch([...values], 8)).toBe(expected);
     });
@@ -871,14 +871,14 @@ describe('packaged editor workspace proof', () => {
         expect(timeline.outcome).toBe('passed');
     });
     it.each([
-        ['BARS\n1\n.\n1\n.\n000', 0],
-        ['Bars2.4.000', 7],
-        ['Bars 3 . 2 . 240', 9.5],
+        ['1\n.\n1\n.\n000', 0],
+        ['2.4.000', 7],
+        ['3 . 2 . 240', 9.5],
         ['00:00:01.000', null],
-        ['Bars1.5.000', null],
-        ['Bars1.1.480', null],
-        ['Bars0.1.000', null],
-        ['Bars1.1.000garbage', null],
+        ['1.5.000', null],
+        ['1.1.480', null],
+        ['0.1.000', null],
+        ['1.1.000garbage', null],
     ] as const)('reads the rendered musical display %s', (text, expected) => {
         expect(renderedPlayheadBeat(text)).toBe(expected);
     });
@@ -887,48 +887,48 @@ describe('packaged editor workspace proof', () => {
         { label: 'missing witness', clickReadout: null, paused: 8, verdict: 'failed' },
         { label: 'undefined witness', clickReadout: undefined, paused: 8, verdict: 'failed' },
         { label: 'malformed witness', clickReadout: 'unknown', paused: 8, verdict: 'failed' },
-        { label: 'invalid tick witness', clickReadout: 'Bars3.1.480', paused: 8, verdict: 'failed' },
-        { label: 'rewound click witness', clickReadout: 'Bars2.4.000', paused: 8, verdict: 'failed' },
-        { label: 'reset to zero', clickReadout: 'Bars3.1.000', paused: 0, verdict: 'failed' },
-        { label: 'rewind to seek', clickReadout: 'Bars3.1.000', paused: 7, verdict: 'failed' },
-        { label: 'two-tick rewind', clickReadout: 'Bars3.1.000', paused: 8 - 2 / 480, verdict: 'failed' },
-        { label: 'one-tick quantization', clickReadout: 'Bars3.1.000', paused: 8 - 1 / 480, verdict: 'proven' },
-        { label: 'same displayed position', clickReadout: 'Bars3.1.000', paused: 8, verdict: 'proven' },
-        { label: 'small forward jitter', clickReadout: 'BARS\n3\n.\n1\n.\n000', paused: 8.1, verdict: 'proven' },
-        { label: 'quarter-beat cadence bound', clickReadout: 'Bars3.1.000', paused: 8.25, verdict: 'proven' },
+        { label: 'invalid tick witness', clickReadout: '3.1.480', paused: 8, verdict: 'failed' },
+        { label: 'rewound click witness', clickReadout: '2.4.000', paused: 8, verdict: 'failed' },
+        { label: 'reset to zero', clickReadout: '3.1.000', paused: 0, verdict: 'failed' },
+        { label: 'rewind to seek', clickReadout: '3.1.000', paused: 7, verdict: 'failed' },
+        { label: 'two-tick rewind', clickReadout: '3.1.000', paused: 8 - 2 / 480, verdict: 'failed' },
+        { label: 'one-tick quantization', clickReadout: '3.1.000', paused: 8 - 1 / 480, verdict: 'proven' },
+        { label: 'same displayed position', clickReadout: '3.1.000', paused: 8, verdict: 'proven' },
+        { label: 'small forward jitter', clickReadout: '3\n.\n1\n.\n000', paused: 8.1, verdict: 'proven' },
+        { label: 'quarter-beat cadence bound', clickReadout: '3.1.000', paused: 8.25, verdict: 'proven' },
         {
             label: 'one tick beyond cadence bound',
-            clickReadout: 'Bars3.1.000',
+            clickReadout: '3.1.000',
             paused: 8 + 121 / 480,
             verdict: 'failed',
         },
-        { label: 'forward jump eight to sixteen', clickReadout: 'Bars3.1.000', paused: 16, verdict: 'failed' },
-        { label: 'advance before actual click', clickReadout: 'Bars3.2.000', paused: 9.1, verdict: 'proven' },
+        { label: 'forward jump eight to sixteen', clickReadout: '3.1.000', paused: 16, verdict: 'failed' },
+        { label: 'advance before actual click', clickReadout: '3.2.000', paused: 9.1, verdict: 'proven' },
         {
             label: 'one-tick rewind from progressed click',
-            clickReadout: 'Bars3.2.000',
+            clickReadout: '3.2.000',
             paused: 9 - 1 / 480,
             verdict: 'proven',
         },
         {
             label: 'two-tick rewind from progressed click',
-            clickReadout: 'Bars3.2.000',
+            clickReadout: '3.2.000',
             paused: 9 - 2 / 480,
             verdict: 'failed',
         },
         {
             label: 'click two ticks behind latest advance with valid parking',
-            clickReadout: 'Bars2.4.478',
+            clickReadout: '2.4.478',
             paused: 8,
             verdict: 'failed',
         },
         {
             label: 'cumulative one-tick rewinds exceed latest advance allowance',
-            clickReadout: 'Bars2.4.479',
+            clickReadout: '2.4.479',
             paused: 8 - 2 / 480,
             verdict: 'failed',
         },
-        { label: 'rewind from actual click', clickReadout: 'Bars3.2.000', paused: 8.25, verdict: 'failed' },
+        { label: 'rewind from actual click', clickReadout: '3.2.000', paused: 8.25, verdict: 'failed' },
     ] as const)(
         'requires valid click-bound parking for $label before proof can be $verdict',
         async ({ clickReadout, paused, verdict }) => {
@@ -1364,7 +1364,7 @@ describe('bound Grand Boule audition record', () => {
     );
 
     const stalledPlayheadRead = {
-        rawText: 'Bars1.1.000',
+        rawText: '1.1.000',
         textTruncated: false,
         parsedBeat: 0,
         sentNodeMs: 103,
