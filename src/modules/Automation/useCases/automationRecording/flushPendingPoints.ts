@@ -38,8 +38,38 @@ function wouldRaiseSegmentCeiling(lane: AutomationLane, returnBeat: number, retu
     return segmentCeiling(lane, returnValue, afterValue) > segmentCeiling(lane, before.value, afterValue);
 }
 
-function canPlaceReturnPoint(lane: AutomationLane, returnPoint: AutomationPoint): boolean {
+function wouldLowerBezierCeiling(
+    lane: AutomationLane,
+    baseline: readonly AutomationPoint[],
+    returnPoint: AutomationPoint
+): boolean {
+    const startIndex = baseline.findLastIndex((point) => point.beat <= returnPoint.beat);
+    if (startIndex < 0) {
+        return false;
+    }
+    const start = baseline[startIndex];
+    const next = baseline[startIndex + 1];
+    if (start?.curve !== 'bezier' || next === undefined) {
+        return false;
+    }
+
+    const oldCeiling = segmentCeiling(lane, start.value, next.value);
+    const laneIndex = lane.points.findLastIndex((point) => point.beat <= returnPoint.beat);
+    const laneBefore = lane.points[laneIndex];
+    const laneAfter = lane.points[laneIndex + 1];
+    const afterValue = laneAfter?.value ?? laneBefore?.value ?? next.value;
+    return segmentCeiling(lane, returnPoint.value, afterValue) < oldCeiling;
+}
+
+function canPlaceReturnPoint(
+    lane: AutomationLane,
+    baseline: readonly AutomationPoint[],
+    returnPoint: AutomationPoint
+): boolean {
     if (wouldRaiseSegmentCeiling(lane, returnPoint.beat, returnPoint.value)) {
+        return false;
+    }
+    if (wouldLowerBezierCeiling(lane, baseline, returnPoint)) {
         return false;
     }
     return !wouldDisturbSmoothNeighbour(lane.points, returnPoint);
@@ -276,7 +306,7 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
     const baseline = session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
-    if (returnPoint !== null && canPlaceReturnPoint(reconciledLane, returnPoint)) {
+    if (returnPoint !== null && canPlaceReturnPoint(reconciledLane, baseline, returnPoint)) {
         // Zero merge epsilon: the return point is the hard step back to the old
         // curve at the last captured beat. It must follow that recorded point in
         // the tied-point order, not replace it.

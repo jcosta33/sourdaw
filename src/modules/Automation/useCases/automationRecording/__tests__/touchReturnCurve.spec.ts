@@ -577,6 +577,32 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeLessThanOrEqual(1.2);
     });
 
+    it('declines a legacy gain bezier return that would lower the old segment bound', () => {
+        seedProject([
+            {
+                beat: 0,
+                value: 1.2,
+                curve: 'bezier',
+                tension: 0,
+                cp1: { x: 0.33, y: 0.4 },
+                cp2: { x: 0.66, y: 2.0 },
+            },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        const before = getAutomationValueAtBeat(LANE_ID, 6.78);
+        expect(before).toBeGreaterThan(1.05);
+
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.5, 1.3);
+        recordAutomationValue(TRACK_ID, 'gain', 0.5, 1.56);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEnd = storedLanePoints().filter((point) => point.beat === 1.56);
+        expect(atEnd).toHaveLength(1);
+        expect(atEnd[0]).toMatchObject({ beat: 1.56, value: 0.5 });
+        expect(getAutomationValueAtBeat(LANE_ID, 6.78)).toBeCloseTo(0.3, 10);
+    });
+
     it('returns to a linear old segment ending at a final smooth point', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
