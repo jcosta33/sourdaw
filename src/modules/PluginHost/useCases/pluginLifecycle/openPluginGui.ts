@@ -2,7 +2,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { openPluginGui as openPluginGuiRepo } from '../../repositories/pluginBridge/openPluginGui';
 
-import { beginPluginGuiOpen, endPluginGuiOpen, recordPluginGuiState } from './pluginGuiState';
+import { pluginGuiOpenAttempts, recordPluginGuiState, type PluginGuiOpenAttempt } from './pluginGuiState';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 import { watchPluginGuiClosed } from './watchPluginGuiClosed';
 
@@ -42,7 +42,8 @@ export function openPluginGui(instanceId: string): Promise<void> {
     watchPluginGuiClosed();
 
     return serializePluginLifecycle(instanceId, async () => {
-        const opening = beginPluginGuiOpen(instanceId);
+        const opening: PluginGuiOpenAttempt = { closedByOs: false };
+        pluginGuiOpenAttempts.set(instanceId, opening);
         try {
             const info = await openPluginGuiRepo(instanceId);
             // No window and no refusal to quote — a runtime with no native host
@@ -63,7 +64,9 @@ export function openPluginGui(instanceId: string): Promise<void> {
                 notifyUser(refusal, 'error');
             }
         } finally {
-            endPluginGuiOpen(instanceId, opening);
+            if (pluginGuiOpenAttempts.get(instanceId) === opening) {
+                pluginGuiOpenAttempts.delete(instanceId);
+            }
         }
     });
 }

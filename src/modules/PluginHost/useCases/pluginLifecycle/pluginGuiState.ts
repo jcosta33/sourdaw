@@ -8,47 +8,15 @@ export type PluginGuiOpenAttempt = {
 };
 
 /**
- * The open waiting for its answer, or none. Per-instance lifecycle
+ * The open waiting for its native answer, by instance. Per-instance lifecycle
  * serialization lets one open run at a time, so a later attempt takes the slot
- * only after this one has left it.
+ * only after this one has left it. The OS-close report looks up the attempt
+ * already running when it arrives; an open that has not started yet — including
+ * one already queued behind the open that created the closed window — is not
+ * here, so when its turn comes after the report it opens a new editor and
+ * records that result normally.
  */
-const openAttempts = new Map<string, PluginGuiOpenAttempt>();
-
-/**
- * Register the open that is about to ask the host for this instance's editor.
- * Starting after an OS-close report is what makes a reopen win: only the
- * attempt already running when the report arrives is that report's editor.
- */
-export function beginPluginGuiOpen(instanceId: string): PluginGuiOpenAttempt {
-    const attempt: PluginGuiOpenAttempt = { closedByOs: false };
-    openAttempts.set(instanceId, attempt);
-    return attempt;
-}
-
-/**
- * Drop the attempt once its answer has been accounted for.
- */
-export function endPluginGuiOpen(instanceId: string, attempt: PluginGuiOpenAttempt): void {
-    if (openAttempts.get(instanceId) === attempt) {
-        openAttempts.delete(instanceId);
-    }
-}
-
-/**
- * Record that the OS ended this instance's editor, and mark the open still
- * waiting for its answer: that answer describes the window the OS closed, so
- * it must not record that window open again. An open that has not started yet —
- * including one already queued behind the open that created the closed window —
- * has no window for this report to close; when its turn comes after this report
- * it opens a new editor and records that result normally.
- */
-export function recordPluginGuiClosedByOs(instanceId: string): void {
-    const attempt = openAttempts.get(instanceId);
-    if (attempt) {
-        attempt.closedByOs = true;
-    }
-    recordPluginGuiState(instanceId, { isOpen: false });
-}
+export const pluginGuiOpenAttempts = new Map<string, PluginGuiOpenAttempt>();
 
 /**
  * Record what one plugin instance's editor is now doing.

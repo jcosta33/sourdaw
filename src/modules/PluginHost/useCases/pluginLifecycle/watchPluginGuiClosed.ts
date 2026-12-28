@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { onPluginGuiClosed } from '../../repositories/pluginBridge/onPluginGuiClosed';
 
-import { recordPluginGuiClosedByOs } from './pluginGuiState';
+import { pluginGuiOpenAttempts, recordPluginGuiState } from './pluginGuiState';
 
 /**
  * The single live subscription, or `null` when none is running. Held as the
@@ -25,7 +25,13 @@ export function watchPluginGuiClosed(): void {
     }
 
     subscription = onPluginGuiClosed((closed) => {
-        recordPluginGuiClosedByOs(closed.instance_id);
+        // An open still waiting for its answer describes the window the OS just
+        // closed; mark it so that answer cannot record the editor open again.
+        const opening = pluginGuiOpenAttempts.get(closed.instance_id);
+        if (opening) {
+            opening.closedByOs = true;
+        }
+        recordPluginGuiState(closed.instance_id, { isOpen: false });
     }).catch((error: unknown) => {
         subscription = null;
         logger.warn(`Failed to subscribe to native plugin editor closes: ${String(error)}`);
