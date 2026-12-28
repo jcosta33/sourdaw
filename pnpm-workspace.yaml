@@ -28,29 +28,20 @@ allowBuilds:
     # a node shim that prints a stderr warning per invocation.
     '@ast-grep/cli': true
 
-# Electron Builder's file-based APIs work with tar 8. The node-gyp patch
-# passes its checksummed download through tar 8's streaming input API.
+# Electron Builder 26.18.1 uses EB 27 archive/matcher versions; node-gyp 13 and file-based tar APIs work with tar 8.
 overrides:
-    app-builder-lib@26.18.1>tar: 8.2.1
+    app-builder-lib@26.18.1>tar: 8.2.2
+    '@electron/rebuild@4.2.1>node-gyp': 13.2.0
     # Electron Builder 27 uses these archive API versions. Keep the three
-    # packaging matcher imports on the patched release.
+    # packaging matcher imports on the pinned release.
     'app-builder-lib@26.18.1>@electron/asar': 4.3.4
     'app-builder-lib@26.18.1>@electron/universal': 3.0.6
-    app-builder-lib@26.18.1>minimatch: 11.0.27
-    '@electron/asar@4.3.4>minimatch': 11.0.27
-    glob@14.0.6>minimatch: 11.0.27
+    app-builder-lib@26.18.1>minimatch: 11.0.28
+    '@electron/asar@4.3.4>minimatch': 11.0.28
+    glob@14.0.6>minimatch: 11.0.28
     # Builder only loads this peer for Squirrel.Windows. Our Windows target is NSIS.
     app-builder-lib@26.18.1>electron-builder-squirrel-windows:peer: '-'
-    node-gyp@12.4.0>tar: 8.2.1
     cross-spawn@^7: 7.1.2
-
-# HMR-disabled acceptance documents retain CSS and custom/error transport, but
-# must not reload when that editor socket disconnects. Keep the browser control
-# in e2eHmrDisconnectBoundary.spec.ts when updating or removing this patch.
-patchedDependencies:
-    '@automerge/automerge@3.6.0': patches/@automerge__automerge@3.6.0.patch
-    node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
-    vite@8.4.6: patches/vite@8.4.6.patch
 
 # Two coexisting tfjs-core stacks are deliberate (#4466). The app pins
 # tfjs-core/converter/backend-webgpu 4.22.0 exactly for its WebGPU DDSP worker;

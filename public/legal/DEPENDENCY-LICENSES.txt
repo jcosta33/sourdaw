@@ -7,7 +7,7 @@ Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
 - Cargo.lock sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a
-- pnpm-lock.yaml sha256:37b316c01aecf8986e5e1f8224e9580d8a79fa145908454b31b0f9714c952179
+- pnpm-lock.yaml sha256:8471b9d62613509b59be0b3464eac192880bbe4a882d2685272669a95177d341
 - server/package-lock.json sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896
 
 Package inventory: 356 npm, 324 Cargo
@@ -342,8 +342,8 @@ npm:@floating-ui/core@1.8.0 | MIT | sha256:0e4c9a9b6c71019cbbea3bdc20b01223110a9
 npm:@floating-ui/dom@1.8.0 | MIT | sha256:0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce | pnpm-lock.yaml
 npm:@floating-ui/react-dom@2.1.9 | MIT | sha256:0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce | pnpm-lock.yaml
 npm:@floating-ui/utils@0.2.12 | MIT | sha256:0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce | pnpm-lock.yaml
-npm:@fontsource-variable/inter@6.0.0 | OFL-1.1 | sha256:5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57 | pnpm-lock.yaml
-npm:@fontsource/barlow@6.0.0 | OFL-1.1 | sha256:186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f | pnpm-lock.yaml
+npm:@fontsource-variable/inter@6.0.1 | OFL-1.1 | sha256:5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57 | pnpm-lock.yaml
+npm:@fontsource/barlow@6.0.1 | OFL-1.1 | sha256:186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f | pnpm-lock.yaml
 npm:@grame/faustwasm@0.20.2 | LGPL-2.1 | sha256:5af8efd745a8c91bf99443662e85708866807dc2e01b08045f338d63e2839916 | pnpm-lock.yaml
 npm:@mlc-ai/web-llm@0.2.89 | Apache-2.0 | sha256:87935f332472db09253871326ef23d5d6a45f4fd2e6c96772f72052866dfab0d | pnpm-lock.yaml
 npm:@mlc-ai/web-runtime@0.28.0-dev2 | Apache-2.0 | sha256:6b687b21f55cd56be644302076cbd681c157a1ce415c2c54309c8e43946b7c65 | pnpm-lock.yaml
@@ -359,63 +359,63 @@ npm:@protobufjs/float@1.0.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c50
 npm:@protobufjs/path@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/pool@1.1.0 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/utf8@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
-npm:@radix-ui/react-accessible-icon@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-accordion@1.3.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-alert-dialog@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-arrow@1.1.22 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-aspect-ratio@1.2.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-avatar@1.3.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-checkbox@1.4.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-collapsible@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-collection@1.2.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-accessible-icon@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-accordion@1.3.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-alert-dialog@1.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-arrow@1.1.23 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-aspect-ratio@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-avatar@1.3.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-checkbox@1.4.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-collapsible@1.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-collection@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@radix-ui/react-compose-refs@1.1.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@radix-ui/react-context@1.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-context-menu@2.5.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-dialog@1.3.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-context-menu@2.5.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-dialog@1.3.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@radix-ui/react-direction@1.2.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-dismissable-layer@1.3.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-dropdown-menu@2.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-focus-guards@1.2.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-focus-scope@1.4.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-form@0.3.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-hover-card@1.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-id@1.1.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-label@2.1.22 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-menu@2.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-menubar@1.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-navigation-menu@1.4.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-one-time-password-field@0.3.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-password-toggle-field@0.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-popover@1.5.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-popper@1.5.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-portal@1.3.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-presence@1.1.16 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-primitive@2.2.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-progress@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-radio-group@1.5.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-roving-focus@1.3.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-scroll-area@1.4.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-select@2.5.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-separator@1.2.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-slider@1.7.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-slot@1.5.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-switch@1.4.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-tabs@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-toast@1.3.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-toggle@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-toggle-group@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-toolbar@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-tooltip@1.5.2 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-callback-ref@1.1.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-controllable-state@1.3.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-effect-event@0.0.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-escape-keydown@1.1.9 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-dismissable-layer@1.3.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-dropdown-menu@2.3.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-focus-guards@1.2.4 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-focus-scope@1.4.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-form@0.3.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-hover-card@1.3.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-id@1.1.9 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-label@2.1.23 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-menu@2.3.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-menubar@1.3.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-navigation-menu@1.4.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-one-time-password-field@0.3.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-password-toggle-field@0.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-popover@1.5.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-popper@1.5.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-portal@1.3.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-presence@1.1.17 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-primitive@2.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-progress@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-radio-group@1.5.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-roving-focus@1.3.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-scroll-area@1.4.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-select@2.5.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-separator@1.2.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-slider@1.7.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-slot@1.5.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-switch@1.4.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-tabs@1.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-toast@1.3.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-toggle@1.2.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-toggle-group@1.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-toolbar@1.2.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-tooltip@1.5.3 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-callback-ref@1.1.9 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-controllable-state@1.3.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-effect-event@0.0.9 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-escape-keydown@1.1.10 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@radix-ui/react-use-is-hydrated@0.1.5 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-layout-effect@1.1.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-layout-effect@1.1.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@radix-ui/react-use-previous@1.1.6 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-use-size@1.1.9 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/react-visually-hidden@1.2.18 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
-npm:@radix-ui/utils@0.0.7 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-use-size@1.1.10 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/react-visually-hidden@1.2.19 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:@radix-ui/utils@0.0.8 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:@rollup/plugin-node-resolve@15.3.1 | MIT | sha256:7b8136f76c483d03597500bfa991aae9be68d4629e1121cbf9b93aa727efe305 | pnpm-lock.yaml
 npm:@rollup/pluginutils@5.5.1 | MIT | sha256:7b8136f76c483d03597500bfa991aae9be68d4629e1121cbf9b93aa727efe305 | pnpm-lock.yaml
 npm:@spotify/basic-pitch@1.0.1 | Apache-2.0 | sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 | pnpm-lock.yaml
@@ -626,7 +626,7 @@ npm:pngjs@5.0.0 | MIT | sha256:176b07a18c0bb3836aaeb61088fd0bf11a38f66e6f15e3fbd
 npm:property-information@7.2.0 | MIT | sha256:5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b | pnpm-lock.yaml
 npm:protobufjs@7.6.6 | BSD-3-Clause | sha256:49d6a1c9a623784c61c6cb70f773f3457faceb1914a13c8560a9823b7631950c,sha256:4ab87e6e3c0c0b78e47c77d49ec10c048f8a519fb8062e6e3217e3e6e9b0c6e9 | pnpm-lock.yaml
 npm:qrcode@1.5.4 | MIT | sha256:8df47c6ad9ac2c41eb9b2a72def9908959da0ede8dadd56c7b249c1bdb0c5ce6 | pnpm-lock.yaml
-npm:radix-ui@1.10.0 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
+npm:radix-ui@1.10.1 | MIT | sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 | pnpm-lock.yaml
 npm:react@19.3.1 | MIT | sha256:da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93 | pnpm-lock.yaml
 npm:react-dom@19.3.1 | MIT | sha256:da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93 | pnpm-lock.yaml
 npm:react-markdown@10.1.0 | MIT | sha256:f6196c64e144f9a6fa9154c3a80bc8b89615a9567934b83a8951879f06ba2aef | pnpm-lock.yaml
@@ -2352,64 +2352,64 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ===== sha256:0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138 =====
 Evidence labels: LICENSE
 Packages:
-- npm:@radix-ui/react-accessible-icon@1.2.6
-- npm:@radix-ui/react-accordion@1.3.7
-- npm:@radix-ui/react-alert-dialog@1.2.7
-- npm:@radix-ui/react-arrow@1.1.22
-- npm:@radix-ui/react-aspect-ratio@1.2.5
-- npm:@radix-ui/react-avatar@1.3.6
-- npm:@radix-ui/react-checkbox@1.4.7
-- npm:@radix-ui/react-collapsible@1.2.7
-- npm:@radix-ui/react-collection@1.2.5
+- npm:@radix-ui/react-accessible-icon@1.2.7
+- npm:@radix-ui/react-accordion@1.3.8
+- npm:@radix-ui/react-alert-dialog@1.2.8
+- npm:@radix-ui/react-arrow@1.1.23
+- npm:@radix-ui/react-aspect-ratio@1.2.6
+- npm:@radix-ui/react-avatar@1.3.7
+- npm:@radix-ui/react-checkbox@1.4.8
+- npm:@radix-ui/react-collapsible@1.2.8
+- npm:@radix-ui/react-collection@1.2.6
 - npm:@radix-ui/react-compose-refs@1.1.7
-- npm:@radix-ui/react-context-menu@2.5.2
+- npm:@radix-ui/react-context-menu@2.5.3
 - npm:@radix-ui/react-context@1.3.2
-- npm:@radix-ui/react-dialog@1.3.7
+- npm:@radix-ui/react-dialog@1.3.8
 - npm:@radix-ui/react-direction@1.2.2
-- npm:@radix-ui/react-dismissable-layer@1.3.0
-- npm:@radix-ui/react-dropdown-menu@2.3.2
-- npm:@radix-ui/react-focus-guards@1.2.3
-- npm:@radix-ui/react-focus-scope@1.4.0
-- npm:@radix-ui/react-form@0.3.6
-- npm:@radix-ui/react-hover-card@1.3.2
-- npm:@radix-ui/react-id@1.1.8
-- npm:@radix-ui/react-label@2.1.22
-- npm:@radix-ui/react-menu@2.3.2
-- npm:@radix-ui/react-menubar@1.3.2
-- npm:@radix-ui/react-navigation-menu@1.4.7
-- npm:@radix-ui/react-one-time-password-field@0.3.0
-- npm:@radix-ui/react-password-toggle-field@0.2.7
-- npm:@radix-ui/react-popover@1.5.0
-- npm:@radix-ui/react-popper@1.5.2
-- npm:@radix-ui/react-portal@1.3.2
-- npm:@radix-ui/react-presence@1.1.16
-- npm:@radix-ui/react-primitive@2.2.5
-- npm:@radix-ui/react-progress@1.2.6
-- npm:@radix-ui/react-radio-group@1.5.7
-- npm:@radix-ui/react-roving-focus@1.3.0
-- npm:@radix-ui/react-scroll-area@1.4.6
-- npm:@radix-ui/react-select@2.5.2
-- npm:@radix-ui/react-separator@1.2.5
-- npm:@radix-ui/react-slider@1.7.2
-- npm:@radix-ui/react-slot@1.5.5
-- npm:@radix-ui/react-switch@1.4.7
-- npm:@radix-ui/react-tabs@1.2.7
-- npm:@radix-ui/react-toast@1.3.7
-- npm:@radix-ui/react-toggle-group@1.2.7
-- npm:@radix-ui/react-toggle@1.2.6
-- npm:@radix-ui/react-toolbar@1.2.7
-- npm:@radix-ui/react-tooltip@1.5.2
-- npm:@radix-ui/react-use-callback-ref@1.1.8
-- npm:@radix-ui/react-use-controllable-state@1.3.5
-- npm:@radix-ui/react-use-effect-event@0.0.8
-- npm:@radix-ui/react-use-escape-keydown@1.1.9
+- npm:@radix-ui/react-dismissable-layer@1.3.1
+- npm:@radix-ui/react-dropdown-menu@2.3.3
+- npm:@radix-ui/react-focus-guards@1.2.4
+- npm:@radix-ui/react-focus-scope@1.4.1
+- npm:@radix-ui/react-form@0.3.7
+- npm:@radix-ui/react-hover-card@1.3.3
+- npm:@radix-ui/react-id@1.1.9
+- npm:@radix-ui/react-label@2.1.23
+- npm:@radix-ui/react-menu@2.3.3
+- npm:@radix-ui/react-menubar@1.3.3
+- npm:@radix-ui/react-navigation-menu@1.4.8
+- npm:@radix-ui/react-one-time-password-field@0.3.1
+- npm:@radix-ui/react-password-toggle-field@0.2.8
+- npm:@radix-ui/react-popover@1.5.1
+- npm:@radix-ui/react-popper@1.5.3
+- npm:@radix-ui/react-portal@1.3.3
+- npm:@radix-ui/react-presence@1.1.17
+- npm:@radix-ui/react-primitive@2.2.6
+- npm:@radix-ui/react-progress@1.2.7
+- npm:@radix-ui/react-radio-group@1.5.8
+- npm:@radix-ui/react-roving-focus@1.3.1
+- npm:@radix-ui/react-scroll-area@1.4.7
+- npm:@radix-ui/react-select@2.5.3
+- npm:@radix-ui/react-separator@1.2.6
+- npm:@radix-ui/react-slider@1.7.3
+- npm:@radix-ui/react-slot@1.5.6
+- npm:@radix-ui/react-switch@1.4.8
+- npm:@radix-ui/react-tabs@1.2.8
+- npm:@radix-ui/react-toast@1.3.8
+- npm:@radix-ui/react-toggle-group@1.2.8
+- npm:@radix-ui/react-toggle@1.2.7
+- npm:@radix-ui/react-toolbar@1.2.8
+- npm:@radix-ui/react-tooltip@1.5.3
+- npm:@radix-ui/react-use-callback-ref@1.1.9
+- npm:@radix-ui/react-use-controllable-state@1.3.6
+- npm:@radix-ui/react-use-effect-event@0.0.9
+- npm:@radix-ui/react-use-escape-keydown@1.1.10
 - npm:@radix-ui/react-use-is-hydrated@0.1.5
-- npm:@radix-ui/react-use-layout-effect@1.1.7
+- npm:@radix-ui/react-use-layout-effect@1.1.8
 - npm:@radix-ui/react-use-previous@1.1.6
-- npm:@radix-ui/react-use-size@1.1.9
-- npm:@radix-ui/react-visually-hidden@1.2.18
-- npm:@radix-ui/utils@0.0.7
-- npm:radix-ui@1.10.0
+- npm:@radix-ui/react-use-size@1.1.10
+- npm:@radix-ui/react-visually-hidden@1.2.19
+- npm:@radix-ui/utils@0.0.8
+- npm:radix-ui@1.10.1
 
 MIT License
 
@@ -3780,7 +3780,7 @@ SOFTWARE.
 ===== sha256:186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f =====
 Evidence labels: LICENSE
 Packages:
-- npm:@fontsource/barlow@6.0.0
+- npm:@fontsource/barlow@6.0.1
 
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
@@ -12191,7 +12191,7 @@ third-party/chromium/LICENSE.
 ===== sha256:5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57 =====
 Evidence labels: LICENSE
 Packages:
-- npm:@fontsource-variable/inter@6.0.0
+- npm:@fontsource-variable/inter@6.0.1
 
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 

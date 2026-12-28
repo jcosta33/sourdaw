@@ -158,7 +158,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:9fdb41ad16115b310c2bc81c8a6424489244083f32d557254ddcbe66c1c58259:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:52c7b73a5a46208f1dc914ae74946024b9757b1242aa5a6cf98d5d3152446f97:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -257,9 +257,6 @@
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
                 "pnpm-workspace.yaml",
-                "patches/@automerge__automerge@3.6.0.patch",
-                "patches/node-gyp@12.4.0.patch",
-                "patches/vite@8.4.6.patch",
                 "public/legal/MLC-WEB-NOTICES.txt",
                 "public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -268,9 +265,6 @@
                 "server/package.json",
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
-                "patches/@automerge__automerge@3.6.0.patch",
-                "patches/node-gyp@12.4.0.patch",
-                "patches/vite@8.4.6.patch",
                 "https://raw.githubusercontent.com/mlc-ai/xgrammar/ace2321a29471130f3f64fb1882741a5547c6f36/NOTICE",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/COPYING",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/NOTICE",
@@ -287,7 +281,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:37b316c01aecf8986e5e1f8224e9580d8a79fa145908454b31b0f9714c952179",
+                "sha256:8471b9d62613509b59be0b3464eac192880bbe4a882d2685272669a95177d341",
                 "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:a81be9127fe0100047645e7e30d2c6f8648b91fb695fc01047bacabce128136f:public/legal/THIRD-PARTY-NOTICES.md"
@@ -301,7 +295,7 @@
                 "collaboration server"
             ],
             "evidence": [
-                "pnpm-lock.yaml and server/package-lock.json freeze both resolved JavaScript dependency graphs; pnpm applies the pinned Automerge and Vite patches as part of dependency source.",
+                "pnpm-lock.yaml and server/package-lock.json freeze both resolved JavaScript dependency graphs; dependencies are applied without patches.",
                 "MLC-WEB-NOTICES.txt preserves separately sourced SDK and bundled third-party notices; assembled dependency records bind installed metadata and canonical terms without authenticating package attribution or proving the SDK build genealogy."
             ],
             "obligations": [
@@ -1933,7 +1927,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "4e469a0636bd9ecd35f9067735394de4b9be4e15dd006be497900428795f3187",
+            "sha256": "c9f72b2f5bec437b2c3ebcb2fd7aad0f45489d019534d2f1c783477ebdd50937",
             "projection": "package-json-packaging"
         },
         {
@@ -1946,7 +1940,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "37b316c01aecf8986e5e1f8224e9580d8a79fa145908454b31b0f9714c952179"
+            "sha256": "8471b9d62613509b59be0b3464eac192880bbe4a882d2685272669a95177d341"
         },
         {
             "path": "Cargo.toml",
