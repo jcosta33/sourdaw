@@ -6,6 +6,10 @@ export function useTunerScaleImport(deviceId: string) {
     const [importError, setImportError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    const setInputElement = (element: HTMLInputElement | null): void => {
+        fileInputRef.current = element;
+    };
+
     const openFilePicker = (): void => {
         fileInputRef.current?.click();
     };
@@ -33,5 +37,5 @@ export function useTunerScaleImport(deviceId: string) {
         }
     };
 
-    return { fileInputRef, importError, openFilePicker, handleFileChange };
+    return { setInputElement, importError, openFilePicker, handleFileChange };
 }

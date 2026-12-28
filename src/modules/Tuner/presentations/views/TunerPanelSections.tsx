@@ -152,6 +152,7 @@ const ConcertAReference = ({ panel }: TunerPanelSectionProps): ReactElement => (
 
 const TunerPitchReadout = ({ panel }: TunerPanelSectionProps): ReactElement => {
     const { state, pitch } = panel;
+    const { noteName, octave } = state;
     const { toneColor, centsText, frequencyText, confidenceText } = pitch;
     return (
         <dl className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-border-soft pt-1 text-[10px] leading-tight text-text-secondary @[570px]:col-span-1 @[570px]:gap-3 @[570px]:border-t-0 @[570px]:border-l @[570px]:pt-0 @[570px]:pl-4">
@@ -161,8 +162,8 @@ const TunerPitchReadout = ({ panel }: TunerPanelSectionProps): ReactElement => {
                     {pitch.reliable ? (
                         <span className="text-lg @[570px]:text-2xl">
                             <span>
-                                {state.noteName}
-                                {state.octave}
+                                {noteName}
+                                {octave}
                             </span>{' '}
                             <span className="font-mono @[570px]:text-xl">{centsText}¢</span>
                         </span>
@@ -221,31 +222,32 @@ export const TunerPitchDisplaySection = ({ panel }: TunerPanelSectionProps): Rea
 
 export const TunerTemperamentSection = ({ panel }: TunerPanelSectionProps): ReactElement => {
     const { state, scaleImport } = panel;
+    const { setInputElement, importError, openFilePicker, handleFileChange } = scaleImport;
     return (
         <SectionCard title="Temperament" detail={state.scaleName ? 'Microtonal' : 'Standard'}>
             <div className="font-mono text-xs wrap-anywhere text-text-primary">
                 {state.scaleName || '12-TET (Standard)'}
             </div>
             <input
-                ref={scaleImport.fileInputRef}
+                ref={setInputElement}
                 type="file"
                 accept=".scl,.tun"
                 className="hidden"
-                onChange={scaleImport.handleFileChange}
+                onChange={handleFileChange}
             />
             <Button
                 variant="default"
                 size="sm"
                 type="button"
                 className="h-auto min-h-6 whitespace-normal text-left"
-                onClick={scaleImport.openFilePicker}
+                onClick={openFilePicker}
             >
                 <FileUp aria-hidden="true" className="size-3.5" />
                 <span>Import Scale (.scl, .tun)</span>
             </Button>
-            {scaleImport.importError ? (
+            {importError ? (
                 <div role="alert" className="text-[10px] text-state-danger">
-                    {scaleImport.importError}
+                    {importError}
                 </div>
             ) : null}
         </SectionCard>
