@@ -651,9 +651,14 @@ describe('health-gate workflow contracts', () => {
             const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
 
             expect(setupSteps).toHaveLength(1);
-            expect(setupSteps[0]['timeout-minutes']).toBe(10);
-            expect(setupSteps[0]['continue-on-error']).toBeUndefined();
-            expect(setupSteps[0].if).toBeUndefined();
+            const setupStep = setupSteps[0];
+            if (setupStep === undefined) {
+                throw new Error(`Missing pnpm setup step in ${file}:${job}`);
+            }
+
+            expect(setupStep['timeout-minutes']).toBe(10);
+            expect(setupStep['continue-on-error']).toBeUndefined();
+            expect(setupStep.if).toBeUndefined();
         }
     });
 
