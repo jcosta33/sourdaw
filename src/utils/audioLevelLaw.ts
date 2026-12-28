@@ -669,6 +669,12 @@ export function fromStereoPan(nodePan: number): number {
  */
 export const METER_FLOOR_DB = -60;
 
+/** A level meter's colour turns from safe to hot above this level. */
+export const METER_HOT_DB = -12;
+
+/** A level meter's colour turns to clip above this level. */
+export const METER_CLIP_DB = -3;
+
 /**
  * EBU R 128 broadcast loudness target, also the common streaming delivery
  * level. The export normalizer aims here, the LUFS meter's over-target color

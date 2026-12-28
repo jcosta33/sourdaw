@@ -146,6 +146,10 @@ export type ActiveNoteData = {
     /** MPE expression changes after note-on, recorded as a curve at note-off. */
     expressionTrails?: HeldNoteExpressionTrails;
     osc?: OscillatorNode & { _env?: GainNode };
+    monitoredSynthVoice?: {
+        retire: (audioTime: number) => boolean;
+        setPitchBend: (cents: number, audioTime: number) => void;
+    };
     /** When the note was sent to a Fermenter instance, stores the device ID for noteOff routing */
     fermenterDeviceId?: string;
     /** Exact Toaster device and child pad that accepted the note. */

@@ -272,6 +272,8 @@ const sourceTrackStepByActionType: {
     restoreClipLoopLength: keepTracks,
     createGrooveTemplate: keepTracks,
     renameGrooveTemplate: keepTracks,
+    editMixerSnapshot: keepTracks,
+    applyMixerSnapshot: keepTracks,
     restoreGrooveTemplateName: keepTracks,
     deleteGrooveTemplate: keepTracks,
     restoreDeletedGrooveTemplate: keepTracks,

@@ -4,7 +4,12 @@ import { ditherModeToInt } from '../../services/ditherModeToInt';
 import { getProofState } from '../../stores/proofStore';
 
 import { sendProofParam } from './helpers';
-import { CEILING_PARAMETER, proofLimiterCeilingProjection } from './reconcileProofLimiterCeiling';
+import {
+    CEILING_PARAMETER,
+    LOOKAHEAD_PARAMETER,
+    proofLimiterCeilingProjection,
+    proofLimiterLookaheadProjection,
+} from './reconcileProofLimiterCeiling';
 import { rehydrateRestoredPatch } from './rehydrateRestoredPatch';
 import { sendProofChainOrder } from './sendProofChainOrder';
 import { syncDynBands } from './syncDynBands';
@@ -12,10 +17,14 @@ import { syncEqBands } from './syncEqBands';
 import { syncExciter } from './syncExciter';
 import { syncImager } from './syncImager';
 
-function syncCeiling(deviceId: string, displayed: number): void {
-    // Readiness sync replaces the placeholder's last receipt for this parameter.
-    const ceiling = proofLimiterCeilingProjection.get(deviceId)?.ceilingForSync?.(displayed);
-    sendProofParam(deviceId, CEILING_PARAMETER, ceiling?.value ?? displayed, ceiling?.runtimeOwner);
+function syncLimiterParameter(
+    deviceId: string,
+    parameterId: string,
+    projection: typeof proofLimiterCeilingProjection,
+    displayed: number
+): void {
+    const receipt = projection.get(deviceId)?.valueForSync?.(displayed);
+    sendProofParam(deviceId, parameterId, receipt?.value ?? displayed, receipt?.runtimeOwner);
 }
 
 /** Send full patch to engine (e.g., after preset load). */
@@ -41,9 +50,9 @@ export function syncFullPatch(deviceId: string): void {
     sendProofParam(deviceId, 'img_bypass', patch.imgBypassed ? 1 : 0);
     sendProofParam(deviceId, 'exc_bypass', patch.excBypassed ? 1 : 0);
     sendProofParam(deviceId, 'lim_bypass', patch.limBypassed ? 1 : 0);
-    syncCeiling(deviceId, patch.limCeiling);
+    syncLimiterParameter(deviceId, CEILING_PARAMETER, proofLimiterCeilingProjection, patch.limCeiling);
     sendProofParam(deviceId, 'lim_release', patch.limRelease);
-    sendProofParam(deviceId, 'lim_lookahead', patch.limLookahead);
+    syncLimiterParameter(deviceId, LOOKAHEAD_PARAMETER, proofLimiterLookaheadProjection, patch.limLookahead);
     sendProofParam(deviceId, 'dither_mode', ditherModeToInt(patch.ditherMode));
     sendProofParam(deviceId, 'dither_bits', patch.ditherBits);
 
