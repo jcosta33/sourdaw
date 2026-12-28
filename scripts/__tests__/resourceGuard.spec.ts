@@ -7,6 +7,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    clearGuardFailureReceiptIfUnchanged,
+    parseGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from '../guardFailureReceipt.ts';
+import { createGuardStorage } from '../resourceGuardStorage.ts';
+import {
     acquireResourceLock,
     detectAuthorLane,
     emitGuardedResult,
@@ -504,6 +510,8 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
 
         expect(survived.code).toBe(0);
         expect(survived.reason).toBeUndefined();
+        expect(survived.monitorStop).toBeUndefined();
+        expect(Object.hasOwn(survived, 'monitorStop')).toBe(false);
         expect(survived.output).toContain('survived-blip');
         expect(blipCalls).toBeGreaterThanOrEqual(4);
 
@@ -544,8 +552,161 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
         });
 
         expect(stopped.reason).toBe('monitor');
+        expect(stopped.monitorStop).toEqual({ source: 'runtime-process-tree', failureStreak: 12 });
         expect(sustainedCalls).toBeGreaterThanOrEqual(13);
     });
+
+    it.each(['admission-disk', 'runtime-disk', 'host-memory', 'interval-exception', 'mixed-host-streak'] as const)(
+        'attributes the accepted %s monitor stop without changing its threshold',
+        async (source) => {
+            const root = makeTempDir('rg-monitor-attribution-');
+            mkdirSync(join(root, 'admission'));
+            let diskSamples = 0;
+            let storageSamples = 0;
+            const result = await runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', 'setTimeout(() => {}, 10000)'],
+                profile: 'focused',
+                timeoutMs: 5000,
+                sampleIntervalMs: 20,
+                hostSampleIntervalMs: 0,
+                admissionRoot: join(root, 'admission'),
+                storageRoot: join(root, 'storage'),
+                memoryReserveBytes: GIB,
+                memorySampler: () => {
+                    if (source === 'host-memory' && storageSamples >= 3) {
+                        return undefined;
+                    }
+                    if (source === 'mixed-host-streak' && storageSamples === 4) {
+                        return undefined;
+                    }
+                    return 32 * GIB;
+                },
+                diskSampler: () => {
+                    diskSamples += 1;
+                    if (source === 'admission-disk' || (source === 'runtime-disk' && diskSamples > 1)) {
+                        return undefined;
+                    }
+                    return 50 * GIB;
+                },
+                storageFactory: (options) => {
+                    const storage = createGuardStorage(options);
+                    return {
+                        ...storage,
+                        recordProcesses: (child, tracked) => {
+                            storageSamples += 1;
+                            if (
+                                (source === 'interval-exception' && storageSamples >= 3) ||
+                                (source === 'mixed-host-streak' && (storageSamples === 3 || storageSamples === 5))
+                            ) {
+                                throw new Error('fixture-only private exception must not enter attribution');
+                            }
+                            storage.recordProcesses(child, tracked);
+                        },
+                    };
+                },
+            });
+
+            expect(result.reason).toBe('monitor');
+            if (source === 'admission-disk' || source === 'runtime-disk') {
+                expect(result.monitorStop).toEqual({ source });
+                expect(diskSamples).toBe(source === 'admission-disk' ? 1 : 2);
+            } else {
+                expect(result.monitorStop).toEqual({
+                    source: source === 'host-memory' ? 'host-memory' : 'interval-exception',
+                    sharedHostFailureStreak: 3,
+                });
+                expect(storageSamples).toBeGreaterThanOrEqual(5);
+            }
+            expect(JSON.stringify(result.monitorStop)).not.toContain('private');
+        }
+    );
+
+    it('attributes admission process-table unavailability before starting a child', async () => {
+        const root = makeTempDir('rg-admission-monitor-');
+        mkdirSync(join(root, 'admission'));
+        const result = await runGuardedCommand({
+            command: process.execPath,
+            args: ['-e', 'throw new Error("must not start")'],
+            profile: 'focused',
+            admissionRoot: join(root, 'admission'),
+            availableMemoryBytes: 32 * GIB,
+            memoryReserveBytes: GIB,
+            processHost: {
+                platform: () => process.platform,
+                processTable: () => undefined,
+                processStartedAt: () => undefined,
+                kill: () => {
+                    throw new Error('must not signal');
+                },
+                terminateWindowsTree: () => {
+                    throw new Error('must not signal');
+                },
+            },
+        });
+        expect(result.reason).toBe('monitor');
+        expect(result.monitorStop).toEqual({ source: 'admission-process-table' });
+        expect(result.cleanupEvidence?.process).toBe('not-started');
+    });
+
+    it.skipIf(process.platform === 'win32')(
+        'preserves the first stop when a memory stop and disk monitor failure share a sample',
+        async () => {
+            const root = makeTempDir('rg-monitor-first-stop-');
+            mkdirSync(join(root, 'admission'));
+            let childPid: number | undefined;
+            let diskSamples = 0;
+            const result = await runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', 'setTimeout(() => {}, 10000)'],
+                profile: 'focused',
+                maxRssBytes: 512 * MIB,
+                admissionRoot: join(root, 'admission'),
+                storageRoot: join(root, 'storage'),
+                availableMemoryBytes: 32 * GIB,
+                memoryReserveBytes: GIB,
+                diskSampler: () => (++diskSamples === 1 ? 50 * GIB : undefined),
+                storageFactory: (options) => {
+                    const storage = createGuardStorage(options);
+                    return {
+                        ...storage,
+                        recordProcesses: (child, tracked) => {
+                            childPid ??= child?.pid;
+                            storage.recordProcesses(child, tracked);
+                        },
+                    };
+                },
+                processHost: {
+                    platform: () => process.platform,
+                    processTable: () =>
+                        childPid === undefined
+                            ? []
+                            : [
+                                  {
+                                      pid: childPid,
+                                      parentPid: process.pid,
+                                      processGroupId: childPid,
+                                      rssBytes: GIB,
+                                      sessionOwned: false,
+                                      command: 'node',
+                                  },
+                              ],
+                    processStartedAt: (pid) => {
+                        const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+                            encoding: 'utf8',
+                            env: psStartTimeEnvironment(),
+                        });
+                        return out.status === 0 ? parseCLocaleStartTime(out.stdout.trim()) : undefined;
+                    },
+                    kill: (pid, signal) => process.kill(pid, signal),
+                    terminateWindowsTree: () => undefined,
+                },
+            });
+            expect(result.reason).toBe('memory');
+            expect(result.monitorStop).toBeUndefined();
+            expect(diskSamples).toBeGreaterThanOrEqual(2);
+        }
+    );
 
     it('handles guard:recover receipt lifecycle via main()', async () => {
         const primaryRoot = makeTempDir('rg-recover-');
@@ -606,6 +767,134 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
         });
         expect(recoveredCode).toBe(0);
         expect(readGuardFailureReceipt(primaryRoot, lane.laneName)).toBeUndefined();
+    });
+
+    it('keeps original monitor attribution across failed recovery and relevant-head refresh', async () => {
+        const primaryRoot = makeTempDir('rg-monitor-receipt-');
+        const worktreePath = join(primaryRoot, '.agents', 'worktrees', 'lane-a');
+        mkdirSync(worktreePath, { recursive: true });
+        const lane = { primaryRoot, worktreePath, laneName: 'lane-a', branch: 'fix/test', headSha: 'a'.repeat(40) };
+        const failed: Awaited<ReturnType<typeof runGuardedCommand>> = {
+            code: null,
+            signal: 'SIGTERM',
+            reason: 'monitor',
+            output: '',
+            omittedBytes: 0,
+            peakRssBytes: MIB,
+            maxRssBytes: GIB,
+            durationMs: 1,
+            monitorStop: { source: 'runtime-process-tree', failureStreak: 12 },
+        };
+        const options = {
+            cwd: worktreePath,
+            detectLane: () => lane,
+            assertModulesPreflight: () => undefined,
+            runCommand: async () => failed,
+            log: () => undefined,
+            error: () => undefined,
+        };
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            expect(await main(['--', 'node', 'fixture.ts'], options)).toBe(1);
+            const first = readGuardFailureReceipt(primaryRoot, lane.laneName);
+            expect(first?.monitorStop).toEqual(failed.monitorStop);
+            expect(first?.originalMonitorStop).toEqual(failed.monitorStop);
+
+            failed.monitorStop = { source: 'host-memory', sharedHostFailureStreak: 3 };
+            expect(await main(['--recover'], options)).toBe(1);
+            const recovered = readGuardFailureReceipt(primaryRoot, lane.laneName);
+            expect(recovered?.monitorStop).toEqual(failed.monitorStop);
+            expect(recovered?.originalMonitorStop).toEqual(first?.originalMonitorStop);
+            expect(recovered?.original).toEqual(first?.original);
+
+            lane.headSha = 'b'.repeat(40);
+            failed.reason = 'timeout';
+            delete failed.monitorStop;
+            expect(await main(['--', 'node', 'fixture.ts'], options)).toBe(1);
+            const refreshed = readGuardFailureReceipt(primaryRoot, lane.laneName);
+            expect(refreshed?.monitorStop).toBeUndefined();
+            expect(refreshed?.originalMonitorStop).toEqual(first?.originalMonitorStop);
+            expect(refreshed?.original).toEqual(first?.original);
+
+            if (refreshed === undefined) {
+                throw new Error('receipt missing');
+            }
+            delete refreshed.original;
+            delete refreshed.originalMonitorStop;
+            writeGuardFailureReceipt(primaryRoot, refreshed);
+            failed.reason = 'monitor';
+            failed.monitorStop = { source: 'runtime-disk' };
+            expect(await main(['--recover'], options)).toBe(1);
+            const legacy = readGuardFailureReceipt(primaryRoot, lane.laneName);
+            expect(legacy?.monitorStop).toEqual(failed.monitorStop);
+            expect(legacy?.originalMonitorStop).toBeUndefined();
+            expect(legacy?.original).toBeUndefined();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('projects only closed monitor attribution and binds it to exact receipt equality', () => {
+        const primaryRoot = makeTempDir('rg-monitor-projection-');
+        const receipt: GuardFailureReceipt = {
+            version: 1,
+            lane: 'lane-a',
+            branch: 'fix/test',
+            headSha: 'a'.repeat(40),
+            failedAt: '2026-12-28T00:00:00.000Z',
+            reason: 'monitor',
+            command: 'node',
+            args: ['fixture.ts'],
+            profile: 'focused',
+            peakRssBytes: MIB,
+            maxRssBytes: GIB,
+            durationMs: 1,
+            original: {
+                reason: 'monitor',
+                phase: 'unavailable',
+                run: null,
+                process: 'unknown',
+                storage: 'unavailable',
+            },
+            monitorStop: { source: 'host-memory', sharedHostFailureStreak: 3 },
+            originalMonitorStop: { source: 'runtime-process-tree', failureStreak: 12 },
+        };
+        expect(parseGuardFailureReceipt(JSON.stringify(receipt))).toEqual(receipt);
+        for (const invalid of [
+            null,
+            [],
+            'monitor',
+            { source: 'unknown' },
+            { source: 'runtime-process-tree', failureStreak: 0 },
+            { source: 'reservation-publication', failureStreak: 256 },
+            { source: 'host-memory', sharedHostFailureStreak: 3, message: '/private/path' },
+            { source: 'admission-disk', failureStreak: 1 },
+        ]) {
+            const projected = parseGuardFailureReceipt(
+                JSON.stringify({ ...receipt, monitorStop: invalid, originalMonitorStop: invalid })
+            );
+            expect(projected.monitorStop).toBeUndefined();
+            expect(projected.originalMonitorStop).toBeUndefined();
+            expect(projected.original).toEqual(receipt.original);
+        }
+        const nonMonitor = parseGuardFailureReceipt(
+            JSON.stringify({ ...receipt, reason: 'timeout', original: undefined })
+        );
+        expect(nonMonitor.monitorStop).toBeUndefined();
+        expect(nonMonitor.originalMonitorStop).toBeUndefined();
+
+        const historical = { ...receipt, monitorStop: { source: 'runtime-process-tree', failureStreak: 11 } };
+        expect(parseGuardFailureReceipt(JSON.stringify(historical)).monitorStop).toEqual(historical.monitorStop);
+
+        writeGuardFailureReceipt(primaryRoot, receipt);
+        for (const expected of [
+            { ...receipt, monitorStop: { source: 'runtime-disk' } as const },
+            { ...receipt, originalMonitorStop: { source: 'admission-disk' } as const },
+        ]) {
+            expect(clearGuardFailureReceiptIfUnchanged(primaryRoot, receipt.lane, expected).status).toBe('mismatch');
+            expect(readGuardFailureReceipt(primaryRoot, receipt.lane)).toEqual(receipt);
+        }
+        expect(clearGuardFailureReceiptIfUnchanged(primaryRoot, receipt.lane, receipt).status).toBe('cleared');
     });
 
     it('emits clean exit codes and returns undefined for non-git detectAuthorLane', () => {

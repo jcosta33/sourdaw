@@ -30,12 +30,14 @@ import {
     GUARD_FAILURES_DIR,
     guardFailureReceiptPath,
     isGuardFailureReason,
+    parseGuardMonitorStop,
     sameReceiptSnapshot,
     readReceiptSnapshot,
     writeGuardFailureReceipt,
     clearGuardFailureReceiptIfUnchanged,
     type GuardFailureReceipt,
     type GuardOriginalEvidence,
+    type GuardMonitorStop,
     type GuardReceiptSnapshot,
     type ClearGuardFailureReceiptPorts,
 } from './guardFailureReceipt.ts';
@@ -186,6 +188,7 @@ export type GuardedCommandResult = {
     refusedBeforeStart?: true;
     cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
     termination?: GuardTerminationDiagnostic;
+    monitorStop?: GuardMonitorStop;
 };
 
 type GuardedCommandInput = {
@@ -1270,7 +1273,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const baseProcessHost = input.processHost ?? processTreeHost;
     if (baseProcessHost.processTable() === undefined) {
         releaseSession();
-        return earlyResult('monitor', 'process memory monitoring is unavailable');
+        return {
+            ...earlyResult('monitor', 'process memory monitoring is unavailable'),
+            monitorStop: { source: 'admission-process-table' },
+        };
     }
 
     const storagePorts = defaultStoragePorts(input.storageHost);
@@ -1343,6 +1349,9 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         );
         if (admissionDiskFailure.reason === 'pressure' && removed) {
             diskResult.refusedBeforeStart = true;
+        }
+        if (admissionDiskFailure.reason === 'monitor') {
+            diskResult.monitorStop = { source: 'admission-disk' };
         }
         return diskResult;
     }
@@ -1431,6 +1440,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
 
     let peakRssBytes = 0;
     let reason: GuardedCommandResult['reason'];
+    let monitorStop: GuardMonitorStop | undefined;
     let interruptedSignal: NodeJS.Signals | undefined;
     let childStartedAt: string | undefined;
     let stopProcessGroup: GroupSnapshot | undefined;
@@ -1450,12 +1460,15 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             return { status: 'unavailable' };
         }
     };
-    const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>) => {
+    const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>, monitorDiagnostic?: GuardMonitorStop) => {
         const childPid = child.pid;
         if (reason !== undefined || childPid === undefined) {
             return;
         }
         reason = nextReason;
+        if (nextReason === 'monitor') {
+            monitorStop = monitorDiagnostic;
+        }
         const stopMonotonicNs = process.hrtime.bigint().toString();
         stopProcessGroup = snapshotGroup(childPid);
         const diagnostic = `guard stop diagnostic: ${JSON.stringify({
@@ -1533,7 +1546,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (rssBytes === undefined) {
             processSamplerFailures += 1;
             if (processSamplerFailures >= MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES) {
-                stop('monitor');
+                stop('monitor', { source: 'runtime-process-tree', failureStreak: processSamplerFailures });
             }
             return;
         }
@@ -1548,20 +1561,20 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             const publishFail = !publishTrackedProcesses(session, tree);
             publishFailures = publishFail ? publishFailures + 1 : 0;
             if (publishFailures >= 3) {
-                stop('monitor');
+                stop('monitor', { source: 'reservation-publication', failureStreak: publishFailures });
                 return;
             }
             storage.recordProcesses(undefined, tracked);
             const diskFailure = diskStorageFailure(diskPaths, diskReserveBytes, input.diskSampler);
             if (diskFailure !== undefined) {
                 output.append(Buffer.from(`\n${diskFailure.message}\n`));
-                stop(diskFailure.reason);
+                stop(diskFailure.reason, diskFailure.reason === 'monitor' ? { source: 'runtime-disk' } : undefined);
                 return;
             }
             const currentAvailableBytes = readAvailableMemory();
             hostSamplerFailures = currentAvailableBytes === undefined ? hostSamplerFailures + 1 : 0;
             if (hostSamplerFailures >= 3) {
-                stop('monitor');
+                stop('monitor', { source: 'host-memory', sharedHostFailureStreak: hostSamplerFailures });
             } else if (currentAvailableBytes !== undefined && currentAvailableBytes < memoryReserveBytes) {
                 stop('pressure');
             }
@@ -1582,7 +1595,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         } catch {
             hostSamplerFailures += 1;
             if (hostSamplerFailures >= 3) {
-                stop('monitor');
+                stop('monitor', { source: 'interval-exception', sharedHostFailureStreak: hostSamplerFailures });
             }
         }
     };
@@ -1685,6 +1698,9 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         durationMs: Date.now() - startedAt,
         cleanupEvidence: cleanupEvidence(processState),
     };
+    if (monitorStop !== undefined) {
+        guarded.monitorStop = monitorStop;
+    }
     const { code: childCode, signal: childSignal } = completion.result;
     if (reason !== undefined || childSignal !== null || childCode === null || childCode >= 128) {
         const termination: GuardTerminationDiagnostic = {
@@ -1719,6 +1735,7 @@ function formatTerminationDiagnostic(result: GuardedCommandResult): string {
         childPid: t === undefined ? 'unavailable' : (t.childPid ?? 'unavailable'),
         childStartedAt: t === undefined ? 'unavailable' : (t.childStartedAt ?? 'unavailable'),
         processGroup: t === undefined ? { status: 'unavailable' } : t.processGroup,
+        monitorStop: result.reason === 'monitor' ? parseGuardMonitorStop(result.monitorStop) : undefined,
     })}`;
 }
 
@@ -2350,6 +2367,7 @@ export async function main(
                         headSha: lane.headSha,
                         failedAt: new Date().toISOString(),
                         reason: result.reason,
+                        monitorStop: result.reason === 'monitor' ? result.monitorStop : undefined,
                         census: result.census,
                         peakRssBytes: result.peakRssBytes,
                         maxRssBytes: result.maxRssBytes,
@@ -2467,6 +2485,14 @@ export async function main(
                 };
                 if (original !== undefined) {
                     receipt.original = original;
+                }
+                if (result.reason === 'monitor' && result.monitorStop !== undefined) {
+                    receipt.monitorStop = result.monitorStop;
+                }
+                const originalMonitorStop =
+                    existingReceipt === undefined ? receipt.monitorStop : existingReceipt.originalMonitorStop;
+                if (originalMonitorStop !== undefined) {
+                    receipt.originalMonitorStop = originalMonitorStop;
                 }
                 writeGuardFailureReceipt(lane.primaryRoot, receipt);
                 error(
