@@ -132,6 +132,8 @@ struct Claim {
 // not output frames. Both therefore consume the <= CLAIM_FRAMES source window
 // over CLAIM_FRAMES / rate output frames, apart from the sub-frame
 // clock-crossing offset and the WSOLA grain latency around the window edges.
+// A claim truncated at EOF holds the last available source frame while its
+// weights and geometry continue, rather than reading zeros past the input end.
 // This overlay does not preserve pitch inside the claimed window; outside
 // claims WSOLA retains its pitch-preserving behaviour.
 
@@ -380,7 +382,12 @@ impl WsolaProcessor {
                     self.source.claims.remove(index);
                     continue;
                 }
-                let frame = self.source.frame(claim_read_index(position, claim.end));
+                // The claim may outlive the available source on short inputs or
+                // at EOF, so clamp the read and hold the last available frame;
+                // process()'s needed computation stays unclamped to keep
+                // requesting future source.
+                let read_end = claim.end.min(self.source.end);
+                let frame = self.source.frame(claim_read_index(position, read_end));
                 let remaining = CLAIM_FRAMES as f64 - cursor;
                 let weight = claim_weight(remaining);
                 for (sum, sample) in mixed.iter_mut().zip(frame) {
