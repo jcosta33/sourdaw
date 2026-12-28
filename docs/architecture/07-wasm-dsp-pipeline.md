@@ -1,9 +1,13 @@
 # WASM DSP Pipeline
 
-Sourdaw's built-in device DSP reaches the browser through two paths: Rust DSP crates compiled to
-WebAssembly — the build, codegen, and loading path this document describes — and built-in Faust DSP
-registered through `registerFaustDSP` and compiled in the browser with `@grame/faustwasm`. The live
-Faust registration sites are
+This document covers the two compiled DSP paths by which Sourdaw's built-in device DSP reaches the
+browser: Rust DSP crates compiled to WebAssembly — the build, codegen, and loading path described
+here — and built-in Faust DSP registered through `registerFaustDSP` and compiled in the browser with
+`@grame/faustwasm`. Standard Web Audio-node built-in effects are a separate built-in path outside
+this pipeline: `BUILTIN_DEVICE_NODE_FACTORIES` in
+`src/modules/AudioEngine/repositories/deviceNodeFactory.ts` lists their factories (for example
+`builtin-eq`, `builtin-filter`, `builtin-gain`, and `builtin-lufs-meter`). The live Faust
+registration sites are
 `src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts` (which calls `registerSupersawUnison.ts`),
 `src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts`, and
 `src/modules/Synth/useCases/proSynthInstruments.ts`. The built-in Faust device descriptors
