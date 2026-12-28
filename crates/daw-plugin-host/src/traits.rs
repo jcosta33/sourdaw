@@ -86,8 +86,8 @@ pub type LatencyChangeNotifier = Box<dyn Fn() + Send + Sync>;
 ///
 /// Every variant here is raised from a callback its format marks `[main-thread]`,
 /// and the wake behind them allocates. An ask a plugin may raise from the audio
-/// thread therefore has no variant here at all: `clap_host.request_callback`,
-/// `clap_host_params.request_flush` and `clap_host_gui.request_resize`, which
+/// thread therefore has no variant here at all: `clap_host.request_callback`
+/// and `clap_host_gui.request_resize`, which
 /// CLAP marks `[thread-safe]`, are recorded as a flag or a size slot plus a
 /// process-wide hint and answered by the request watcher's sweep or the
 /// parameter drain, because a channel send on the render thread is a missed
@@ -654,18 +654,15 @@ pub trait AudioPlugin: Send + Sync {
         false
     }
 
-    /// Read and clear the plugin's request that the host call `flush()`, then
-    /// make that call if it is legal right now. **Control path only.**
+    /// Answer a request on the control path when the backend permits it.
+    /// Inactive CLAP requests remain pending for the host main thread.
     ///
-    /// One method rather than a take and a call, because whether the call is
-    /// legal is a fact only the backend holds: every format forbids the flush
-    /// while the plugin is being handed blocks, and a caller outside the backend
-    /// would have to reach into the processing state to find out.
+    /// The backend owns the state that decides whether to call the plugin or
+    /// leave a processing instance to report its output in the next block.
     ///
     /// Reports whether the flush actually ran. `false` covers both "nothing was
-    /// asked for" and "the plugin is processing, so its output comes back
-    /// through `process()` instead" — neither is a failure, and the caller's
-    /// next move is the same for both: drain whatever the queue holds.
+    /// asked for", an inactive CLAP request awaiting the main thread, and
+    /// an active processing instance whose output comes through `process()`.
     fn flush_parameters_off_audio_thread(&mut self) -> bool {
         false
     }

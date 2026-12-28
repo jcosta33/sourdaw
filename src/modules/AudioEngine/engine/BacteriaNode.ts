@@ -9,8 +9,9 @@ import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 import { logger } from '#/infra/logger/appLogger';
+import { BACTERIA_LINEAR_CROSSOVER_REVISION_KEY } from '#/utils/bacteriaParameterReplay';
 
-import { createBacteriaRuntimeParameterIds } from '../models/BacteriaRuntimeControl';
+import { BACTERIA_OFFLINE_CONTROL_TARGET, createBacteriaRuntimeParameterIds } from '../models/BacteriaRuntimeControl';
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceControl';
@@ -185,7 +186,12 @@ export async function createBacteriaNode(
             outputChannelCount: [STEREO_CHANNEL_COUNT],
             channelCount: STEREO_CHANNEL_COUNT,
             channelCountMode: 'explicit',
-            processorOptions: { wasmModule: wasmLease.module },
+            processorOptions: {
+                wasmModule: wasmLease.module,
+                correctedLinearCrossover:
+                    controlTarget?.deviceType === 'bacteria' &&
+                    controlTarget.parameterIds.includes(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY),
+            },
         });
         wasmLease.commit();
     } catch (error) {
@@ -206,12 +212,7 @@ export async function createBacteriaNode(
     const workletGeneration = allocateWorkletControlGeneration();
     // Offline rendering retains the pre-existing direct Bacteria API, but it
     // still traverses the same validated worklet envelope with a local identity.
-    const target = controlTarget ?? {
-        trackId: 'offline-bacteria-track',
-        deviceId: 'offline-bacteria-device',
-        deviceType: 'bacteria',
-        parameterIds: [],
-    };
+    const target = controlTarget ?? BACTERIA_OFFLINE_CONTROL_TARGET;
     const fallbackControlTarget = Object.freeze({
         trackId: target.trackId,
         deviceId: target.deviceId,

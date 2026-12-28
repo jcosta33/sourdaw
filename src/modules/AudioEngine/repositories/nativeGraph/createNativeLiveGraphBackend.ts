@@ -28,9 +28,9 @@
  * The result keeps the same vocabulary
  * the offline backend's `apply` keeps: the contract has one failure vocabulary,
  * and a caller that must decide whether to engage the native engine reads a
- * reason either way. A *malformed* answer is not a failure the batch asked for,
- * so it throws — a caller cannot degrade sensibly against a seam it can no
- * longer read.
+ * reason either way. A live CLAP return removal preserves an exception after
+ * submission because the callback might have received it. A malformed answer
+ * also throws because the caller cannot act on an unreadable result.
  *
  * ── Material before the batch ────────────────────────────────────────────
  *
@@ -102,6 +102,33 @@ function rejected(
     attachedCrumbs: readonly AudioGraphAttachedCrumbsInstance[] = []
 ): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
     return { acceptance: 'rejected', application: 'not-applied', reason, attachedCrumbs };
+}
+
+class UnconfirmedLiveDisconnect extends Error {
+    constructor(error: unknown) {
+        super(reasonOf(error), { cause: error });
+    }
+}
+
+async function submitGraphCommands(
+    transport: NativeGraphTransport,
+    batch: ReturnType<typeof serializeAudioGraphCommandBatch>
+): Promise<unknown> {
+    try {
+        return await transport.applyGraphCommands({ batch });
+    } catch (error) {
+        if (batch.commands.some((command) => command.kind === 'disconnect-live-clap-aux-return')) {
+            // The callback could have detached the return before the IPC response failed.
+            throw new UnconfirmedLiveDisconnect(error);
+        }
+        throw error;
+    }
+}
+
+function canRejectAfterMaterialClosed(batch: AudioGraphCommandBatch): boolean {
+    return !batch.commands.some(
+        (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+    );
 }
 
 function reasonOf(error: unknown): string {
@@ -395,6 +422,24 @@ function announceApplied(
     return result;
 }
 
+function stageSampleBanks(
+    transport: NativeGraphTransport,
+    acquireNativeSampleBank: AcquireNativeSampleBank | undefined,
+    batch: AudioGraphCommandBatch,
+    backendId: string
+): ReturnType<typeof registerNativeSampleBanks> | undefined {
+    if (!acquireNativeSampleBank) {
+        return undefined;
+    }
+    return registerNativeSampleBanks({
+        transport,
+        commands: batch.commands,
+        acquire: acquireNativeSampleBank,
+        replaceTopology: batch.replaceTopology,
+        backendId,
+    });
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -438,14 +483,9 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
                 let retained = false;
                 try {
-                    if (acquireNativeSampleBank) {
-                        await registerNativeSampleBanks({
-                            transport,
-                            commands: batch.commands,
-                            acquire: acquireNativeSampleBank,
-                            replaceTopology: batch.replaceTopology,
-                            backendId: claimBackendId,
-                        });
+                    const bankStage = stageSampleBanks(transport, acquireNativeSampleBank, batch, claimBackendId);
+                    if (bankStage) {
+                        await bankStage;
                     }
                     material.assertOpen();
                     let admittedBatch = batch;
@@ -462,8 +502,11 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                         material.assertCurrent(claim);
                         const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
                         admissionUnknown = true;
-                        raw = await transport.applyGraphCommands({ batch: serialized });
+                        raw = await submitGraphCommands(transport, serialized);
                     } catch (error) {
+                        if (error instanceof UnconfirmedLiveDisconnect) {
+                            throw error;
+                        }
                         return refusalForError(error, admissionUnknown);
                     }
                     const result = readAppliedResult(raw, admittedBatch);
@@ -482,7 +525,11 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
             })
             .catch((error: unknown) =>
-                handleClosedConsumerError({ error, closed: material.isClosed(), admissionUnknown })
+                handleClosedConsumerError({
+                    error,
+                    closed: material.isClosed() && canRejectAfterMaterialClosed(batch),
+                    admissionUnknown,
+                })
             );
     }
 

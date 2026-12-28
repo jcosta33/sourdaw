@@ -377,6 +377,8 @@ pub(super) fn build_audio_stream(
     capture_clock: CaptureClock,
     capture_period: CapturePeriodObservation,
     capture_service_adoption: &OnceLock<Sender<Box<dyn CaptureCompletionService>>>,
+    master_pcm_left_tx: Producer<f32>,
+    master_pcm_right_tx: Producer<f32>,
 ) -> Result<OwnedDeviceStreams, AudioThreadError> {
     let open = PlatformOutputBackend::open_default_output(DeviceOpenRequest {
         force_default_period: force_default_buffer,
@@ -422,6 +424,8 @@ pub(super) fn build_audio_stream(
         sample_rate,
     );
     renderer.retired_capture_tx = Some(retired_capture_tx);
+    renderer.master_pcm_left_tx = Some(master_pcm_left_tx);
+    renderer.master_pcm_right_tx = Some(master_pcm_right_tx);
     let render: RenderFn = Box::new(
         move |data: &mut [f32], channels: usize, timing: OutputTiming| {
             renderer.render_with_timing(data, channels, timing);

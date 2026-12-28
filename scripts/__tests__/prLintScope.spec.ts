@@ -1,3 +1,4 @@
+import '@typescript-eslint/parser'; // Warm the lazy parser planPrLint's body proof requires: cold ~1.4s vs ~0.08s pre-warmed on shared hosts.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,8 @@ const PRODUCT = 'src/helpers/score.ts';
 const UNIT_SPEC = 'src/helpers/__tests__/score.spec.ts';
 const BEFORE = 'export function score(value: number): number { return value + 1; }\n';
 const AFTER = BEFORE.replace('+ 1', '+ 2');
+// Hosted CI ran all 31 tests in 5581 ms; shared-host Git fixtures plus parser load are the wall-clock risk.
+const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const roots: string[] = [];
 
 afterEach(() => {
@@ -60,7 +63,7 @@ function integrationFixture(before: Record<string, string | Buffer>, after: Reco
     return { root, checkout, firstParent, head, git, write, integration, plan };
 }
 
-describe('PR product lint scope', () => {
+describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () => {
     it('uses only the sorted independent body edits relative to the integration first parent', () => {
         const testBefore = "import { expect, it } from 'vitest';\nit('score', () => { expect(1).toBe(1); });\n";
         const testAfter = testBefore.replace('expect(1).toBe(1)', 'expect(2).toBe(2)');
@@ -75,6 +78,7 @@ describe('PR product lint scope', () => {
             checkout: fixture.checkout,
             firstParent: fixture.firstParent,
             diff: `M\0${PRODUCT}\0M\0${UNIT_SPEC}\0`,
+            diffSummary: [],
         });
         expect(fixture.plan()).toEqual({ mode: 'files', checkout: fixture.checkout, files: [UNIT_SPEC, PRODUCT] });
 
