@@ -67,6 +67,14 @@ function configure_fake_crdt_port(): void {
     configureAutomergeStoragePort(port);
 }
 
+function patch_transport(patch: Partial<TransportState>): void {
+    const current = transportStore.value;
+    if (current === null) {
+        throw new Error('Transport state is unavailable');
+    }
+    transportStore.set({ ...current, ...patch });
+}
+
 async function flush_pending_frame(): Promise<void> {
     await new Promise<void>((resolve) => {
         requestAnimationFrame(() => {
@@ -123,11 +131,11 @@ describe('transportStore', () => {
         expect(fake_doc.transport).toMatchObject({ tempo: 123 });
 
         const transaction = runWithAutomergeStorageTransaction(undefined, () => {
-            transportStore.set({ ...transportStore.value, tempo: 137, playheadPosition: 4 });
+            patch_transport({ tempo: 137, playheadPosition: 4 });
         });
         const pendingBeforePark = countPendingAutomergeStorageWrites();
         const mutationsBeforePark = mutation_count;
-        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        patch_transport({ playheadPosition: 0 });
         expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
 
@@ -164,13 +172,13 @@ describe('transportStore', () => {
         transportStore.set({ ...defaultTransportState, tempo: 123, overdubEnabled: false });
         await flush_pending_frame();
         const first = runWithAutomergeStorageTransaction(undefined, () => {
-            transportStore.set({ ...transportStore.value, tempo: 130, playheadPosition: 4, overdubEnabled: false });
+            patch_transport({ tempo: 130, playheadPosition: 4, overdubEnabled: false });
         });
         const second = runWithAutomergeStorageTransaction(undefined, () => {
-            transportStore.set({ ...transportStore.value, tempo: 140, playheadPosition: 8, overdubEnabled: true });
+            patch_transport({ tempo: 140, playheadPosition: 8, overdubEnabled: true });
         });
         const pending = countPendingAutomergeStorageWrites();
-        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        patch_transport({ playheadPosition: 0 });
         expect(transportStore.value).toMatchObject({ tempo: 140, playheadPosition: 0, overdubEnabled: true });
         expect(countPendingAutomergeStorageWrites()).toBe(pending);
 
@@ -186,11 +194,11 @@ describe('transportStore', () => {
         transportStore.set({ ...defaultTransportState, tempo: 123, playheadPosition: 2 });
         await flush_pending_frame();
         const transaction = runWithAutomergeStorageTransaction(undefined, () => {
-            transportStore.set({ ...transportStore.value, tempo: 137, playheadPosition: 4 });
+            patch_transport({ tempo: 137, playheadPosition: 4 });
         });
         const pendingBeforePark = countPendingAutomergeStorageWrites();
         const mutationsBeforePark = mutation_count;
-        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        patch_transport({ playheadPosition: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
         expect(mutation_count).toBe(mutationsBeforePark);
 
