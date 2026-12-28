@@ -45,7 +45,7 @@ function addTrackDeviceIds(tracks: readonly TrackLike[], ids: Set<string>): void
 }
 
 /** Adds devices named by action entries and reports whether any callback entry remains to inspect. */
-function addHistoryDeviceIds(history: UndoHistoryStoreState | undefined, ids: Set<string>): boolean {
+function addHistoryDeviceIds(history: UndoHistoryStoreState | null, ids: Set<string>): boolean {
     if (!history) {
         return false;
     }
