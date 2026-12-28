@@ -10,8 +10,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
 import { useReadoutFocusReturn } from '../hooks/useReadoutFocusReturn';
-import { type TimeSignatureControlState } from '../hooks/useTimeSignatureEditorState';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
+import { type TimeSignatureControlState } from '../hooks/useTimeSignatureEditorState';
 
 type TimeSigPresentation = {
     ariaLabel: string;
