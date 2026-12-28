@@ -418,7 +418,11 @@ function admitRefreshedReproposalProof(
     const { confirmation, selectsSubset, refreshed } = prepared;
     const live = getPendingActionConfirmation(confirmation.id);
     const liveRun = agentRunLifecycle.get(confirmation.runId);
-    if (live === null || liveRun === null || !proofRefreshStillCurrent(live, TERMINAL_RUN_PHASES.has(liveRun.phase), confirmation)) {
+    if (
+        live === null ||
+        liveRun === null ||
+        !proofRefreshStillCurrent(live, TERMINAL_RUN_PHASES.has(liveRun.phase), confirmation)
+    ) {
         return {
             status: 'rejected' as const,
             reason: 'The proposal changed or stopped while its metric proof was being refreshed.',
