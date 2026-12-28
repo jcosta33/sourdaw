@@ -3,22 +3,20 @@
  *
  * The sealed plan manifest is untrusted input: this module re-validates its version, digest,
  * checkout identity, outcome and selection before any runner call. Only an `affected` outcome
- * launches tests, with absolute selected spec paths as argv after verifying every selected spec is
- * collectible and no unselected collectible spec embeds a selected path, so Vitest's substring
- * filters cannot collect unselected specs. `not-applicable` runs nothing and exits 0; `full`,
- * `error` and rejected manifests fail closed without launching a full suite.
+ * launches tests, with absolute selected spec paths as argv after Vitest's programmatic collection
+ * confirms the collected specs exactly equal the sealed selection. `not-applicable` runs nothing
+ * and exits 0; `full`, `error` and rejected manifests fail closed without launching a full suite.
  */
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, type Dirent } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PLAN_FILE_NAME, compareText, type AffectedUnitOutcome } from './prAffectedUnitContract.ts';
 import { isV1UnitSpecPath } from './prAffectedUnitGraph.ts';
 import { manifestDigestMatches } from './prManifestDigest.ts';
 import { git } from './prValidationScopeCheckout.ts';
-import { e2eSpecPattern, specFilePattern, vitestExcludePrefixes } from './vitestCollectionPatterns.ts';
 
 export const AFFECTED_UNIT_EXECUTION_TITLE = 'Affected unit tests (non-gating)';
 export const AFFECTED_UNIT_MAX_WORKERS = 2;
@@ -58,6 +56,8 @@ export type AffectedUnitRunner = (
     args: readonly string[],
     options: AffectedUnitRunnerOptions
 ) => AffectedUnitRunnerResult;
+
+export type AffectedUnitSpecCollector = (root: string, absoluteSpecs: readonly string[]) => Promise<readonly string[]>;
 
 export const spawnSyncAffectedUnitRunner: AffectedUnitRunner = (command, args, options) => {
     const result = spawnSync(command, args, options);
@@ -421,109 +421,79 @@ function unsafeRepoRelativePathReason(path: string): string | undefined {
     return undefined;
 }
 
-function collectibleUnitSpecPaths(root: string): string[] {
-    let output: string;
+function isSafeRepoRelativePath(path: string): boolean {
+    return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
+}
+
+function toRepoRelativeSpecPath(root: string, canonicalRoot: string, moduleId: string): string | undefined {
+    if (!isAbsolute(moduleId)) {
+        return undefined;
+    }
+    const direct = relative(root, moduleId).split(sep).join('/');
+    if (isSafeRepoRelativePath(direct)) {
+        return direct;
+    }
     try {
-        output = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
-    } catch (error) {
-        throw new AffectedUnitExecutionError(
-            'spec-collection-enumeration-failed',
-            `could not enumerate collectible specs with git ls-files: ${errorDetail(error)}`
-        );
-    }
-    const collectible = new Set<string>();
-    for (const path of output.split('\0')) {
-        if (
-            path !== '' &&
-            specFilePattern.test(path) &&
-            !e2eSpecPattern.test(path) &&
-            !vitestExcludePrefixes.some((prefix) => path.startsWith(prefix))
-        ) {
-            collectible.add(path);
-        }
-    }
-    return [...collectible];
-}
-
-function assertSelectedSpecsCollected(selectedSpecs: readonly string[], collectibleSpecs: readonly string[]): void {
-    const collectible = new Set(collectibleSpecs);
-    for (const spec of selectedSpecs) {
-        if (!collectible.has(spec)) {
-            throw new AffectedUnitExecutionError(
-                'spec-not-collected',
-                `selected spec ${JSON.stringify(spec)} is not in the collectible unit spec set of tracked or untracked non-ignored files matching Vitest collection patterns`
-            );
-        }
+        const real = realpathSync(moduleId);
+        const canonical = relative(canonicalRoot, real).split(sep).join('/');
+        return isSafeRepoRelativePath(canonical) ? canonical : undefined;
+    } catch {
+        return undefined;
     }
 }
 
-function assertNoUnselectedCollectiblePrefixCollision(
-    selectedSpecs: readonly string[],
-    collectibleSpecs: readonly string[]
-): void {
+async function collectAffectedUnitSpecsWithVitest(
+    root: string,
+    absoluteSpecs: readonly string[]
+): Promise<readonly string[]> {
+    const { createVitest } = await import('vitest/node');
+    const vitest = await createVitest({ root, watch: false, related: [] });
+    try {
+        const canonicalRoot = realpathSync(root);
+        const specifications = await vitest.globTestSpecifications([...absoluteSpecs]);
+        const collected = new Set<string>();
+        for (const specification of specifications) {
+            const path = toRepoRelativeSpecPath(root, canonicalRoot, specification.moduleId);
+            if (path === undefined) {
+                throw new Error(
+                    `collected spec ${JSON.stringify(specification.moduleId)} is outside the checkout root`
+                );
+            }
+            collected.add(path);
+        }
+        return [...collected].sort(compareText);
+    } finally {
+        await vitest.close();
+    }
+}
+
+function assertCollectedSpecsMatchSelection(selectedSpecs: readonly string[], collectedSpecs: readonly string[]): void {
     const selected = new Set(selectedSpecs);
-    const unselected = collectibleSpecs
-        .filter((spec) => !selected.has(spec))
-        .map((spec) => ({ spec, lowercased: spec.toLocaleLowerCase() }));
-    for (const selectedSpec of selectedSpecs) {
-        const selectedLowercased = selectedSpec.toLocaleLowerCase();
-        const collisions = unselected
-            .filter((candidate) => candidate.lowercased.includes(selectedLowercased))
-            .map((candidate) => candidate.spec)
-            .sort(compareText);
-        if (collisions.length > 0) {
-            const collisionList = collisions.map((collision) => JSON.stringify(collision)).join(', ');
-            throw new AffectedUnitExecutionError(
-                'spec-prefix-collision',
-                `selected spec ${JSON.stringify(selectedSpec)} is embedded in unselected collectible spec ${collisionList}; Vitest file filters match lowercased path substrings, so an unselected spec could be collected`
-            );
-        }
-    }
-}
-
-function assertNoSiblingPrefixCollision(canonicalRoot: string, spec: string, selectedSpecs: ReadonlySet<string>): void {
-    const directory = dirname(join(canonicalRoot, spec));
-    const selectedBase = basename(spec);
-    let entries: Dirent[];
-    try {
-        entries = readdirSync(directory, { withFileTypes: true });
-    } catch (error) {
+    const collected = new Set(collectedSpecs);
+    const missing = selectedSpecs.filter((spec) => !collected.has(spec));
+    if (missing.length > 0) {
         throw new AffectedUnitExecutionError(
-            'spec-directory-unreadable',
-            `could not inspect ${JSON.stringify(dirname(spec))}: ${errorDetail(error)}`
+            'spec-not-collected',
+            `Vitest did not collect every selected spec; missing: ${missing
+                .map((spec) => JSON.stringify(spec))
+                .join(', ')}`
         );
     }
-    const collisions = entries
-        .filter(
-            (entry) =>
-                entry.name !== selectedBase &&
-                entry.name.toLocaleLowerCase().startsWith(selectedBase.toLocaleLowerCase())
-        )
-        .filter((entry) => {
-            if (selectedSpecs.has(join(dirname(spec), entry.name).split(sep).join('/'))) {
-                return false;
-            }
-            if (entry.isDirectory() || entry.isSymbolicLink()) {
-                return true;
-            }
-            return specFilePattern.test(entry.name) && !e2eSpecPattern.test(entry.name);
-        })
-        .map((entry) => entry.name)
-        .sort(compareText);
-    if (collisions.length > 0) {
+    const extra = [...collected].filter((spec) => !selected.has(spec)).sort(compareText);
+    if (extra.length > 0) {
         throw new AffectedUnitExecutionError(
             'spec-prefix-collision',
-            `selected spec ${JSON.stringify(spec)} is a path prefix of sibling ${collisions
-                .map((name) => JSON.stringify(name))
-                .join(', ')}; Vitest file filters match substrings, so an unselected spec could be collected`
+            `Vitest collected specs outside the sealed selection: ${extra
+                .map((spec) => JSON.stringify(spec))
+                .join(', ')}; sealed selection: ${selectedSpecs
+                .map((spec) => JSON.stringify(spec))
+                .join(', ')}; fail closed rather than run an unselected spec`
         );
     }
 }
 
 function resolveSelectedSpecPaths(root: string, selectedSpecs: readonly string[]): string[] {
     const canonicalRoot = realpathSync(root);
-    const collectibleSpecs = collectibleUnitSpecPaths(root);
-    const selectedSpecSet = new Set(selectedSpecs);
     const seenRealPaths = new Set<string>();
     const absoluteSpecs: string[] = [];
     for (const spec of selectedSpecs) {
@@ -592,11 +562,6 @@ function resolveSelectedSpecPaths(root: string, selectedSpecs: readonly string[]
         seenRealPaths.add(real);
         absoluteSpecs.push(resolve(root, spec));
     }
-    assertSelectedSpecsCollected(selectedSpecs, collectibleSpecs);
-    for (const spec of selectedSpecs) {
-        assertNoSiblingPrefixCollision(canonicalRoot, spec, selectedSpecSet);
-    }
-    assertNoUnselectedCollectiblePrefixCollision(selectedSpecs, collectibleSpecs);
     return absoluteSpecs;
 }
 
@@ -852,11 +817,12 @@ function affectedResult(
 }
 
 /** Validate the sealed plan and execute only an affected selection. */
-export function executeAffectedUnitPlan(
+export async function executeAffectedUnitPlan(
     root: string,
     env: Readonly<Record<string, string | undefined>>,
-    runner: AffectedUnitRunner = spawnSyncAffectedUnitRunner
-): AffectedUnitExecutionResult {
+    runner: AffectedUnitRunner = spawnSyncAffectedUnitRunner,
+    collector: AffectedUnitSpecCollector = collectAffectedUnitSpecsWithVitest
+): Promise<AffectedUnitExecutionResult> {
     let plan: ValidatedAffectedUnitPlan;
     try {
         plan = validatePlan(readPlanManifest(root), root, env);
@@ -880,12 +846,30 @@ export function executeAffectedUnitPlan(
     } catch (error) {
         return rejectionResult(error);
     }
+
+    let collectedSpecs: readonly string[];
+    try {
+        collectedSpecs = await collector(root, absoluteSpecs);
+    } catch (error) {
+        return rejectionResult(
+            new AffectedUnitExecutionError(
+                'spec-collection-failed',
+                `could not collect selected specs with Vitest: ${errorDetail(error)}`
+            )
+        );
+    }
+    try {
+        assertCollectedSpecsMatchSelection(plan.selectedSpecs, collectedSpecs);
+    } catch (error) {
+        return rejectionResult(error);
+    }
+
     const runnerResult = runSelectedSpecs(root, absoluteSpecs, env, runner);
     return affectedResult(plan, absoluteSpecs, analyzeRunnerResult(runnerResult));
 }
 
-function main(): void {
-    const result = executeAffectedUnitPlan(process.cwd(), process.env);
+async function main(): Promise<void> {
+    const result = await executeAffectedUnitPlan(process.cwd(), process.env);
     if (process.env.GITHUB_STEP_SUMMARY) {
         appendFileSync(process.env.GITHUB_STEP_SUMMARY, result.summary);
     }
@@ -898,7 +882,7 @@ function main(): void {
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
-        main();
+        await main();
     } catch (error) {
         console.error(error);
         process.exitCode = 1;

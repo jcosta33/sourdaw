@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -34,6 +34,9 @@ const EXCLUDED = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryCl
 const NESTED_COLLISION = 'src/evil-src/modules/Sample/__tests__/alpha.spec.ts';
 const CASE_COLLISION = 'src/Evil-Src/modules/Sample/__tests__/Alpha.spec.ts';
 const IGNORED = 'src/modules/Sample/__tests__/ignored.spec.ts';
+const VITEST_EXCLUDED = 'src/node_modules/Sample/__tests__/excluded.spec.ts';
+const SYMLINK_ALIAS_SPEC = 'src/alias-src/modules/Sample/__tests__/alpha.spec.ts';
+const SYMLINK_TARGET_SPEC = 'shared/modules/Sample/__tests__/alpha.spec.ts';
 
 type PlanIdentity = { base: string; head: string; checkout: string };
 
@@ -156,8 +159,11 @@ function createRunner(result: Partial<AffectedUnitRunnerResult> = {}): {
     return { runner, calls };
 }
 
+const echoSelectedSpecs = async (root: string, absoluteSpecs: readonly string[]): Promise<readonly string[]> =>
+    absoluteSpecs.map((spec) => relative(root, spec).split(sep).join('/'));
+
 describe('affected unit execution', () => {
-    it('runs only the selected specs once with absolute argv and a bounded two-worker runner', () => {
+    it('runs only the selected specs once with absolute argv and a bounded two-worker runner', async () => {
         const { root, head } = temporaryGitRoot();
         for (const spec of [ALPHA, BETA, GAMMA]) {
             writeSpec(root, spec);
@@ -165,7 +171,12 @@ describe('affected unit execution', () => {
         writePlan(root, sealedPlan(head, 'affected', [ALPHA, BETA]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head, { VITEST_MAX_WORKERS: '8' }), runner);
+        const result = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head, { VITEST_MAX_WORKERS: '8' }),
+            runner,
+            echoSelectedSpecs
+        );
 
         expect(result.exitCode).toBe(0);
         expect(result.status).toBe('success');
@@ -197,7 +208,7 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('Nightly remains the complete unit-suite and coverage authority');
     });
 
-    it('accepts a merge checkout whose base and pull-request head are distinct from git HEAD', () => {
+    it('accepts a merge checkout whose base and pull-request head are distinct from git HEAD', async () => {
         const { root, identity } = temporaryPullRequestRoot();
         expect(new Set([identity.base, identity.head, identity.checkout]).size).toBe(3);
         expect(git(root, 'rev-parse', 'HEAD')).toBe(identity.checkout);
@@ -206,7 +217,7 @@ describe('affected unit execution', () => {
         writePlan(root, sealedPlan(identity, 'affected', [ALPHA]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(identity), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(identity), runner, echoSelectedSpecs);
 
         expect(result.exitCode).toBe(0);
         expect(result.status).toBe('success');
@@ -217,7 +228,7 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain(`- **Checkout:** \`${identity.checkout}\``);
     });
 
-    it('rejects malformed, empty, inconsistent and non-affected selections before any runner call', () => {
+    it('rejects malformed, empty, inconsistent and non-affected selections before any runner call', async () => {
         const malformedCases: { name: string; write: (root: string, head: string) => void }[] = [
             { name: 'missing manifest', write: () => {} },
             {
@@ -343,7 +354,7 @@ describe('affected unit execution', () => {
             testCase.write(root, head);
             const { runner, calls } = createRunner();
 
-            const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+            const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
             expect(result.exitCode, testCase.name).not.toBe(0);
             expect(result.status, testCase.name).toBe('error');
@@ -355,7 +366,7 @@ describe('affected unit execution', () => {
         }
     });
 
-    it('rejects identity and digest mismatches before any runner call', () => {
+    it('rejects identity and digest mismatches before any runner call', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, BETA);
@@ -406,7 +417,7 @@ describe('affected unit execution', () => {
             writePlan(root, mismatch.manifest);
             const { runner, calls } = createRunner();
 
-            const result = executeAffectedUnitPlan(root, mismatch.env, runner);
+            const result = await executeAffectedUnitPlan(root, mismatch.env, runner, echoSelectedSpecs);
 
             expect(result.exitCode, mismatch.name).not.toBe(0);
             expect(result.status, mismatch.name).toBe('error');
@@ -417,7 +428,7 @@ describe('affected unit execution', () => {
 
         writeFileSync(join(root, PLAN_FILE_NAME), JSON.stringify({ ...valid, selectedSpecs: [BETA] }));
         const { runner, calls } = createRunner();
-        const digestResult = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const digestResult = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
         expect(digestResult.exitCode).not.toBe(0);
         expect(digestResult.status).toBe('error');
         expect(calls).toHaveLength(0);
@@ -425,7 +436,7 @@ describe('affected unit execution', () => {
         expect(digestResult.summary).toContain('no unit tests were run and no full suite was launched');
     });
 
-    it('rejects unsafe, non-selectable, excluded and missing selected paths before any runner call', () => {
+    it('rejects unsafe, non-selectable, excluded and missing selected paths before any runner call', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, 'scripts/__tests__/tool.spec.ts');
@@ -454,7 +465,7 @@ describe('affected unit execution', () => {
             writePlan(root, sealedPlan(head, 'affected', [testCase.path]));
             const { runner, calls } = createRunner();
 
-            const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+            const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
             expect(calls, testCase.path).toHaveLength(0);
             expect(result.exitCode, testCase.path).not.toBe(0);
@@ -466,7 +477,7 @@ describe('affected unit execution', () => {
 
     it.skipIf(process.platform === 'win32')(
         'rejects symlinked selected files and paths that resolve outside the checkout',
-        () => {
+        async () => {
             const { root, head } = temporaryGitRoot();
             writeSpec(root, ALPHA);
             const linked = 'src/modules/Sample/__tests__/linked.spec.ts';
@@ -474,7 +485,12 @@ describe('affected unit execution', () => {
 
             writePlan(root, sealedPlan(head, 'affected', [linked]));
             const linkRunner = createRunner();
-            const linkResult = executeAffectedUnitPlan(root, environmentFor(head), linkRunner);
+            const linkResult = await executeAffectedUnitPlan(
+                root,
+                environmentFor(head),
+                linkRunner.runner,
+                echoSelectedSpecs
+            );
             expect(linkRunner.calls).toHaveLength(0);
             expect(linkResult.exitCode).not.toBe(0);
             expect(linkResult.status).toBe('error');
@@ -489,7 +505,12 @@ describe('affected unit execution', () => {
 
             writePlan(root, sealedPlan(head, 'affected', [escaping]));
             const outsideRunner = createRunner();
-            const outsideResult = executeAffectedUnitPlan(root, environmentFor(head), outsideRunner);
+            const outsideResult = await executeAffectedUnitPlan(
+                root,
+                environmentFor(head),
+                outsideRunner.runner,
+                echoSelectedSpecs
+            );
             expect(outsideRunner.calls).toHaveLength(0);
             expect(outsideResult.exitCode).not.toBe(0);
             expect(outsideResult.status).toBe('error');
@@ -497,7 +518,7 @@ describe('affected unit execution', () => {
         }
     );
 
-    it('fails closed on sibling path-prefix collisions instead of risking unselected collection', () => {
+    it('fails closed on sibling path-prefix collisions instead of risking unselected collection', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, 'src/modules/Sample/__tests__/alpha.spec.tsx');
@@ -512,7 +533,7 @@ describe('affected unit execution', () => {
             writePlan(root, sealedPlan(head, 'affected', [testCase.selected]));
             const { runner, calls } = createRunner();
 
-            const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+            const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
 
             expect(calls, testCase.collision).toHaveLength(0);
             expect(result.exitCode, testCase.collision).not.toBe(0);
@@ -528,19 +549,19 @@ describe('affected unit execution', () => {
         writeFileSync(join(root, `${GAMMA}.bak`), 'not a collected spec\n');
         writePlan(root, sealedPlan(head, 'affected', [GAMMA]));
         const { runner, calls } = createRunner();
-        const benignResult = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const benignResult = await executeAffectedUnitPlan(root, environmentFor(head), runner);
         expect(benignResult.exitCode).toBe(0);
         expect(calls).toHaveLength(1);
-    });
+    }, 60_000);
 
-    it('fails closed when an unselected collectible spec embeds a selected path under another directory', () => {
+    it('fails closed when an unselected collected spec embeds a selected path under another directory', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, NESTED_COLLISION);
         writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
 
         expect(calls).toHaveLength(0);
         expect(result.exitCode).not.toBe(0);
@@ -550,16 +571,16 @@ describe('affected unit execution', () => {
         expect(annotation).toContain(ALPHA);
         expect(annotation).toContain(NESTED_COLLISION);
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
-    });
+    }, 60_000);
 
-    it('fails closed when a case-variant unselected spec embeds a selected path under another directory', () => {
+    it('fails closed when a case-variant unselected spec embeds a selected path under another directory', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, CASE_COLLISION);
         writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
 
         expect(calls).toHaveLength(0);
         expect(result.exitCode).not.toBe(0);
@@ -569,16 +590,16 @@ describe('affected unit execution', () => {
         expect(annotation).toContain(ALPHA);
         expect(annotation).toContain(CASE_COLLISION);
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
-    });
+    }, 60_000);
 
-    it('allows two selected specs when one path embeds the other, passing both as arguments', () => {
+    it('allows two selected specs when one path embeds the other, passing both as arguments', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writeSpec(root, NESTED_COLLISION);
         writePlan(root, sealedPlan(head, 'affected', [NESTED_COLLISION, ALPHA]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
 
         expect(result.exitCode).toBe(0);
         expect(result.status).toBe('success');
@@ -589,32 +610,91 @@ describe('affected unit execution', () => {
             resolve(root, ALPHA),
             '--maxWorkers=2',
         ]);
-    });
+    }, 60_000);
 
-    it('fails closed when a selected spec is missing from the collectible git spec set', () => {
+    it('accepts a gitignored selected spec because Vitest collects it', async () => {
         const { root, head } = temporaryGitRoot();
         writeFileSync(join(root, '.gitignore'), `${IGNORED}\n`);
         writeSpec(root, IGNORED);
         writePlan(root, sealedPlan(head, 'affected', [IGNORED]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.args).toEqual(['test:run', resolve(root, IGNORED), '--maxWorkers=2']);
+        expect(result.annotations[0]).toContain(`::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::`);
+    }, 60_000);
+
+    it('rejects a selected spec that Vitest excludes from collection', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, VITEST_EXCLUDED);
+        writePlan(root, sealedPlan(head, 'affected', [VITEST_EXCLUDED]));
+        const { runner, calls } = createRunner();
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
 
         expect(calls).toHaveLength(0);
         expect(result.exitCode).not.toBe(0);
         expect(result.status).toBe('error');
         const annotation = result.annotations.join('\n');
         expect(annotation).toContain('spec-not-collected');
-        expect(annotation).toContain(IGNORED);
+        expect(annotation).toContain(VITEST_EXCLUDED);
+        expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+    }, 60_000);
+
+    it.skipIf(process.platform === 'win32')(
+        'rejects an unselected spec collected through a symlinked directory alias',
+        async () => {
+            const { root, head } = temporaryGitRoot();
+            writeSpec(root, ALPHA);
+            writeSpec(root, SYMLINK_TARGET_SPEC);
+            mkdirSync(join(root, 'src'), { recursive: true });
+            symlinkSync(join(root, 'shared'), join(root, 'src/alias-src'), 'dir');
+            writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+            const { runner, calls } = createRunner();
+
+            const result = await executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+            expect(calls).toHaveLength(0);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.status).toBe('error');
+            const annotation = result.annotations.join('\n');
+            expect(annotation).toContain('spec-prefix-collision');
+            expect(annotation).toContain(SYMLINK_ALIAS_SPEC);
+            expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+        },
+        60_000
+    );
+
+    it('fails closed when Vitest collection throws', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        const { runner, calls } = createRunner();
+        const throwingCollector = async (): Promise<readonly string[]> => {
+            throw new Error('collection exploded');
+        };
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, throwingCollector);
+
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        const annotation = result.annotations.join('\n');
+        expect(annotation).toContain('spec-collection-failed');
+        expect(annotation).toContain('collection exploded');
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
     });
 
-    it('runs no tests and exits 0 for not-applicable with an honest notice', () => {
+    it('runs no tests and exits 0 for not-applicable with an honest notice', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'not-applicable', [], [{ code: 'outside-v1-scope', path: 'README.md' }]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
         expect(result.exitCode).toBe(0);
         expect(result.status).toBe('not-applicable');
@@ -629,12 +709,12 @@ describe('affected unit execution', () => {
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('fails closed for full without launching tests or a full suite', () => {
+    it('fails closed for full without launching tests or a full suite', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'full', [], [{ code: 'no-covering-spec', path: 'src/source.ts' }]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
         expect(result.exitCode).toBe(1);
         expect(result.status).toBe('full');
@@ -651,12 +731,12 @@ describe('affected unit execution', () => {
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('fails closed for an error outcome without launching tests or a full suite', () => {
+    it('fails closed for an error outcome without launching tests or a full suite', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'error', [], [{ code: 'scope-manifest-digest-mismatch' }]));
         const { runner, calls } = createRunner();
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
         expect(result.exitCode).toBe(1);
         expect(result.status).toBe('error');
@@ -672,13 +752,13 @@ describe('affected unit execution', () => {
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('propagates a non-zero selected-test status and keeps the failure visible', () => {
+    it('propagates a non-zero selected-test status and keeps the failure visible', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
         const { runner, calls } = createRunner({ status: 7 });
 
-        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
         expect(calls).toHaveLength(1);
         expect(result.exitCode).toBe(7);
@@ -694,25 +774,32 @@ describe('affected unit execution', () => {
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('fails visibly when the runner reports a spawn error, signal or timeout', () => {
+    it('fails visibly when the runner reports a spawn error, signal or timeout', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
         writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
 
         const spawnError = Object.assign(new Error('spawn pnpm ENOENT'), { code: 'ENOENT' });
-        const spawnResult = (() => {
-            const { runner, calls } = createRunner({ status: null, error: spawnError });
-            const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
-            expect(calls).toHaveLength(1);
-            return result;
-        })();
+        const spawnRunner = createRunner({ status: null, error: spawnError });
+        const spawnResult = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head),
+            spawnRunner.runner,
+            echoSelectedSpecs
+        );
+        expect(spawnRunner.calls).toHaveLength(1);
         expect(spawnResult.exitCode).not.toBe(0);
         expect(spawnResult.status).toBe('failure');
         expect(spawnResult.annotations.join('\n')).toContain('spawn pnpm ENOENT');
         expect(spawnResult.summary).toContain('could not complete');
 
         const signalRunner = createRunner({ status: null, signal: 'SIGTERM' });
-        const signalResult = executeAffectedUnitPlan(root, environmentFor(head), signalRunner.runner);
+        const signalResult = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head),
+            signalRunner.runner,
+            echoSelectedSpecs
+        );
         expect(signalRunner.calls).toHaveLength(1);
         expect(signalResult.exitCode).not.toBe(0);
         expect(signalResult.status).toBe('failure');
@@ -722,7 +809,12 @@ describe('affected unit execution', () => {
             code: 'ETIMEDOUT',
         });
         const timeoutRunner = createRunner({ status: null, error: timeoutError });
-        const timeoutResult = executeAffectedUnitPlan(root, environmentFor(head), timeoutRunner.runner);
+        const timeoutResult = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head),
+            timeoutRunner.runner,
+            echoSelectedSpecs
+        );
         expect(timeoutRunner.calls).toHaveLength(1);
         expect(timeoutResult.exitCode).not.toBe(0);
         expect(timeoutResult.status).toBe('failure');
@@ -796,5 +888,5 @@ describe.skipIf(process.platform === 'win32')('affected unit execution CLI', () 
         const summaryText = readFileSync(summary, 'utf8');
         expect(summaryText).toContain('selected specs failed');
         expect(summaryText).toContain('no coverage claim is made');
-    });
+    }, 60_000);
 });
