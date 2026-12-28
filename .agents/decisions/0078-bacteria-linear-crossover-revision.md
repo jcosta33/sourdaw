@@ -1,6 +1,6 @@
 ---
 type: adr
-id: 0077
+id: 0078
 title: Bacteria selects its Linear crossover revision at device creation
 status: accepted
 date: 2026-12-26
@@ -19,7 +19,7 @@ sources:
     - src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts
 ---
 
-# 0077 — Bacteria selects its Linear crossover revision at device creation
+# 0078 — Bacteria selects its Linear crossover revision at device creation
 
 ## Context
 

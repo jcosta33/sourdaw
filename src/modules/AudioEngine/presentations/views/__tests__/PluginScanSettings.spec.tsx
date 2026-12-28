@@ -182,11 +182,12 @@ describe('PluginScanSettings', () => {
         expect(screen.getByText('Failed to scan /invalid/path')).toBeInTheDocument();
     });
 
-    it('should show success badge when all plugins scanned', () => {
+    it('labels an incomplete scan as partial and offers an ordinary retry', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],
             scannedPlugins: [{ id: 'p1' }],
             isScanning: false,
+            scanComplete: false,
             errors: [],
             notices: [],
             lastScanTime: Date.now(),
@@ -194,45 +195,36 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('All plugins scanned successfully')).toBeInTheDocument();
+        expect(screen.getByText('Plugins Found (partial)')).toBeInTheDocument();
+        expect(
+            screen.getByText('The scan did not reach every plugin. Select Scan Now to try again.')
+        ).toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
+        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
+    });
+
+    it('does not show a completion badge for a stored scan', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            scanPaths: ['/path'],
+            isScanning: false,
+            errors: [],
+            notices: [],
+            lastScanTime: null,
+            quarantined: [],
+            grantedFolders: [],
+            scannedPlugins: [{ id: 'p1' }],
+            scanComplete: true,
+            scanSucceeded: true,
+        });
+        render(<PluginScanSettings />);
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
     });
 
     it('should show desktop-only notice when plugin scanning not available', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
         render(<PluginScanSettings />);
         expect(screen.getByText('Plugin scanning requires desktop app')).toBeInTheDocument();
-    });
-
-    // ── branch coverage: handler guards and success-badge short-circuits ──────
-
-    it('does not show the success badge when plugins exist but errors are present', () => {
-        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
-            scanPaths: ['/path'],
-            scannedPlugins: [{ id: 'p1' }],
-            isScanning: false,
-            errors: ['scan error'],
-            notices: [],
-            lastScanTime: null,
-            quarantined: [],
-            grantedFolders: [],
-        });
-        render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
-    });
-
-    it('does not show the success badge while a scan is in progress', () => {
-        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
-            scanPaths: ['/path'],
-            scannedPlugins: [{ id: 'p1' }],
-            isScanning: true,
-            errors: [],
-            notices: [],
-            lastScanTime: null,
-            quarantined: [],
-            grantedFolders: [],
-        });
-        render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
     });
 
     it('renders the empty state for scan paths without a paths list', () => {
