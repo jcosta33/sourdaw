@@ -1147,9 +1147,14 @@ function DriveDeck({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                                             caps={false}
                                             disabled={index === 0}
                                             aria-label={`Move ${control.label} left`}
-                                            onClick={() =>
-                                                moveGrinderPedalInChainWithAudio(deviceId, false, pedal_type, 'left')
-                                            }
+                                            onClick={() => {
+                                                void moveGrinderPedalInChainWithAudio(
+                                                    deviceId,
+                                                    false,
+                                                    pedal_type,
+                                                    'left'
+                                                );
+                                            }}
                                         >
                                             Left
                                         </DawPluginChip>
@@ -1159,9 +1164,14 @@ function DriveDeck({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                                             caps={false}
                                             disabled={index === chain_order.length - 1}
                                             aria-label={`Move ${control.label} right`}
-                                            onClick={() =>
-                                                moveGrinderPedalInChainWithAudio(deviceId, false, pedal_type, 'right')
-                                            }
+                                            onClick={() => {
+                                                void moveGrinderPedalInChainWithAudio(
+                                                    deviceId,
+                                                    false,
+                                                    pedal_type,
+                                                    'right'
+                                                );
+                                            }}
                                         >
                                             Right
                                         </DawPluginChip>
@@ -1635,7 +1645,7 @@ function ControlDeck({
 
     if (section === 'neural') {
         return (
-            <Stack gap={3}>
+            <Stack gap={3} shrink={false}>
                 <Row align="start" wrap gap={3}>
                     <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[420px] px-3 py-3">
                         <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">

@@ -949,9 +949,13 @@ impl LevainEngine {
 
         // Now allocate voice and check legato (after confirming we have a zone).
         let mut voice_idx = self.voice_pool.allocate();
-        let legato_result = self
-            .legato
-            .note_on(note, velocity, voice_idx, current_dynamic);
+        let mut sounding_mics = [false; MAX_MIC_POSITIONS];
+        for (mic, sounding) in sounding_mics.iter_mut().enumerate() {
+            *sounding = mic < zones.mic_count() && zones.zone(mic).is_some();
+        }
+        let legato_result =
+            self.legato
+                .note_on(note, velocity, voice_idx, current_dynamic, &sounding_mics);
         // A held key can outlive its recording or remember a recycled slot.
         // A real delay needs a fresh attack even at its last silent frame;
         // a zero-delay realism callback alone must not split a queued slur.
@@ -1016,7 +1020,7 @@ impl LevainEngine {
             }
             LegatoResult::TrueTransition {
                 from_voice,
-                transition,
+                transitions,
                 crossfade_out,
                 ..
             } => {
@@ -1042,21 +1046,26 @@ impl LevainEngine {
                 // `root_key: note` plays it at its recorded pitch —
                 // transition samples are captured per interval, unlike a
                 // single-note zone that needs root-key pitch correction.
-                let transition_sample = SampleRef {
-                    sample_id: transition.sample_id,
-                    root_key: note,
-                    tune_cents: 0,
-                    start: 0,
-                    end: 0,
-                    loop_mode: LoopMode::NoLoop,
-                    loop_start: 0,
-                    loop_end: 0,
-                    loop_crossfade: 0,
-                };
+                let mut transition_samples = [None; MAX_MIC_POSITIONS];
+                for (mic, transition) in transitions.iter().enumerate() {
+                    if let Some(transition) = transition {
+                        transition_samples[mic] = Some(SampleRef {
+                            sample_id: transition.sample_id,
+                            root_key: note,
+                            tune_cents: 0,
+                            start: 0,
+                            end: 0,
+                            loop_mode: LoopMode::NoLoop,
+                            loop_start: 0,
+                            loop_end: 0,
+                            loop_crossfade: 0,
+                        });
+                    }
+                }
                 voice.start_legato_transition(
-                    &transition_sample,
+                    &transition_samples,
+                    &crossfade_out,
                     note,
-                    crossfade_out,
                     self.sample_rate,
                     &self.sample_pool,
                 );
@@ -4337,6 +4346,17 @@ mod tests {
         engine
     }
 
+    fn add_tone_sample(engine: &mut LevainEngine, frequency: f32) -> u32 {
+        let data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| {
+                (std::f32::consts::TAU * frequency * frame as f32 / SAMPLE_RATE).sin() * 0.5
+            })
+            .collect();
+        engine
+            .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("test tone should fit the bank")
+    }
+
     /// #8745 — a synthetic legato glide reuses the sounding voice for the
     /// incoming note. Its CC1-adjacent layer must be re-derived for that same
     /// note and begun at the glide's elapsed recording time: keeping the
@@ -4763,6 +4783,7 @@ mod tests {
             transition_type: TransitionType::Portamento,
             dynamic: Dynamic::FF,
             sample_id: transition_sample,
+            mic: None,
             crossfade_out_ms: 0.0,
         });
         settled_cc1(&mut engine, 127);
@@ -4892,6 +4913,7 @@ mod tests {
             transition_type: TransitionType::Slurred,
             dynamic: Dynamic::MF, // cc1_to_dynamic(0.5), the engine's default
             sample_id: transition_sample,
+            mic: None,
             crossfade_out_ms: 0.0, // unauthored: the adaptive default applies
         });
 
@@ -4959,6 +4981,7 @@ mod tests {
                 transition_type: TransitionType::Slurred,
                 dynamic: Dynamic::MF,
                 sample_id: transition_sample,
+                mic: None,
                 crossfade_out_ms,
             });
 
@@ -4982,6 +5005,280 @@ mod tests {
              transition recording: {authored_fade} zero crossings against \
              {default_fade} for the speed-derived default, measured over the \
              same window {SETTLED_BLOCKS} blocks after the slur"
+        );
+    }
+
+    /// Each microphone position plays the recorded transition authored for
+    /// that position, and hands over to its own sustain. Hard panning isolates
+    /// the two positions, so a borrowed recording would show up as the other
+    /// channel's tone.
+    #[test]
+    fn a_two_mic_bank_plays_each_channels_own_transition_and_hands_over_to_its_sustain() {
+        let wide = KeyRange { lo: 0, hi: 127 };
+        let full = VelRange { lo: 0, hi: 127 };
+        let mut engine = layered_engine(
+            2,
+            &[
+                (0, 330.0, full, wide, SAMPLE_FRAMES),
+                (1, 550.0, full, wide, SAMPLE_FRAMES),
+            ],
+        );
+        engine.set_param("mic_0_pan", -1.0);
+        engine.set_param("mic_1_pan", 1.0);
+        let mic_0_transition = add_tone_sample(&mut engine, 1_300.0);
+        let mic_1_transition = add_tone_sample(&mut engine, 2_100.0);
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_0_transition,
+            mic: Some(0),
+            crossfade_out_ms: 200.0,
+        });
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_1_transition,
+            mic: Some(1),
+            crossfade_out_ms: 200.0,
+        });
+
+        engine.note_on(60, 100);
+        render(&mut engine, 4);
+        engine.note_on(64, 100);
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 64)
+            .expect("the slurred note is sounding");
+        assert_eq!(voice.crossfade_playback[0].sample_id, mic_0_transition);
+        assert_eq!(voice.crossfade_playback[1].sample_id, mic_1_transition);
+
+        let (left, right) = render_stereo(&mut engine, 8);
+        assert!(
+            tone_amplitude(&left, 1_300.0) > 0.02,
+            "mic 0's own transition must sound on its channel"
+        );
+        assert!(
+            tone_amplitude(&right, 2_100.0) > 0.02,
+            "mic 1's own transition must sound on its channel"
+        );
+        assert!(
+            tone_amplitude(&left, 2_100.0) < 0.02,
+            "mic 0 must not play mic 1's recording"
+        );
+        assert!(
+            tone_amplitude(&right, 1_300.0) < 0.02,
+            "mic 1 must not play mic 0's recording"
+        );
+
+        render(&mut engine, 200);
+        let (left, right) = render_stereo(&mut engine, 40);
+        let mic_0_sustain = 330.0_f32 * 2.0_f32.powf(4.0 / 12.0);
+        let mic_1_sustain = 550.0_f32 * 2.0_f32.powf(4.0 / 12.0);
+        assert!(
+            tone_amplitude(&left, mic_0_sustain) > 0.02,
+            "mic 0 must hand over to its own sustain"
+        );
+        assert!(
+            tone_amplitude(&right, mic_1_sustain) > 0.02,
+            "mic 1 must hand over to its own sustain"
+        );
+        assert!(tone_amplitude(&left, mic_1_sustain) < 0.005);
+        assert!(tone_amplitude(&right, mic_0_sustain) < 0.005);
+    }
+
+    /// A third sounding position that authors no transition keeps its sustain
+    /// from the first sample of the slur; it neither goes silent during the
+    /// other positions' hand-over nor borrows a neighbouring recording.
+    #[test]
+    fn a_third_sounding_mic_without_a_transition_keeps_its_sustain() {
+        let wide = KeyRange { lo: 0, hi: 127 };
+        let full = VelRange { lo: 0, hi: 127 };
+        let mut engine = layered_engine(
+            3,
+            &[
+                (0, 330.0, full, wide, SAMPLE_FRAMES),
+                (1, 550.0, full, wide, SAMPLE_FRAMES),
+                (2, 770.0, full, wide, SAMPLE_FRAMES),
+            ],
+        );
+        engine.set_param("mic_0_pan", -1.0);
+        engine.set_param("mic_1_pan", 1.0);
+        let mic_0_transition = add_tone_sample(&mut engine, 1_300.0);
+        let mic_1_transition = add_tone_sample(&mut engine, 2_100.0);
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_0_transition,
+            mic: Some(0),
+            crossfade_out_ms: 80.0,
+        });
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_1_transition,
+            mic: Some(1),
+            crossfade_out_ms: 80.0,
+        });
+
+        engine.note_on(60, 100);
+        render(&mut engine, 4);
+        engine.note_on(64, 100);
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 64)
+            .expect("the slurred note is sounding");
+        assert_eq!(voice.crossfade_playback[0].sample_id, mic_0_transition);
+        assert_eq!(voice.crossfade_playback[1].sample_id, mic_1_transition);
+        assert!(
+            !voice.crossfade_playback[2].active,
+            "the third position has no transition recording to play"
+        );
+        assert!(
+            voice.playback[2].active,
+            "the third position still sounds its sustain"
+        );
+
+        let (left, right) = render_stereo(&mut engine, 16);
+        let mic_2_sustain = 770.0_f32 * 2.0_f32.powf(4.0 / 12.0);
+        assert!(
+            tone_amplitude(&left, mic_2_sustain) > 0.02,
+            "the third position's sustain must sound on the left during the hand-over"
+        );
+        assert!(
+            tone_amplitude(&right, mic_2_sustain) > 0.02,
+            "the third position's sustain must sound on the right during the hand-over"
+        );
+    }
+
+    /// A shared (untagged) recording serves a position that authors none of
+    /// its own, while a position with its own recording keeps it.
+    #[test]
+    fn a_shared_recording_serves_only_the_channels_without_their_own() {
+        let wide = KeyRange { lo: 0, hi: 127 };
+        let full = VelRange { lo: 0, hi: 127 };
+        let mut engine = layered_engine(
+            2,
+            &[
+                (0, 330.0, full, wide, SAMPLE_FRAMES),
+                (1, 550.0, full, wide, SAMPLE_FRAMES),
+            ],
+        );
+        engine.set_param("mic_0_pan", -1.0);
+        engine.set_param("mic_1_pan", 1.0);
+        let own = add_tone_sample(&mut engine, 2_100.0);
+        let shared = add_tone_sample(&mut engine, 1_300.0);
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: own,
+            mic: Some(0),
+            crossfade_out_ms: 80.0,
+        });
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: shared,
+            mic: None,
+            crossfade_out_ms: 80.0,
+        });
+
+        engine.note_on(60, 100);
+        render(&mut engine, 4);
+        engine.note_on(64, 100);
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 64)
+            .expect("the slurred note is sounding");
+        assert_eq!(
+            voice.crossfade_playback[0].sample_id, own,
+            "mic 0 keeps its own recording over the shared one"
+        );
+        assert_eq!(
+            voice.crossfade_playback[1].sample_id, shared,
+            "mic 1 falls back to the shared recording"
+        );
+    }
+
+    /// Two positions can author different hand-over times. Each fades out of
+    /// its own recording on its own schedule, so a shorter hand-over reaches
+    /// sustain while a longer one is still sounding its recording.
+    #[test]
+    fn per_position_authored_handovers_ramp_independently() {
+        let wide = KeyRange { lo: 0, hi: 127 };
+        let full = VelRange { lo: 0, hi: 127 };
+        let mut engine = layered_engine(
+            2,
+            &[
+                (0, 330.0, full, wide, SAMPLE_FRAMES),
+                (1, 550.0, full, wide, SAMPLE_FRAMES),
+            ],
+        );
+        engine.set_param("mic_0_pan", -1.0);
+        engine.set_param("mic_1_pan", 1.0);
+        let mic_0_transition = add_tone_sample(&mut engine, 1_300.0);
+        let mic_1_transition = add_tone_sample(&mut engine, 2_100.0);
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_0_transition,
+            mic: Some(0),
+            crossfade_out_ms: 20.0,
+        });
+        engine.add_legato_transition(LegatoTransition {
+            interval: 4,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id: mic_1_transition,
+            mic: Some(1),
+            crossfade_out_ms: 90.0,
+        });
+
+        engine.note_on(60, 100);
+        render(&mut engine, 4);
+        engine.note_on(64, 100);
+        // ~53 ms after the slur: mic 0's 20 ms hand-over is over, mic 1's
+        // 90 ms hand-over is about three-fifths done.
+        render(&mut engine, 20);
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 64)
+            .expect("the slurred note is sounding");
+        assert!(
+            !voice.crossfade_playback[0].active,
+            "mic 0's shorter hand-over must have finished"
+        );
+        assert!(
+            voice.crossfade_playback[1].active,
+            "mic 1's longer hand-over must still be running"
+        );
+        let (left, right) = render_stereo(&mut engine, 8);
+        let mic_0_sustain = 330.0_f32 * 2.0_f32.powf(4.0 / 12.0);
+        assert!(
+            tone_amplitude(&left, 1_300.0) < 0.05,
+            "mic 0's shorter hand-over must have left its recording"
+        );
+        assert!(
+            tone_amplitude(&left, mic_0_sustain) > 0.02,
+            "mic 0 must have reached its sustain"
+        );
+        assert!(
+            tone_amplitude(&right, 2_100.0) > 0.02,
+            "mic 1's longer hand-over must still be sounding its recording"
         );
     }
 
@@ -5025,6 +5322,7 @@ mod tests {
             transition_type: TransitionType::Slurred,
             dynamic: Dynamic::MF,
             sample_id: transition_sample,
+            mic: None,
             crossfade_out_ms: ABSURD_MS,
         });
 
@@ -5253,6 +5551,7 @@ mod tests {
                 transition_type: TransitionType::Slurred,
                 dynamic: Dynamic::MF,
                 sample_id: transition_sample,
+                mic: None,
                 crossfade_out_ms,
             });
 
@@ -6197,6 +6496,7 @@ mod tests {
                 transition_type: TransitionType::Slurred,
                 dynamic: Dynamic::MF,
                 sample_id,
+                mic: None,
                 crossfade_out_ms: 20.0,
             });
         }

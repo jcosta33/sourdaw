@@ -462,6 +462,11 @@ pub struct LegatoTransition {
     pub transition_type: TransitionType,
     pub dynamic: Dynamic,
     pub sample_id: SampleId,
+    /// Microphone position this recording belongs to. `None` is a shared
+    /// recording: the engine plays it on every sounding position that authors
+    /// no transition of its own. A recording tagged for one position is never
+    /// borrowed by another.
+    pub mic: Option<MicId>,
     /// Time to crossfade from the transition recording into the new sustain
     /// zone, in milliseconds. `0.0` means the bank authored none, and the
     /// adaptive `crossfade_times(speed)` default applies instead. Read in

@@ -58,6 +58,17 @@ describe('Transposer', () => {
         expect(output.filter(isNoteOn).map((event) => event.kind.note)).toEqual([48, 60, 72]);
     });
 
+    it('rounds a saved fractional semitone before sounding a note', () => {
+        trans.replaceParams({ semitones: 1.25 });
+        const output: MidiEvent[] = [];
+        trans.processMidi(
+            [{ timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            output,
+            transport
+        );
+        expect(output.find(isNoteOn)?.kind.note).toBe(61);
+    });
+
     it('shifts notes by semitones and octaves', () => {
         trans.setParam('semitones', 2);
         trans.setParam('octaves', 1); // Total = +14 semitones
