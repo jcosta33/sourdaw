@@ -21,6 +21,7 @@ import {
     resolveAddRack,
     withRackDevice,
 } from './rackState';
+import { isAddYeastProcessorSessionEntry } from './yeastSessionEntryValidators';
 
 type AddPayload = {
     processorId: string;
@@ -326,5 +327,6 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isAddYeastProcessorSessionEntry,
     undoable: true,
 });

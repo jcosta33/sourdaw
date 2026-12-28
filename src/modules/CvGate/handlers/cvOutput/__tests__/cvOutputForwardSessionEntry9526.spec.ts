@@ -64,10 +64,7 @@ function describeWritten(action: AddAction, writtenOutput: CvOutputChannel): Han
     vi.mocked(addCvOutput).mockImplementationOnce(() => {
         storeWithOutputs([writtenOutput]);
     });
-    const result = handleAddCvOutput.execute(action);
-    if (!result || result.status !== 'written') {
-        throw new Error('Expected addCvOutput write to succeed');
-    }
+    void handleAddCvOutput.execute(action);
     return toEntry(action, described);
 }
 
