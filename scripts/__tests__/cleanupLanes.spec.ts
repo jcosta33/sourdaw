@@ -2274,6 +2274,53 @@ describe('Darwin cohort lane activity proof', () => {
         }
     }
 
+    async function withDarwinPlatformAsync<Result>(run: () => Promise<Result>): Promise<Result> {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        try {
+            return await run();
+        } finally {
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    }
+
+    function reapedPid(): number {
+        const pid = spawnSync(process.execPath, ['-e', '']).pid;
+        if (pid === undefined) {
+            throw new Error('reaped process inspection was incomplete');
+        }
+        try {
+            process.kill(pid, 0);
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && error.code === 'ESRCH') {
+                return pid;
+            }
+            throw error;
+        }
+        throw new Error(`reaped process ${pid} still exists`);
+    }
+
+    async function startLiveChild() {
+        const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+        const exited = once(child, 'exit');
+        await once(child, 'spawn');
+        const pid = child.pid;
+        if (pid === undefined) {
+            throw new Error('live child did not start');
+        }
+        return {
+            pid,
+            stop: async () => {
+                if (child.exitCode === null && child.signalCode === null) {
+                    child.kill('SIGKILL');
+                }
+                await exited;
+            },
+        };
+    }
+
     function fixedClock(now: number) {
         const waits: number[] = [];
         return {
@@ -2312,6 +2359,10 @@ describe('Darwin cohort lane activity proof', () => {
         let broadCalls = 0;
         let lsofCalls = 0;
         const selections: string[] = [];
+        const targetedCalls: Array<{
+            args: string[];
+            options: Parameters<ShellRunner['capture']>[2];
+        }> = [];
         const psArgs: string[][] = [];
         const capture: ShellRunner['capture'] = (command, args, captureOptions) => {
             if (command === 'ps') {
@@ -2325,6 +2376,7 @@ describe('Darwin cohort lane activity proof', () => {
             if (args.includes('-p')) {
                 const selected = args[args.indexOf('-p') + 1] ?? '';
                 selections.push(selected);
+                targetedCalls.push({ args: [...args], options: captureOptions });
                 return options.targeted?.(command, args, captureOptions) ?? '';
             }
             const call = broadCalls++;
@@ -2335,6 +2387,7 @@ describe('Darwin cohort lane activity proof', () => {
             lsofCalls: () => lsofCalls,
             broadCalls: () => broadCalls,
             selections: () => selections,
+            targetedCalls: () => targetedCalls,
             psArgs: () => psArgs,
             identitySamples: () => identitySamples,
         };
@@ -2352,39 +2405,47 @@ describe('Darwin cohort lane activity proof', () => {
     }
 
     it('vetoes a target reference in an incomplete broad catalog', () => {
-        const partial = `p${process.pid}\0\nfcwd\0tDIR\0n/repo/lane/held\0\nf8\0nmissing-type\0\n`;
-        expect(laneIsActive('/repo/lane', platformShell(partial))).toBe(true);
+        withDarwinPlatform(() => {
+            const partial = `p${process.pid}\0\nfcwd\0tDIR\0n/repo/lane/held\0\nf8\0nmissing-type\0\n`;
+            expect(laneIsActive('/repo/lane', platformShell(partial))).toBe(true);
+        });
     });
 
     it('refuses truncated, refusing, and incomplete catalogs and admits a revoked non-cwd descriptor', () => {
-        expect(() => laneIsActive('/repo/lane', platformShell('p1'))).toThrow('incomplete');
-        expect(() =>
-            laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nfcwd\0tDIR\0nPermission denied\0\n`))
-        ).toThrow('incomplete');
-        expect(() =>
-            laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf7\0tREG\0nPermission denied\0\n`))
-        ).toThrow('incomplete');
-        expect(() => laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf8\0nmissing-type\0\n`))).toThrow(
-            'incomplete'
-        );
-        expect(laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf7\0tREG\0n(revoked)\0\n`))).toBe(false);
-        expect(() =>
-            laneIsActive('/repo/lane', {
-                capture: () => {
-                    throw new Error('permission denied');
-                },
-            })
-        ).toThrow('permission denied');
-        expect(() =>
-            laneIsActive('/repo/lane', {
-                capture: (command) => (command === 'ps' ? 'unreadable' : catalog),
-            })
-        ).toThrow('incomplete');
+        withDarwinPlatform(() => {
+            expect(() => laneIsActive('/repo/lane', platformShell('p1'))).toThrow('incomplete');
+            expect(() =>
+                laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nfcwd\0tDIR\0nPermission denied\0\n`))
+            ).toThrow('incomplete');
+            expect(() =>
+                laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf7\0tREG\0nPermission denied\0\n`))
+            ).toThrow('incomplete');
+            expect(() => laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf8\0nmissing-type\0\n`))).toThrow(
+                'incomplete'
+            );
+            expect(laneIsActive('/repo/lane', platformShell(`p${process.pid}\0\nf7\0tREG\0n(revoked)\0\n`))).toBe(
+                false
+            );
+            expect(() =>
+                laneIsActive('/repo/lane', {
+                    capture: () => {
+                        throw new Error('permission denied');
+                    },
+                })
+            ).toThrow('permission denied');
+            expect(() =>
+                laneIsActive('/repo/lane', {
+                    capture: (command) => (command === 'ps' ? 'unreadable' : catalog),
+                })
+            ).toThrow('incomplete');
+        });
     });
 
     it('admits a complete clean catalog and observes any open file referencing the lane', () => {
-        expect(laneIsActive('/repo/lane', platformShell(catalog))).toBe(false);
-        expect(laneIsActive('/repo/lane', platformShell(`${catalog}f7\0tREG\0n/repo/lane/held\0\n`))).toBe(true);
+        withDarwinPlatform(() => {
+            expect(laneIsActive('/repo/lane', platformShell(catalog))).toBe(false);
+            expect(laneIsActive('/repo/lane', platformShell(`${catalog}f7\0tREG\0n/repo/lane/held\0\n`))).toBe(true);
+        });
     });
 
     it('waits for the second after a same-second cohort birth before crediting it', () => {
@@ -2416,6 +2477,25 @@ describe('Darwin cohort lane activity proof', () => {
                 /^open-file inspection has an uncovered successor process$/
             );
             expect(clock.waits).toEqual(Array.from({ length: CENSUS_ATTEMPTS }, () => 100));
+            expect(census.broadCalls()).toBe(0);
+            expect(census.lsofCalls()).toBe(0);
+            expect(census.identitySamples()).toBe(CENSUS_ATTEMPTS);
+        });
+    });
+
+    it('refuses a cohort whose credit wait would exceed the bound without scanning', () => {
+        withDarwinPlatform(() => {
+            const future = 900011;
+            const futureBirth = 'Sat Jan  1 00:00:02 2000';
+            const clock = fixedClock(Date.parse('2000-01-01T00:00:00.000Z'));
+            const census = cohortShell({
+                identities: () => [identityRow(process.pid), identityRow(future, 'S', futureBirth)].join('\n'),
+                broad: () => `${catalog}${entry(future)}`,
+            });
+            expect(() => laneIsActive('/repo/lane', census.shell, clock.clock)).toThrow(
+                /^open-file inspection has an uncovered successor process$/
+            );
+            expect(clock.waits).toEqual([]);
             expect(census.broadCalls()).toBe(0);
             expect(census.lsofCalls()).toBe(0);
             expect(census.identitySamples()).toBe(CENSUS_ATTEMPTS);
@@ -2476,6 +2556,51 @@ describe('Darwin cohort lane activity proof', () => {
         });
     });
 
+    it('keeps a live cohort member omitted from the post-broad same-user sample unresolved', async () => {
+        await withDarwinPlatformAsync(async () => {
+            const child = await startLiveChild();
+            try {
+                const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
+                const withMember = [identityRow(process.pid), identityRow(child.pid)].join('\n');
+                const census = cohortShell({
+                    identities: (sample) => (sample === 0 ? withMember : identityRow(process.pid)),
+                    broad: () => catalog,
+                    targeted: () => entry(child.pid, '/repo/lane'),
+                });
+                expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(true);
+                expect(census.broadCalls()).toBe(1);
+                expect(census.lsofCalls()).toBe(2);
+                expect(census.selections()).toEqual([String(child.pid)]);
+            } finally {
+                await child.stop();
+            }
+        });
+    });
+
+    it('stays inconclusive when a live unresolved member disappears from the post-targeted sample', async () => {
+        await withDarwinPlatformAsync(async () => {
+            const child = await startLiveChild();
+            try {
+                const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
+                const withMember = [identityRow(process.pid), identityRow(child.pid)].join('\n');
+                const census = cohortShell({
+                    identities: (sample) => (sample % 3 === 2 ? identityRow(process.pid) : withMember),
+                    broad: () => catalog,
+                    targeted: () => entry(child.pid),
+                });
+                expect(() => laneIsActive('/repo/lane', census.shell, clock.clock)).toThrow(
+                    /^open-file inspection has an uncovered successor process$/
+                );
+                expect(census.broadCalls()).toBe(CENSUS_ATTEMPTS);
+                expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS * 2);
+                expect(census.selections()).toEqual(Array.from({ length: CENSUS_ATTEMPTS }, () => String(child.pid)));
+                expect(census.identitySamples()).toBe(CENSUS_ATTEMPTS * 3);
+            } finally {
+                await child.stop();
+            }
+        });
+    });
+
     it.each(['defunct', 'gone'] as const)(
         'detects a holder reusing a PID after a %s predecessor when the holder is live in the cohort',
         (predecessor) => {
@@ -2509,23 +2634,26 @@ describe('Darwin cohort lane activity proof', () => {
         withDarwinPlatform(() => {
             const reused = 900040;
             const pending = 900041;
+            const covered = 900042;
             const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
             const cleanRows = [identityRow(process.pid), identityRow(reused), identityRow(pending)].join('\n');
             const holderRows = [
                 identityRow(process.pid),
                 identityRow(reused, 'S', newBirth),
-                identityRow(pending),
+                identityRow(covered),
             ].join('\n');
             const census = cohortShell({
                 identities: (sample) => (sample >= 3 ? holderRows : cleanRows),
-                broad: (call) =>
-                    call === 0 ? `${catalog}${entry(reused)}` : `${catalog}${entry(reused, '/repo/lane')}`,
-                targeted: () => '',
+                broad: (call) => (call === 0 ? `${catalog}${entry(reused)}` : `${catalog}${entry(covered)}`),
+                targeted: (_command, args) => {
+                    const selected = new Set((args[args.indexOf('-p') + 1] ?? '').split(',').map(Number));
+                    return selected.has(reused) ? entry(reused, '/repo/lane') : '';
+                },
             });
             expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(true);
             expect(census.broadCalls()).toBe(2);
-            expect(census.lsofCalls()).toBe(3);
-            expect(census.selections()).toEqual([String(pending)]);
+            expect(census.lsofCalls()).toBe(4);
+            expect(census.selections()).toEqual([String(pending), String(reused)]);
         });
     });
 
@@ -2536,7 +2664,7 @@ describe('Darwin cohort lane activity proof', () => {
                 identities: (sample, inspectorPid) => {
                     const rows = [identityRow(process.pid)];
                     for (let pid = 910000; pid <= inspectorPid; pid++) {
-                        rows.push(identityRow(pid));
+                        rows.push(identityRow(pid, 'S', newBirth));
                     }
                     return rows.join('\n');
                 },
@@ -2545,9 +2673,11 @@ describe('Darwin cohort lane activity proof', () => {
                 },
             });
             expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+            expect(clock.waits).toEqual([]);
             expect(census.broadCalls()).toBe(1);
             expect(census.lsofCalls()).toBe(1);
             expect(census.selections()).toEqual([]);
+            expect(census.identitySamples()).toBe(2);
         });
     });
 
@@ -2623,6 +2753,12 @@ describe('Darwin cohort lane activity proof', () => {
             expect(census.broadCalls()).toBe(1);
             expect(census.lsofCalls()).toBe(2);
             expect(census.selections()).toEqual([String(holder)]);
+            expect(census.targetedCalls()).toEqual([
+                {
+                    args: ['-nP', '-a', '-p', String(holder), '-F0pftn'],
+                    options: { preserveStdout: true, unmatchedProcesses: 'allowed' },
+                },
+            ]);
         });
     });
 
@@ -2630,7 +2766,7 @@ describe('Darwin cohort lane activity proof', () => {
         'resolves a cohort member whose identity becomes %s by the post-scan sample',
         (change) => {
             withDarwinPlatform(() => {
-                const holder = 900070;
+                const holder = change === 'gone' ? reapedPid() : 900070;
                 const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
                 const census = cohortShell({
                     identities: (sample) => {
@@ -2662,7 +2798,7 @@ describe('Darwin cohort lane activity proof', () => {
         'resolves an unresolved cohort member whose identity becomes %s before the direct scan completes',
         (change) => {
             withDarwinPlatform(() => {
-                const holder = 900071;
+                const holder = change === 'gone' ? reapedPid() : 900071;
                 const clock = fixedClock(Date.parse('2000-01-02T00:00:00.000Z'));
                 const census = cohortShell({
                     identities: (sample) => {
@@ -2688,13 +2824,48 @@ describe('Darwin cohort lane activity proof', () => {
         }
     );
 
+    it('refuses a targeted scan whose current second cannot prove a cohort birth', () => {
+        withDarwinPlatform(() => {
+            const holder = 900072;
+            let now = Date.parse('2000-01-01T00:00:00.900Z');
+            const waits: number[] = [];
+            const clock = {
+                now: () => now,
+                wait: (milliseconds: number) => {
+                    waits.push(milliseconds);
+                    now += milliseconds;
+                },
+            };
+            const rows = [identityRow(process.pid), identityRow(holder)].join('\n');
+            const census = cohortShell({
+                identities: (sample) => {
+                    if (sample % 3 === 1) {
+                        now = Date.parse('2000-01-01T00:00:00.500Z');
+                    }
+                    return rows;
+                },
+                broad: () => catalog,
+                targeted: () => entry(holder),
+            });
+            expect(() => laneIsActive('/repo/lane', census.shell, clock)).toThrow(
+                /^open-file inspection has an uncovered successor process$/
+            );
+            expect(waits).toEqual([100, 500, 500, 500]);
+            expect(census.broadCalls()).toBe(CENSUS_ATTEMPTS);
+            expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS * 2);
+            expect(census.selections()).toEqual(Array.from({ length: CENSUS_ATTEMPTS }, () => String(holder)));
+        });
+    });
+
     it('returns inactive for an idle lane amid unrelated churn before, during, and after the cut', () => {
         withDarwinPlatform(() => {
             const young = 900080;
             const stable = 900081;
-            const exiting = 900082;
+            const exiting = reapedPid();
             const churnDuringWait = [900083, 900084];
             const churnAfterD = [900085, 900086];
+            const lateArrival = 900087;
+            const lateBirth = 'Sun Jan  2 00:00:01 2000';
             let waits: number[] = [];
             const current = { now: Date.parse('2000-01-02T00:00:00.900Z') };
             const clock = {
@@ -2713,6 +2884,7 @@ describe('Darwin cohort lane activity proof', () => {
                         for (const pid of [...churnDuringWait, ...churnAfterD]) {
                             rows.push(identityRow(pid, 'S', newBirth));
                         }
+                        rows.push(identityRow(lateArrival, 'S', lateBirth));
                     }
                     return rows.join('\n');
                 },

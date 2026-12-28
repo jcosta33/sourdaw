@@ -352,7 +352,13 @@ function inspectCohortDirectly(
     }
     for (const [pid, identity] of cohort) {
         const current = after.get(pid);
-        if (current === undefined || current.defunct || current.birth !== identity.birth) {
+        if (current === undefined) {
+            if (processIsGone(pid)) {
+                continue;
+            }
+            return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+        }
+        if (current.defunct || current.birth !== identity.birth) {
             continue;
         }
         if (!catalog.has(pid) || identity.birth >= scanStart) {
@@ -391,7 +397,14 @@ function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: C
     const unresolved = new Map<number, ProcessIdentity>();
     for (const [pid, identity] of cohort) {
         const current = after.get(pid);
-        if (current === undefined || current.defunct || current.birth !== identity.birth) {
+        if (current === undefined) {
+            if (processIsGone(pid)) {
+                continue;
+            }
+            unresolved.set(pid, identity);
+            continue;
+        }
+        if (current.defunct || current.birth !== identity.birth) {
             continue;
         }
         if (catalog.has(pid) && identity.birth < scanStart) {
