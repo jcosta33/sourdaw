@@ -398,6 +398,7 @@ impl InstalledFx {
             before_restore: None,
             before_re_read: None,
             before_runtime_gate: None,
+            after_settle: None,
         }
     }
 }
@@ -6597,6 +6598,39 @@ fn a_cancel_after_mapping_ends_the_section_begin_before_building_its_plugin() {
     let renders = state.offline_renders.lock().expect("renders");
     assert!(renders.session(&render_id).is_none());
     assert!(renders.in_flight(&render_id).is_none());
+}
+
+/// A cancel that lands after the begin's last pre-session check, and so
+/// immediately before the session is registered, must not leave an unspawned-
+/// but-registered idle worker: the registration and the decision are one
+/// critical section, and the begin answers cancelled with nothing retained.
+#[test]
+fn a_cancel_at_session_registration_removes_the_session_without_spawning_a_worker() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let render_id = sectioned_render_id("cancel-registration");
+    let mut seams = OfflinePluginSeams::production();
+    let cancelling = render_id.clone();
+    seams.after_settle = Some(Box::new(move |state: &AppState| {
+        cancel_graph_offline(cancelling.clone(), state).expect("the cancel lands");
+    }));
+
+    let refusal = request_sectioned(
+        batch(vec![]),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect_err("the cancelled begin answers no session");
+
+    assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    let renders = state.offline_renders.lock().expect("renders");
+    assert!(renders.session(&render_id).is_none());
+    assert!(renders.in_flight(&render_id).is_none());
+    assert_eq!(ui.tasks_run(), 0, "an empty batch builds no instance");
 }
 
 /// Quit's first step cancels an idle sectioned render and waits for its

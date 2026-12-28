@@ -9603,15 +9603,33 @@ pub(crate) async fn begin_graph_offline_with(
     if render.control().is_cancelled() {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     }
+    #[cfg(test)]
+    if let Some(after_settle) = &seams.after_settle {
+        after_settle(state);
+    }
 
     let (handle, queued) = OfflineRenderSessionHandle::new(render.shared_control());
     let handle = Arc::new(handle);
-    {
+    // Register and check cancellation under the same lock. A cancel that lands
+    // after the check above and before this registration would otherwise see
+    // no session to send a Cancel to, and the worker spawned after it would
+    // wait forever with only its control cancelled. Once the session is in the
+    // map, any later cancel finds it and queues the wake.
+    let cancelled_while_registering = {
         let mut renders = state
             .offline_renders
             .lock()
             .map_err(|error| GraphRefusal::lock_poisoned("offline renders", &error))?;
         renders.add_session(render_id.clone(), Arc::clone(&handle));
+        if render.control().is_cancelled() {
+            renders.remove_session(&render_id, &handle);
+            true
+        } else {
+            false
+        }
+    };
+    if cancelled_while_registering {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
     }
     let session = offline_session::SectionedOfflineRender::new(
         renderer,
