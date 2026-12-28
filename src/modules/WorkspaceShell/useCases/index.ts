@@ -69,4 +69,5 @@ export { updateWorkspaceState } from './workspaceState';
 // ── Window Chrome ─────────────────────────────────────────────────────────────
 
 export { windowChromeControls } from './windowChrome';
+export { startWindowVisibilityObservation } from './windowVisibility';
 export { nativeApplicationMenu } from './nativeApplicationMenu';

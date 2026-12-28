@@ -131,6 +131,13 @@ and physical devices. State what you observed and what remains unverified.
 | Restamp a tracked set     | `pnpm release:restamp:tracked-set` |
 | Restamp a dependency bump | `pnpm release:restamp`             |
 
+The claim-versus-state advisory checks an operator-facing message's claims across an enumerated
+state table before dispatch: `zsh -c 'pnpm claims:check <input.json>'`. Its per-claim readings are
+advice for the orchestrator, never a gate, and a live run spends against the operator's TypeSafe
+account. `TYPESAFE_API_KEY` is exported from the operator's `~/.zshenv`; zsh reads that file on every
+invocation, including `zsh -c`, while a plain non-interactive bash does not. See
+[claim-versus-state advisory](.agents/skills/delivery-orchestration/references/claim-state-advisory.md).
+
 ## Review
 
 <!-- sourdaw-review-general-verdict-v1 -->
@@ -148,6 +155,11 @@ executable test, boundary check or lint rule; update a skill only when a general
 missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
+
+When José assigns delivery, the Lead owns the PR through squash-merge to `main` via
+`pnpm deliver` and verification of the receipt. Once all required gates pass, proceed
+without a separate go-ahead from José, the Conductor or the Orchestrator. Respect
+narrower scopes, holds and actual permission refusals.
 
 Start independent authorized lanes as dependencies clear, regardless of other author count.
 Separate lanes may touch the same files. Coordinate unpublished dependencies and follow

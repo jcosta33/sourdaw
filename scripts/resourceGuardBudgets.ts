@@ -43,6 +43,9 @@ const measuredExecToolBudgets = new Map<string, number>([
     ['eslint', 4608 * 1024 ** 2],
 ]);
 
+// The shared E2E build peaked at 4559 MiB under the guard.
+const sharedE2eBuildBudgetBytes = 5632 * 1024 ** 2;
+
 const heavyVitestSpecBasenames = new Set<string>([
     'agentSystemAcceptance.spec.ts',
     'mixRecipeRenderLaw.spec.ts',
@@ -52,11 +55,12 @@ const heavyVitestSpecBasenames = new Set<string>([
 
 const heavyVitestSpecBasenamesLower = new Set(Array.from(heavyVitestSpecBasenames, (name) => name.toLowerCase()));
 
-// The most memory any admitted command can reserve: a profile ceiling, measured script budget, or measured exec tool budget.
+// The most memory any admitted command can reserve.
 export const largestGrantableRssBytes = Math.max(
     ...Object.values(profiles).map((profile) => profile.maxRssBytes),
     ...measuredScriptBudgets.values(),
-    ...measuredExecToolBudgets.values()
+    ...measuredExecToolBudgets.values(),
+    sharedE2eBuildBudgetBytes
 );
 
 const pnpmOptionsWithArgument = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel']);
@@ -341,6 +345,14 @@ export function resolveDefaultMaxRssBytes(input: {
     command: string;
     args: readonly string[];
 }): number {
+    if (
+        input.command === 'node' &&
+        input.args.length === 2 &&
+        input.args[0] === 'scripts/sharedE2eBuild.ts' &&
+        input.args[1] === 'build'
+    ) {
+        return sharedE2eBuildBudgetBytes;
+    }
     const parsed = pnpmScriptCommand(input.command, input.args);
     if (parsed === undefined) {
         return profiles[input.profile].maxRssBytes;

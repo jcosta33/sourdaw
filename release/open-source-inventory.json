@@ -1406,7 +1406,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265:public/wasm/manifest.json"
+                "sha256:962aa4cec7523c432017d70491dddccbc147273ee59845be103a625022220d4e:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1686,7 +1686,7 @@
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
-                "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts",
+                "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts",
                 "src/modules/Project/useCases/getCanonicalTrackRole.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
@@ -1963,7 +1963,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265"
+            "sha256": "962aa4cec7523c432017d70491dddccbc147273ee59845be103a625022220d4e"
         }
     ],
     "externalReferences": [
@@ -2164,6 +2164,11 @@
             "file": "scripts/checkLgplRuntimeProvenance.ts",
             "value": "https://registry.npmjs.org/${slot}/${slot}",
             "templateSha256": "02a95343498392e262fd383338c97f045485a631775cadc86192aadc4cdbd478"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/claimStateCheck.ts",
+            "value": "https://api.typesafe.ai/v1/systemone"
         },
         {
             "surface": "project-source",
@@ -2879,7 +2884,7 @@
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets.ts",
-                "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts"
+                "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts"
             ]
         },
         {

@@ -61,7 +61,9 @@ const createBridgeMock = (platform = 'linux') => ({
         toggleMaximize: vi.fn().mockResolvedValue(true),
         close: vi.fn().mockResolvedValue(undefined),
         isMaximized: vi.fn().mockResolvedValue(false),
+        isHidden: vi.fn().mockResolvedValue(false),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
+        listenHidden: vi.fn().mockReturnValue(() => undefined),
     },
 });
 
