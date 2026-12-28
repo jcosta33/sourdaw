@@ -7,6 +7,7 @@ import {
     getPendingActionConfirmation,
     protectPendingActionResourceLease,
     proposePendingActionConfirmation,
+    replacePreparedStemConfirmation,
     settlePendingActionResourceLease,
     settlePendingActionResourceLeaseBestEffort,
     supersedePendingActionConfirmation,
@@ -16,6 +17,96 @@ import {
 describe('pendingActionConfirmationStore', () => {
     beforeEach(() => {
         clearPendingActionConfirmations();
+    });
+
+    it('refuses a missing or settling source lease without disturbing other owners', async () => {
+        const actions = [
+            {
+                type: 'importStemSet' as const,
+                payload: {
+                    selectionId: 'selection',
+                    groupName: 'Stems',
+                    projectTempo: 120,
+                    folderId: 'folder',
+                    stems: [
+                        {
+                            stemId: 'stem',
+                            sourceName: 'stem.wav',
+                            role: 'other' as const,
+                            sourceTempo: 120,
+                            durationSeconds: 1,
+                            sourceBytes: 10,
+                            decodedBytes: 20,
+                            audioBufferId: 'buffer',
+                            trackId: 'track',
+                            trackName: 'Stem',
+                            trackGain: 1,
+                            trackPan: 0,
+                            clipId: 'clip',
+                            assetHash: 'hash',
+                            assetLeaseId: 'lease',
+                        },
+                    ],
+                },
+            },
+        ];
+        const otherRelease = vi.fn();
+        proposePendingActionConfirmation({
+            id: 'other',
+            runId: 'other-run',
+            prompt: 'other',
+            assistantMessageId: 'other-message',
+            actions: [],
+            actionLabels: [],
+            projectRevision: 'revision',
+            resourceLease: { bytes: 1, release: otherRelease },
+        });
+        const base = {
+            runId: 'run',
+            prompt: 'stems',
+            assistantMessageId: 'message',
+            actions,
+            actionLabels: ['stems'],
+            projectRevision: 'revision',
+        };
+        const missing = proposePendingActionConfirmation({ ...base, id: 'missing' });
+        if (!missing) throw new Error('Expected original');
+        expect(
+            replacePreparedStemConfirmation({
+                ...base,
+                id: 'missing-replacement',
+                supersedes: 'missing',
+                expectedOriginal: missing,
+                reason: 'replaced',
+            })
+        ).toBeNull();
+        let finishRelease: (() => void) | undefined;
+        const release = vi.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    finishRelease = resolve;
+                })
+        );
+        const settling = proposePendingActionConfirmation({
+            ...base,
+            id: 'settling',
+            resourceLease: { bytes: 30, release },
+        });
+        if (!settling) throw new Error('Expected original');
+        const cleanup = settlePendingActionResourceLease({ confirmationId: 'settling', disposition: 'discard' });
+        expect(
+            replacePreparedStemConfirmation({
+                ...base,
+                id: 'settling-replacement',
+                supersedes: 'settling',
+                expectedOriginal: settling,
+                reason: 'replaced',
+            })
+        ).toBeNull();
+        expect(getPendingActionConfirmation('settling')).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(otherRelease).not.toHaveBeenCalled();
+        finishRelease?.();
+        await cleanup;
     });
 
     it('isolates protection facts without an ordinary grounding basis at proposal and read boundaries', () => {

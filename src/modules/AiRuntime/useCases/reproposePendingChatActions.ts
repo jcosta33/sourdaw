@@ -1,3 +1,5 @@
+import { batchStoreUpdates } from '#/infra/store/createStore';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import {
     compilePartialCommandBatchAcceptance,
     parseVersionedCommandBatchEnvelope,
@@ -8,7 +10,7 @@ import {
 import { type AgentRunPhase } from '../models/AgentRun';
 import { type ChatActionConfirmationStatus } from '../models/Chat';
 import { type SemanticCommandListMatchSelectorRecord } from '../models/SemanticCommandList';
-import { appendChatMessage, removeChatMessage } from '../stores/chatStore';
+import { appendChatMessage, removeChatMessage, updateChatMessage } from '../stores/chatStore';
 import {
     type PendingAppActionConfirmation,
     getPendingActionConfirmation,
@@ -24,6 +26,7 @@ import { retireSupersededConfirmation } from './agentRequestOrchestration/retire
 import { revalidateApprovedMatchSelectors } from './agentRequestOrchestration/revalidateApprovedMatchSelectors';
 import { watchVibeBatchRePreview } from './agentRequestOrchestration/watchVibeBatchRePreview';
 import { agentRunLifecycle } from './agentRunLifecycle';
+import { approvedProjectRevision } from './approvedProjectRevision';
 import { bindMetricGoalsToBatch } from './bindMetricGoalsToBatch';
 import { compileAgentRiskApproval } from './compileAgentRiskApproval';
 import { describeAgentRunPlanBoundRefusal } from './describeAgentRunPlanBoundRefusal';
@@ -68,11 +71,6 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * A prepared stem lease is registered for exactly the confirmations whose actions carry stems, and
- * retiring the replaced proposal discards that lease. Its release frees every `audioBufferId` and
- * staged asset lease the replacement, persisted from the same actions, would still reference.
- */
 function holdsPreparedStemResources(actions: PendingAppActionConfirmation['actions']): boolean {
     return actions.some((action) => action.type === 'importStemSet' && action.payload.stems.length > 0);
 }
@@ -113,9 +111,6 @@ function admitReproposal(
     const briefRefusal = readReproposalBriefRefusal(run, confirmation);
     if (briefRefusal !== null) {
         return briefRefusal;
-    }
-    if (holdsPreparedStemResources(confirmation.actions)) {
-        return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
     }
     const rawMetricGoalState = confirmation.approvalSnapshot.metricGoalState;
     if (
@@ -388,6 +383,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
     const selectsSubset = selectsPartialBatch(input, originalCommandIds);
+    if (input.selectedIntentGroupIds !== undefined && holdsPreparedStemResources(confirmation.actions)) {
+        return { status: 'rejected' as const, reason: PREPARED_STEM_RESOURCES_REASON };
+    }
 
     let workingBatch: WorkingBatch = commandBatch;
     let includedOriginalCommandIds: readonly string[] = originalCommandIds;
@@ -505,6 +503,33 @@ function persistReproposalConfirmation(
         parsedCommandBatch: parsedRefreshed,
         content: card.content,
         supersedes: confirmation.id,
+        preparedStemReplacement: holdsPreparedStemResources(confirmation.actions)
+            ? {
+                  expectedOriginal: confirmation,
+                  reason: SUPERSEDED_REASON,
+                  stillAuthorized: () => {
+                      const run = agentRunLifecycle.get(confirmation.runId);
+                      return (
+                          run?.phase === 'waiting-for-approval' &&
+                          run.cancellation.requestedAt === null &&
+                          refreshed.commandBatch.authority.projectId === captureProjectIdentity() &&
+                          approvedProjectRevision.matchesLive(refreshed.currentRevision)
+                      );
+                  },
+                  onStored: () => {
+                      updateChatMessage(confirmation.assistantMessageId, {
+                          pendingActionConfirmationStatus: 'invalidated',
+                          error: SUPERSEDED_REASON,
+                          content: SUPERSEDED_MESSAGE,
+                      });
+                      recordReplacementBatch(
+                          confirmation.runId,
+                          prepared.parsedOriginal.envelope.batchId,
+                          parsedRefreshed.envelope
+                      );
+                  },
+              }
+            : undefined,
     });
     if (persistedId === null) {
         // The refusal is reported as one line; the replacement card never existed.
@@ -649,13 +674,22 @@ async function reproposeWithoutReporting(
         measuredState,
         selectsSubset,
     });
-    const reproposedConfirmationId = persistReproposalConfirmation(prepared, approval, card, previewReceipts);
+    const reproposedConfirmationId = holdsPreparedStemResources(confirmation.actions)
+        ? batchStoreUpdates(() => persistReproposalConfirmation(prepared, approval, card, previewReceipts))
+        : persistReproposalConfirmation(prepared, approval, card, previewReceipts);
     if (!reproposedConfirmationId) {
-        return { status: 'rejected', reason: 'Prepared action resources exceed the live confirmation limit.' };
+        return {
+            status: 'rejected',
+            reason: holdsPreparedStemResources(confirmation.actions)
+                ? 'This proposal or its prepared stem resources are no longer available for re-preview.'
+                : 'Prepared action resources exceed the live confirmation limit.',
+        };
     }
 
-    await retireSupersededConfirmation(confirmation, reproposedConfirmationId, RE_PREVIEW_SUPERSESSION);
-    recordReplacementBatch(confirmation.runId, parsedOriginal.envelope.batchId, parsedRefreshed.envelope);
+    if (!holdsPreparedStemResources(confirmation.actions)) {
+        await retireSupersededConfirmation(confirmation, reproposedConfirmationId, RE_PREVIEW_SUPERSESSION);
+        recordReplacementBatch(confirmation.runId, parsedOriginal.envelope.batchId, parsedRefreshed.envelope);
+    }
 
     return {
         status: 'reproposed',

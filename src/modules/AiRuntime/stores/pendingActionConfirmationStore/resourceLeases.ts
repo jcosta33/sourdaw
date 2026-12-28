@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 
+import type { ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import type { PendingActionResourceLease, PendingCommandBatch } from './types';
 
 const MAX_PREPARED_RESOURCE_BYTES = PENDING_ACTION_CONFIRMATION_RETENTION_POLICY.maxBytes ?? Number.POSITIVE_INFINITY;
@@ -12,6 +13,7 @@ type PendingActionResourceReleaseAuthority = 'generic' | 'proven-noncommit';
 
 type PendingActionResourceLeaseEntry = {
     lease: PendingActionResourceLease;
+    boundActions: ExecutableRuntimeAction[];
     disposition: PendingActionResourceLeaseDisposition;
     commitInFlight: Promise<void> | null;
     releaseInFlight: Promise<void> | null;
@@ -116,14 +118,43 @@ export function pendingActionResourceLeaseFits(lease: PendingActionResourceLease
     return getPreparedResourceBytes() + lease.bytes <= MAX_PREPARED_RESOURCE_BYTES;
 }
 
-export function registerPendingActionResourceLease(confirmationId: string, lease: PendingActionResourceLease): void {
+export function registerPendingActionResourceLease(
+    confirmationId: string,
+    lease: PendingActionResourceLease,
+    boundActions: ExecutableRuntimeAction[]
+): void {
     pendingActionResourceLeases.set(confirmationId, {
         lease,
+        boundActions: structuredClone(boundActions),
         disposition: 'pending',
         commitInFlight: null,
         releaseInFlight: null,
         retainInFlight: null,
     });
+}
+
+export function movePendingActionResourceLease(input: {
+    sourceId: string;
+    destinationId: string;
+    expectedBytes: number;
+    expectedActions: ExecutableRuntimeAction[];
+}): boolean {
+    const entry = pendingActionResourceLeases.get(input.sourceId);
+    if (
+        !entry ||
+        entry.disposition !== 'pending' ||
+        entry.commitInFlight !== null ||
+        entry.releaseInFlight !== null ||
+        entry.retainInFlight !== null ||
+        entry.lease.bytes !== input.expectedBytes ||
+        JSON.stringify(entry.boundActions) !== JSON.stringify(input.expectedActions) ||
+        pendingActionResourceLeases.has(input.destinationId)
+    ) {
+        return false;
+    }
+    pendingActionResourceLeases.delete(input.sourceId);
+    pendingActionResourceLeases.set(input.destinationId, entry);
+    return true;
 }
 
 export function releaseAllPendingActionResourceLeases(): void {

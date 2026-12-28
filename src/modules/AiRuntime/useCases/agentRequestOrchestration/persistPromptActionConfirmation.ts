@@ -10,6 +10,7 @@ import {
     settlePendingActionResourceLeaseBestEffort,
     updatePendingActionConfirmationStatus,
     proposePendingActionConfirmation,
+    replacePreparedStemConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -69,6 +70,12 @@ type PersistPromptActionConfirmationInput = {
     content: string;
     supersedes?: string | null;
     onResourceOwnershipAcquired?: () => void;
+    preparedStemReplacement?: {
+        expectedOriginal: NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
+        reason: string;
+        stillAuthorized: () => boolean;
+        onStored: (confirmationId: string) => void;
+    };
 };
 
 function describeBatchPosition(batchPosition: PersistPromptActionConfirmationInput['batchPosition']): string {
@@ -216,16 +223,17 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
         envelope: input.parsedCommandBatch.envelope,
         recoveryByCommandId: described.status === 'described' ? described.recoveryByCommandId : {},
     });
-    const resourceLease = createStemImportConfirmationResourceLease(
-        input.actions,
-        `stem-promotion:${confirmationId}`,
-        input.runId
-    );
+    const proposedContent = input.preparedStemReplacement
+        ? describeProposedPromptContent(input, input.metricGoalState ?? input.agentApproval.metricGoalState)
+        : '';
+    const resourceLease = input.preparedStemReplacement
+        ? undefined
+        : createStemImportConfirmationResourceLease(input.actions, `stem-promotion:${confirmationId}`, input.runId);
     // Lease construction transfers prepared resources away from run ownership.
     let confirmation: ReturnType<typeof proposePendingActionConfirmation> | undefined;
     try {
         input.onResourceOwnershipAcquired?.();
-        confirmation = proposePendingActionConfirmation({
+        const proposal: ConfirmationProposal = {
             id: confirmationId,
             runId: input.runId,
             prompt: input.prompt,
@@ -259,12 +267,35 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             projectRevision: input.projectRevision,
             supersedes: input.supersedes ?? null,
             resourceLease,
-        });
+        };
+        if (input.preparedStemReplacement) {
+            if (!input.preparedStemReplacement.stillAuthorized()) {
+                return null;
+            }
+            confirmation = replacePreparedStemConfirmation({
+                ...proposal,
+                expectedOriginal: input.preparedStemReplacement.expectedOriginal,
+                reason: input.preparedStemReplacement.reason,
+            });
+        } else {
+            confirmation = proposePendingActionConfirmation(proposal);
+        }
         if (!confirmation) {
-            failUnretainedProposal(input);
+            if (!input.preparedStemReplacement) {
+                failUnretainedProposal(input);
+            }
             return null;
         }
 
+        if (input.preparedStemReplacement) {
+            updateChatMessage(input.assistantMessageId, {
+                isStreaming: false,
+                pendingActionConfirmationId: confirmationId,
+                pendingActionConfirmationStatus: 'proposed',
+                content: proposedContent,
+            });
+            input.preparedStemReplacement.onStored(confirmationId);
+        }
         recordConfirmationMetricGoalPlan(input, confirmation);
         updateChatMessage(input.assistantMessageId, {
             isStreaming: false,
@@ -279,6 +310,15 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
         });
         return confirmationId;
     } catch (error) {
+        if (input.preparedStemReplacement && getPendingActionConfirmation(confirmationId)) {
+            const reason = 'The replacement was created, but its run details could not be saved.';
+            logger.error(new Error(reason, { cause: error }));
+            updateChatMessage(input.assistantMessageId, {
+                error: reason,
+                content: `${proposedContent}\n\n${reason}`,
+            });
+            return confirmationId;
+        }
         if (getPendingActionConfirmation(confirmationId)) {
             updatePendingActionConfirmationStatus({ confirmationId, status: 'failed' });
             void settlePendingActionResourceLeaseBestEffort({ confirmationId, disposition: 'discard' });
