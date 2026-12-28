@@ -5,6 +5,7 @@ import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
+import { isTrimClipEndSessionEntry } from './clipValueSessionEntryValidators';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
@@ -46,4 +47,5 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         }
     },
     undoable: true,
+    validateSessionEntry: isTrimClipEndSessionEntry,
 });
