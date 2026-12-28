@@ -15348,20 +15348,6 @@
             "count": 2
         }
     },
-    "src/modules/Tuner/presentations/views/TunerPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Tuner/presentations/views/__tests__/TunerPanel.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
