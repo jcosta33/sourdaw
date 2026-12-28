@@ -61,6 +61,18 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     isMidiTransformDevice: (deviceType: string) => deviceType === 'yeast',
 }));
 
+const mixerSnapshotStoreMock = vi.hoisted(() => ({
+    value: {
+        snapshots: [
+            {
+                id: 'mix-bridge',
+                name: 'Bridge',
+                createdAt: 4,
+                channels: [{ trackId: 'master', gain: 0.7, pan: 10, muted: false, soloed: true }],
+            },
+        ],
+    },
+}));
 vi.mock('#/modules/Arrangement/stores', () => ({
     // `subscribe` is required: loading the real Yeast stores module (via
     // buildProjectData) subscribes to the track store at import time.
@@ -71,6 +83,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
         subscribe: () => () => undefined,
     },
     markerStore: { value: { markers: [] } },
+    mixerSnapshotStore: mixerSnapshotStoreMock,
     takeLaneStore: { value: undefined },
     adjustmentLayerStore: { value: { layers: [] } },
     vcaGroupStore: { value: { groups: [] } },
@@ -230,7 +243,7 @@ describe('exportProjectFile', () => {
         expect(downloadProjectFile).not.toHaveBeenCalled();
     });
 
-    it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {
+    it('writes the canonical-ID version with mixer snapshots and discloses the live-only setup', async () => {
         pluginStateEditCount.record();
 
         await exportProjectFile();
@@ -241,6 +254,7 @@ describe('exportProjectFile', () => {
         );
         expect(captured.entryOrder.at(-1)).toBe('manifest.json');
         expect(captured.snapshot.version).toBe(CANONICAL_PROJECT_ID_VERSION);
+        expect(captured.snapshot.mixerSnapshots).toEqual(mixerSnapshotStoreMock.value);
         expect(captured.snapshot.audioBuffers).toBeUndefined();
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Project exported successfully. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.',

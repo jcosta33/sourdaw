@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { mixerSnapshotProjectRevisionStore } from '../../stores/mixerSnapshotProjectRevisionStore';
 import { deleteMixerSnapshot } from '../../useCases/mixerSnapshot/operations/deleteMixerSnapshot';
@@ -10,21 +11,18 @@ function markMixerSnapshotProjectWrite(): void {
     mixerSnapshotProjectRevisionStore.set((mixerSnapshotProjectRevisionStore.value ?? 0) + 1);
 }
 
+const mixerSnapshotEditLabels = {
+    save: 'Save mixer snapshot',
+    rename: 'Rename mixer snapshot',
+    delete: 'Delete mixer snapshot',
+} satisfies Record<Extract<AppAction, { type: 'editMixerSnapshot' }>['payload']['kind'], string>;
+
 export const handleEditMixerSnapshot = createHandler<'editMixerSnapshot'>({
     batchExecution: 'singleton',
     validate: () => false,
     validationRefusalReason: () => 'Mixer snapshots are edited from the mixer.',
     undoable: false,
-    describe: ({ payload }) => {
-        switch (payload.kind) {
-            case 'save':
-                return { label: 'Save mixer snapshot', inverseAction: null };
-            case 'rename':
-                return { label: 'Rename mixer snapshot', inverseAction: null };
-            case 'delete':
-                return { label: 'Delete mixer snapshot', inverseAction: null };
-        }
-    },
+    describe: ({ payload }) => ({ label: mixerSnapshotEditLabels[payload.kind], inverseAction: null }),
     execute: ({ payload }) => {
         const snapshots = getMixerSnapshots();
         if (payload.kind === 'save') {

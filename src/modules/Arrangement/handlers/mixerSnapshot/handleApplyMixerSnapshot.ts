@@ -47,22 +47,21 @@ export const handleApplyMixerSnapshot = createHandler<'applyMixerSnapshot'>({
     },
     execute: (action) => {
         const recall = resolveMixerSnapshotRecall(action);
-        switch (recall.kind) {
-            case 'conflict':
-                return { status: 'conflict', reason: conflictReason };
-            case 'no-write':
-                return { status: 'no-write' };
-            case 'write': {
-                const rootIdentity = captureProjectRootIdentity();
-                const trackIds = new Set(recall.replacement.map(({ trackId }) => trackId));
-                const publish = () => {
-                    if (captureProjectRootIdentity() === rootIdentity) {
-                        projectMixerSnapshotToLiveStrips(trackIds);
-                    }
-                };
-                restoreMixerChannels(recall.replacement);
-                return { status: 'written', afterCommit: publish, afterAmbiguousCommit: publish };
-            }
+        if (recall.kind === 'conflict') {
+            return { status: 'conflict', reason: conflictReason };
         }
+        if (recall.kind === 'no-write') {
+            return { status: 'no-write' };
+        }
+
+        const rootIdentity = captureProjectRootIdentity();
+        const trackIds = new Set(recall.replacement.map(({ trackId }) => trackId));
+        const publish = () => {
+            if (captureProjectRootIdentity() === rootIdentity) {
+                projectMixerSnapshotToLiveStrips(trackIds);
+            }
+        };
+        restoreMixerChannels(recall.replacement);
+        return { status: 'written', afterCommit: publish, afterAmbiguousCommit: publish };
     },
 });
