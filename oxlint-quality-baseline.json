@@ -15537,11 +15537,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/hooks/useSelectionLabel.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/hooks/useStatusBarMetrics.ts": {
         "eslint/complexity": {
             "count": 1
