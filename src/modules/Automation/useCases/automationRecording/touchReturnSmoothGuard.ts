@@ -1,5 +1,38 @@
 import { type AutomationPoint } from '../../models/Automation';
 
+function wouldDisturbPrecedingSmooth(
+    lanePoints: readonly AutomationPoint[],
+    index: number,
+    lastBefore: AutomationPoint,
+    returnValue: number
+): boolean {
+    const previous = lanePoints[index - 1];
+    if (previous === undefined || previous.curve !== 'smooth' || previous.beat >= lastBefore.beat) {
+        return false;
+    }
+    const nextPointValue = lanePoints[index + 1]?.value ?? lastBefore.value;
+    return returnValue !== nextPointValue;
+}
+
+function wouldDisturbFollowingSmooth(
+    lanePoints: readonly AutomationPoint[],
+    index: number,
+    lastBeforeValue: number,
+    returnValue: number
+): boolean {
+    const following = lanePoints[index + 1];
+    const afterFollowing = lanePoints[index + 2];
+    if (
+        following === undefined ||
+        following.curve !== 'smooth' ||
+        afterFollowing === undefined ||
+        following.beat >= afterFollowing.beat
+    ) {
+        return false;
+    }
+    return returnValue !== lastBeforeValue;
+}
+
 /**
  * Whether inserting this return into the actual post-gesture lane would change
  * a live smooth segment's neighbour value. Smooth reads both neighbours, so:
@@ -23,18 +56,8 @@ export function wouldDisturbSmoothNeighbour(
         return false;
     }
 
-    const beforeThat = lanePoints[index - 1];
-    if (beforeThat?.curve === 'smooth' && beforeThat.beat < lastBefore.beat) {
-        const nextPointValue = lanePoints[index + 1]?.value ?? lastBefore.value;
-        if (returnPoint.value !== nextPointValue) {
-            return true;
-        }
-    }
-
-    const following = lanePoints[index + 1];
-    const afterFollowing = lanePoints[index + 2];
-    if (following?.curve === 'smooth' && afterFollowing !== undefined && following.beat < afterFollowing.beat) {
-        return returnPoint.value !== lastBefore.value;
-    }
-    return false;
+    return (
+        wouldDisturbPrecedingSmooth(lanePoints, index, lastBefore, returnPoint.value) ||
+        wouldDisturbFollowingSmooth(lanePoints, index, lastBefore.value, returnPoint.value)
+    );
 }
