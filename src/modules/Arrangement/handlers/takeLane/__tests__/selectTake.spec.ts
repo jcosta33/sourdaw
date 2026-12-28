@@ -461,7 +461,7 @@ describe('handleSelectTake', () => {
         seedLanes([lane]);
 
         const singleTarget = { type: 'selectTake' as const, payload: { trackId: 'track-1', takeId: left.id } };
-        expect(handleSelectTake.isNoop?.(singleTarget)).toBe(false);
+        expect(handleSelectTake.isNoop?.(singleTarget)).toBe(true);
         const fullSetTarget = {
             type: 'selectTake' as const,
             payload: { trackId: 'track-1', takeId: left.id, selectedTakeIds: [left.id, right.id] },
@@ -472,6 +472,20 @@ describe('handleSelectTake', () => {
             payload: { trackId: 'track-1', takeId: left.id, selectedTakeIds: [left.id] },
         };
         expect(handleSelectTake.isNoop?.(partialSetTarget)).toBe(false);
+
+        const nonPrimaryGuard = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: left.id, expectedSelectedTakeId: right.id },
+        };
+        expect(handleSelectTake.validate!(nonPrimaryGuard, { actions: [nonPrimaryGuard], actionIndex: 0 })).toBe(false);
+        expect(handleSelectTake.isNoop?.(nonPrimaryGuard)).toBe(false);
+        expect(handleSelectTake.execute(nonPrimaryGuard)).toEqual({ status: 'conflict' });
+        expect(selectedTakeIds()).toEqual([left.id, right.id]);
+
+        const nonPrimaryTarget = { type: 'selectTake' as const, payload: { trackId: 'track-1', takeId: right.id } };
+        expect(handleSelectTake.isNoop?.(nonPrimaryTarget)).toBe(false);
+        expect(handleSelectTake.execute(nonPrimaryTarget)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([right.id]);
 
         seedLanes([
             {

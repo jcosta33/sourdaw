@@ -34,10 +34,10 @@ function selectionMatchesTarget(
     selection: NonNullable<ReturnType<typeof resolveSelection>>,
     action: SelectTakeAction
 ): boolean {
-    return sameSelectedTakeIds(
-        takeLaneSelection.selectedTakeIds(selection.lane),
-        takeLaneSelection.targetSelectedTakeIds(action.payload)
-    );
+    if (action.payload.selectedTakeIds === undefined) {
+        return selection.selectedTakeId === action.payload.takeId;
+    }
+    return sameSelectedTakeIds(takeLaneSelection.selectedTakeIds(selection.lane), action.payload.selectedTakeIds);
 }
 
 function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {

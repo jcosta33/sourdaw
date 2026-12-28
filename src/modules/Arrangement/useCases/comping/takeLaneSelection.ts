@@ -19,20 +19,6 @@ function selectedTakeIdOf(lane: TakeLane): string | null {
     return selectedTakeIdsOf(lane)[0] ?? null;
 }
 
-function expectedSelectedTakeMatches(
-    lane: TakeLane,
-    expectedSelectedTakeId: string | null | undefined,
-    selectedTakeId: string | null
-): boolean {
-    if (expectedSelectedTakeId === undefined) {
-        return true;
-    }
-    if (expectedSelectedTakeId === null) {
-        return selectedTakeId === null;
-    }
-    return lane.takes.some((take) => take.selected && take.id === expectedSelectedTakeId);
-}
-
 function hasValidReplayTakeSet(payload: SelectTakePayload): boolean {
     const ids = payload.selectedTakeIds;
     if (ids === undefined) {
@@ -68,7 +54,10 @@ function resolveTakeLaneSelection(
     }
 
     const selectedTakeId = selectedTakeIdOf(lane);
-    if (!expectedSelectedTakeMatches(lane, action.payload.expectedSelectedTakeId, selectedTakeId)) {
+    if (
+        action.payload.expectedSelectedTakeId !== undefined &&
+        action.payload.expectedSelectedTakeId !== selectedTakeId
+    ) {
         return null;
     }
     if (!hasValidReplayTakeSet(action.payload)) {
