@@ -82,13 +82,21 @@ function selectTargetIndex(claimedIndex: number, unclaimedIndex: number): number
     return unclaimedIndex;
 }
 
-function orderMergedEntries<Origin>(
-    existing: readonly AutomationPoint[],
-    existingOrigins: readonly Origin[],
-    claims: ReadonlyMap<number, AutomationPoint>,
-    claimOrigins: ReadonlyMap<number, Origin>,
-    pending: ReadonlyArray<{ point: AutomationPoint; origin: Origin }>
-): Array<{ point: AutomationPoint; origin: Origin }> {
+type MergeEntriesInput<Origin> = {
+    existing: readonly AutomationPoint[];
+    existingOrigins: readonly Origin[];
+    claims: ReadonlyMap<number, AutomationPoint>;
+    claimOrigins: ReadonlyMap<number, Origin>;
+    pending: ReadonlyArray<{ point: AutomationPoint; origin: Origin }>;
+};
+
+function orderMergedEntries<Origin>({
+    existing,
+    existingOrigins,
+    claims,
+    claimOrigins,
+    pending,
+}: MergeEntriesInput<Origin>): Array<{ point: AutomationPoint; origin: Origin }> {
     const entries: Array<{ point: AutomationPoint; origin: Origin }> = [];
     for (const [index, point] of existing.entries()) {
         const origin = claimOrigins.get(index) ?? existingOrigins[index];
@@ -177,7 +185,7 @@ export function mergeAutomationPointBatchWithOrigins<Origin>(
         return null;
     }
 
-    const entries = orderMergedEntries(existing, existingOrigins, claims, claimOrigins, pending);
+    const entries = orderMergedEntries({ existing, existingOrigins, claims, claimOrigins, pending });
     return {
         points: entries.map((entry) => entry.point),
         origins: entries.map((entry) => entry.origin),
