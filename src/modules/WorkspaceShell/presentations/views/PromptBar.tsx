@@ -61,7 +61,9 @@ const SelectionTagChip = ({ tag, onRemove }: { tag: SelectionTag; onRemove: () =
     return (
         <DawMicroBadge tone="primary" className="shrink-0 gap-1 text-[11px]">
             <Icon className="size-2.5" aria-hidden="true" />
-            <span className="truncate max-w-20">{tag.label}</span>
+            <span className="truncate max-w-28" title={tag.label}>
+                {tag.label}
+            </span>
             <Button
                 variant="bare"
                 size="bare"
