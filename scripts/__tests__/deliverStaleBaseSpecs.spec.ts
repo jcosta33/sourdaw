@@ -216,10 +216,17 @@ describe('buildGuardedLintArgs', () => {
 
 describe('MERGED_TREE_TYPECHECK_SCRIPTS', () => {
     it('matches every repository typecheck script', () => {
-        const packageDocument = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
-            scripts: Record<string, string>;
-        };
-        const repositoryScripts = Object.keys(packageDocument.scripts)
+        const packageDocument: unknown = JSON.parse(
+            readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')
+        );
+        if (typeof packageDocument !== 'object' || packageDocument === null || !('scripts' in packageDocument)) {
+            throw new Error('package.json must carry scripts');
+        }
+        const scripts = packageDocument.scripts;
+        if (typeof scripts !== 'object' || scripts === null || Array.isArray(scripts)) {
+            throw new Error('package.json scripts must be an object');
+        }
+        const repositoryScripts = Object.keys(scripts)
             .filter((name) => name === 'typecheck' || name.startsWith('typecheck:'))
             .sort();
 
