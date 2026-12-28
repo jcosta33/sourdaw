@@ -60,7 +60,8 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
 
     function nextBoundary(start?: Boundary): Boundary {
         const position = requirePosition(start);
-        return dateBoundary(position, projectNextBar(position), start);
+        const next = start === undefined ? projectNextBar(position) : projectClosingBar(position);
+        return dateBoundary(position, next, start);
     }
 
     function fixedBoundaries(barCount: number) {
@@ -69,7 +70,7 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
         const start = dateBoundary(position, first);
         let last = first;
         for (let remaining = barCount; remaining > 0; remaining--) {
-            last = projectNextBar({ ...last, cycle: position.cycle });
+            last = projectClosingBar({ ...last, cycle: position.cycle });
         }
         return { start, end: dateBoundary(position, last, start) };
     }
@@ -215,14 +216,25 @@ function nativePosition(
     };
 }
 
-function projectNextBar({ beat, pass, cycle }: Pick<ClockPosition, 'beat' | 'pass' | 'cycle'>): BarPosition {
+function projectNextBar(position: Pick<ClockPosition, 'beat' | 'pass' | 'cycle'>): BarPosition {
+    return projectBarAfter(position, false);
+}
+
+function projectClosingBar(position: Pick<ClockPosition, 'beat' | 'pass' | 'cycle'>): BarPosition {
+    return projectBarAfter(position, true);
+}
+
+function projectBarAfter(
+    { beat, pass, cycle }: Pick<ClockPosition, 'beat' | 'pass' | 'cycle'>,
+    countLoopEndBarLine: boolean
+): BarPosition {
     const nextBeat = readNextPhysicalBarBoundary({ beat, includeCurrent: false });
     if (nextBeat !== null && (!cycle || nextBeat < cycle.to)) {
         return { beat: nextBeat, pass };
     }
     if (cycle) {
-        if (nextBeat === cycle.to) {
-            // A bar line on the loop end is the seam; count it at the next pass's loop start.
+        if (countLoopEndBarLine && nextBeat === cycle.to) {
+            // A bar line on the loop end closes a bar that started earlier; count it at the next pass's loop start.
             return { beat: cycle.from, pass: pass + 1 };
         }
         const nextPassBeat = readNextPhysicalBarBoundary({ beat: cycle.from, includeCurrent: true });

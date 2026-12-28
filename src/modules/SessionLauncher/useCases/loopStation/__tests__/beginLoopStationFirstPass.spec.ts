@@ -247,4 +247,39 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
         expect(readSlot()).toMatchObject({ lengthBeats: 2.5, state: 'ready' });
     });
+
+    it('starts a fixed pass at the next sounding bar when the off-grid loop end is a bar line', async () => {
+        const input = openCapture();
+        transportStore.update((state) =>
+            state
+                ? {
+                      ...state,
+                      isPlaying: true,
+                      isLooping: true,
+                      playheadPosition: 4,
+                      loopStart: 1,
+                      loopEnd: 5,
+                  }
+                : state
+        );
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: 4,
+            audioTimeSeconds: 20,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+        loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 1 } : state));
+        beginLoopStationFirstPass(slot);
+        expect(input.startCapture).toHaveBeenCalledExactlyOnceWith({
+            slotId: 'slot',
+            trackId: 'track',
+            inputId: 'mic',
+            startFrame: 23_000,
+        });
+        input.publishStart(23_000);
+        await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(25_000));
+        input.complete(23_000, 2_000);
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        expect(readSlot()).toMatchObject({ lengthBeats: 2, state: 'ready' });
+    });
 });
