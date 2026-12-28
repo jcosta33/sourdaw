@@ -253,7 +253,9 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             }
             return;
         }
-        const restore = () => restoreLeaf({ input, device, paramId, trackId: targetOwner.trackId, delivered });
+        function restore(): void {
+            restoreLeaf({ input, device, paramId, trackId: targetOwner.trackId, delivered });
+        }
         if (input.linkedRelease) {
             input.linkedRelease.defer(restore);
         } else {

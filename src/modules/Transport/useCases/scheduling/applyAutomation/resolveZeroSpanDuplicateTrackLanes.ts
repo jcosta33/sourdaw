@@ -1,10 +1,10 @@
-import { automationStore } from '#/modules/Automation/stores';
+import type { automationStore } from '#/modules/Automation/stores';
 import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { automationCurveCoversNoSpan } from '#/utils/automationCurveCoversNoSpan';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 import { resolveLinkedLane } from '#/utils/automationLaneLink';
 
-import { automationState } from './automationState';
+import type { automationState } from './automationState';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 
 type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
@@ -56,10 +56,11 @@ function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane, tracks: typeof 
         deviceAcceptsAutomationParameter
     );
     const paramId = deviceIndex >= 0 ? getDeviceAutomationParameterId(lane.parameterId) : null;
-    if (deviceIndex < 0 || !paramId) {
+    const device = track.devices[deviceIndex];
+    if (!device || !paramId) {
         return rawKey;
     }
-    return `${track.devices[deviceIndex]!.id}::${paramId}`;
+    return `${device.id}::${paramId}`;
 }
 
 /**
@@ -91,6 +92,20 @@ export function resolveZeroSpanDuplicateTrackLanes(
     lanes: readonly SchedulerAutomationLane[],
     tracks: typeof automationState.trackIndex
 ): Set<string> {
+    const { noSpanLaneIdsByGroup, groupsWithMaterial } = collectLaneGroups(lanes, tracks);
+    const suppressed = new Set<string>();
+    for (const [groupKey, laneIds] of noSpanLaneIdsByGroup) {
+        if (!groupsWithMaterial.has(groupKey)) {
+            continue;
+        }
+        for (const laneId of laneIds) {
+            suppressed.add(laneId);
+        }
+    }
+    return suppressed;
+}
+
+function collectLaneGroups(lanes: readonly SchedulerAutomationLane[], tracks: typeof automationState.trackIndex) {
     const laneById = new Map<string, SchedulerAutomationLane>();
     for (const lane of lanes) {
         laneById.set(lane.id, lane);
@@ -118,14 +133,5 @@ export function resolveZeroSpanDuplicateTrackLanes(
             groupsWithMaterial.add(groupKey);
         }
     }
-    const suppressed = new Set<string>();
-    for (const [groupKey, laneIds] of noSpanLaneIdsByGroup) {
-        if (!groupsWithMaterial.has(groupKey)) {
-            continue;
-        }
-        for (const laneId of laneIds) {
-            suppressed.add(laneId);
-        }
-    }
-    return suppressed;
+    return { noSpanLaneIdsByGroup, groupsWithMaterial };
 }
