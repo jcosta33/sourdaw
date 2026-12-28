@@ -3477,7 +3477,7 @@ describe('release inventory', () => {
                 rows: {
                     id: string;
                     costSite: string;
-                    stats: { median: number; floor: number };
+                    stats: { median: number; floor: number; n: number };
                     dutyCycle: {
                         periodQuanta: number;
                         amortisedFloorMs: number;
@@ -3560,7 +3560,11 @@ describe('release inventory', () => {
                     data.budgetMs = 100;
                 },
                 (data: typeof original) => {
-                    data.referenceProject.audioThread[0][1] = 0;
+                    const first = data.referenceProject.audioThread[0];
+                    if (first === undefined) {
+                        throw new Error('Missing first audio member');
+                    }
+                    first[1] = 0;
                 },
                 (data: typeof original) => {
                     data.rows = data.rows.filter((row: { id: string }) => row.id !== 'crumbs');
@@ -3629,7 +3633,9 @@ describe('release inventory', () => {
                     };
                 }
                 Object.assign(row, {
-                    stats: { median: 0, floor: 0 },
+                    stats: { median: 0, floor: 0, n: 20000 },
+                    sampleCount: 20000,
+                    zeroTickSamples: 0,
                     dutyCycle,
                     floorMeasurable: false,
                     zeroFraction: 0,
@@ -3736,6 +3742,7 @@ describe('release inventory', () => {
                 const tick = 0.8;
                 const mean = (tick + idle * (count - 1)) / count;
                 Object.assign(row, { sampleCount: count });
+                row.stats.n = count;
                 Object.assign(row.dutyCycle, {
                     tickFloorMs: tick,
                     amortisedFloorMs: tick / 16,
@@ -3788,6 +3795,18 @@ describe('release inventory', () => {
             Object.assign(rounded.referenceProject, { audioUpperBoundMs: average, audioWorstQuantumUpperMs: average });
             write(rounded);
             expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => Object.assign(member(data, 'knead'), { zeroTickSamples: 20000 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { sampleCount: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead').stats, { n: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { dutyCycleSource: 'incorrect' }),
+                (data: Measurement) => Object.assign(member(data, 'crumbs'), { dutyCycleSource: 'incorrect' }),
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {

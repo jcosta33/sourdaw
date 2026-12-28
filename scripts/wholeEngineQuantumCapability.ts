@@ -79,17 +79,13 @@ function nonnegative(value: unknown, label: string): number {
 }
 
 function validateDutyMean(
-    row: RecordValue,
+    count: number,
     id: string,
     period: number,
     tick: number,
     idle: number,
     mean: number
 ): { tolerance: number; idleCount: number } {
-    const count = finite(row.sampleCount, `${id} sample count`);
-    if (!Number.isSafeInteger(count) || count < 1 || count > 2 ** 32 - 1) {
-        throw new Error(`Whole-engine reference row ${id} has invalid population`);
-    }
     const tickCount = Math.max(1, Math.round(count / period));
     const idleCount = count - tickCount;
     if (idleCount === 0 && idle !== 0) {
@@ -107,6 +103,20 @@ function validateDutyMean(
 
 function rowCost(row: RecordValue, id: string): Cost {
     const stats = record(row.stats, `${id} statistics`);
+    const count = finite(row.sampleCount, `${id} sample count`);
+    const zeroTicks = finite(row.zeroTickSamples, `${id} zero ticks`);
+    if (
+        !Number.isSafeInteger(count) ||
+        count < 1 ||
+        count > 2 ** 32 - 1 ||
+        stats.n !== count ||
+        !Number.isInteger(zeroTicks) ||
+        zeroTicks < 0 ||
+        zeroTicks > count ||
+        row.zeroFraction !== zeroTicks / count
+    ) {
+        throw new Error(`Whole-engine reference row ${id} has invalid population`);
+    }
     const median = nonnegative(stats.median, `${id} median`);
     const floor = nonnegative(stats.floor, `${id} floor`);
     const zeroFraction = nonnegative(row.zeroFraction, `${id} zero fraction`);
@@ -116,6 +126,9 @@ function rowCost(row: RecordValue, id: string): Cost {
     const measurable = row.floorMeasurable === true;
     const recipe = DUTY_CYCLE[id];
     const spread = validateCalibration(row, id);
+    if (row.dutyCycleSource !== (recipe === undefined ? null : recipe.source)) {
+        throw new Error(`Whole-engine reference row ${id} has invalid duty source`);
+    }
     if (recipe === undefined && row.dutyCycle === null) {
         return { median, floor, upper: median, spike: 0, measurable, spread };
     }
@@ -132,7 +145,7 @@ function rowCost(row: RecordValue, id: string): Cost {
     const upper = nonnegative(duty.amortisedMeanMs, `${id} amortised cost`);
     const tick = nonnegative(duty.tickCostMs, `${id} tick cost`);
     const idle = nonnegative(duty.idleCostMs, `${id} idle cost`);
-    const { tolerance, idleCount } = validateDutyMean(row, id, recipe.periodQuanta, tick, idle, upper);
+    const { tolerance, idleCount } = validateDutyMean(count, id, recipe.periodQuanta, tick, idle, upper);
     if (
         tickFloor > tick + tolerance ||
         idleFloor > idle + tolerance ||
