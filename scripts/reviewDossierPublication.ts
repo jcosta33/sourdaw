@@ -102,10 +102,10 @@ function assembleFromDraws(input: ReviewDossierBuildInput, draws: readonly Revie
     // A fallback reason whose only author-matched model is the summary reviewer, with no stance
     // draw on that model, still belongs to the round: a limitation carries it without inventing a
     // stance-completed exhaustion event for a draw that did not fall back.
-    const limitations =
-        fallbackReason !== undefined && authorMatchedModels.size > 0 && !fallbackRepresentedByDraw
-            ? [modelExhaustionLimitation(fallbackReason)]
-            : [];
+    let limitations: string[] = [];
+    if (fallbackReason !== undefined && authorMatchedModels.size > 0 && !fallbackRepresentedByDraw) {
+        limitations = [modelExhaustionLimitation(fallbackReason)];
+    }
     const findingEvents = input.comments.map((comment, index): ReviewDossierEvent => ({
         kind: 'finding-accepted',
         findingId: `comment-${index}`,

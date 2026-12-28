@@ -6136,6 +6136,15 @@ describe('fresh reviewer dossier publication', () => {
         return parsed;
     }
 
+    /** Replaces the review document's exhaustion reason in an existing fixture bundle. */
+    function replaceModelExhaustionReason(reviewPath: string, reason: string): void {
+        const raw = readJsonFile(reviewPath);
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+            throw new Error('review.json fixture must be a JSON object');
+        }
+        writeFileSync(reviewPath, JSON.stringify({ ...raw, modelExhaustion: reason }));
+    }
+
     function refusalMessage(run: () => unknown): string {
         try {
             run();
@@ -7271,8 +7280,7 @@ describe('fresh reviewer dossier publication', () => {
                 const dossierPath = join(fixture.bundle, 'dossier.json');
                 const before = readFileSync(dossierPath, 'utf8');
                 const reviewPath = join(fixture.bundle, 'review.json');
-                const document = JSON.parse(readFileSync(reviewPath, 'utf8')) as Record<string, unknown>;
-                writeFileSync(reviewPath, JSON.stringify({ ...document, modelExhaustion: 'a different reason' }));
+                replaceModelExhaustionReason(reviewPath, 'a different reason');
 
                 expect(() => publishReview(number, fixture.port)).toThrow(/modelExhaustion mismatch/u);
                 expect(readFileSync(dossierPath, 'utf8')).toBe(before);
@@ -9160,8 +9168,7 @@ describe('fresh reviewer dossier publication', () => {
             const dossierPath = join(fixture.bundle, 'dossier.json');
             const before = readFileSync(dossierPath, 'utf8');
             const reviewPath = join(fixture.bundle, 'review.json');
-            const document = JSON.parse(readFileSync(reviewPath, 'utf8')) as Record<string, unknown>;
-            writeFileSync(reviewPath, JSON.stringify({ ...document, modelExhaustion: 'a different reason' }));
+            replaceModelExhaustionReason(reviewPath, 'a different reason');
 
             expect(() => publishReview(number, fixture.port)).toThrow(/modelExhaustion mismatch for round limitation/u);
             expect(readFileSync(dossierPath, 'utf8')).toBe(before);
