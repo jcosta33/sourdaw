@@ -476,7 +476,7 @@ function allocateScratchWorktree(primaryRoot: string, filesystem: StorageRootFil
         primaryRoot,
         storage,
         storageIdentity,
-        filesystem: filesystem,
+        filesystem,
         tempParent,
         parentIdentity,
         worktreeDir,
