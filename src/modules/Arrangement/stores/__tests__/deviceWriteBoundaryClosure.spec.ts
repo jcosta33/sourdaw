@@ -742,16 +742,34 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance (#5329): one more compileAutomationEvents call turns
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
-        'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: 0 in code, was 12 — the scheduling-owner split
+        // moved every compiler import and call out of the composition entry
+        // into automationLaneSource, deviceAutomationScheduling and
+        // stripAutomationScheduling; the entry now only composes them and
+        // writes no project device state. Row removed rather than zeroed,
+        // since this census only records files that match.
+        // 'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': removed (0),
         // Count provenance: new with the scheduling-owner split — each file
         // carries one type-only `compileAutomationEvents` module-path reference
         // for the moved event types; neither calls a compiler or writes state.
         'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the lane
+        // source owner carries one type-only `compileAutomationEvents`
+        // module-path reference for the compile options; it calls no compiler
+        // and writes no project device state. Measured 1.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationLaneSource.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
         'src/modules/AudioEngine/repositories/offlineScheduler/compiledEventsToSegments.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the device
+        // family's compileAutomationEvents and compileAutomationSegments
+        // imports and calls are the same pure transforms moved from the
+        // composition entry; it writes no project device state. Measured 9:
+        // four compileAutomationEvents calls and one compileAutomationSegments
+        // call alongside both import identifiers and module paths.
+        'src/modules/AudioEngine/repositories/offlineScheduler/deviceAutomationScheduling.ts': 9,
         // Count provenance: new with the export scope law (#4912) — resolves
         // overlapping event streams through the segment merge; one family
         // member for the merged-stream call it issues.
@@ -764,6 +782,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationSegments.ts': 4,
         'src/modules/AudioEngine/repositories/offlineScheduler/scheduleAutomationOnParam.ts': 3,
+        // Count provenance: new with the scheduling-owner split — the strip
+        // families' compileAutomationEvents import and three calls are the
+        // same pure transforms moved from the composition entry; it writes no
+        // project device state. Measured 5: three calls alongside the import
+        // identifier and module path.
+        'src/modules/AudioEngine/repositories/offlineScheduler/stripAutomationScheduling.ts': 5,
         'src/modules/AudioEngine/useCases/buildDeviceChain.ts': 2,
         // Count provenance: the AC-011 topology compiler only validates and
         // projects immutable node IDs/edge counts. The implementation hit is
@@ -2371,7 +2395,7 @@ describe('device write boundary closure', () => {
             return file;
         });
         expect(() => assertProductionClosure(files)).toThrow(
-            `load-compile-hydration sink census changed: ${path}: expected 12, received 13`
+            `load-compile-hydration sink census changed: ${path}: expected 0, received 1`
         );
     });
 

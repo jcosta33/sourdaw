@@ -2087,11 +2087,6 @@
             "count": 2
         }
     },
-    "src/modules/AiRuntime/transformers/fitThreadContext.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/transformers/llmActionBridge.ts": {
         "eslint/complexity": {
             "count": 1
@@ -4726,9 +4721,6 @@
         }
     },
     "src/modules/Arrangement/repositories/presets/__tests__/faustRegistrationScan.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
@@ -7028,23 +7020,6 @@
             "count": 14
         }
     },
-    "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 10
-        }
-    },
     "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts": {
         "eslint/complexity": {
             "count": 1
@@ -8819,9 +8794,6 @@
     "src/modules/Bacteria/presentations/components/NodeGraphEditor.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
@@ -8863,7 +8835,7 @@
     },
     "src/modules/Bacteria/presentations/components/__tests__/NodeGraphEditor.spec.tsx": {
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 8
+            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/views/BacteriaPanel.tsx": {
@@ -14744,11 +14716,6 @@
             "count": 6
         }
     },
-    "src/modules/Transport/useCases/__tests__/setTimeSignature.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/Transport/useCases/createMusicalPositionProjector.ts": {
         "eslint/complexity": {
             "count": 1
@@ -15334,20 +15301,6 @@
     "src/modules/Transport/workers/__tests__/schedulerWorkerTimerPhaseStall.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
-        }
-    },
-    "src/modules/Tuner/presentations/views/TunerPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Tuner/presentations/views/__tests__/TunerPanel.spec.tsx": {

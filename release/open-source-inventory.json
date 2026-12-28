@@ -1406,7 +1406,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:81d5cc290811c8d53a6f28ef7caecc5cff6ab424955a60333d14864e43fb3acc:public/wasm/manifest.json"
+                "sha256:64356e43a04a605d14bf5aee05f649d6fdea0d471868725ecd966b7baeaa7390:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1650,6 +1650,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
+                "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptorsGuidanceBuiltin.ts",
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustEffectPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
@@ -1962,7 +1963,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "81d5cc290811c8d53a6f28ef7caecc5cff6ab424955a60333d14864e43fb3acc"
+            "sha256": "64356e43a04a605d14bf5aee05f649d6fdea0d471868725ecd966b7baeaa7390"
         }
     ],
     "externalReferences": [
@@ -2825,6 +2826,8 @@
         {
             "value": "Minimoog",
             "paths": [
+                "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
+                "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptorsGuidanceBuiltin.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/Fermenter/repositories/fermenterPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
