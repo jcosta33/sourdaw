@@ -26,6 +26,7 @@ import {
 import {
     collectPendingViewMetadata,
     projectAutomergeStorageView,
+    createAuthorityProjectors,
     type PendingViewProjector,
 } from './projectAutomergeStorageView';
 import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
@@ -1850,33 +1851,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return decodeClonedValues(JSON.parse(JSON.stringify(incomingValues)) as unknown[]);
     };
 
-    const mergePartialAuthority = (localValue: TData | null, authorityValue: TData): TData => {
-        if (toCrdt && localValue !== null && typeof localValue === 'object' && typeof authorityValue === 'object') {
-            return { ...localValue, ...authorityValue };
-        }
-        return authorityValue;
-    };
-
-    const projectCommitLocalState = (authorityValue: TData | null, localValue: TData | null): TData | null => {
-        if (!projectCommittedLocalState || authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return projectCommittedLocalState({ authorityValue, localValue });
-    };
-
-    const keepLocalRuntimeState = (
-        authorityValue: TData | null,
-        localValue: TData | null,
-        options: StorageHydrateOptions | undefined
-    ): TData | null => {
-        if (!options?.keepLocalRuntimeState || !projectCommittedLocalState) {
-            return authorityValue;
-        }
-        if (authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return projectCommittedLocalState({ authorityValue, localValue });
-    };
+    const { mergePartialAuthority, projectCommitLocalState, keepLocalRuntimeState } = createAuthorityProjectors(
+        Boolean(toCrdt),
+        projectCommittedLocalState
+    );
 
     const guardInboundValue = (value: TData | null, purpose: 'baseline' | 'visible'): TData | null => {
         if (!inboundProjector) {
