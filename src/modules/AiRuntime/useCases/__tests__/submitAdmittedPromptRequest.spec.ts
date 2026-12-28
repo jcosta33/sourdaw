@@ -270,7 +270,8 @@ describe('submitAdmittedPromptRequest', () => {
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
                 preconditions: [],
-                commands: [{ commandId: 'command-1' }],
+                commands: [{ commandId: 'command-1', dependencyIds: [] }],
+                batchLocalBindings: [],
             },
         });
         mocks.executePromptActionGroup.mockResolvedValue({ status: 'committed' });
