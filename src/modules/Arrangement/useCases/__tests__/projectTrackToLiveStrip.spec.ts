@@ -4,7 +4,6 @@ import {
     engineParameterAdmissionRegistry,
     type initializeTrackStripFromSnapshot,
 } from '#/modules/AudioEngine/useCases';
-import { readFermenterEngineParameterValues } from '#/modules/Fermenter/useCases';
 import { type activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { type getAllSidechainRoutes } from '#/modules/Routing/useCases';
 
@@ -120,7 +119,38 @@ const initializationFailureResults = [
     },
 ] satisfies readonly ReturnType<typeof initializeTrackStripFromSnapshot>[];
 
-engineParameterAdmissionRegistry.configure({ fermenter: readFermenterEngineParameterValues });
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        oscEngine: 0,
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        delayFeedback: 0.35,
+        chorusRate: 1.2,
+        chorusDepth: 0.4,
+        phaserRate: 0.5,
+        compThreshold: -20,
+        unisonDetune: 15,
+        unisonSpread: 0.7,
+        ksBrightness: 0.7,
+        fmRatio1: 1,
+        fmRatio2: 2,
+        fmRatio3: 3,
+        fmRatio4: 4,
+        fmLevel1: 1,
+        fmLevel2: 0.8,
+        fmLevel3: 0.5,
+        fmLevel4: 0.3,
+        macro0: 0.5,
+        ampRelease: 0.3,
+        ...(device.deviceState === undefined ? {} : { ampRelease: 5 }),
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('projectTrackToLiveStrip', () => {
     beforeEach(() => {
@@ -408,6 +438,33 @@ describe('projectTrackToLiveStrip', () => {
         expect(replayed.get('eqLowFreq')).toBe(240);
         expect(replayed.get('delayTime')).toBe(500);
         expect(replayed.get('macro2')).toBe(0.75);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', () => {
+        const track = createTrack({ id: 'midi-1', name: 'Synth', kind: 'midi' });
+        track.devices = [
+            {
+                id: 'fermenter-1',
+                name: 'Fermenter',
+                type: 'fermenter',
+                bypassed: false,
+                parameterValues: { eqLowFreq: 240 },
+                deviceState: { version: 1, data: { patch: { version: 1 } } },
+            },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: null });
+
+        projectTrackToLiveStrip({ trackId: track.id });
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe(track.id);
+            expect(call[1]).toBe('fermenter-1');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
         expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 

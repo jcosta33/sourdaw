@@ -355,6 +355,24 @@ describe('registerDeviceEnginePorts after registration', () => {
         );
     });
 
+    it('refuses a configure call that names the same device type in two letter cases', () => {
+        const { audioEngine, fermenter } = modules;
+        const admission = fermenter.readFermenterEngineParameterValues;
+
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: admission,
+                Fermenter: admission,
+            })
+        ).toThrow(/'Fermenter' and 'fermenter'.*same device type 'fermenter'/);
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'fermenter',
+                parameterValues: {},
+            })
+        ).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
+    });
+
     it("answers Fermenter's automation writer with Fermenter's runtime write and engine names", () => {
         const { transport, fermenter } = modules;
         const writer = transport.deviceRuntimeParameterWriters.read('spec', 'fermenter');

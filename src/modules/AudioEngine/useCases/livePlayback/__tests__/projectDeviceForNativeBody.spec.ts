@@ -117,6 +117,8 @@ describe('projectDeviceForNativeBody', () => {
             fm_level4: 0.3,
         });
         expect(projected.parameterValues).not.toHaveProperty('oscEngine');
+        expect(projected.parameterValues).not.toHaveProperty('filterCutoff');
+        expect(projected.parameterValues).not.toHaveProperty('oscLevel');
     });
 
     it('leaves everything but the parameters of a projected device alone', () => {
@@ -178,6 +180,7 @@ describe('projectDeviceForNativeBody', () => {
             eq_high_freq: 8000,
             delay_time: 375,
         });
+        expect(projected.parameterValues).not.toHaveProperty('oscEngine');
     });
 
     // A hosted plugin's parameters are the plugin's own and the renderer holds

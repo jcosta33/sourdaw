@@ -178,6 +178,11 @@ describe('nativeLiveGraphSessionSplice', () => {
                 index: 1,
             },
         ]);
+        const inserted = apply.mock.calls[0]?.[0].commands[0];
+        if (!inserted || inserted.kind !== 'insert-device') {
+            throw new Error('Expected the Fermenter to be inserted');
+        }
+        expect(inserted.device.parameterValues).not.toHaveProperty('oscEngine');
     });
 
     /**

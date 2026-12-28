@@ -8,7 +8,6 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
-import { readFermenterEngineParameterValues } from '#/modules/Fermenter/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type DeviceSnapshot } from '../../../models/DeviceSnapshot';
@@ -151,7 +150,21 @@ function validate(actionToValidate: LoadPresetAction, context?: HandlerValidatio
     return handlerValidate(actionToValidate, context ?? { actions: [actionToValidate], actionIndex: 0 });
 }
 
-engineParameterAdmissionRegistry.configure({ fermenter: readFermenterEngineParameterValues });
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        ampRelease: 0.3,
+        macro0: 0.5,
+        ...(device.deviceState === undefined ? {} : { ampRelease: 5 }),
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('handleLoadPreset', () => {
     beforeEach(() => {
@@ -242,6 +255,37 @@ describe('handleLoadPreset', () => {
         expect(replayed.get('delayTime')).toBe(375);
         expect(replayed.get('ampRelease')).toBe(0.3);
         expect(replayed.get('macro0')).toBe(0.5);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', async () => {
+        const fermenterDevice: DeviceSnapshot = {
+            id: 'fermenter-device',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: { eqLowFreq: 240 },
+            deviceState: { version: 1, data: { patch: { version: 1 } } },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValue({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [fermenterDevice] }] });
+
+        const result = await handleLoadPreset.execute(action({ devices: [fermenterDevice] }));
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Preset load did not schedule a post-commit runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe('track-1');
+            expect(call[1]).toBe('fermenter-device');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 
     it('surfaces a rejected post-commit runtime receipt and does not apply parameters', async () => {

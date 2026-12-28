@@ -419,6 +419,9 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             fm_level3: 0.5,
             fm_level4: 0.3,
         });
+        expect(trackStrip?.devices.find((device) => device.id === 'ferm')?.parameterValues).not.toHaveProperty(
+            'oscEngine'
+        );
     });
 
     // This engine hosts every strip in the render, so an engine-compensated

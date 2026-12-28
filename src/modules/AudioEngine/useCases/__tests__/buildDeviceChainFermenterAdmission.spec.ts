@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readFermenterEngineParameterValues } from '#/modules/Fermenter/useCases';
-
 import { type Device } from '../../models/TrackViewTypes';
 import { type AudioDeviceStrategy } from '../../repositories/deviceStrategy/setupDeviceStrategies';
 import { buildDeviceChain } from '../buildDeviceChain';
@@ -22,6 +20,15 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     createFaustNode: vi.fn(),
     isFaustModule: () => false,
     isFaustInstrumentModule: () => false,
+    get getFaustModuleLatencyMs() {
+        throw new Error('Unexpected read of getFaustModuleLatencyMs while loading device collaborators');
+    },
+    get setPluginBypass() {
+        throw new Error('Unexpected read of setPluginBypass while loading device collaborators');
+    },
+    get setPluginParameter() {
+        throw new Error('Unexpected read of setPluginParameter while loading device collaborators');
+    },
 }));
 
 vi.mock('../../repositories/deviceStrategy/setupDeviceStrategies', () => ({
@@ -41,7 +48,38 @@ function strategy(): AudioDeviceStrategy {
     };
 }
 
-engineParameterAdmissionRegistry.configure({ fermenter: readFermenterEngineParameterValues });
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        oscEngine: 0,
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        delayFeedback: 0.35,
+        chorusRate: 1.2,
+        chorusDepth: 0.4,
+        phaserRate: 0.5,
+        compThreshold: -20,
+        unisonDetune: 15,
+        unisonSpread: 0.7,
+        ksBrightness: 0.7,
+        fmRatio1: 1,
+        fmRatio2: 2,
+        fmRatio3: 3,
+        fmRatio4: 4,
+        fmLevel1: 1,
+        fmLevel2: 0.8,
+        fmLevel3: 0.5,
+        fmLevel4: 0.3,
+        macro0: 0.5,
+        ampRelease: 0.3,
+        ...(device.deviceState === undefined ? {} : { ampRelease: 5 }),
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('buildDeviceChain Fermenter parameter admission', () => {
     beforeEach(() => {
@@ -102,5 +140,21 @@ describe('buildDeviceChain Fermenter parameter admission', () => {
 
         const handed = mocks.createDevice.mock.calls[0]?.[1];
         expect(handed?.parameterValues).toMatchObject({ filterCutoff: 700, eqLowFreq: 240, eqHighFreq: 8000 });
+    });
+
+    it('hands over a Fermenter snapshot and stored override from the whole device', async () => {
+        const device: Device = {
+            id: 'ferm',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: { eqLowFreq: 240 },
+            deviceState: { version: 1, data: { patch: { version: 1 } } },
+        };
+
+        await buildDeviceChain({} as BaseAudioContext, [device], audioNode(), audioNode());
+
+        const handed = mocks.createDevice.mock.calls[0]?.[1];
+        expect(handed?.parameterValues).toMatchObject({ ampRelease: 5, eqLowFreq: 240, eqHighFreq: 8000 });
     });
 });

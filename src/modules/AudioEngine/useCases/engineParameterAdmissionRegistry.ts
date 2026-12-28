@@ -22,6 +22,23 @@ function findChangedDeviceType(
     return null;
 }
 
+function normalizeAdmissions(admissions: EngineParameterAdmissions): ReadonlyMap<string, EngineParameterAdmission> {
+    const next = new Map<string, EngineParameterAdmission>();
+    const configuredTypes = new Map<string, string>();
+    for (const [deviceType, admission] of Object.entries(admissions)) {
+        const normalizedType = deviceType.toLowerCase();
+        const existingType = configuredTypes.get(normalizedType);
+        if (existingType !== undefined) {
+            throw new Error(
+                `engineParameterAdmissionRegistry.configure: '${deviceType}' and '${existingType}' differ only by letter case and name the same device type '${normalizedType}'`
+            );
+        }
+        configuredTypes.set(normalizedType, deviceType);
+        next.set(normalizedType, admission);
+    }
+    return next;
+}
+
 /**
  * The complete engine parameter record for a device whose project truth may be
  * sparse. A device module whose panel has its own defaults for omitted values
@@ -34,9 +51,7 @@ export const engineParameterAdmissionRegistry = {
      * set refuses.
      */
     configure(admissions: EngineParameterAdmissions): void {
-        const next = new Map(
-            Object.entries(admissions).map(([deviceType, admission]) => [deviceType.toLowerCase(), admission])
-        );
+        const next = normalizeAdmissions(admissions);
         if (registeredAdmissions === null) {
             registeredAdmissions = next;
             return;

@@ -1004,6 +1004,12 @@ describe('mirrorDeviceChainDelta', () => {
                 index: 2,
             },
         ]);
+        const inserted = sentCommands()[0];
+        if (!inserted || inserted.kind !== 'insert-device') {
+            throw new Error('Expected the Fermenter to be inserted');
+        }
+        expect(inserted.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(inserted.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     it('records the reports of the batch the engine applied', async () => {
@@ -1295,6 +1301,8 @@ describe('mirrorDeviceChainDelta', () => {
             eq_high_freq: 8000,
             delay_time: 375,
         });
+        expect(insert?.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(insert?.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     /**
