@@ -21,8 +21,7 @@ import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
-import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
-import { authorMatchedReviewerModels } from './reviewerModelDiversity.ts';
+import { buildReviewDossier, exhaustionFallbackInput, persistedReviewDossier } from './reviewDossierPublication.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -287,14 +286,6 @@ export function readReviewDossierBuildInput(
     assertReviewEvidenceClaimsSafe(input.document);
     const dossierRead = readBundleFile(input.port, join(input.roundBundle ?? input.bundle, REVIEW_DOSSIER_NAME));
     logIgnoredCallerDocuments(input.roundBundle ?? input.bundle, dossierRead, input.port);
-    const modelExhaustion = input.document.modelExhaustion;
-    let authorMatchedModels: readonly string[] | undefined;
-    if (modelExhaustion !== undefined && input.authorLabels !== undefined) {
-        const matched = authorMatchedReviewerModels(input.document, input.authorLabels);
-        if (matched.size > 0 && input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) !== true) {
-            authorMatchedModels = [...matched];
-        }
-    }
     return {
         plan,
         persisted: dossierRead.present ? dossierRead.value : undefined,
@@ -302,8 +293,11 @@ export function readReviewDossierBuildInput(
         evidence: input.document.evidence?.claims ?? [],
         comments: input.document.comments,
         recommendation: input.document.event === 'APPROVE' ? 'approve' : 'request-changes',
-        modelExhaustion,
-        authorMatchedModels,
+        ...exhaustionFallbackInput(
+            input.document,
+            input.authorLabels,
+            input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
+        ),
     };
 }
 

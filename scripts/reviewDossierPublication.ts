@@ -17,9 +17,9 @@ import {
     serializeReviewDossier,
 } from './reviewDossier.ts';
 import { acceptedFindings, discardedDispositions, publishedReviewId } from './reviewDossierViews.ts';
-import { reviewModelToken } from './reviewerModelDiversity.ts';
+import { authorMatchedReviewerModels, reviewModelToken, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 
-import type { ReviewDraw } from './reviewDocumentParser.ts';
+import type { ReviewDocument, ReviewDraw } from './reviewDocumentParser.ts';
 import type { AcceptedReviewFinding, ReviewDossier, ReviewDossierEvent, ReviewFindingSource } from './reviewDossier.ts';
 import type { ReviewRiskPlan } from './reviewRiskPolicy.ts';
 
@@ -70,6 +70,26 @@ export function persistedReviewDossier(raw: unknown): ReviewDossier | undefined 
         return undefined;
     }
     return parseReviewDossier(raw);
+}
+
+/**
+ * The exhaustion fields a dossier build input carries for the live authorship fences. An opted-in
+ * blind-session base records no exhaustion, so it gets none even when review.json carries a reason.
+ */
+export function exhaustionFallbackInput(
+    document: Pick<ReviewDocument, 'reviewerModel' | 'draws' | 'modelExhaustion'>,
+    authorLabels: readonly AuthorshipLabel[] | undefined,
+    blindSessions: boolean
+): Pick<ReviewDossierBuildInput, 'modelExhaustion' | 'authorMatchedModels'> {
+    const modelExhaustion = document.modelExhaustion;
+    if (modelExhaustion === undefined || authorLabels === undefined || blindSessions) {
+        return { modelExhaustion };
+    }
+    const matched = authorMatchedReviewerModels(document, authorLabels);
+    if (matched.size === 0) {
+        return { modelExhaustion };
+    }
+    return { modelExhaustion, authorMatchedModels: [...matched] };
 }
 
 function requiredFindingSources(comment: ReviewDossierComment, index: number): ReviewFindingSource[] {
