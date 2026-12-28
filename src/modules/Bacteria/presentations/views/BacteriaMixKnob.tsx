@@ -6,6 +6,10 @@ import { Stack } from '#/components/layout';
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
 import { createBacteriaMixControl } from '../../useCases/bacteriaParamBridge/createBacteriaMixControl';
 
+function formatMixPercent(value: number): string {
+    return `${Math.round(value * 100)}%`;
+}
+
 export function BacteriaMixKnob({
     deviceId,
     committedValue,
@@ -17,6 +21,7 @@ export function BacteriaMixKnob({
     const [control] = useState(() => createBacteriaMixControl(deviceId, setPreview));
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
+    const percentText = formatMixPercent(value);
     return (
         <Stack
             align="center"
@@ -37,8 +42,12 @@ export function BacteriaMixKnob({
                 tone="mint"
                 paramId="mix"
                 aria-label="Mix"
+                aria-valuetext={percentText}
             />
             <span className="text-micro leading-none text-muted-foreground">Mix</span>
+            <span aria-hidden="true" className="font-mono text-nano text-muted-foreground">
+                {percentText}
+            </span>
         </Stack>
     );
 }

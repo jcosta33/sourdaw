@@ -85,6 +85,7 @@ export { removeTimeSignatureChange } from './timeSignatureChanges/removeTimeSign
 export { replaceTimeSignatureMap } from './timeSignatureChanges/replaceTimeSignatureMap';
 
 export { getTransportHandlers } from './getTransportHandlers';
+export { transportTimelinePayloadValidators } from './transportTimelinePayloadValidators';
 
 export { preferencesSeededTransportState } from './preferencesSeededTransportState';
 export { seedTransportForNewProject } from './seedTransportForNewProject';
