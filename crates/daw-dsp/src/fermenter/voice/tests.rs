@@ -606,9 +606,9 @@ fn time_domain_formant_changes_the_tone_on_every_engine() {
 // that travel: Moog's ladder clamped Q to 4, Diode's clamped it to 1 (so the
 // default of 1 was already its maximum), and Formant mapped cutoff linearly
 // to 5000 Hz, pinning every value above it to "U". These probes render the
-// same note through the voice and require audio in the upper travel to differ
-// from audio below the dead region. The models whose laws already used the
-// full span stay in the loop as controls.
+// same note through the voice and require audio to differ at every step of
+// the travel; the models whose laws already used the full span stay in the
+// loop as controls.
 
 /// Render one note through `filter_model` at the given cutoff and resonance.
 fn render_filter(
@@ -661,7 +661,7 @@ fn render_filter(
 }
 
 #[test]
-fn filter_knob_travel_resonance_stays_live_through_the_upper_travel() {
+fn filter_knob_travel_resonance_stays_live_through_the_whole_travel() {
     let tables = [
         Wavetable::sine(),
         Wavetable::saw(),
@@ -672,7 +672,7 @@ fn filter_knob_travel_resonance_stays_live_through_the_upper_travel() {
     let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
 
     for (model, name) in FILTER_MODELS.iter().enumerate() {
-        let levels = [1.0_f32, 4.0, 10.0, 20.0];
+        let levels = [0.5_f32, 1.0, 4.0, 10.0, 20.0];
         let renders: Vec<Vec<f32>> = levels
             .iter()
             .map(|resonance| render_filter(&tables, model as u8, 1_000.0, *resonance, blocks))
@@ -690,7 +690,7 @@ fn filter_knob_travel_resonance_stays_live_through_the_upper_travel() {
 }
 
 #[test]
-fn filter_knob_travel_formant_cutoff_stays_live_at_the_top() {
+fn filter_knob_travel_formant_cutoff_stays_live_across_the_span() {
     let tables = [
         Wavetable::sine(),
         Wavetable::saw(),
@@ -698,7 +698,15 @@ fn filter_knob_travel_formant_cutoff_stays_live_at_the_top() {
         Wavetable::triangle(),
     ];
     let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
-    let cutoffs = [5_000.0_f32, 10_000.0, 20_000.0];
+    let cutoffs = [
+        20.0_f32,
+        200.0,
+        (20.0_f32 * 20_000.0).sqrt(),
+        2_000.0,
+        5_000.0,
+        10_000.0,
+        20_000.0,
+    ];
     let renders: Vec<Vec<f32>> = cutoffs
         .iter()
         .map(|cutoff| render_filter(&tables, 3, *cutoff, 1.0, blocks))
