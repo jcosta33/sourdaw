@@ -558,15 +558,15 @@ describe('actual registered EQ graph gesture through real project and history', 
         try {
             render(<GroupPreviewProbe device={makeDevice()} />);
             expect(screen.getByTestId('preview-keys').textContent).toBe('');
-            await act(() => preview.update(-7.5));
+            act(() => preview.update(-7.5));
             expect(screen.getByTestId('preview-keys').textContent).toBe(MID_GAIN);
             expect(screen.getByTestId('preview-value').textContent).toBe('-7.5');
-            await act(() => preview.update(Number.NaN));
+            act(() => preview.update(Number.NaN));
             expect(screen.getByTestId('preview-keys').textContent).toBe('');
-            await act(() => preview.update(Number.POSITIVE_INFINITY));
+            act(() => preview.update(Number.POSITIVE_INFINITY));
             expect(screen.getByTestId('preview-keys').textContent).toBe('');
         } finally {
-            await act(() => preview.release());
+            act(() => preview.release());
         }
     });
 });

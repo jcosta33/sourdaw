@@ -157,9 +157,9 @@ type GroupGestureContext = {
     params: readonly DeviceParameter[];
     groupLabel: string;
     gestureRef: RefObject<ParameterGroupGesture | null>;
-    gestureSequence: RefObject<number>;
-    mounted: RefObject<boolean>;
-    cancelOnUnmount: RefObject<() => void>;
+    gestureSequenceRef: RefObject<number>;
+    mountedRef: RefObject<boolean>;
+    cancelOnUnmountRef: RefObject<() => void>;
     setGestureOwner: Dispatch<SetStateAction<number | undefined>>;
 };
 
@@ -178,7 +178,7 @@ function cancelGesture(context: GroupGestureContext, gesture: ParameterGroupGest
         entry.preview?.release();
         entry.runtimeAuthority.release();
     }
-    if (context.mounted.current && context.gestureRef.current === gesture) {
+    if (context.mountedRef.current && context.gestureRef.current === gesture) {
         context.setGestureOwner(undefined);
     }
 }
@@ -195,7 +195,7 @@ function startGesture(context: GroupGestureContext): number {
     }
     const liveOwner = trackStore.value?.tracks.find((track) => track.id === trackId);
     const gesture: ParameterGroupGesture = {
-        id: ++context.gestureSequence.current,
+        id: ++context.gestureSequenceRef.current,
         rootIdentity: captureProjectRootIdentity(),
         trackId,
         deviceId: device.id,
@@ -243,7 +243,7 @@ function finishGesture(context: GroupGestureContext, gesture: ParameterGroupGest
     }
     if (context.gestureRef.current === gesture) {
         context.gestureRef.current = null;
-        if (context.mounted.current) {
+        if (context.mountedRef.current) {
             context.setGestureOwner(undefined);
         }
     }
@@ -273,7 +273,7 @@ function updateGesturePreview(gesture: ParameterGroupGesture, entry: GroupGestur
 }
 
 function change(context: GroupGestureContext, paramId: string, nextValue: number, isTransient = true): void {
-    if (!context.mounted.current) {
+    if (!context.mountedRef.current) {
         return;
     }
     const gesture = context.gestureRef.current;
@@ -425,7 +425,7 @@ function syncGestureTarget(context: GroupGestureContext): void {
             notifyUser('Device parameter target changed; edit was not applied', 'warning');
         }
     }
-    context.cancelOnUnmount.current = () => {
+    context.cancelOnUnmountRef.current = () => {
         const current = context.gestureRef.current;
         if (current) {
             cancelGesture(context, current);
@@ -450,10 +450,10 @@ export function useDeviceParameterGroupGesture({
 }) {
     useStore(trackStore, { tracks: [], selectedTrackId: null });
     const gestureRef = useRef<ParameterGroupGesture | null>(null);
-    const gestureSequence = useRef(0);
+    const gestureSequenceRef = useRef(0);
     const [gestureOwner, setGestureOwner] = useState<number | undefined>(undefined);
-    const mounted = useRef(true);
-    const cancelOnUnmount = useRef<() => void>(() => undefined);
+    const mountedRef = useRef(true);
+    const cancelOnUnmountRef = useRef<() => void>(() => undefined);
     const previewSnapshot = useSyncExternalStore(
         (listener) => {
             const unsubscribes = params.map((param) =>
@@ -490,17 +490,18 @@ export function useDeviceParameterGroupGesture({
         params,
         groupLabel,
         gestureRef,
-        gestureSequence,
-        mounted,
-        cancelOnUnmount,
+        gestureSequenceRef,
+        mountedRef,
+        cancelOnUnmountRef,
         setGestureOwner,
     };
     useLayoutEffect(() => syncGestureTarget(context));
     useLayoutEffect(() => {
-        mounted.current = true;
+        mountedRef.current = true;
+        const cancelOnUnmount = cancelOnUnmountRef.current;
         return () => {
-            mounted.current = false;
-            cancelOnUnmount.current();
+            mountedRef.current = false;
+            cancelOnUnmount();
         };
     }, []);
     return {
