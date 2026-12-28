@@ -29,19 +29,19 @@ function sameLimiterRecord(left: LimiterRecord, right: LimiterRecord): boolean {
     return left.present === right.present && Object.is(left.value, right.value);
 }
 
+function valueForDisplay(key: LimiterKey, { value }: LimiterRecord): number {
+    const [min, max] = PROOF_PATCH_RANGES[key];
+    if (value !== undefined && Number.isFinite(value) && value >= min && value <= max) {
+        return value;
+    }
+    return DEFAULT_PATCH[key];
+}
+
 function createLimiterProjection(key: LimiterKey, parameterId: string) {
     const scopes = new Map<string, LimiterProjection>();
 
     function read(values: Record<string, number>): LimiterRecord {
         return { present: Object.hasOwn(values, parameterId), value: values[parameterId] };
-    }
-
-    function valueForDisplay({ value }: LimiterRecord): number {
-        const [min, max] = PROOF_PATCH_RANGES[key];
-        if (value !== undefined && Number.isFinite(value) && value >= min && value <= max) {
-            return value;
-        }
-        return DEFAULT_PATCH[key];
     }
 
     function project(deviceId: string, value: number): void {
@@ -101,12 +101,12 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
             const next = read(current.device.parameterValues);
             if (!sameLimiterRecord(committed, next)) {
                 committed = next;
-                project(deviceId, valueForDisplay(next));
+                project(deviceId, valueForDisplay(key, next));
             }
         });
         const scope = { readOwner, stop: unsubscribe };
         scopes.set(deviceId, scope);
-        project(deviceId, valueForDisplay(committed));
+        project(deviceId, valueForDisplay(key, committed));
         return scope;
     }
 
@@ -115,7 +115,11 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
         ensure,
         stop,
         reset,
-        record: { read, equals: sameLimiterRecord, valueForDisplay },
+        record: {
+            read,
+            equals: sameLimiterRecord,
+            valueForDisplay: (record: LimiterRecord) => valueForDisplay(key, record),
+        },
     };
 }
 

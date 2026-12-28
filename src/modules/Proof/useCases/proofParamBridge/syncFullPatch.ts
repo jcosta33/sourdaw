@@ -17,10 +17,12 @@ import { syncEqBands } from './syncEqBands';
 import { syncExciter } from './syncExciter';
 import { syncImager } from './syncImager';
 
-function syncCeiling(deviceId: string, displayed: number): void {
-    // Readiness sync replaces the placeholder's last receipt for this parameter.
-    const ceiling = proofLimiterCeilingProjection.get(deviceId)?.valueForSync?.(displayed);
-    sendProofParam(deviceId, CEILING_PARAMETER, ceiling?.value ?? displayed, ceiling?.runtimeOwner);
+function syncLimiterParameters(deviceId: string, ceilingValue: number, lookaheadValue: number): void {
+    // Readiness sync replaces the placeholder's last receipt for each parameter.
+    const ceiling = proofLimiterCeilingProjection.get(deviceId)?.valueForSync?.(ceilingValue);
+    sendProofParam(deviceId, CEILING_PARAMETER, ceiling?.value ?? ceilingValue, ceiling?.runtimeOwner);
+    const lookahead = proofLimiterLookaheadProjection.get(deviceId)?.valueForSync?.(lookaheadValue);
+    sendProofParam(deviceId, LOOKAHEAD_PARAMETER, lookahead?.value ?? lookaheadValue, lookahead?.runtimeOwner);
 }
 
 /** Send full patch to engine (e.g., after preset load). */
@@ -46,10 +48,8 @@ export function syncFullPatch(deviceId: string): void {
     sendProofParam(deviceId, 'img_bypass', patch.imgBypassed ? 1 : 0);
     sendProofParam(deviceId, 'exc_bypass', patch.excBypassed ? 1 : 0);
     sendProofParam(deviceId, 'lim_bypass', patch.limBypassed ? 1 : 0);
-    syncCeiling(deviceId, patch.limCeiling);
     sendProofParam(deviceId, 'lim_release', patch.limRelease);
-    const lookahead = proofLimiterLookaheadProjection.get(deviceId)?.valueForSync?.(patch.limLookahead);
-    sendProofParam(deviceId, LOOKAHEAD_PARAMETER, lookahead?.value ?? patch.limLookahead, lookahead?.runtimeOwner);
+    syncLimiterParameters(deviceId, patch.limCeiling, patch.limLookahead);
     sendProofParam(deviceId, 'dither_mode', ditherModeToInt(patch.ditherMode));
     sendProofParam(deviceId, 'dither_bits', patch.ditherBits);
 
