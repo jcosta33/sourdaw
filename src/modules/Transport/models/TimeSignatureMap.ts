@@ -120,27 +120,17 @@ export function getTimeSignatureSegmentAtBeat(
     };
 }
 
-/**
- * Every metrical beat in `[fromBeat, toBeat]`, in quarter notes, ascending.
- *
- * A metronome clicks the meter's beat, not the quarter note. Stepping whole
- * quarter notes clicks at the wrong rate for every meter whose denominator is
- * not 4 — in 6/8 the pulse is the eighth — and misses bar lines outright
- * whenever a bar is not a whole number of quarters: a 7/8 bar is 3.5 quarters,
- * so an integer grid only ever lands on every second bar line, and the accent
- * with it. 5/8 and 5/16 fail the same way.
- *
- * The grid is measured from the governing change's beat, the same origin
- * `getBarBeatAtPosition` counts from, so every beat returned here is one that
- * function agrees exists. Where a change lands the grid restarts, because the
- * change opens a bar there.
- */
 function decimalCoordinate(value: number): { coefficient: bigint; exponent: number } {
-    const [mantissa, exponentText] = value.toExponential().split('e');
-    const [whole, fraction = ''] = mantissa!.split('.');
-    return { coefficient: BigInt(whole! + fraction), exponent: Number(exponentText) - fraction.length };
+    const text = value.toExponential();
+    const exponentIndex = text.indexOf('e');
+    const mantissa = text.slice(0, exponentIndex);
+    const decimalIndex = mantissa.indexOf('.');
+    const fractionLength = decimalIndex < 0 ? 0 : mantissa.length - decimalIndex - 1;
+    const coefficient = mantissa.replace('.', '');
+    return { coefficient: BigInt(coefficient), exponent: Number(text.slice(exponentIndex + 1)) - fractionLength };
 }
 
+// Canonical decimal coordinates distinguish a nominal seam from an earlier round-trip beat.
 function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number): bigint | null {
     if (!Number.isFinite(beforeBeat) || !Number.isSafeInteger(segment.denominator) || segment.denominator <= 0) {
         return null;
@@ -156,6 +146,21 @@ function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number)
     return numerator % denominator > 0n ? quotient + 1n : quotient;
 }
 
+/**
+ * Every metrical beat in `[fromBeat, toBeat]`, in quarter notes, ascending.
+ *
+ * A metronome clicks the meter's beat, not the quarter note. Stepping whole
+ * quarter notes clicks at the wrong rate for every meter whose denominator is
+ * not 4 — in 6/8 the pulse is the eighth — and misses bar lines outright
+ * whenever a bar is not a whole number of quarters: a 7/8 bar is 3.5 quarters,
+ * so an integer grid only ever lands on every second bar line, and the accent
+ * with it. 5/8 and 5/16 fail the same way.
+ *
+ * The grid is measured from the governing change's beat, the same origin
+ * `getBarBeatAtPosition` counts from, so every beat returned here is one that
+ * function agrees exists. Where a change lands the grid restarts, because the
+ * change opens a bar there.
+ */
 export function getMetricalBeatsBetween(
     changes: readonly TimeSignatureChange[],
     fromBeat: number,
@@ -174,7 +179,8 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
-    let excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat);
+    const fenceInWindow = beforeBeat <= toBeat + GRID_EPSILON;
+    let excludedOrdinal = fenceInWindow ? firstExcludedOrdinal(segment, beforeBeat) : null;
     let ordinal = Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON);
     let beat = segment.startBeat + ordinal * segment.beatUnit;
 
@@ -187,17 +193,14 @@ export function getMetricalBeatsBetween(
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
-            excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat);
+            excludedOrdinal = fenceInWindow ? firstExcludedOrdinal(segment, beforeBeat) : null;
             ordinal = 0;
             beat = segment.startBeat;
         }
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        const beforeNominalEnd =
-            excludedOrdinal === null
-                ? ordinal * segment.beatUnit < beforeBeat - segment.startBeat
-                : BigInt(ordinal) < excludedOrdinal;
+        const beforeNominalEnd = excludedOrdinal === null || ordinal < excludedOrdinal;
         if (beat < beforeBeat && beforeNominalEnd) {
             beats.push(beat);
         }
