@@ -14,6 +14,7 @@ import { processLiveYeastTrackBlock } from '../processLiveYeastTrackBlock';
 liveMidiProcessor.configure({
     processBlock: processYeastMidi,
     readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+    acceptPreparedOutputNotes: () => {},
 });
 
 vi.mock('#/modules/MIDI/useCases', () => ({

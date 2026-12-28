@@ -341,7 +341,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(libraryFermenterPresets).toEqual(expected);
     });
 
-    it("answers Yeast's live block processing and rack processors exactly as Yeast does", () => {
+    it("answers Yeast's live block processing, prepared-output acceptance and rack processors exactly as Yeast does", () => {
         const { transport, yeast, yeastStores } = modules;
         const processor = transport.liveMidiProcessor.read('spec');
         const deviceId = 'yeast-port-spec';
@@ -352,6 +352,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         yeastStores.yeastStore.set({ processors, uiLevel: 1 });
 
         expect(processor.processBlock).toBe(yeast.processYeastMidi);
+        expect(processor.acceptPreparedOutputNotes).toBe(yeast.acceptYeastPreparedOutputNotes);
         expect(processor.readRackProcessors(deviceId)).toBe(yeastStores.readYeastRack(deviceId).processors);
         expect(processor.readRackProcessors(deviceId)).toEqual(processors);
         expect(processor.readRackProcessors('yeast-without-rack')).toEqual(
@@ -673,6 +674,7 @@ describe('registerDeviceEnginePorts after registration', () => {
             transport.liveMidiProcessor.configure({
                 processBlock: yeast.processYeastMidi,
                 readRackProcessors: () => [],
+                acceptPreparedOutputNotes: () => {},
             })
         ).toThrow(/liveMidiProcessor\.configure: .*differs/);
         expect(() =>

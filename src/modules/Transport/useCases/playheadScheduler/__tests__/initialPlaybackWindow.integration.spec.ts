@@ -28,6 +28,7 @@ import { schedulerSession } from '../schedulerSession';
 liveMidiProcessor.configure({
     processBlock: processYeastMidi,
     readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+    acceptPreparedOutputNotes: () => {},
 });
 notePanicParticipants.configure({ settleGeneratedNotes: yeastPanic, voiceReleases: [panicCrumbs] });
 kitSwing.configure({ currentSwing: (deviceId) => toasterStore.value?.[deviceId]?.kit.swing });

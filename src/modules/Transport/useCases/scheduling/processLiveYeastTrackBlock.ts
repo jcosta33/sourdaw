@@ -97,6 +97,9 @@ type ProcessLiveYeastTrackBlockInput = {
 type ProcessLiveYeastTrackBlockOutput = {
     notesByRoute: Map<string, LiveYeastNote[]>;
     generatedNotes: LiveYeastNote[];
+    processedEvents: LiveMidiProcessorEvent[];
+    /** The startup witness whose prepared outputs these events are. */
+    preparedStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup'];
 };
 
 type PendingLiveYeastNote = {
@@ -635,5 +638,5 @@ export async function processLiveYeastTrackBlock({
         };
     }
 
-    return { notesByRoute, generatedNotes };
+    return { notesByRoute, generatedNotes, processedEvents, preparedStartup: browserPlayStartup };
 }

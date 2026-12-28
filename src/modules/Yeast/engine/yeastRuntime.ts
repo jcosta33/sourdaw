@@ -210,6 +210,13 @@ function retirePreparedWorker(): void {
         logger.warn('[Yeast] Prepared Worker destroy failed:', error);
     }
     if (
+        session.node === null &&
+        session.pendingAllNotesOff?.context === stage.context &&
+        session.pendingAllNotesOff.generation === stage.generation
+    ) {
+        session.pendingAllNotesOff = null;
+    }
+    if (
         session.generation === stage.generation &&
         session.context === stage.context &&
         session.status === 'initializing'
@@ -698,7 +705,7 @@ async function prepareRawWorker(
         session.context === context;
     try {
         const options: NonNullable<Parameters<typeof createYeastWorker>[1]> = { signal: controller.signal };
-        if (ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed)) {
+        if (usesExtendedStartup(ticket, projection)) {
             options.timeoutMs = BROWSER_PLAY_STARTUP_TIMEOUT_MS;
         }
         const raw = await createYeastWorker(context, options);
@@ -722,6 +729,10 @@ async function prepareRawWorker(
         }
         return null;
     }
+}
+
+function usesExtendedStartup(ticket: BrowserPlayStartup, projection: readonly YeastProcessorProjectionItem[]): boolean {
+    return ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed);
 }
 
 function handleAdmittedYeastFailure(
@@ -797,7 +808,9 @@ async function processAdmittedYeastTransaction(
             retireStalePreparedNode(node, preparedRaw, generation);
             return null;
         }
-        recordAcceptedOutputNotes(session, processedEvents, generation, input.trackId);
+        if (!ticket) {
+            recordAcceptedOutputNotes(session, processedEvents, generation, input.trackId);
+        }
         return processedEvents;
     } catch (error: unknown) {
         return handleAdmittedYeastFailure(state, node, generation, error);
@@ -837,7 +850,10 @@ async function admitColdYeastTransaction(state: {
     transactionGeneration: number;
 }): Promise<{ admitted: boolean; preparedRaw?: YeastWorkerResult }> {
     const { ticket, input, transactionGeneration } = state;
-    if (!ticket.isCurrent() || !ticket.claimColdStart()) {
+    if (!ticket.isCurrent()) {
+        return { admitted: false };
+    }
+    if (usesExtendedStartup(ticket, input.projection) && !ticket.claimColdStart()) {
         return { admitted: false };
     }
     if (session.nodePromise) {
@@ -920,6 +936,12 @@ export async function processYeastRuntimeTransaction(
 export async function sendYeastRuntimeAllNotesOff(nowSamples: number): Promise<void> {
     retirePreviewBindings();
     const node = session.node;
+    if (!node && session.preparedWorker) {
+        retirePreparedWorker();
+        if (!session.nodePromise && !session.startupController) {
+            return;
+        }
+    }
     if (!node || session.status !== 'ready' || session.nodePromise) {
         if (session.context === null) {
             // There is no context to scope this panic to yet, so do not retain it.
@@ -947,6 +969,28 @@ export async function sendYeastRuntimeAllNotesOff(nowSamples: number): Promise<v
             failCurrentRuntime(node, error);
         }
     }
+}
+
+const acceptedPreparedOutputStartups = new WeakSet<object>();
+
+/**
+ * Records the processed outputs of a browser-play preparation once the
+ * scheduler has emitted them. The startup witness must still be the current
+ * preparation, and one witness is accepted at most once.
+ */
+export function acceptPreparedYeastRuntimeOutputNotes(
+    events: readonly MidiEvent[],
+    fallbackTrackId: string,
+    startup: { isCurrent: () => boolean }
+): void {
+    if (acceptedPreparedOutputStartups.has(startup)) {
+        return;
+    }
+    acceptedPreparedOutputStartups.add(startup);
+    if (!startup.isCurrent()) {
+        return;
+    }
+    recordAcceptedOutputNotes(session, events, session.generation, fallbackTrackId);
 }
 
 export function setYeastRuntimeNotesOffHandler(handler: (notesOff: YeastNotesOffPayload[]) => void): void {

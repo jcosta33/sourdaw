@@ -66,6 +66,16 @@ type LiveMidiProcessor = {
      * programme clones at capture and compares by value afterwards.
      */
     readRackProcessors: (rackId: string) => unknown;
+    /**
+     * Records the outputs a browser-play preparation processed once the
+     * scheduler has emitted them, so targeted stop and panic settle the
+     * voices the instrument actually received.
+     */
+    acceptPreparedOutputNotes: (
+        events: readonly LiveMidiProcessorEvent[],
+        fallbackTrackId: string,
+        startup: BrowserPlayStartup
+    ) => void;
 };
 
 let registeredProcessor: LiveMidiProcessor | null = null;
@@ -88,7 +98,8 @@ export const liveMidiProcessor = {
         }
         if (
             registeredProcessor.processBlock !== processor.processBlock ||
-            registeredProcessor.readRackProcessors !== processor.readRackProcessors
+            registeredProcessor.readRackProcessors !== processor.readRackProcessors ||
+            registeredProcessor.acceptPreparedOutputNotes !== processor.acceptPreparedOutputNotes
         ) {
             throw new Error('liveMidiProcessor.configure: the processor differs from the registered one');
         }

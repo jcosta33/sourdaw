@@ -25,7 +25,7 @@ import type { trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
-import type { BrowserPlayStartup } from './liveMidiProcessor';
+import type { BrowserPlayStartup, LiveMidiProcessorEvent } from './liveMidiProcessor';
 import type { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
@@ -395,7 +395,10 @@ function prepareTrackStartup({ ticket, bypassed }: { ticket: BrowserPlayStartup 
     if (!ticket) {
         return undefined;
     }
-    return { ...ticket, allowExtendedStartup: !bypassed };
+    if (bypassed) {
+        return { ...ticket, allowExtendedStartup: false, claimColdStart: () => false };
+    }
+    return { ...ticket, allowExtendedStartup: true };
 }
 
 export async function prepareYeastTrackNotes(
@@ -413,6 +416,8 @@ export async function prepareYeastTrackNotes(
     const yeastDevice = findMidiTransformDevice(track.devices);
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
+    let processedEvents: LiveMidiProcessorEvent[] = [];
+    let preparedStartup: ReturnType<typeof prepareTrackStartup>;
 
     if (yeastDevice) {
         for (const clip of activeMidiClips) {
@@ -438,6 +443,7 @@ export async function prepareYeastTrackNotes(
     const liveYeastNotesByRoute = new Map<string, LiveYeastNote[]>();
     const trackScopedYeastNoteIds = new Set<string>();
     if (yeastDevice && activeYeastCarrierRouteId !== undefined) {
+        const startup = prepareTrackStartup({ ticket: browserPlayStartup, bypassed: yeastDevice.bypassed });
         const yeastResult = await processLiveYeastTrackBlock({
             context: getAudioContext(),
             rackId: yeastDevice.id,
@@ -451,11 +457,13 @@ export async function prepareYeastTrackNotes(
             discontinuityEpoch: cancellation?.discontinuityEpoch,
             isCurrent,
             routeLineage: cancellation?.yeastRouteLineage,
-            browserPlayStartup: prepareTrackStartup({ ticket: browserPlayStartup, bypassed: yeastDevice.bypassed }),
+            browserPlayStartup: startup,
         });
         if (!yeastResult) {
             return null;
         }
+        processedEvents = yeastResult.processedEvents;
+        preparedStartup = startup;
         for (const [routeId, routeNotes] of yeastResult.notesByRoute) {
             liveYeastNotesByRoute.set(routeId, routeNotes);
         }
@@ -468,7 +476,7 @@ export async function prepareYeastTrackNotes(
             );
         }
     }
-    return { yeastDevice, liveYeastNotesByRoute, trackScopedYeastNoteIds };
+    return { yeastDevice, liveYeastNotesByRoute, trackScopedYeastNoteIds, processedEvents, preparedStartup };
 }
 
 export type PreparedYeastTrackNotes = NonNullable<Awaited<ReturnType<typeof prepareYeastTrackNotes>>>;

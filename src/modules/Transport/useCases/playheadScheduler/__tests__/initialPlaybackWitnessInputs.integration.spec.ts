@@ -687,7 +687,7 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         expect(transportStore.value?.isPlaying).toBe(false);
     });
 
-    it('claims one legacy ordinary startup opportunity for a bypassed device before the next track', async () => {
+    it('keeps the extended startup claim for the first audible rack after a bypassed device', async () => {
         editTracks((tracks) => [
             ...tracks.map((candidate) => {
                 if (candidate.id !== YEAST_TRACK_ID) {
@@ -714,8 +714,8 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         await executePlayheadSeek(0);
         await startPlayback();
         expect(claims.length).toBeGreaterThanOrEqual(2);
-        expect(claims[0]).toEqual({ allowed: false, claimed: true });
-        expect(claims.find((claim) => claim.allowed)).toEqual({ allowed: true, claimed: false });
+        expect(claims[0]).toEqual({ allowed: false, claimed: false });
+        expect(claims.find((claim) => claim.allowed)).toEqual({ allowed: true, claimed: true });
     });
 
     it('still refuses Play when only the probability seed changes while Yeast prepares', async () => {

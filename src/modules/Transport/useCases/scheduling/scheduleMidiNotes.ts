@@ -74,6 +74,7 @@ import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getSchedule
 import { holdNoteExpression } from './holdNoteExpression';
 import { keepHeldNoteExpressionOnReceiver } from './keepHeldNoteExpressionOnReceiver';
 import { kitSwing } from './kitSwing';
+import { liveMidiProcessor } from './liveMidiProcessor';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
@@ -1498,6 +1499,11 @@ export async function scheduleMidiNotes(
             restoreStoredControllersOnTrack(track, storedControllerTarget, posts);
         }
         posts.flush(isCurrent);
+        if (isCurrent() && yeastNotes?.preparedStartup) {
+            liveMidiProcessor
+                .read('scheduleMidiNotes')
+                .acceptPreparedOutputNotes(yeastNotes.processedEvents, track.id, yeastNotes.preparedStartup);
+        }
         completeTrack();
     }
     if (opensAtRelocation && isCurrent()) {

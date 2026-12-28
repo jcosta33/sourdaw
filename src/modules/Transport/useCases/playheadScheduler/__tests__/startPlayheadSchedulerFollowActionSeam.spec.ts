@@ -224,7 +224,11 @@ vi.mock('#/modules/Yeast/useCases', () => ({
 }));
 
 const settleGeneratedNotes = async () => {};
-liveMidiProcessor.configure({ processBlock: processYeastMidi, readRackProcessors: () => [] });
+liveMidiProcessor.configure({
+    processBlock: processYeastMidi,
+    readRackProcessors: () => [],
+    acceptPreparedOutputNotes: () => {},
+});
 
 type SchedulerWorkerHarness = { onmessage: ((event: { data: unknown }) => void) | null };
 let workerHarness: SchedulerWorkerHarness | null = null;

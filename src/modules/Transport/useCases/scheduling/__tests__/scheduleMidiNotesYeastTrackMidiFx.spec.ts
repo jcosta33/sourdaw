@@ -13,11 +13,13 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
 import { kitSwing } from '../kitSwing';
 import { liveMidiProcessor } from '../liveMidiProcessor';
+import { prepareInitialMidiWindow } from '../prepareInitialMidiWindow';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 const passTransforms = vi.hoisted(() =>
     vi.fn<typeof import('#/utils/trackMidiFx/applyTrackMidiFx').applyTrackMidiFx>()
 );
+const acceptPreparedOutputNotes = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/trackMidiFx/applyTrackMidiFx', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/utils/trackMidiFx/applyTrackMidiFx')>();
     passTransforms.mockImplementation(actual.applyTrackMidiFx);
@@ -34,6 +36,7 @@ liveMidiProcessor.configure({
     readRackProcessors: (rackId) => {
         throw new Error(`scheduleMidiNotes read the rack of ${rackId}`);
     },
+    acceptPreparedOutputNotes,
 });
 kitSwing.configure({ currentSwing: (deviceId) => toasterStore.value?.[deviceId]?.kit.swing });
 
@@ -491,5 +494,86 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
         );
 
         expect(await scheduledNotes([fx('velocity', { scale: 0.5, offset: 0 })])).toEqual([[67, 0.5, 1, 50]]);
+    });
+
+    it('accepts prepared outputs only after the scheduler emits them', async () => {
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [{ id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            probabilitySeed: 0xdecafbad,
+            notesByClipId: { 'clip-1': CHORD },
+        };
+        let current = true;
+        const ticket = {
+            isCurrent: () => current,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        const cancellation = {
+            generation: 1,
+            discontinuityEpoch: 0,
+            isCurrent: () => current,
+            yeastRouteLineage: new Map(),
+        };
+        const prepared = await prepareInitialMidiWindow(0, 2, defaultTransportState, cancellation, {
+            trackState: trackStore.value,
+            midiState: midiStore.value,
+            tempoState: tempoMapStore.value,
+            isCurrent: () => current,
+            browserPlayStartup: ticket,
+        });
+        expect(prepared).not.toBeNull();
+        const preparedYeast = prepared!.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+        expect(preparedYeast?.preparedStartup?.isCurrent()).toBe(true);
+        expect(acceptPreparedOutputNotes).not.toHaveBeenCalled();
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared!);
+
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledExactlyOnceWith(
+            preparedYeast!.processedEvents,
+            'track-1',
+            preparedYeast!.preparedStartup
+        );
+    });
+
+    it('does not accept a prepared window after it is no longer current', async () => {
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [{ id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            probabilitySeed: 0xdecafbad,
+            notesByClipId: { 'clip-1': CHORD },
+        };
+        let current = true;
+        const ticket = {
+            isCurrent: () => current,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        const cancellation = {
+            generation: 1,
+            discontinuityEpoch: 0,
+            isCurrent: () => current,
+            yeastRouteLineage: new Map(),
+        };
+        const prepared = await prepareInitialMidiWindow(0, 2, defaultTransportState, cancellation, {
+            trackState: trackStore.value,
+            midiState: midiStore.value,
+            tempoState: tempoMapStore.value,
+            isCurrent: () => current,
+            browserPlayStartup: ticket,
+        });
+        expect(prepared).not.toBeNull();
+
+        current = false;
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared!);
+
+        expect(acceptPreparedOutputNotes).not.toHaveBeenCalled();
     });
 });

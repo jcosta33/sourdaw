@@ -64,7 +64,13 @@ import {
     readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
-import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
+import {
+    acceptYeastPreparedOutputNotes,
+    addYeastProcessor,
+    processYeastMidi,
+    setYeastProcessorParam,
+    yeastPanic,
+} from '#/modules/Yeast/useCases';
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
@@ -126,6 +132,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+            acceptPreparedOutputNotes: acceptYeastPreparedOutputNotes,
         },
         notePanicParticipants: {
             settleGeneratedNotes: yeastPanic,

@@ -201,20 +201,21 @@ describe('yeastRuntime', () => {
         expect(node.processBlock).toHaveBeenCalledTimes(1);
     });
 
-    it('spends one legacy cold attempt across prepared routes and allows later ordinary recovery', async () => {
+    it('keeps the shared extended claim for an audible rack after a legacy ordinary attempt', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;
         const node = makeNode(context);
         let claimed = false;
+        const claimColdStart = vi.fn(() => {
+            if (claimed) {
+                return false;
+            }
+            claimed = true;
+            return true;
+        });
         const ticket = {
             isCurrent: () => true,
-            claimColdStart: () => {
-                if (claimed) {
-                    return false;
-                }
-                claimed = true;
-                return true;
-            },
+            claimColdStart,
             allowExtendedStartup: false,
         };
         createNode.mockRejectedValueOnce(new Error('startup timed out')).mockResolvedValueOnce(node);
@@ -222,17 +223,60 @@ describe('yeastRuntime', () => {
         await expect(
             runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket })
         ).resolves.toBeNull();
+        expect(claimColdStart).not.toHaveBeenCalled();
         expect(createNode.mock.calls[0]![1]).not.toHaveProperty('timeoutMs');
         await expect(
             runtime.processYeastRuntimeTransaction({
                 ...input,
                 browserPlayStartup: { ...ticket, allowExtendedStartup: true },
             })
-        ).resolves.toBeNull();
-        expect(createNode).toHaveBeenCalledTimes(1);
-        await expect(runtime.processYeastRuntimeTransaction(input)).resolves.toEqual([]);
+        ).resolves.toEqual([]);
+        expect(claimColdStart).toHaveBeenCalledTimes(1);
         expect(createNode).toHaveBeenCalledTimes(2);
+        expect(createNode.mock.calls[1]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
     });
+
+    it.each([
+        { description: 'a bypassed device ticket', allowExtendedStartup: false, projection: projectionA },
+        {
+            description: 'a projection whose processors are all bypassed',
+            allowExtendedStartup: true,
+            projection: [{ ...projectionA[0]!, bypassed: true }],
+        },
+    ] as const)(
+        'does not spend the shared extended claim on $description',
+        async ({ allowExtendedStartup, projection }) => {
+            const runtime = await loadRuntime();
+            const context = {} as BaseAudioContext;
+            const node = makeNode(context);
+            let claimed = false;
+            const claimColdStart = vi.fn(() => {
+                if (claimed) {
+                    return false;
+                }
+                claimed = true;
+                return true;
+            });
+            const ticket = { isCurrent: () => true, claimColdStart, allowExtendedStartup };
+            createNode.mockRejectedValueOnce(new Error('startup timed out')).mockResolvedValueOnce(node);
+            const input = makeRuntimeBlockInput(context);
+            await expect(
+                runtime.processYeastRuntimeTransaction({ ...input, projection, browserPlayStartup: ticket })
+            ).resolves.toBeNull();
+            expect(claimColdStart).not.toHaveBeenCalled();
+            expect(createNode.mock.calls[0]![1]).not.toHaveProperty('timeoutMs');
+            await expect(
+                runtime.processYeastRuntimeTransaction({
+                    ...input,
+                    projection: projectionA,
+                    browserPlayStartup: { ...ticket, allowExtendedStartup: true },
+                })
+            ).resolves.toEqual([]);
+            expect(claimColdStart).toHaveBeenCalledTimes(1);
+            expect(createNode).toHaveBeenCalledTimes(2);
+            expect(createNode.mock.calls[1]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
+        }
+    );
 
     it('delivers the prepared Worker transformation after adoption', async () => {
         const runtime = await loadRuntime();
@@ -967,6 +1011,147 @@ describe('yeastRuntime', () => {
         createNode.mockResolvedValueOnce(replacement);
         await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
         expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+    });
+
+    it('retires a prepared worker on panic before it is live and keeps the panic off its successor', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const pending = deferred<YeastWorkerResult>();
+        const staleNode = makeNode(context);
+        const successor = makeNode(context);
+        const transformed: MidiEvent[] = [
+            { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 72, velocity: 100 } },
+        ];
+        successor.processBlock.mockResolvedValueOnce(transformed);
+        let signal: AbortSignal | undefined;
+        createNode
+            .mockImplementationOnce((_context: BaseAudioContext, options: { signal: AbortSignal }) => {
+                signal = options.signal;
+                return pending.promise;
+            })
+            .mockResolvedValueOnce(successor);
+        let current = true;
+        const firstTicket = {
+            isCurrent: () => current,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        const prepared = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: firstTicket,
+        });
+        await vi.waitFor(() => expect(createNode).toHaveBeenCalledTimes(1));
+
+        await runtime.sendYeastRuntimeAllNotesOff(256);
+        expect(signal?.aborted).toBe(true);
+
+        current = false;
+        pending.resolve(staleNode);
+        await expect(prepared).resolves.toBeNull();
+        expect(staleNode.destroy).toHaveBeenCalledTimes(1);
+
+        const secondTicket = {
+            isCurrent: () => true,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: secondTicket,
+            })
+        ).resolves.toEqual(transformed);
+        expect(successor.processBlock).toHaveBeenCalledTimes(1);
+        expect(successor.allNotesOff).not.toHaveBeenCalled();
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+    });
+
+    it('keeps a prepared output note out of settlement until its accepted emission', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const onNotesOff = vi.fn();
+        const preparedNote: MidiEvent[] = [
+            {
+                timeSamples: 0,
+                trackId: 'track-a',
+                noteInstanceId: 'prepared-a',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ];
+        node.processBlock.mockResolvedValueOnce(preparedNote).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+        createNode.mockResolvedValueOnce(node);
+        runtime.setYeastRuntimeNotesOffHandler(onNotesOff);
+        const firstTicket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: firstTicket,
+            })
+        ).resolves.toEqual(preparedNote);
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                rackId: 'rack-b',
+                routeId: 'track-b',
+                trackId: 'track-b',
+                projection: projectionB,
+                browserPlayStartup: { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true },
+            })
+        ).resolves.toEqual([]);
+        expect(onNotesOff).not.toHaveBeenCalled();
+
+        await runtime.sendYeastRuntimeAllNotesOff(128);
+        expect(onNotesOff).not.toHaveBeenCalled();
+
+        const { acceptYeastPreparedOutputNotes } =
+            await import('../../useCases/yeastSchedulingBridge/acceptYeastPreparedOutputNotes');
+        acceptYeastPreparedOutputNotes(preparedNote, 'track-a', firstTicket);
+        acceptYeastPreparedOutputNotes(preparedNote, 'track-a', firstTicket);
+
+        await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
+        expect(onNotesOff).toHaveBeenCalledExactlyOnceWith([
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'prepared-a' }] },
+        ]);
+    });
+
+    it('does not accept prepared outputs once their startup witness is no longer current', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const onNotesOff = vi.fn();
+        const preparedNote: MidiEvent[] = [
+            {
+                timeSamples: 0,
+                trackId: 'track-a',
+                noteInstanceId: 'prepared-a',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ];
+        node.processBlock.mockResolvedValueOnce(preparedNote).mockResolvedValueOnce([]);
+        createNode.mockResolvedValueOnce(node);
+        runtime.setYeastRuntimeNotesOffHandler(onNotesOff);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: ticket,
+            })
+        ).resolves.toEqual(preparedNote);
+
+        current = false;
+        const { acceptYeastPreparedOutputNotes } =
+            await import('../../useCases/yeastSchedulingBridge/acceptYeastPreparedOutputNotes');
+        acceptYeastPreparedOutputNotes(preparedNote, 'track-a', ticket);
+
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                projection: projectionB,
+            })
+        ).resolves.toEqual([]);
+        expect(onNotesOff).not.toHaveBeenCalled();
     });
 
     it('retries a ticket transaction once when its skipped cold admission outlived a same-context generation', async () => {

@@ -121,6 +121,8 @@ describe('prepareInitialMidiWindow', () => {
             yeastDevice: track.devices[0],
             liveYeastNotesByRoute: new Map(),
             trackScopedYeastNoteIds: new Set(),
+            processedEvents: [],
+            preparedStartup: undefined,
         }));
     });
 
