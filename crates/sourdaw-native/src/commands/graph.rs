@@ -6057,11 +6057,14 @@ fn map_command(
             )
         }
 
-        GraphCommandPayload::DisconnectClapDetector { target } => disconnect_detector(
-            hosted.clap_detector_target(target, registry)?,
-            registry,
-            ops,
-        ),
+        GraphCommandPayload::DisconnectClapDetector { target } => {
+            let saved_route = target.project_endpoint.is_some();
+            let target = hosted.clap_detector_target(target, registry)?;
+            if saved_route {
+                hosted.map_detector(&target)?;
+            }
+            disconnect_detector(target, registry, ops)
+        }
 
         GraphCommandPayload::DisconnectVst3Detector { target } => {
             if hosted.law == HostedBindingLaw::Offline {

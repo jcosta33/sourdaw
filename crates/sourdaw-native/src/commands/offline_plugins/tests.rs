@@ -3246,6 +3246,14 @@ fn assert_clap_detector_layout(reordered: bool, instance_id: &str, engine_plugin
         output
             .render(1)
             .expect("settle the park fence for disconnect");
+        let installed_class = swap_registry_class(wrong_class.to_owned());
+        let wrong_runtime_disconnect = apply(vec![json!({
+            "kind": "disconnect-clap-detector",
+            "target": saved_connect(wrong_class, port, channel, fence)["target"].clone(),
+        })]);
+        swap_registry_class(installed_class);
+        assert_refused(wrong_runtime_disconnect, "identity is stale");
+
         let target = saved_connect(CLAP_DETECTOR_PLUGIN_ID, port, channel, fence)["target"].clone();
         let result = apply(vec![
             json!({ "kind": "disconnect-clap-detector", "target": target }),
