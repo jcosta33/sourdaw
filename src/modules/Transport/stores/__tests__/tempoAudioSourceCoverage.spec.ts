@@ -232,4 +232,54 @@ describe('tempoAudioSourceCoverage', () => {
         expect(requirements).not.toBeNull();
         expect(requirements?.gaps).toEqual([]);
     });
+
+    it('derives no gaps from a selected take whose source clip is absent', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'active',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 12,
+                                audioBufferId: 'bursts',
+                                audioOffsetBeats: 8,
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'orphan',
+                                clipId: 'inactive',
+                                name: 'Inactive alternative',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                                sourceOffsetBeats: 4,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+
+        expect(requirements).not.toBeNull();
+        expect(requirements?.gaps).toEqual([]);
+    });
 });

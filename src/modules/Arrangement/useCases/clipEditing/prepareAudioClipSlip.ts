@@ -89,7 +89,7 @@ function projectSlipLane(
     if (!takes) {
         return null;
     }
-    const effectiveRegions = resolveEffectiveCompRegions(lane);
+    const effectiveRegions = resolveEffectiveCompRegions(lane, [clip]);
     const targetTakes = new Set(lane.takes.filter((take) => take.clipId === clip.id).map((take) => take.id));
     const regions = [];
     for (const region of lane.activeCompRegions) {

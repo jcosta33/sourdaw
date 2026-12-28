@@ -687,4 +687,33 @@ describe('resolveClipsWithComping', () => {
             ['c2-r', 4, 8, 4],
         ]);
     });
+
+    it('ignores a selected take whose source clip is absent from the clips being resolved', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        {
+                            id: 'orphan',
+                            clipId: 'inactive',
+                            name: 'Inactive alternative',
+                            startBeat: 0,
+                            endBeat: 8,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+        const clip = testClip({ id: 'active', type: 'audio', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+
+        const out = resolveClipsWithComping('t1', [clip]);
+
+        expect(out.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['active', 0, 8],
+        ]);
+    });
 });

@@ -355,12 +355,16 @@ function resolveSelectedTakeRegion(
 }
 
 function resolveEffectiveCompRegions(
-    lane: TakeLaneStoreState['lanes'][number]
+    lane: TakeLaneStoreState['lanes'][number],
+    clips: Track['clips']
 ): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
     if (lane.activeCompRegions.length > 0) {
         return lane.activeCompRegions;
     }
-    const selectedTakes = lane.takes.filter((take) => take.selected && take.endBeat > take.startBeat);
+    const clipIds = new Set(clips.map((clip) => clip.id));
+    const selectedTakes = lane.takes.filter(
+        (take) => take.selected && take.endBeat > take.startBeat && clipIds.has(take.clipId)
+    );
     const sortedTakes = selectedTakes.sort((left, right) => left.startBeat - right.startBeat);
     return sortedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
 }
@@ -429,8 +433,9 @@ function resolveBaseGapClips(
 
 /**
  * The clip set a track actually plays: comped takes where a take lane has
- * active regions, gap fills where the original clip still shows through, and
- * the clips unchanged when no comping applies.
+ * effective comp regions (explicit regions, or selected takes whose source
+ * clips are in the collection), gap fills where the original clip still shows
+ * through, and the clips unchanged when no comping applies.
  *
  * Shared by both renderers (#2225): the Web Audio scheduler
  * (`scheduleTrackClips`) and the native export path must schedule exactly the
@@ -463,7 +468,7 @@ export function resolveTrackClipsWithComping(
     }
 
     const lane = laneState.lanes.find((takeLane) => takeLane.trackId === trackId);
-    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane) : [];
+    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane, clips) : [];
     if (!lane || (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
         return clips.map((clip) => ({
             ...clip,

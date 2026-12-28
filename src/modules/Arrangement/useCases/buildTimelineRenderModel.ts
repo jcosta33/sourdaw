@@ -21,6 +21,7 @@ import {
     type AudioWaveformProgrammePart,
 } from '../models/TimelineRenderModel';
 import { getTimelineTrackHeight, getVariationLaneCount } from '../models/TimelineTrackExtent';
+import { type Clip } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { activeRecordingRef } from '../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../stores/clipDragPreviewRef';
@@ -37,6 +38,7 @@ import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from './comping/resolveEffectiveCompRegions';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
@@ -47,14 +49,14 @@ function defaultViewportWidth(): number {
     return typeof window !== 'undefined' ? window.innerWidth : 1920;
 }
 
-function hasAudibleCompProgramme(compLane: TakeLane | undefined): boolean {
+function hasAudibleCompProgramme(compLane: TakeLane | undefined, clips: readonly Clip[]): boolean {
     if (!compLane) {
         return false;
     }
     return (
         compLane.activeCompRegions.length > 0 ||
         (compLane.baseGapAudioSources?.length ?? 0) > 0 ||
-        compLane.takes.some((take) => take.selected && take.endBeat > take.startBeat)
+        resolveEffectiveCompRegions(compLane, clips).length > 0
     );
 }
 
@@ -276,7 +278,7 @@ export function buildTimelineRenderModel(
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
-            const hasAudibleProgramme = hasAudibleCompProgramme(compLane);
+            const hasAudibleProgramme = hasAudibleCompProgramme(compLane, track.clips);
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {

@@ -78,11 +78,12 @@ function collectExposedBasePromotions(
     beforeBase: ResolvedClip[],
     patch: TakeLaneCompRegionPatch,
     timeline: TempoTimeline,
-    promotions: Omit<CompAudioSourcePromotionSnapshot, 'sourceInputs'>[]
+    promotions: Omit<CompAudioSourcePromotionSnapshot, 'sourceInputs'>[],
+    clips: readonly Clip[]
 ): void {
     // Newly exposed base spans have no prior audible owner. Capture their
     // current base law once, leaving the old adjacent gap owners untouched.
-    const afterEffectiveRegions = resolveEffectiveCompRegions(afterLane);
+    const afterEffectiveRegions = resolveEffectiveCompRegions(afterLane, clips);
     for (const clip of after.filter(
         (candidate) => isBase(candidate, afterEffectiveRegions) && intersects(candidate, patch)
     )) {
@@ -126,7 +127,8 @@ function collectPromotions(
     before: ResolvedClip[],
     after: ResolvedClip[],
     patch: TakeLaneCompRegionPatch,
-    timeline: TempoTimeline
+    timeline: TempoTimeline,
+    clips: readonly Clip[]
 ) {
     const promotions: Omit<CompAudioSourcePromotionSnapshot, 'sourceInputs'>[] = [];
     for (const region of lane.activeCompRegions) {
@@ -140,7 +142,7 @@ function collectPromotions(
         const expected: CompAudioSourceOwnerSnapshot = { kind: 'take', ...region };
         promotions.push({ expected, replacement: { ...expected, audioSource: source } });
     }
-    const beforeEffectiveRegions = resolveEffectiveCompRegions(lane);
+    const beforeEffectiveRegions = resolveEffectiveCompRegions(lane, clips);
     const beforeBase = before.filter((clip) => isBase(clip, beforeEffectiveRegions));
     for (const clip of beforeBase) {
         if (!intersects(clip, patch)) {
@@ -152,7 +154,7 @@ function collectPromotions(
             promotions.push({ expected, replacement: { ...expected, audioSource: source } });
         }
     }
-    collectExposedBasePromotions(after, afterLane, beforeBase, patch, timeline, promotions);
+    collectExposedBasePromotions(after, afterLane, beforeBase, patch, timeline, promotions, clips);
     return promotions;
 }
 
@@ -196,7 +198,7 @@ export function prepareCompAudioSourcePatch(
         const source = selectedSource(region, afterLane, after, timeline);
         return source ? { ...region, audioSource: source } : region;
     });
-    const promotions = collectPromotions(lane, afterLane, before, after, patch, timeline);
+    const promotions = collectPromotions(lane, afterLane, before, after, patch, timeline, clips);
     const authenticated: CompAudioSourcePromotionSnapshot[] = [];
     for (const promotion of promotions) {
         const sourceInputs = captureCompAudioSourceInputProof(lane, promotion.expected, context);

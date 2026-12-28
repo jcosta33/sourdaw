@@ -386,4 +386,29 @@ describe('resolveTrackClipsWithComping', () => {
             ['clip-2-r', 4, 8, 4],
         ]);
     });
+
+    it('ignores a selected take whose source clip is absent from the clips being resolved', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'orphan',
+                    clipId: 'inactive',
+                    name: 'Inactive alternative',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const clip = testClip({ id: 'active', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip], { lanes: [lane] });
+
+        expect(resolved.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['active', 0, 8],
+        ]);
+    });
 });

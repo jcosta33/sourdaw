@@ -214,7 +214,7 @@ function planTakeFragments(
     if (sourceClip?.type !== 'midi') {
         return pieces.map((piece) => ({ soundingPiece: piece, takePiece: piece }));
     }
-    const effectiveRegions = resolveEffectiveCompRegions(lane);
+    const effectiveRegions = resolveEffectiveCompRegions(lane, [sourceClip]);
     const plans: FragmentPlan[] = [];
     for (const soundingPiece of mapRangeThroughWindows(sourceClip.startBeat, sourceClip.endBeat, takeWindows)) {
         const takePiece = pieces.find(
@@ -611,7 +611,7 @@ function captureBaseGapSources(
     }
     const transformed = new Set(windows.map((window) => window.sourceClipId));
     const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
-    const effectiveRegions = resolveEffectiveCompRegions(lane);
+    const effectiveRegions = resolveEffectiveCompRegions(lane, clips);
     const timeline = input.timeline ?? liveTempoTimeline;
     for (const fragment of resolveCompingProgramme(lane.trackId, clips, { lanes: [lane] }, timeline)) {
         if (

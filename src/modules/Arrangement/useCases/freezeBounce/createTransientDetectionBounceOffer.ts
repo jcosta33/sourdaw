@@ -46,7 +46,7 @@ function findReadableBounce(
         return { kind: 'fader-zero' };
     }
     const lane = getTakeLaneForTrack(track.id);
-    const compRegions = lane ? resolveEffectiveCompRegions(lane) : [];
+    const compRegions = lane ? resolveEffectiveCompRegions(lane, track.clips) : [];
     if (compRegions.some((region) => regionsOverlap(region, clip))) {
         return { kind: 'unreadable' };
     }

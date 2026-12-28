@@ -180,7 +180,7 @@ export function resolveCompingProgramme(
     if (!lane) {
         return projectOrdinaryClips(clips, window);
     }
-    const effectiveRegions = resolveEffectiveCompRegions(lane);
+    const effectiveRegions = resolveEffectiveCompRegions(lane, clips);
     if (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length) {
         return projectOrdinaryClips(clips, window);
     }

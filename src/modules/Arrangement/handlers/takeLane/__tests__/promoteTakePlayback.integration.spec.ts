@@ -350,4 +350,43 @@ describe('promote take playback integration (#5147)', () => {
         expect(resolveClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
         expect(resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
     });
+
+    it('Test 6: a selected take left on a previous alternative does not mask the active alternative', async () => {
+        const initialTrack = trackStore.value!.tracks[0]!;
+        const previousAlternativeId = initialTrack.activeAlternativeId;
+
+        await selectTake('t1', 'take-2');
+        await executeAppAction({
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 't1',
+                name: 'Alternative Copy',
+                duplicateActive: true,
+                alternativeId: 'alt-copy',
+            },
+        });
+        await executeAppAction({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 't1', alternativeId: previousAlternativeId },
+        });
+        expect(resolveClipsWithComping('t1', trackStore.value!.tracks[0]!.clips).map((clip) => clip.id)).toEqual([
+            'clip-2',
+        ]);
+
+        await executeAppAction({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 't1', alternativeId: 'alt-copy' },
+        });
+
+        const lane = takeLaneStore.value!.lanes.find((candidate) => candidate.trackId === 't1');
+        expect(lane?.takes.find((take) => take.id === 'take-2')?.selected).toBe(true);
+        const activeClips = trackStore.value!.tracks[0]!.clips;
+        expect(activeClips.map((clip) => clip.id)).not.toContain('clip-2');
+        expect(resolveClipsWithComping('t1', activeClips).map((clip) => clip.id)).toEqual(
+            activeClips.map((clip) => clip.id)
+        );
+        expect(resolveTrackClipsWithComping('t1', activeClips).map((clip) => clip.id)).toEqual(
+            activeClips.map((clip) => clip.id)
+        );
+    });
 });

@@ -31,11 +31,13 @@ type CollectCompPlayedMediaWindowsInput = {
  * window a comped fragment plays is generally NOT the media stored at the same
  * beats, and a fragment cut by stored position goes silent.
  *
- * Empty when the track carries no lane, no regions, or none overlapping the
- * clip: an uncomped clip plays only its own media, which the stored-position
- * distribution already keeps. Returns windows in the clip's coordinate system
- * unvalidated — the MIDI split's own validation refuses non-finite or inverted
- * windows rather than silently dropping media a comp region names.
+ * Empty when the track carries no lane, no effective regions, or none
+ * overlapping the clip: an uncomped clip plays only its own media, which the
+ * stored-position distribution already keeps. Selected takes only count when
+ * their source clip is one being resolved. Returns windows in the clip's
+ * coordinate system unvalidated — the MIDI split's own validation refuses
+ * non-finite or inverted windows rather than silently dropping media a comp
+ * region names.
  */
 export function collectCompPlayedMediaWindows({
     trackId,
@@ -44,7 +46,7 @@ export function collectCompPlayedMediaWindows({
 }: CollectCompPlayedMediaWindowsInput): readonly CompPlayedMediaWindow[] {
     const laneState = takeLaneStore.value;
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
-    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane) : [];
+    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane, [clip]) : [];
     if (!lane || effectiveRegions.length === 0) {
         return [];
     }

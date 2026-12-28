@@ -120,7 +120,7 @@ function participatesInTakes(track: Track, clip: Clip): boolean {
         (lane) =>
             lane.takes.some((take) => take.clipId === clip.id) ||
             (lane.trackId === track.id &&
-                resolveEffectiveCompRegions(lane).some(
+                resolveEffectiveCompRegions(lane, track.clips).some(
                     (region) => region.startBeat < clip.endBeat && region.endBeat > clip.startBeat
                 ))
     );
