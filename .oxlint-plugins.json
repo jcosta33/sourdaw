@@ -742,7 +742,6 @@
                 "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts",
-                "src/modules/Tuner/presentations/views/TunerPanel.tsx",
                 "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx",
                 "src/modules/WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts",
                 "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts",

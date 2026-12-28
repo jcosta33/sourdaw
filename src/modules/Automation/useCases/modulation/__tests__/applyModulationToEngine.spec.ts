@@ -58,6 +58,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 
 vi.mock('../../automationRecording/makeKey', () => ({ makeKey: mocks.makeRecordingKey }));
 
+import { configureUnlinkedModulationRestore } from '../../../__tests__/configureUnlinkedModulationRestore';
 import { type AutomationLane } from '../../../models/Automation';
 import { automationStore } from '../../../stores/automationStore';
 import { modulationStore } from '../../../stores/modulationStore';
@@ -129,6 +130,7 @@ function quantiseIdentity({ value }: { value: number }): number {
 
 describe('applyModulationToEngine', () => {
     beforeEach(() => {
+        configureUnlinkedModulationRestore();
         // The slew map is module-level and survives across ticks; clear it so a
         // prior test's seeded value does not suppress the first write here.
         resetModulationSlew();
