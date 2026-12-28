@@ -1430,26 +1430,30 @@ describe('ChordTrackLane', () => {
     });
 
     it('announces no removal and passes no removal text on keyboard Delete when executeAppAction is a no-op', async () => {
-        const onRowGone = vi.fn();
+        const onRowGone = vi.fn(() => screen.getByRole('button', { name: 'Beat ruler' }).focus());
         executeAppAction.mockImplementationOnce(async () => {
             chordTrackStore.set({ enabled: false, events: [] });
         });
         mockChordState = { enabled: false, events: [oneEvent] };
         configureAutomergeStoragePort(null);
         chordTrackStore.set({ enabled: false, events: [oneEvent] });
-        const view = render(
-            <ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} onRowGone={onRowGone} />
+        const lane = () => (
+            <>
+                <button type="button">Beat ruler</button>
+                <ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} onRowGone={onRowGone} />
+            </>
         );
+        const view = render(lane());
         const block = getChordBlock();
         block.focus();
 
         await runAndSettle(() => fireEvent.keyDown(block, { key: 'Delete' }));
         mockChordState = { enabled: false, events: [] };
-        view.rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} onRowGone={onRowGone} />);
+        view.rerender(lane());
 
         expect(onRowGone).toHaveBeenCalledWith(true, undefined);
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
-        expect(getOptionsKey()).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Beat ruler' })).toHaveFocus();
     });
 
     it('announces no removal, closes the menu, and passes no removal text on menu Delete Chord when executeAppAction is a no-op', async () => {
@@ -1587,7 +1591,7 @@ describe('ChordTrackLane', () => {
     });
 
     it('leaves the row announcement empty when a remote removal makes the action a no-op', async () => {
-        const onRemovedByKey = vi.fn();
+        const onRemovedByKey = vi.fn(() => screen.getByRole('button', { name: 'Beat ruler' }).focus());
         mockChordState = { enabled: false, events: [oneEvent] };
         configureAutomergeStoragePort(null);
         chordTrackStore.set({ enabled: false, events: [oneEvent] });
@@ -1595,21 +1599,28 @@ describe('ChordTrackLane', () => {
             chordTrackStore.set({ enabled: false, events: [] });
         });
         const row = (hasChords: boolean) => (
-            <ChordTrackRow
-                hasChords={hasChords}
-                pixelsPerBeat={16}
-                scrollX={0}
-                viewportWidth={1000}
-                onRemovedByKey={onRemovedByKey}
-            />
+            <>
+                <button type="button">Beat ruler</button>
+                <ChordTrackRow
+                    hasChords={hasChords}
+                    pixelsPerBeat={16}
+                    scrollX={0}
+                    viewportWidth={1000}
+                    onRemovedByKey={onRemovedByKey}
+                />
+            </>
         );
         const view = render(row(true));
-        await runAndSettle(() => fireEvent.keyDown(getChordBlock(), { key: 'Delete' }));
+        const block = getChordBlock();
+        act(() => block.focus());
+        await runAndSettle(() => fireEvent.keyDown(block, { key: 'Delete' }));
         mockChordState = { enabled: false, events: [] };
         view.rerender(row(false));
 
         expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent(/^$/);
+        expect(onRemovedByKey).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: 'Beat ruler' })).toHaveFocus();
     });
 
     it('clears a cancelled drag menu suppression when the window blurs', () => {

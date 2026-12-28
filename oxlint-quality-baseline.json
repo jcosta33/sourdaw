@@ -2369,17 +2369,6 @@
             "count": 4
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 12
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/drumPreviewBranchesPromptWorkflow.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
@@ -3723,9 +3712,6 @@
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
             "count": 3
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
@@ -8095,9 +8081,6 @@
     "src/modules/AudioEngine/worklets/kneadProcessor.ts": {
         "eslint/complexity": {
             "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12537,11 +12520,6 @@
             "count": 2
         },
         "eslint/max-params": {
-            "count": 2
-        }
-    },
-    "src/modules/MIDI/useCases/webMidiInput/handleWebMidiPitchBend.ts": {
-        "eslint/max-lines-per-function": {
             "count": 2
         }
     },
