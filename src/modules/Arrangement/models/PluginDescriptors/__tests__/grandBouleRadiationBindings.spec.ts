@@ -52,6 +52,28 @@ describe('Grand Boule radiation knob bindings', () => {
         expect([...readGrandBouleRadiationBindings({ ...sources, actions }).values()]).toStrictEqual([]);
     });
 
+    it('rejects a quoted editor key that overrides the voice action', () => {
+        const actions = sources.actions.replace(
+            'setSustain: (position: number)',
+            "'setLidPosition': () => {}, setSustain: (position: number)"
+        );
+        expect(actions).not.toBe(sources.actions);
+        expect([...readGrandBouleRadiationBindings({ ...sources, actions }).values()]).toStrictEqual([]);
+    });
+
+    it.each([
+        ['panel', './useGrandBoulePanel'],
+        ['panel', './GrandBoulePanelSections'],
+        ['sections', './GrandBouleSectionPrimitives'],
+        ['hook', './grandBoulePanelActions'],
+        ['actions', '../../useCases/setGrandBouleRadiationParam'],
+        ['primitives', '#/components/daw/RotaryKnob'],
+    ] as const)('rejects an unrelated import in %s from %s', (file, module) => {
+        const changed = sources[file].replace("'" + module + "'", "'./unrelated'");
+        expect(changed).not.toBe(sources[file]);
+        expect([...readGrandBouleRadiationBindings({ ...sources, [file]: changed }).values()]).toStrictEqual([]);
+    });
+
     it('rejects an action assignment found only in an uncalled function', () => {
         const hook = sources.hook
             .replace('const actions = createGrandBoulePanelActions(', 'const actions = otherActions(')

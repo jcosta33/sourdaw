@@ -71,25 +71,62 @@ function hasCallAssignment(node: ts.Node, variable: string, call: string): boole
     );
 }
 
+function propertyName(name: ts.PropertyName | undefined): string | null {
+    if (!name || (!ts.isIdentifier(name) && !ts.isStringLiteral(name))) {
+        return null;
+    }
+    return name.text;
+}
+
 function hasImport(source: ts.SourceFile, name: string, module: string): boolean {
-    const imports = source.statements
-        .filter(ts.isImportDeclaration)
-        .filter(
-            (declaration) =>
-                ts.isStringLiteral(declaration.moduleSpecifier) &&
-                declaration.moduleSpecifier.text === module &&
-                declaration.importClause &&
-                !declaration.importClause.isTypeOnly &&
-                declaration.importClause.namedBindings &&
-                ts.isNamedImports(declaration.importClause.namedBindings) &&
-                declaration.importClause.namedBindings.elements.some(
-                    (element) =>
+    let owners = 0;
+    let correct = false;
+    for (const statement of source.statements) {
+        if (ts.isImportDeclaration(statement)) {
+            const clause = statement.importClause;
+            if (!clause) {
+                continue;
+            }
+            if (clause.name?.text === name) {
+                owners++;
+            }
+            const bindings = clause.namedBindings;
+            if (bindings && ts.isNamespaceImport(bindings) && bindings.name.text === name) {
+                owners++;
+            }
+            if (bindings && ts.isNamedImports(bindings)) {
+                for (const element of bindings.elements) {
+                    if (element.name.text !== name) {
+                        continue;
+                    }
+                    owners++;
+                    correct =
+                        !clause.isTypeOnly &&
                         !element.isTypeOnly &&
-                        element.name.text === name &&
-                        (!element.propertyName || element.propertyName.text === name)
-                )
-        );
-    return imports.length === 1;
+                        (!element.propertyName || element.propertyName.text === name) &&
+                        ts.isStringLiteral(statement.moduleSpecifier) &&
+                        statement.moduleSpecifier.text === module;
+                }
+            }
+        } else if (
+            ts.isFunctionDeclaration(statement) ||
+            ts.isClassDeclaration(statement) ||
+            ts.isEnumDeclaration(statement) ||
+            ts.isTypeAliasDeclaration(statement) ||
+            ts.isInterfaceDeclaration(statement)
+        ) {
+            if (statement.name?.text === name) {
+                owners++;
+            }
+        } else if (ts.isVariableStatement(statement)) {
+            for (const declaration of statement.declarationList.declarations) {
+                if (ts.isIdentifier(declaration.name) && declaration.name.text === name) {
+                    owners++;
+                }
+            }
+        }
+    }
+    return owners === 1 && correct;
 }
 
 function returnedExpression(node: ts.Node): ts.Node | null {
@@ -176,13 +213,13 @@ function voiceActions(factory: ts.SourceFile): ts.ObjectLiteralExpression | null
     if (!composition || !voiceObject || !editorObject || editorObject.properties.some(ts.isSpreadAssignment)) {
         return null;
     }
-    const voiceNames = new Set(voiceObject.properties.map((property) => property.name?.getText()));
+    const voiceNames = new Set(voiceObject.properties.map((property) => propertyName(property.name)));
     if (
-        voiceNames.has(undefined) ||
-        editorObject.properties.some(
-            (property) =>
-                !property.name || ts.isComputedPropertyName(property.name) || voiceNames.has(property.name.getText())
-        )
+        voiceNames.has(null) ||
+        editorObject.properties.some((property) => {
+            const name = propertyName(property.name);
+            return name === null || voiceNames.has(name);
+        })
     ) {
         return null;
     }
@@ -203,7 +240,7 @@ function voiceActions(factory: ts.SourceFile): ts.ObjectLiteralExpression | null
 
 function radiationParameter(actions: ts.ObjectLiteralExpression, name: string): string | null {
     const entries = actions.properties.filter(
-        (property) => ts.isPropertyAssignment(property) && property.name.getText() === name
+        (property) => ts.isPropertyAssignment(property) && propertyName(property.name) === name
     );
     const entry = entries[0];
     if (entries.length !== 1 || !entry || !ts.isPropertyAssignment(entry) || !ts.isArrowFunction(entry.initializer)) {
@@ -244,18 +281,25 @@ function radiationParameter(actions: ts.ObjectLiteralExpression, name: string): 
 
 export function readGrandBouleRadiationBindings(sources: Sources): ReadonlyMap<number, string> {
     const bindings = new Map<number, string>();
-    const panel = namedFunction(parse(sources.panel), 'GrandBoulePanel');
+    const panelSource = parse(sources.panel);
+    const panel = namedFunction(panelSource, 'GrandBoulePanel');
     const hookSource = parse(sources.hook);
     const hook = namedFunction(hookSource, 'useGrandBoulePanel');
     const sections = parse(sources.sections);
     const card = namedFunction(sections, 'GrandBouleRadiationCard');
-    const actions = voiceActions(parse(sources.actions));
+    const actionSource = parse(sources.actions);
+    const actions = voiceActions(actionSource);
     if (
         !panel ||
         !hook ||
         !card ||
         !actions ||
         !hasKnobForwarding(sources.primitives) ||
+        !hasImport(panelSource, 'useGrandBoulePanel', './useGrandBoulePanel') ||
+        !hasImport(panelSource, 'GrandBouleRadiationCard', './GrandBoulePanelSections') ||
+        !hasImport(sections, 'Knob', './GrandBouleSectionPrimitives') ||
+        !hasImport(actionSource, 'setGrandBouleRadiationParam', '../../useCases/setGrandBouleRadiationParam') ||
+        !hasImport(parse(sources.primitives), 'RotaryKnob', '#/components/daw/RotaryKnob') ||
         !hasImport(hookSource, 'createGrandBoulePanelActions', './grandBoulePanelActions') ||
         !hasCallAssignment(panel, 'panel', 'useGrandBoulePanel') ||
         !hasPanelCard(panel) ||
