@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { modulationStore } from '#/modules/Automation/stores';
@@ -36,6 +37,7 @@ import {
     setModulationDependencies,
 } from '#/modules/Automation/useCases';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -362,6 +364,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+    setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     registerCompoundModulationRestore();
     fillAudioEngineToken();
     disarmNativeLiveAutomationWriter();

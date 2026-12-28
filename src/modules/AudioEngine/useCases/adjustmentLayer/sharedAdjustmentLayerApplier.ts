@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { PAN_SCALE_MAX } from '#/utils/audioLevelLaw';
 
+import { composeTrackFaderAdjustment } from '../../models/TrackFaderAdjustment';
 import { adjustmentApplicationStore } from '../../stores/adjustmentApplicationStore';
 import { type AppliedLayerRecord } from '../../stores/adjustmentApplicationStore';
 import { readAudioEngine } from '../engineAccess/readAudioEngine';
@@ -88,27 +88,11 @@ function buildSingleton(): ApplierSingleton {
         return pan;
     };
 
-    const composedGain = (trackId: string): number => {
-        const overrides = gainOverridesByTrack.get(trackId);
-        let combined = rememberUserGain(trackId);
-        if (overrides) {
-            for (const g of overrides.values()) {
-                combined *= g;
-            }
-        }
-        return combined;
-    };
+    const composedGain = (trackId: string): number =>
+        composeTrackFaderAdjustment('gain', rememberUserGain(trackId), gainOverridesByTrack.get(trackId));
 
-    const composedPan = (trackId: string): number => {
-        const overrides = panOverridesByTrack.get(trackId);
-        let sum = 0;
-        if (overrides) {
-            for (const p of overrides.values()) {
-                sum += p;
-            }
-        }
-        return Math.max(-PAN_SCALE_MAX, Math.min(PAN_SCALE_MAX, rememberUserPan(trackId) + sum * PAN_SCALE_MAX));
-    };
+    const composedPan = (trackId: string): number =>
+        composeTrackFaderAdjustment('pan', rememberUserPan(trackId), panOverridesByTrack.get(trackId));
 
     const gainPanApplier: TrackGainPanApplier = {
         setGainOverride: (trackId, layerId, gainLinear) => {

@@ -188,6 +188,7 @@ vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
     readNativeClapAuxReturnRecordingRefusal: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
     AudioEngineToken: {
