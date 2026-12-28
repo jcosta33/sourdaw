@@ -68,12 +68,12 @@ export type PromptPlanRefusalInput = {
 
 export type PromptPlanAdmissionInput = {
     request: PromptChatRequestInput;
-    admission: PromptRequestAdmission;
     result: PromptPlanResult;
 };
 
 export type PromptPlanAdmissionDecision =
-    { status: 'refused' } | { status: 'admitted'; refinement: AdmittedRefinement | null };
+    | { status: 'refused'; reason: string; category: PromptPlanRefusalCategory }
+    | { status: 'admitted'; refinement: AdmittedRefinement | null };
 
 export type CompleteAnsweredPromptChatRunInput = {
     request: PromptChatRequestInput;

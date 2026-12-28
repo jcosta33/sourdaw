@@ -247,8 +247,15 @@ export async function dispatchPromptChatPlan(
         });
         return undefined;
     }
-    const admissionDecision = await admitPromptChatPlan({ request, admission, result });
+    const admissionDecision = admitPromptChatPlan({ request, result });
     if (admissionDecision.status === 'refused') {
+        await refusePromptChatPlan({
+            request,
+            admission,
+            reason: admissionDecision.reason,
+            category: admissionDecision.category,
+            actions: result.actions,
+        });
         return undefined;
     }
     if (result.actions.length > 0) {

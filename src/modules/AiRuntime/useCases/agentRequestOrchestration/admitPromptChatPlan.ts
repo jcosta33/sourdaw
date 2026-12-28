@@ -6,7 +6,6 @@ import {
     type PromptPlanAdmissionInput,
     type PromptPlanResult,
 } from './promptChatRequestContracts';
-import { refusePromptChatPlan } from './refusePromptChatPlan';
 import { refinedProposalSupersession } from './supersedeRefinedProposal';
 
 type RefinementAdmission =
@@ -70,47 +69,38 @@ function admitBriefWrite(request: PromptChatRequestInput, actions: PromptPlanRes
     return `Writing the production brief proposes it for approval, which ${request.interactionMode} mode never proposes.`;
 }
 
-export async function admitPromptChatPlan(input: PromptPlanAdmissionInput): Promise<PromptPlanAdmissionDecision> {
-    const { request, admission, result } = input;
+export function admitPromptChatPlan(input: PromptPlanAdmissionInput): PromptPlanAdmissionDecision {
+    const { request, result } = input;
     if (
         result.actions.length > 0 &&
         result.batchSchedule !== undefined &&
         result.batchSchedule.kind !== 'vibe-run' &&
         !proposesForApproval(request)
     ) {
-        await refusePromptChatPlan({
-            request,
-            admission,
+        return {
+            status: 'refused',
             reason: `This request runs as ${String(result.batchSchedule.total)} successive batches, which only apply mode can run one approval at a time.`,
             category: 'authorization',
-            actions: result.actions,
-        });
-        return { status: 'refused' };
+        };
     }
     let refinement: RefinementAdmission | null = null;
     if (result.actions.length > 0) {
         refinement = admitRefinement(request, result);
     }
     if (refinement !== null && refinement.status === 'refused') {
-        await refusePromptChatPlan({
-            request,
-            admission,
+        return {
+            status: 'refused',
             reason: refinement.reason,
             category: refinement.category,
-            actions: result.actions,
-        });
-        return { status: 'refused' };
+        };
     }
     const briefRefusal = admitBriefWrite(request, result.actions);
     if (briefRefusal !== null) {
-        await refusePromptChatPlan({
-            request,
-            admission,
+        return {
+            status: 'refused',
             reason: briefRefusal,
             category: 'authorization',
-            actions: result.actions,
-        });
-        return { status: 'refused' };
+        };
     }
     if (refinement === null || refinement.status === 'none') {
         return { status: 'admitted', refinement: null };

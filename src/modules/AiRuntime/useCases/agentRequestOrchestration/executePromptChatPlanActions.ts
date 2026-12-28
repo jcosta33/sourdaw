@@ -174,30 +174,6 @@ function settleUnpersistedAdoptedMeasurement(input: {
     return false;
 }
 
-async function measurePromptChatProposal(input: {
-    request: PromptChatRequestInput;
-    admission: PromptRequestAdmission;
-    assistantMessageId: string;
-    context: PromptChatPlanContext;
-    projectRevision: string;
-    compiledActionExecution: ConfirmedPromptChatExecution;
-}): Promise<Awaited<ReturnType<typeof measureAdoptedRecipeProposal>> | null> {
-    const { request, admission, assistantMessageId, context, projectRevision, compiledActionExecution } = input;
-    const adoptedState = readAdoptedRecipeMetricState(compiledActionExecution);
-    if (adoptedState === null) {
-        return null;
-    }
-    return measureAdoptedRecipeProposal({
-        runId: admission.runId,
-        assistantMessageId,
-        prompt: request.userText,
-        context,
-        revision: projectRevision,
-        compiled: compiledActionExecution,
-        state: adoptedState,
-    });
-}
-
 async function persistPromptChatConfirmation(input: {
     request: PromptChatRequestInput;
     admission: PromptRequestAdmission;
@@ -379,14 +355,19 @@ async function completePromptChatConfirmation(input: {
     refinement: AdmittedRefinement | null;
 }): Promise<void> {
     const refinedProposal = input.refinement?.confirmation ?? null;
-    const measurement = await measurePromptChatProposal({
-        request: input.request,
-        admission: input.admission,
-        assistantMessageId: input.assistantMessageId,
-        context: input.context,
-        projectRevision: input.projectRevision,
-        compiledActionExecution: input.compiledActionExecution,
-    });
+    const adoptedState = readAdoptedRecipeMetricState(input.compiledActionExecution);
+    const measurement =
+        adoptedState === null
+            ? null
+            : await measureAdoptedRecipeProposal({
+                  runId: input.admission.runId,
+                  assistantMessageId: input.assistantMessageId,
+                  prompt: input.request.userText,
+                  context: input.context,
+                  revision: input.projectRevision,
+                  compiled: input.compiledActionExecution,
+                  state: adoptedState,
+              });
     await persistPromptChatConfirmation({
         request: input.request,
         admission: input.admission,
