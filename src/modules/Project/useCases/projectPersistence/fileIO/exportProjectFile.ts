@@ -258,8 +258,18 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             return reportRefusal(readExportRefusal(selection) ?? 'failed');
         }
 
-        const editedDuringExport =
-            isStillOpen(selection) && !settledProjectRevisionMatchesLiveIgnoringSaveWrites(snapshot.snapshotRevision);
+        let editedDuringExport = false;
+        if (isStillOpen(selection)) {
+            try {
+                editedDuringExport = !settledProjectRevisionMatchesLiveIgnoringSaveWrites(snapshot.snapshotRevision);
+            } catch (error) {
+                logger.warn(
+                    '[exportProjectFile] Could not confirm the written file still matches this project:',
+                    error
+                );
+                editedDuringExport = true;
+            }
+        }
         announceWritten({
             fileName: outcome.fileName,
             missingBufferCount: missingBufferIds.length,

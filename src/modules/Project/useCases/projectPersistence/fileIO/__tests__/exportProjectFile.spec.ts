@@ -4,6 +4,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
 import { captureProjectOriginalMedia } from '#/modules/Collaboration/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
+import { settledProjectRevisionMatchesLiveIgnoringSaveWrites } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
@@ -256,6 +257,7 @@ describe('exportProjectFile', () => {
             Promise.resolve({ status: 'written', fileName: 'P.sourdaw' })
         );
         vi.mocked(logger.error).mockClear();
+        vi.mocked(logger.warn).mockClear();
         vi.mocked(notifyUser).mockClear();
         vi.mocked(openCachedAudioBufferExport).mockClear();
         audioRuntime.exportBuffers.mockReset();
@@ -403,6 +405,7 @@ describe('exportProjectFile', () => {
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         expect(notifyUser).not.toHaveBeenCalled();
+        expect(audioRuntime.release).toHaveBeenCalledTimes(1);
     });
 
     it('reports a late plugin edit alongside missing PCM and originals', async () => {
@@ -532,6 +535,22 @@ describe('exportProjectFile', () => {
         );
     });
 
+    it('still announces the written file when the post-write revision check fails', async () => {
+        vi.mocked(settledProjectRevisionMatchesLiveIgnoringSaveWrites).mockImplementationOnce(() => {
+            throw new Error('Automerge storage flush failed');
+        });
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            `${successMessage('P.sourdaw')} ${CHANGES_SENTENCE}`,
+            'info'
+        );
+        expect(notifyUser).not.toHaveBeenCalledWith(FAILED, 'error');
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+
     it('writes no file and says another project or branch opened when that happens while audio is packed', async () => {
         const audio = Promise.withResolvers<Record<string, never>>();
         audioRuntime.exportBuffers.mockReturnValue(audio.promise);
@@ -548,6 +567,7 @@ describe('exportProjectFile', () => {
     });
 
     it('reports a failed project-file download without rejecting the export action', async () => {
+        seedMissingOriginalExport();
         const failure = new Error('save dialog failed');
         vi.mocked(downloadProjectFile).mockImplementationOnce(async () => {
             pluginStateEditCount.record();
@@ -563,6 +583,7 @@ describe('exportProjectFile', () => {
         expect(notifyUser).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith(FAILED, 'error');
         expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining(SETLIST_SENTENCE), 'info');
+        expect(audioRuntime.release).toHaveBeenCalledTimes(1);
     });
 
     it('says the project holds too much for one file when its download rejects as too large', async () => {
