@@ -96,27 +96,28 @@ afterEach(async () => {
 });
 
 function crumbsDeviceState(filePath: string | null): Track['devices'][number]['deviceState'] {
-    return {
+    const deviceState: Track['devices'][number]['deviceState'] = {
         version: 1,
         data: {
             mode: 'quick',
-            activeSample:
-                filePath === null
-                    ? null
-                    : {
-                          sampleId: 1,
-                          sampleRate: 48000,
-                          channels: 1,
-                          frameCount: 2000,
-                          durationSecs: 2000 / 48000,
-                          detectedRoot: 60,
-                          detectedBpm: null,
-                          category: 'tonal',
-                          filePath,
-                          fileName: filePath.slice(1),
-                      },
+            activeSample: null,
         },
     };
+    if (filePath !== null) {
+        deviceState.data.activeSample = {
+            sampleId: 1,
+            sampleRate: 48000,
+            channels: 1,
+            frameCount: 2000,
+            durationSecs: 2000 / 48000,
+            detectedRoot: 60,
+            detectedBpm: null,
+            category: 'tonal',
+            filePath,
+            fileName: filePath.slice(1),
+        };
+    }
+    return deviceState;
 }
 
 function crumbsTrack(filePath: string | null): Track {
@@ -234,7 +235,8 @@ it('waits for the incoming branch stores to project before rehydrating retired C
         expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]?.crumbsControls).toBeUndefined();
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Let the document-change sweep run while the branch transaction still holds the outgoing stores.
+    await Promise.resolve();
     const capturesWhileBlocked = [...capturedSamples];
     const controlsWhileBlocked = engine.getTrackStrip(TRACK_ID)?.deviceNodes[0]?.crumbsControls;
     releaseBranchState();

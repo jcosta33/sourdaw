@@ -32,7 +32,7 @@ type DeviceStateReconciliationState = {
 };
 
 function processRetiredCrumbs(current: RetiredCrumbsPending, isCurrent: () => boolean, clear: () => void): void {
-    const effects = [...current.pending].map((trackId) => () => {
+    const effects = Array.from(current.pending, (trackId) => () => {
         if (!isCurrent()) {
             return;
         }
