@@ -7,9 +7,9 @@ import { resampleAudioBuffer } from '../repositories/audioDecoding/resampleAudio
 import { decodeAudioBytesWasm } from '../repositories/audioDecoding/wasmDecoding/decodeAudioBytesWasm';
 import { wasmDecodedToAudioBuffer } from '../repositories/audioDecoding/wasmDecoding/wasmDecodedToAudioBuffer';
 
+import { decodePcm16Wav } from './decodePcm16Wav';
 import { AudioEngineToken } from './engineAccess/audioEngineToken';
 import { getDecodeContextForRate } from './getDecodeContextForRate';
-import { decodePcm16Wav } from './decodePcm16Wav';
 
 type DecodeAudioFileBufferOptions = {
     signal?: AbortSignal;

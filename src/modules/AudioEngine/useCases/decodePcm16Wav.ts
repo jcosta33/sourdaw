@@ -16,7 +16,9 @@ function matches(view: DataView, offset: number, text: string): boolean {
 }
 
 function isExtensiblePcm(view: DataView, start: number, size: number, channels: number): boolean {
-    if (size < 40) return false;
+    if (size < 40) {
+        return false;
+    }
     const extensionSize = view.getUint16(start + 16, true);
     const mask = view.getUint32(start + 20, true);
     return (
@@ -29,7 +31,9 @@ function isExtensiblePcm(view: DataView, start: number, size: number, channels: 
 }
 
 function readFormat(view: DataView, start: number, size: number): PcmFormat | null {
-    if (size < 16) return null;
+    if (size < 16) {
+        return null;
+    }
     const tag = view.getUint16(start, true);
     const channels = view.getUint16(start + 2, true);
     const rate = view.getUint32(start + 4, true);
@@ -44,9 +48,12 @@ function readFormat(view: DataView, start: number, size: number): PcmFormat | nu
         bits !== 16 ||
         alignment !== channels * 2 ||
         view.getUint32(start + 8, true) !== rate * alignment
-    )
+    ) {
         return null;
-    if (tag === 1 || (tag === 0xfffe && isExtensiblePcm(view, start, size, channels))) return { channels, rate };
+    }
+    if (tag === 1 || (tag === 0xfffe && isExtensiblePcm(view, start, size, channels))) {
+        return { channels, rate };
+    }
     return null;
 }
 
@@ -57,33 +64,53 @@ function readPcmChunks(view: DataView, end: number): PcmChunks | null {
     let data: { offset: number; size: number } | null = null;
     let offset = 12;
     for (let count = 0; offset < end && count < 4096; count++) {
-        if (offset + 8 > end) return null;
+        if (offset + 8 > end) {
+            return null;
+        }
         const size = view.getUint32(offset + 4, true);
         const start = offset + 8;
         const next = start + size + (size & 1);
-        if (next > end) return null;
+        if (next > end) {
+            return null;
+        }
         if (matches(view, offset, 'fmt ')) {
-            if (format) return null;
+            if (format) {
+                return null;
+            }
             format = readFormat(view, start, size);
-            if (!format) return null;
+            if (!format) {
+                return null;
+            }
         } else if (matches(view, offset, 'data')) {
-            if (!format || data) return null;
+            if (!format || data) {
+                return null;
+            }
             data = { offset: start, size };
         }
         offset = next;
     }
-    if (offset !== end) return null;
+    if (offset !== end) {
+        return null;
+    }
     return { format, data };
 }
 
 function findPcmLayout(view: DataView): PcmLayout | null {
-    if (view.byteLength < 12 || !matches(view, 0, 'RIFF') || !matches(view, 8, 'WAVE')) return null;
+    if (view.byteLength < 12 || !matches(view, 0, 'RIFF') || !matches(view, 8, 'WAVE')) {
+        return null;
+    }
     const end = view.getUint32(4, true) + 8;
-    if (end !== view.byteLength) return null;
+    if (end !== view.byteLength) {
+        return null;
+    }
     const chunks = readPcmChunks(view, end);
-    if (!chunks?.format || !chunks.data) return null;
+    if (!chunks?.format || !chunks.data) {
+        return null;
+    }
     const { format, data } = chunks;
-    if (data.size === 0 || data.size % (format.channels * 2) !== 0) return null;
+    if (data.size === 0 || data.size % (format.channels * 2) !== 0) {
+        return null;
+    }
     return { ...format, offset: data.offset, frames: data.size / (format.channels * 2) };
 }
 
@@ -128,6 +155,8 @@ export function decodePcm16Wav(
 ): Promise<AudioBuffer> | null {
     const view = new DataView(bytes);
     const layout = findPcmLayout(view);
-    if (!layout || layout.rate !== context.sampleRate) return null;
+    if (!layout || layout.rate !== context.sampleRate) {
+        return null;
+    }
     return copyPcm(view, layout, context, options);
 }

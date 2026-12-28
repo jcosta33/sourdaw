@@ -15,8 +15,11 @@ function wave(options: { rate?: number; frames?: number; extensible?: boolean } 
     const dataOffset = 12 + 10 + 8 + fmtSize + 8;
     const bytes = new ArrayBuffer(dataOffset + frames * 4);
     const view = new DataView(bytes);
-    const text = (at: number, value: string) =>
-        [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+    const text = (at: number, value: string) => {
+        for (const [i, char] of [...value].entries()) {
+            view.setUint8(at + i, char.charCodeAt(0));
+        }
+    };
     text(0, 'RIFF');
     view.setUint32(4, bytes.byteLength - 8, true);
     text(8, 'WAVE');
