@@ -10,7 +10,7 @@ import {
     isInternalDeviceParameter,
 } from '../../../models/DeviceParameterLaw';
 import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../../models/LinkedParametersByDeviceType';
-import { valueWhenParameterIsAbsent } from '../../../models/valueWhenParameterIsAbsent';
+import { valueWhenParameterIsAbsent } from '../../../models/ValueWhenParameterIsAbsent';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
 import { trackStore } from '../../../stores/trackStore';
 import { getPlannedDevicePatchState } from '../getPlannedDevicePatchState';
@@ -410,7 +410,7 @@ function ownsMappedRuntime(context: MappedGestureContext, state: MappedPreviewSt
         !state.closed &&
         context.projectCurrent() &&
         state.preview?.owns() === true &&
-        authority?.isCurrent() === true &&
+        authority.isCurrent() &&
         authority.canCommit()
     );
 }

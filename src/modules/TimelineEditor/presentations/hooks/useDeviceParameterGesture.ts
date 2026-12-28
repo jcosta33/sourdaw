@@ -217,6 +217,17 @@ function canAcceptGestureInput(gesture: ParameterGesture, isPhysicalInput: boole
     );
 }
 
+function updateGesturePreview(gesture: ParameterGesture, nextValue: number): void {
+    if (readDeviceParameterPreview(gesture.previewKey)?.owner !== gesture.runtimeAuthority.owner) {
+        gesture.preview = beginDeviceParameterPreview(
+            gesture.previewKey,
+            gesture.runtimeAuthority.owner,
+            () => !gesture.invalidated && gesture.runtimeAuthority.canCommit() && !!readGestureDevice(gesture, true)
+        );
+    }
+    gesture.preview?.update(nextValue);
+}
+
 function handleKnobChange(
     context: GestureContext,
     nextValue: number,
@@ -263,14 +274,7 @@ function handleKnobChange(
             cancelGesture(context, gesture);
             return;
         }
-        if (readDeviceParameterPreview(gesture.previewKey)?.owner !== gesture.runtimeAuthority.owner) {
-            gesture.preview = beginDeviceParameterPreview(
-                gesture.previewKey,
-                gesture.runtimeAuthority.owner,
-                () => !gesture.invalidated && gesture.runtimeAuthority.canCommit() && !!readGestureDevice(gesture, true)
-            );
-        }
-        gesture.preview?.update(nextValue);
+        updateGesturePreview(gesture, nextValue);
     } catch (error) {
         cancelGesture(context, gesture);
         notifyUser(error instanceof Error ? error.message : 'Device parameter preview failed', 'error');
