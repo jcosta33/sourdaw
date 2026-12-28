@@ -1,4 +1,4 @@
-# ADR 0024: LLM transport controls
+# Architecture ADR 0024: LLM transport controls
 
 **Status:** Accepted
 
