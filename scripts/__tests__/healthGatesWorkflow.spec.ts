@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -390,6 +390,216 @@ function setJob(workflows: WorkflowSnapshot, file: string, jobId: string, job: J
     jobs[jobId] = job;
     workflow.jobs = jobs;
     workflows[file] = workflow;
+}
+
+type ValidationFilterCopy = { label: string; source: string; quantifier: unknown };
+type ValidationFilterStepId = (typeof VALIDATION_FILTER_STEPS)[number]['id'];
+
+const VALIDATION_FILTER_STEPS = [
+    { id: 'filter', label: 'Filter changed paths' },
+    { id: 'filter-retry', label: 'Retry changed-paths filter after a transient API failure' },
+] as const;
+
+const VALIDATION_NEIGHBOR_CHANGED_PATHS = ['scripts/prValidationScope.ts', 'src/app/bootstrap.ts'] as const;
+
+const OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS = [
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+    '.oxlint-preflight-native.json',
+    '.oxlint-preflight-quality.json',
+    '.oxlint-preflight-custom.json',
+    'evidence/agent-campaign/corpora/held-out.json',
+    'evidence/agent-campaign/manifest.json',
+] as const;
+
+const DOTFILE_PLACEHOLDER = '\uE000';
+
+function protectLeadingDots(value: string): string {
+    return value
+        .split('/')
+        .map((segment) => (segment.startsWith('.') ? `${DOTFILE_PLACEHOLDER}${segment.slice(1)}` : segment))
+        .join('/');
+}
+
+function matchesValidationGlob(path: string, pattern: string): boolean {
+    // dorny/paths-filter passes dot:true to picomatch; node:path.matchesGlob hides
+    // dotfiles from wildcards, so swap leading dots for a literal in both operands.
+    return matchesGlob(protectLeadingDots(path), protectLeadingDots(pattern));
+}
+
+function scopeMatchesChangedPath(patterns: readonly string[], path: string): boolean {
+    let positiveMatch = false;
+    for (const pattern of patterns) {
+        if (pattern.startsWith('!')) {
+            if (matchesValidationGlob(path, pattern.slice(1))) {
+                return false;
+            }
+            continue;
+        }
+        if (matchesValidationGlob(path, pattern)) {
+            positiveMatch = true;
+        }
+    }
+    return positiveMatch;
+}
+
+function classifyChangedPaths(
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[]
+): Record<string, boolean> {
+    return Object.fromEntries(
+        Object.entries(scopes).map(([scope, patterns]) => [
+            scope,
+            changedPaths.some((path) => scopeMatchesChangedPath(patterns, path)),
+        ])
+    );
+}
+
+function parseValidationFilterScopes(source: string, label: string): Record<string, readonly string[]> {
+    const document = parseDocument(source);
+    if (document.errors.length > 0) {
+        throw new Error(
+            `validation.yml ${label} with.filters is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+        );
+    }
+    const parsed = toObject(document.toJS(), `validation.yml ${label} filters`);
+    const scopes: Record<string, readonly string[]> = {};
+    for (const [scope, rawPatterns] of Object.entries(parsed)) {
+        const patterns = toArray(rawPatterns, `validation.yml ${label} ${scope} patterns`);
+        scopes[scope] = patterns.map((pattern) => {
+            if (typeof pattern !== 'string') {
+                throw new TypeError(`validation.yml ${label} ${scope} patterns must be strings`);
+            }
+            return pattern;
+        });
+    }
+    return scopes;
+}
+
+function validationFilterCopies(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    return VALIDATION_FILTER_STEPS.map(({ id, label }) => {
+        const step = steps.find((candidate) => candidate.id === id);
+        if (step === undefined) {
+            throw new Error(`validation.yml decide must define the ${label} step with id ${id}`);
+        }
+        const withBlock = toObject(step.with, `validation.yml ${label} with`);
+        if (typeof withBlock.filters !== 'string') {
+            throw new TypeError(`validation.yml ${label} with.filters must be a string`);
+        }
+        return { label, source: withBlock.filters, quantifier: withBlock['predicate-quantifier'] };
+    });
+}
+
+function assertValidationFilterCopiesIdentical(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const copies = validationFilterCopies(workflows);
+    const [first, second] = copies;
+    if (first === undefined || second === undefined) {
+        throw new Error('validation.yml decide must define both changed-paths filter copies');
+    }
+    if (first.source !== second.source) {
+        throw new Error(
+            `validation.yml "${first.label}" and "${second.label}" with.filters must be byte-for-byte identical`
+        );
+    }
+    for (const copy of [first, second]) {
+        if (copy.quantifier !== 'some-with-excludes') {
+            throw new Error(
+                `validation.yml ${copy.label} with.predicate-quantifier must be some-with-excludes, got ${JSON.stringify(copy.quantifier)}`
+            );
+        }
+    }
+    return [first, second];
+}
+
+function assertValidationScopeExpectations(
+    copyLabel: string,
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[],
+    expectations: Readonly<Record<string, boolean>>
+): void {
+    const verdicts = classifyChangedPaths(scopes, changedPaths);
+    for (const [scope, expected] of Object.entries(expectations)) {
+        if (verdicts[scope] !== expected) {
+            throw new Error(
+                `validation.yml ${copyLabel} classifies ${JSON.stringify(changedPaths)} as ${scope}=${String(verdicts[scope])}; expected ${String(expected)}`
+            );
+        }
+    }
+}
+
+function assertValidationScopeClassification(workflows: WorkflowSnapshot): void {
+    for (const copy of validationFilterCopies(workflows)) {
+        const scopes = parseValidationFilterScopes(copy.source, copy.label);
+        for (const changedPath of OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS) {
+            const changedPathSets: readonly (readonly string[])[] = [
+                [changedPath],
+                ...VALIDATION_NEIGHBOR_CHANGED_PATHS.map((neighbor) => [neighbor, changedPath]),
+            ];
+            for (const changedPaths of changedPathSets) {
+                assertValidationScopeExpectations(copy.label, scopes, changedPaths, {
+                    web: true,
+                    unclassified: false,
+                    rust: false,
+                    server: false,
+                    guard: false,
+                });
+            }
+        }
+
+        assertValidationScopeExpectations(
+            copy.label,
+            scopes,
+            [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
+            { web: true, unclassified: false, rust: false, server: false, guard: false }
+        );
+
+        assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
+            web: false,
+            unclassified: true,
+        });
+    }
+}
+
+function assertValidationFilterScopeContract(workflows: WorkflowSnapshot): void {
+    assertValidationFilterCopiesIdentical(workflows);
+    assertValidationScopeClassification(workflows);
+}
+
+function removeValidationFilterListLine(
+    workflows: WorkflowSnapshot,
+    stepId: ValidationFilterStepId,
+    line: string
+): void {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    const index = steps.findIndex((step) => step.id === stepId);
+    const step = steps[index];
+    if (step === undefined) {
+        throw new Error(`validation.yml decide has no changed-paths filter step with id ${stepId}`);
+    }
+    const withBlock = toObject(step.with, `validation.yml ${stepId} with`);
+    if (typeof withBlock.filters !== 'string') {
+        throw new TypeError(`validation.yml ${stepId} with.filters must be a string`);
+    }
+    const lines = withBlock.filters.split('\n');
+    const matchingLines = lines.filter((candidate) => candidate === line);
+    if (matchingLines.length !== 1) {
+        throw new Error(
+            `validation.yml ${stepId} with.filters must contain exactly one line ${JSON.stringify(line)}, found ${String(matchingLines.length)}`
+        );
+    }
+    withBlock.filters = lines.filter((candidate) => candidate !== line).join('\n');
+    step.with = withBlock;
+    steps[index] = step;
+    decideJob.steps = steps;
+    setJob(workflows, 'validation.yml', 'decide', decideJob);
 }
 
 function makeValidationResults(overrides: Record<string, { result: string; outputs?: Record<string, string> }> = {}) {
@@ -1601,6 +1811,28 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
                 'must require affected-unit'
             );
+        });
+    });
+
+    describe('decide scope classification for oxlint configs and agent evidence', () => {
+        it('classifies oxlint configs and agent evidence under web in both identical filter copies', () => {
+            expect(() => assertValidationFilterScopeContract(workflows)).not.toThrow();
+        });
+
+        it('rejects a missing web classification, a missing unclassified exclusion, or drifted filter copies', () => {
+            const missingWeb = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingWeb, 'filter', "  - '.oxlintrc.json'");
+            removeValidationFilterListLine(missingWeb, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingWeb)).toThrow('web=false');
+
+            const missingExclusion = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingExclusion, 'filter', "  - '!.oxlintrc.json'");
+            removeValidationFilterListLine(missingExclusion, 'filter-retry', "  - '!.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingExclusion)).toThrow('unclassified=true');
+
+            const drifted = cloneWorkflows(workflows);
+            removeValidationFilterListLine(drifted, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(drifted)).toThrow('byte-for-byte identical');
         });
     });
 
