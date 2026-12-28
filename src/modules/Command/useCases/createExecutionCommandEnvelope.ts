@@ -279,6 +279,8 @@ const seedMaterializerByActionType: {
     restoreClipLoopLength: leaveSeedUnminted,
     createGrooveTemplate: leaveSeedUnminted,
     renameGrooveTemplate: leaveSeedUnminted,
+    editMixerSnapshot: leaveSeedUnminted,
+    applyMixerSnapshot: leaveSeedUnminted,
     restoreGrooveTemplateName: leaveSeedUnminted,
     deleteGrooveTemplate: leaveSeedUnminted,
     restoreDeletedGrooveTemplate: leaveSeedUnminted,

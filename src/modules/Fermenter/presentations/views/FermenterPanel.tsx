@@ -579,6 +579,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
+    function setMacroPad(x: number, y: number): void {
+        const current = getFermenterState(deviceId).patch;
+        const withBrightness = applyFermenterMacroMapping({ patch: current, index: 0, value: x });
+        const withMotion = applyFermenterMacroMapping({ patch: withBrightness, index: 1, value: y });
+        loadFermenterPatchWithAudio(deviceId, withMotion);
+    }
+
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
@@ -890,8 +897,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     yValue={patch.macros[1]}
                                     xLabel="Bright"
                                     yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
+                                    onChange={setMacroPad}
                                     size={152}
                                 />
                             </Row>

@@ -315,6 +315,8 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     restoreClipLoopLength: describeAsPlanned,
     createGrooveTemplate: describeAsPlanned,
     renameGrooveTemplate: describeAsPlanned,
+    editMixerSnapshot: describeAsPlanned,
+    applyMixerSnapshot: describeAsPlanned,
     restoreGrooveTemplateName: describeAsPlanned,
     deleteGrooveTemplate: describeAsPlanned,
     restoreDeletedGrooveTemplate: describeAsPlanned,

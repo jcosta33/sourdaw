@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
 import { isLintSourcePath } from './lintTargets.ts';
-import { fail } from './prContract.ts';
+import { canonicalPath, fail } from './prContract.ts';
+import { parseWorktrees } from './removeLane.ts';
+import { artifactStorageRootFor, type StorageRootFilesystem } from './resourceGuardDisk.ts';
 
 export const MERGED_TREE_TYPECHECK_SCRIPTS = [
     'typecheck',
@@ -138,6 +139,7 @@ export type VerifyStaleBaseSpecsOptions = {
     alreadyVerified?: ReadonlySet<string>;
     gitCapture?: (args: string[]) => string;
     runChecks?: (context: StaleBaseCheckRunContext) => StaleBaseSpecRunResult;
+    storageFilesystem?: StorageRootFilesystem;
 };
 
 type StaleBaseSpecPort = {
@@ -354,17 +356,131 @@ export function runGuardedMergedTreeChecks(
     return runGuardedVitest(guardScript, context, spawn);
 }
 
-function cleanupTempWorktree(primaryRoot: string, tempParent: string, worktreeDir: string): void {
-    const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
+type DirectoryIdentity = { dev: bigint; ino: bigint };
+
+function directoryIdentity(path: string): DirectoryIdentity {
+    const entry = lstatSync(path, { bigint: true });
+    if (!entry.isDirectory()) {
+        throw new Error(`stale-base scratch is not a real directory: ${path}`);
+    }
+    return { dev: entry.dev, ino: entry.ino };
+}
+
+function sameDirectory(path: string, identity: DirectoryIdentity): boolean {
     try {
-        rmSync(tempParent, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        const current = directoryIdentity(path);
+        return current.dev === identity.dev && current.ino === identity.ino;
+    } catch {
+        return false;
+    }
+}
+
+type ScratchCustody = {
+    primaryRoot: string;
+    storage: string;
+    storageIdentity: DirectoryIdentity;
+    filesystem: StorageRootFilesystem | undefined;
+    tempParent: string;
+    parentIdentity: DirectoryIdentity;
+    worktreeDir: string;
+    registration?: { identity: DirectoryIdentity; head: string };
+};
+
+function matchingScratchWorktrees(custody: ScratchCustody) {
+    const target = canonicalPath(custody.worktreeDir, realpathSync);
+    return parseWorktrees(captureGit(custody.primaryRoot, ['worktree', 'list', '--porcelain', '-z'])).filter(
+        (entry) => canonicalPath(entry.path, realpathSync) === target
+    );
+}
+
+function cleanupTempWorktree(custody: ScratchCustody): void {
+    const { primaryRoot, storage, storageIdentity, filesystem, tempParent, parentIdentity, worktreeDir } = custody;
+    try {
+        if (
+            artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem) !== storage ||
+            !sameDirectory(storage, storageIdentity) ||
+            !sameDirectory(tempParent, parentIdentity)
+        ) {
+            throw new Error('scratch identity is uncertain');
+        }
+        const matches = matchingScratchWorktrees(custody);
+        if (custody.registration === undefined) {
+            if (matches.length > 0) {
+                throw new Error('scratch registration is uncertain');
+            }
+            rmdirSync(tempParent);
+            return;
+        }
+        if (
+            !sameDirectory(worktreeDir, custody.registration.identity) ||
+            matches.length !== 1 ||
+            !matches[0]?.detached ||
+            matches[0].locked ||
+            matches[0].head !== custody.registration.head
+        ) {
+            throw new Error('scratch worktree registration is uncertain');
+        }
+        const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
+        if (removeResult.error !== undefined) {
+            throw removeResult.error;
+        }
+        if (removeResult.status !== 0) {
+            throw new Error(summarizeOutput(removeResult.stderr, removeResult.stdout, 'git worktree remove failed'));
+        }
+        if (matchingScratchWorktrees(custody).length > 0 || !sameDirectory(tempParent, parentIdentity)) {
+            throw new Error('scratch removal could not be confirmed');
+        }
+        rmdirSync(tempParent);
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        process.stderr.write(`warning: failed to remove stale-base temp directory ${tempParent}: ${detail}\n`);
+        process.stderr.write(`warning: retained stale-base scratch ${tempParent}: ${detail}\n`);
     }
-    if (removeResult.error !== undefined || removeResult.status !== 0) {
-        spawnGit(primaryRoot, ['worktree', 'prune']);
+}
+
+function addScratchWorktree(custody: ScratchCustody, mainOid: string): void {
+    const { primaryRoot, storage, storageIdentity, tempParent, parentIdentity, worktreeDir } = custody;
+    if (
+        artifactStorageRootFor(primaryRoot, 'stale-base-checks', custody.filesystem) !== storage ||
+        !sameDirectory(storage, storageIdentity) ||
+        !sameDirectory(tempParent, parentIdentity) ||
+        parentIdentity.dev !== statSync(primaryRoot, { bigint: true }).dev
+    ) {
+        throw new Error(`stale-base scratch custody changed: ${tempParent}`);
     }
+    captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, mainOid]);
+    const worktreeIdentity = directoryIdentity(worktreeDir);
+    const matches = matchingScratchWorktrees(custody);
+    if (
+        worktreeIdentity.dev !== parentIdentity.dev ||
+        matches.length !== 1 ||
+        !matches[0]?.detached ||
+        matches[0].locked ||
+        matches[0].head !== mainOid
+    ) {
+        throw new Error(`stale-base scratch registration is uncertain: ${worktreeDir}`);
+    }
+    custody.registration = { identity: worktreeIdentity, head: mainOid };
+}
+
+function allocateScratchWorktree(primaryRoot: string, filesystem: StorageRootFilesystem | undefined): ScratchCustody {
+    const storage = artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem);
+    mkdirSync(storage, { recursive: true, mode: 0o700 });
+    if (artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem) !== storage) {
+        throw new Error(`stale-base scratch storage changed: ${storage}`);
+    }
+    const storageIdentity = directoryIdentity(storage);
+    const tempParent = mkdtempSync(join(storage, TEMP_DIR_PREFIX));
+    const parentIdentity = directoryIdentity(tempParent);
+    const worktreeDir = join(tempParent, 'worktree');
+    return {
+        primaryRoot,
+        storage,
+        storageIdentity,
+        filesystem,
+        tempParent,
+        parentIdentity,
+        worktreeDir,
+    };
 }
 
 export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions): StaleBaseSpecVerification {
@@ -394,10 +510,10 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
         };
     }
 
-    const tempParent = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
-    const worktreeDir = join(tempParent, 'worktree');
+    const custody = allocateScratchWorktree(primaryRoot, options.storageFilesystem);
+    const { worktreeDir } = custody;
     try {
-        captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, plan.mainOid]);
+        addScratchWorktree(custody, plan.mainOid);
         const mergeResult = spawnGit(worktreeDir, [
             '-c',
             'user.name=sourdaw-delivery-check',
@@ -455,7 +571,7 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
             detail: runResult.detail,
         };
     } finally {
-        cleanupTempWorktree(primaryRoot, tempParent, worktreeDir);
+        cleanupTempWorktree(custody);
     }
 }
 

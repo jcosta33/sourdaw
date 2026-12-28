@@ -192,6 +192,79 @@ describe('handleWebMidiPitchBend', () => {
         expect(set_target_at_time).toHaveBeenCalledWith(80, LIVE_DISPATCH_TIME, 0.003);
     });
 
+    it('routes member bends and centre to the monitored owner without touching its oscillator or sibling', () => {
+        const bend = vi.fn();
+        const siblingBend = vi.fn();
+        const direct = vi.fn();
+        const key = createWebMidiNoteKey(2, 64);
+        activeNotes.set(key, {
+            channel: 2,
+            note: 64,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            osc: { detune: { setTargetAtTime: direct } } as unknown as OscillatorNode,
+            monitoredSynthVoice: { retire: () => true, setPitchBend: bend },
+        });
+        activeNotes.set(createWebMidiNoteKey(3, 65), {
+            channel: 3,
+            note: 65,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire: () => true, setPitchBend: siblingBend },
+        });
+        channelToNote.set(2, key);
+        declare_bend_range(2, 12);
+        const fn = handleWebMidiPitchBend._factory(make_dependencies());
+
+        fn(2, 0, 96);
+        fn(2, 0, 64);
+
+        expect(bend.mock.calls).toEqual([
+            [600, LIVE_DISPATCH_TIME],
+            [0, LIVE_DISPATCH_TIME],
+        ]);
+        expect(direct).not.toHaveBeenCalled();
+        expect(siblingBend).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.pitchBendRangeSemitones).toBe(12);
+    });
+
+    it('routes master bends at their declared range to monitored voices and keeps legacy fallback', () => {
+        const bend = vi.fn();
+        const direct = vi.fn();
+        const legacy = vi.fn();
+        activeNotes.set(createWebMidiNoteKey(2, 64), {
+            channel: 2,
+            note: 64,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            osc: { detune: { setTargetAtTime: direct } } as unknown as OscillatorNode,
+            monitoredSynthVoice: { retire: () => true, setPitchBend: bend },
+        });
+        activeNotes.set(createWebMidiNoteKey(3, 65), {
+            channel: 3,
+            note: 65,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            osc: { detune: { setTargetAtTime: legacy } } as unknown as OscillatorNode,
+        });
+        declare_bend_range(0, 12);
+        const fn = handleWebMidiPitchBend._factory(make_dependencies());
+
+        fn(0, 0, 96);
+
+        expect(bend).toHaveBeenCalledExactlyOnceWith(600, LIVE_DISPATCH_TIME);
+        expect(direct).not.toHaveBeenCalled();
+        expect(legacy).toHaveBeenCalledExactlyOnceWith(605, LIVE_DISPATCH_TIME, 0.003);
+    });
+
     it('parses pitch bend as a 14-bit value centered at 8192 (no-bend center)', () => {
         // MIDI pitch wheel is a 14-bit LSB/MSB pair. Center (8192) is no bend; the decoded
         // value is ((msb<<7)|lsb) - 8192. lsb=0, msb=64 -> 8192 -> bend 0.
