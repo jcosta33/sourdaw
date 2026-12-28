@@ -19,27 +19,30 @@ test('project replacement keeps Crumbs sample state with its owner', async ({ pa
             if (!snapshot) {
                 throw new Error('Expected a project snapshot');
             }
+            function createActiveSample(path: string | null, index: number) {
+                if (path === null) {
+                    return null;
+                }
+                return {
+                    sampleId: index + 1,
+                    sampleRate: 48000,
+                    channels: 1,
+                    frameCount: 48000,
+                    durationSecs: 1,
+                    detectedRoot: 60,
+                    detectedBpm: null,
+                    category: 'tonal',
+                    filePath: path,
+                    fileName: path.slice(1),
+                };
+            }
             return ['/crumbs-a.wav', null, '/crumbs-b.wav'].map((path, index) => {
                 const data = structuredClone(snapshot.data);
                 data.meta.projectId = crypto.randomUUID();
                 data.meta.name = `Crumbs replacement ${index}`;
                 data.meta.createdAt = Date.now() + index;
                 data.meta.updatedAt = data.meta.createdAt;
-                const activeSample =
-                    path === null
-                        ? null
-                        : {
-                              sampleId: index + 1,
-                              sampleRate: 48000,
-                              channels: 1,
-                              frameCount: 48000,
-                              durationSecs: 1,
-                              detectedRoot: 60,
-                              detectedBpm: null,
-                              category: 'tonal',
-                              filePath: path,
-                              fileName: path.slice(1),
-                          };
+                const activeSample = createActiveSample(path, index);
                 const track = createTrack({
                     id: trackId,
                     name: 'Crumbs replacement',
