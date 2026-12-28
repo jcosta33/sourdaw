@@ -354,12 +354,31 @@ type MergeSettings = {
     delete_branch_on_merge: boolean;
 };
 
+function liveTargetResponse(head = 'a'.repeat(40), main = MEASURED_MAIN) {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: head,
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: main } },
+                },
+            },
+        },
+    });
+}
+
 function mergePolicyPort(settings: string | Error, markRemoteMutationAttempt: () => void = () => undefined) {
     const captures: Array<{ command: string; args: string[] }> = [];
     const port = shellPort(
         'jcosta33/sourdaw',
         {
             capture: (command, args) => {
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 captures.push({ command, args });
                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                     if (settings instanceof Error) {
@@ -1274,11 +1293,16 @@ function fakePort(input: FakeInput = {}) {
         addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
     } = {
         fetch: () => calls.push('fetch'),
-        lintLedgerCrossing: (headRefOid) => {
-            lintLedgerReads.push(headRefOid);
+        liveDeliveryTarget: () => ({
+            main: MEASURED_MAIN,
+            head: lastPrimary?.headRefOid ?? 'head',
+        }),
+        lintLedgerCrossing: (pair) => {
+            lintLedgerReads.push(pair.head);
             return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
         },
-        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
+        verifyStaleBaseSpecs: (pair, alreadyVerified) => {
+            const headRefOid = pair.head;
             calls.push(`stale-base:${headRefOid}:${alreadyVerified?.size ?? 0}`);
             if (input.verifyStaleBaseSpecs !== undefined) {
                 return input.verifyStaleBaseSpecs(headRefOid, alreadyVerified);
@@ -1443,7 +1467,8 @@ function fakePort(input: FakeInput = {}) {
             }
             return message;
         },
-        merge: (number, head, hasDependents, expectedTitle, expectedMessage) => {
+        merge: (number, pair, hasDependents, expectedTitle, expectedMessage) => {
+            const head = pair.head;
             calls.push(`merge:${number}:${head}`);
             calls.push(`merge-has-dependents:${hasDependents}`);
             calls.push(`merge-title:${expectedTitle ?? 'none'}`);
@@ -1648,6 +1673,9 @@ function deliveryLockExists(root: string, number: number): boolean {
 function shellMergeRejection(status: '409' | '422'): DeliveryMergeRejectedError {
     const shell: ShellRunner = {
         capture: (_command, args) => {
+            if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                return liveTargetResponse();
+            }
             if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                 return mergeSettings({
                     allow_merge_commit: false,
@@ -1665,7 +1693,11 @@ function shellMergeRejection(status: '409' | '422'): DeliveryMergeRejectedError 
     };
 
     try {
-        shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture }).merge(42, 'head', false);
+        shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture }).merge(
+            42,
+            { head: 'a'.repeat(40), main: MEASURED_MAIN },
+            false
+        );
     } catch (error) {
         if (error instanceof DeliveryMergeRejectedError) {
             return error;
@@ -1764,6 +1796,132 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('complete:2372');
         expect(calls.indexOf('complete:2372')).toBeGreaterThan(calls.indexOf('merge:42:head'));
         expect(calls.indexOf('complete:2372')).toBeGreaterThan(calls.indexOf('retarget:43:main'));
+    });
+
+    it('proves the advanced main before writing a receipt', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        const proved: string[] = [];
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => {
+            proved.push(pair.main);
+            return { main: pair.main, mergeBase: pair.main, paths: [] };
+        };
+        port.verifyStaleBaseSpecs = (pair) => ({
+            status: 'skipped-current-base',
+            mainOid: pair.main,
+            mergeBase: pair.main,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        });
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(proved).toEqual([MEASURED_MAIN, newer, newer]);
+        expect(calls).toContain('merge:42:head');
+    });
+
+    it('rechecks ledger admission when the pair is unchanged', () => {
+        const { port, calls, tracker } = fakePort();
+        let reads = 0;
+        port.lintLedgerCrossing = (pair) => ({
+            main: ++reads === 1 ? pair.main : 'c'.repeat(40),
+            mergeBase: pair.main,
+            paths: [],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow('lint ledger proof has a different main');
+        expect(reads).toBe(2);
+        expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+    });
+
+    it('refuses a conflict on the advanced main before writing a receipt', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: pair.main, paths: [] });
+        port.verifyStaleBaseSpecs = (pair) => ({
+            status: pair.main === newer ? 'merge-conflict' : 'skipped-current-base',
+            mainOid: pair.main,
+            mergeBase: pair.main,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+            detail: 'conflicting paths',
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/stale-base spec guard/);
+        expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
+    });
+
+    it('refuses continued main movement before writing a receipt', () => {
+        const { port, calls, tracker } = fakePort();
+        let observations = 0;
+        port.liveDeliveryTarget = () => ({
+            head: 'head',
+            main: [MEASURED_MAIN, 'c'.repeat(40), 'd'.repeat(40)][observations++]!,
+        });
+        port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: pair.main, paths: [] });
+        port.verifyStaleBaseSpecs = (pair) => ({
+            status: 'skipped-current-base',
+            mainOid: pair.main,
+            mergeBase: pair.main,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow('main continued advancing during proof');
+        expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
+    });
+
+    it('refuses a changed main immediately before the merge request', () => {
+        const requests: string[][] = [];
+        const shell: ShellRunner = {
+            capture: (_command, args) => {
+                requests.push(args);
+                if (args.includes('repos/jcosta33/sourdaw')) {
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                }
+                return liveTargetResponse('a'.repeat(40), 'c'.repeat(40));
+            },
+            run: () => expect.fail('unexpected write'),
+        };
+        const port = shellPort('jcosta33/sourdaw', shell, {
+            mergeCapture: () => expect.fail('must not send PUT'),
+            markRemoteMutationAttempt: () => expect.fail('must not mark a mutation'),
+        });
+
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            'live delivery pair changed before merge'
+        );
+        expect(requests.some((args) => args.includes('PUT'))).toBe(false);
+    });
+
+    it('refuses stale-base proof for a different main', () => {
+        const { port, tracker, calls } = fakePort({
+            verifyStaleBaseSpecs: () => ({
+                status: 'skipped-current-base',
+                mainOid: 'wrong-main',
+                mergeBase: 'wrong-main',
+                specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
+            }),
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+            'PR #42 stale-base proof has a different main or lacks verification'
+        );
+        expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
     });
 
     it('judges lint-ledger crossings on the initial and final heads and merges a clean pull request', () => {
@@ -11236,6 +11394,7 @@ describe('delivery author authentication', () => {
             };
         };
         const buildPort = (): DeliveryPort => ({
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             gateProvenance: () => {
                 throw new Error('classification never reads Gate provenance');
             },
@@ -14627,6 +14786,9 @@ describe('delivery shell boundary', () => {
         const shell: ShellRunner = {
             capture: (command, args) => {
                 captures.push({ command, args });
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 const joined = args.join(' ');
                 if (joined.includes('query=')) {
                     return JSON.stringify({
@@ -14703,7 +14865,13 @@ describe('delivery shell boundary', () => {
         });
         expect(port.dependents('feat/gate')).toEqual([stacked()]);
         expect(port.repositoryDeletesMergedBranches()).toBe(false);
-        port.merge(42, 'head', false, 'feat(delivery): committed subject', 'validated body\n\nsecond paragraph');
+        port.merge(
+            42,
+            { head: 'a'.repeat(40), main: MEASURED_MAIN },
+            false,
+            'feat(delivery): committed subject',
+            'validated body\n\nsecond paragraph'
+        );
         port.retarget(43, 'main');
 
         expect(
@@ -14719,7 +14887,7 @@ describe('delivery shell boundary', () => {
                 'PUT',
                 'repos/jcosta33/sourdaw/pulls/42/merge',
                 '-f',
-                'sha=head',
+                `sha=${'a'.repeat(40)}`,
                 '-f',
                 'merge_method=squash',
                 '-f',
@@ -14869,7 +15037,7 @@ describe('delivery shell boundary', () => {
     ])('%s', (_case, settings, expectedMethod) => {
         const { captures, port } = mergePolicyPort(mergeSettings(settings));
 
-        port.merge(42, 'head', false);
+        port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
 
         expect(captures).toContainEqual({
             command: 'gh',
@@ -14883,7 +15051,7 @@ describe('delivery shell boundary', () => {
                 'PUT',
                 'repos/jcosta33/sourdaw/pulls/42/merge',
                 '-f',
-                'sha=head',
+                `sha=${'a'.repeat(40)}`,
                 '-f',
                 `merge_method=${expectedMethod}`,
             ],
@@ -14917,7 +15085,7 @@ describe('delivery shell boundary', () => {
         const port = shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture });
 
         try {
-            port.merge(42, 'head', false);
+            port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
             expect.unreachable();
         } catch (error) {
             expect(error).toBeInstanceOf(DeliveryMergeRejectedError);
@@ -14946,7 +15114,7 @@ describe('delivery shell boundary', () => {
         const port = shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture });
 
         try {
-            port.merge(42, 'head', false);
+            port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
             expect.unreachable();
         } catch (error) {
             expect(error).not.toBeInstanceOf(DeliveryMergeRejectedError);
@@ -14964,7 +15132,9 @@ describe('delivery shell boundary', () => {
             })
         );
 
-        expect(() => port.merge(42, 'head', false)).toThrow(/squash merge is not enabled/);
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            /squash merge is not enabled/
+        );
         expect(captures).not.toContainEqual(
             expect.objectContaining({ args: expect.arrayContaining(['repos/jcosta33/sourdaw/pulls/42/merge']) })
         );
@@ -15002,7 +15172,9 @@ describe('delivery shell boundary', () => {
             attempted = true;
         });
 
-        expect(() => port.merge(42, 'head', false)).toThrow(/cannot prove repository merge settings/);
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            /cannot prove repository merge settings/
+        );
         expect(attempted).toBe(false);
         expect(captures).not.toContainEqual(
             expect.objectContaining({ args: expect.arrayContaining(['repos/jcosta33/sourdaw/pulls/42/merge']) })
@@ -15012,7 +15184,7 @@ describe('delivery shell boundary', () => {
     it('rejects a failed repository merge-settings query', () => {
         const { captures, port } = mergePolicyPort(new Error('GitHub unavailable'));
 
-        expect(() => port.merge(42, 'head', false)).toThrow(
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
             /cannot determine repository merge settings: GitHub unavailable/
         );
         expect(captures).not.toContainEqual(

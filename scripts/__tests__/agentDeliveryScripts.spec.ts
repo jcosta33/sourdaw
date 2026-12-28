@@ -851,6 +851,22 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
     return gate;
 }
 
+function liveDeliveryTargetResponse() {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: 'a'.repeat(40),
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: 'b'.repeat(40) } },
+                },
+            },
+        },
+    });
+}
+
 describe('package scripts and gitignore', () => {
     it.each([
         {
@@ -963,6 +979,7 @@ describe('package scripts and gitignore', () => {
             },
         };
         const port: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             verifyStaleBaseSpecs: () => ({
@@ -3442,7 +3459,7 @@ describe('package scripts and gitignore', () => {
         [
             'squash merge',
             (port) => {
-                port.merge(2495, 'head', false);
+                port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
             },
             (command, args) =>
                 command === 'gh' && args.includes('PUT') && args.includes('repos/jcosta33/sourdaw/pulls/2495/merge'),
@@ -3473,6 +3490,9 @@ describe('package scripts and gitignore', () => {
                         'jcosta33/sourdaw',
                         {
                             capture: (command, args) => {
+                                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                                    return liveDeliveryTargetResponse();
+                                }
                                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                                     return JSON.stringify({
                                         allow_merge_commit: false,
@@ -3526,6 +3546,7 @@ describe('package scripts and gitignore', () => {
                     session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
                 };
                 const unusedPort: DeliveryPort = {
+                    liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
@@ -3600,6 +3621,7 @@ describe('package scripts and gitignore', () => {
             session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
         };
         const unusedPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
@@ -4192,6 +4214,9 @@ try {
             'jcosta33/sourdaw',
             {
                 capture: (_command, args) => {
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveDeliveryTargetResponse();
+                    }
                     calls.push({ actor: 'author', args });
                     if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                         return JSON.stringify({
@@ -4229,7 +4254,7 @@ try {
                         'PUT',
                         'repos/jcosta33/sourdaw/pulls/2495/merge',
                         '-f',
-                        'sha=head',
+                        `sha=${'a'.repeat(40)}`,
                         '-f',
                         'merge_method=squash',
                     ]);
@@ -4238,7 +4263,7 @@ try {
             }
         );
         expect(port.addDeliveryReceipt(2495, 'receipt').authorNodeId).toBe(AUTHOR_BOT_NODE_ID);
-        port.merge(2495, 'head', false);
+        port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
         expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author-merge']);
     });
 
@@ -4258,6 +4283,7 @@ try {
         const author = authentication('ghs_author', { contents: 'write', pull_requests: 'write' });
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             verifyStaleBaseSpecs: () => ({

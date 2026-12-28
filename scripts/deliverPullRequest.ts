@@ -176,15 +176,15 @@ export type GateProvenanceFacts = {
     }>;
 };
 
+type DeliveryPair = { main: string; head: string };
+
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
         fetch: () => void;
-        /**
-         * Read from fetched object data only: the paths a lint ledger binds that the head and the
-         * fetched `origin/main` both changed since their merge base.
-         */
-        lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
-        verifyStaleBaseSpecs: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
+        /** Read the lint ledger crossing from the immutable pair's objects. */
+        lintLedgerCrossing: (pair: DeliveryPair) => LintLedgerCrossing;
+        verifyStaleBaseSpecs: (pair: DeliveryPair, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
+        liveDeliveryTarget: (number: number) => DeliveryPair;
         pullRequest: (number: number) => PullRequestSnapshot;
         reviewState: (number: number, expectedHead: string) => ReviewState;
         reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
@@ -199,7 +199,7 @@ export type DeliveryPort = CheckEvidencePort &
          */
         merge: (
             number: number,
-            expectedHead: string,
+            pair: DeliveryPair,
             hasDependents: boolean,
             expectedTitle?: string,
             expectedMessage?: string
@@ -3008,6 +3008,48 @@ function validateHistoricalMerger(pullRequest: PullRequestSnapshot): void {
     }
 }
 
+function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
+    const target = port.liveDeliveryTarget(number);
+    if (target.head !== head) {
+        fail(`PR #${number} live delivery target does not match the approved head and base`);
+    }
+    return target;
+}
+
+function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort, verified: Set<string>): void {
+    validateLintLedgerCrossing(
+        { number, headRefOid: pair.head },
+        {
+            ...port,
+            lintLedgerCrossing: () => {
+                const crossing = port.lintLedgerCrossing(pair);
+                if (crossing.main !== pair.main) {
+                    fail(`PR #${number} lint ledger proof has a different main`);
+                }
+                return crossing;
+            },
+        }
+    );
+    validateStaleBaseSpecs(
+        { number, headRefOid: pair.head },
+        {
+            log: port.log,
+            verifyStaleBaseSpecs: () => {
+                const result = port.verifyStaleBaseSpecs(pair, verified);
+                if (
+                    result.mainOid !== pair.main ||
+                    (result.status === 'skipped-current-base' && result.mergeBase !== pair.main) ||
+                    (result.status === 'skipped-already-verified' && !verified.has(`${pair.main}:${pair.head}`))
+                ) {
+                    fail(`PR #${number} stale-base proof has a different main or lacks verification`);
+                }
+                return result;
+            },
+        },
+        verified
+    );
+}
+
 function deliverPullRequestWithCiAdmission(
     number: number,
     port: DeliveryPort,
@@ -3095,9 +3137,18 @@ function deliverPullRequestWithCiAdmission(
     assertManualTestReportForHead(manualTestReport, initial.headRefOid);
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
-    validateLintLedgerCrossing(initial, port);
-    const verifiedStaleBasePairs = new Set<string>();
-    validateStaleBaseSpecs(initial, port, verifiedStaleBasePairs);
+    const verifiedPairs = new Set<string>();
+    let pair = observeDeliveryPair(number, initial.headRefOid, port);
+    proveDeliveryPair(number, pair, port, verifiedPairs);
+    const beforeReceipt = observeDeliveryPair(number, initial.headRefOid, port);
+    if (beforeReceipt.main !== pair.main) {
+        port.fetch();
+        proveDeliveryPair(number, beforeReceipt, port, verifiedPairs);
+        pair = beforeReceipt;
+        if (observeDeliveryPair(number, initial.headRefOid, port).main !== pair.main) {
+            fail(`PR #${number} main continued advancing during proof`);
+        }
+    }
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -3173,8 +3224,12 @@ function deliverPullRequestWithCiAdmission(
                 const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
                 validateReview(number, finalReview);
                 validateDeliveryAuthorization(finalSnapshot, finalReview, port);
-                validateLintLedgerCrossing(finalSnapshot, port);
-                validateStaleBaseSpecs(finalSnapshot, port, verifiedStaleBasePairs);
+                const finalPair = observeDeliveryPair(number, finalSnapshot.headRefOid, port);
+                if (finalPair.main !== pair.main) {
+                    port.fetch();
+                }
+                proveDeliveryPair(number, finalPair, port, verifiedPairs);
+                pair = finalPair;
                 const finalDependents = port
                     .dependents(finalSnapshot.headRefName)
                     .filter((candidate) => candidate.number !== number);
@@ -3218,13 +3273,7 @@ function deliverPullRequestWithCiAdmission(
         fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
     }
     try {
-        port.merge(
-            number,
-            finalSnapshot.headRefOid,
-            hasDependents,
-            squashCommitTitle(finalSnapshot),
-            finalSnapshot.body ?? ''
-        );
+        port.merge(number, pair, hasDependents, squashCommitTitle(finalSnapshot), finalSnapshot.body ?? '');
     } catch (error) {
         if (error instanceof DeliveryMergeRejectedError) {
             if (error.certainty === 'definitive-no-merge') {
@@ -3973,6 +4022,50 @@ export function shellPort(
             number
         );
 
+    function liveDeliveryTarget(number: number): DeliveryPair {
+        const query =
+            'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft headRefOid baseRefName baseRef{name target{oid}}}}}';
+        const response = parseJson<unknown>(
+            shell.capture('gh', [
+                'api',
+                'graphql',
+                '-f',
+                `query=${query}`,
+                '-f',
+                `owner=${owner}`,
+                '-f',
+                `name=${name}`,
+                '-F',
+                `number=${number}`,
+            ]),
+            'live delivery target'
+        );
+        if (!isRecord(response) || !isRecord(response.data) || !isRecord(response.data.repository)) {
+            fail('live delivery target is unreadable');
+        }
+        const pr = response.data.repository.pullRequest;
+        if (
+            !isRecord(pr) ||
+            !isRecord(pr.baseRef) ||
+            !isRecord(pr.baseRef.target) ||
+            typeof pr.headRefOid !== 'string' ||
+            typeof pr.baseRef.target.oid !== 'string' ||
+            !/^[0-9a-f]{40}$/u.test(pr.headRefOid)
+        ) {
+            fail('live delivery target is unreadable');
+        }
+        if (
+            pr.state !== PR_STATE.OPEN ||
+            pr.isDraft !== false ||
+            pr.baseRefName !== REQUIRED_BASE_BRANCH ||
+            pr.baseRef.name !== REQUIRED_BASE_BRANCH ||
+            !/^[0-9a-f]{40}$/u.test(pr.baseRef.target.oid)
+        ) {
+            fail(`PR #${number} live delivery target does not match the approved head and base`);
+        }
+        return { head: pr.headRefOid, main: pr.baseRef.target.oid };
+    }
+
     return {
         fetch: () => {
             const fetchArgs = [
@@ -3996,17 +4089,14 @@ export function shellPort(
                 shell.run('git', fetchArgs);
             }
         },
-        lintLedgerCrossing: (headRefOid) =>
-            readLintLedgerCrossing(
-                (args) => shell.capture('git', args, { trim: false }),
-                `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
-                headRefOid
-            ),
-        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) =>
+        liveDeliveryTarget,
+        lintLedgerCrossing: (pair) =>
+            readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),
+        verifyStaleBaseSpecs: (pair, alreadyVerified) =>
             verifyStaleBaseSpecsInWorktree({
                 primaryRoot,
-                mainRef: `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
-                headRefOid,
+                mainRef: pair.main,
+                headRefOid: pair.head,
                 alreadyVerified,
                 gitCapture: (args) => shell.capture('git', args, { trim: false }),
             }),
@@ -4076,12 +4166,16 @@ export function shellPort(
             }
             return message;
         },
-        merge: (number, expectedHead, hasDependents, expectedTitle, expectedMessage) => {
+        merge: (number, pair, hasDependents, expectedTitle, expectedMessage) => {
             const policy = repositoryMergePolicy(repository, shell);
             if (hasDependents && policy.deletesMergedBranches) {
                 fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
             }
             const mergeCapture = options.mergeCapture ?? fail('author-authenticated merge runner is required');
+            const actual = liveDeliveryTarget(number);
+            if (actual.head !== pair.head || actual.main !== pair.main) {
+                throw new DeliveryMergeRejectedError('live delivery pair changed before merge');
+            }
             options.markRemoteMutationAttempt?.();
             const mergeArgs = [
                 'api',
@@ -4089,7 +4183,7 @@ export function shellPort(
                 'PUT',
                 `repos/${repository}/pulls/${number}/merge`,
                 '-f',
-                `sha=${expectedHead}`,
+                `sha=${pair.head}`,
                 '-f',
                 `merge_method=${policy.method}`,
                 ...(expectedTitle === undefined ? [] : ['-f', `commit_title=${expectedTitle}`]),
