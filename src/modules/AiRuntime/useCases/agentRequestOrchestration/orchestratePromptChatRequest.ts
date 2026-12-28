@@ -45,8 +45,6 @@ import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
-import { readPendingCreation } from '../readPendingCreation';
-import { readPendingCreationRows } from '../readPendingCreationRows';
 import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
@@ -54,6 +52,7 @@ import { preparedStemImportResources } from '../stemImport/registerPreparedStemI
 
 import { readPromptFailureContent } from './agentPromptFailureContent';
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { checkPendingCreations } from './checkPendingCreations';
 import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
@@ -399,44 +398,6 @@ type RefinementAdmission =
     | Extract<ReturnType<typeof refinedProposalSupersession.admit>, { status: 'admitted' }>
     | { status: 'none' };
 
-function checkPendingCreations(
-    confirmation: Extract<RefinementAdmission, { status: 'admitted' }>['confirmation'],
-    result: PromptPlanResult
-): RefinementAdmission | null {
-    const { removePendingCreations, actions } = result;
-    const rows = readPendingCreationRows(confirmation.approvalSnapshot);
-    const removed = new Set(removePendingCreations ?? []);
-    if (
-        removed.size !== (removePendingCreations?.length ?? 0) ||
-        [...removed].some((id) => !rows.some((row) => row.commandId === id))
-    ) {
-        return {
-            status: 'refused',
-            reason: 'The selected pending creation cannot be removed from this proposal.',
-            category: 'conflict',
-        };
-    }
-    const remaining = actions.flatMap((action) => {
-        const creation = readPendingCreation(action.type, action.payload);
-        return creation === null ? [] : [JSON.stringify(creation)];
-    });
-    for (const row of rows) {
-        if (removed.has(row.commandId)) {
-            continue;
-        }
-        const index = remaining.indexOf(JSON.stringify(row.creation));
-        if (index === -1) {
-            return {
-                status: 'refused',
-                reason: `The pending creation "${row.creation.name}" is missing from the replacement.`,
-                category: 'conflict',
-            };
-        }
-        remaining.splice(index, 1);
-    }
-    return null;
-}
-
 /**
  * Whether a plan that refines the pending card may replace it. The card is read here rather than
  * from the thread the plan was made from, and nothing between this read and the replacement's
@@ -467,9 +428,9 @@ function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResu
     if (refined.status === 'refused') {
         return { status: 'refused', reason: refined.reason, category: 'conflict' };
     }
-    const refusal = checkPendingCreations(refined.confirmation, result);
+    const refusal = checkPendingCreations(refined.confirmation.approvalSnapshot, result);
     if (refusal !== null) {
-        return refusal;
+        return { status: 'refused', reason: refusal, category: 'conflict' };
     }
     return refined;
 }
