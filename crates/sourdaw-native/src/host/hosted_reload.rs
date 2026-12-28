@@ -96,6 +96,8 @@ pub(crate) struct Vst3Baseline {
     pub source_cut: usize,
     pub write_cut: usize,
     pub roster_revision: usize,
+    pub report_cut: (u64, u32),
+    pub report_witness: daw_plugin_host::vst3_host::Vst3ControllerReportWitness,
     pub ui_registration: Weak<dyn UiThread>,
 }
 
@@ -128,7 +130,7 @@ impl HostedVst3Stream {
         self.baseline.clone()
     }
 
-    /// Private evidence is usable only while its original UI and cuts remain current.
+    /// Reject known-stale evidence; a consumer still needs an owner-qualified control seam.
     pub fn eligible_baseline(&self) -> Option<&Vst3Baseline> {
         let baseline = self.baseline.as_deref()?;
         let ui = baseline.ui_registration.upgrade()?;
@@ -136,6 +138,7 @@ impl HostedVst3Stream {
             || self.queue.vst3_quiescent_cut() != Some(baseline.source_cut)
             || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
             || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
+            || baseline.report_witness.cut() != Some(baseline.report_cut)
         {
             return None;
         }

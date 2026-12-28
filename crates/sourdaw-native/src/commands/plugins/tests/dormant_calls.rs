@@ -779,6 +779,130 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         })
         .unwrap();
     drop(pending_restore);
+
+    fixture.accept_meter_setter();
+    let report_witness = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.vst3_controller_report_witness())
+        })
+        .unwrap()
+        .unwrap();
+    let before_publish = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let before_result = before_publish.apply(&state, &bytes, &document).unwrap();
+    let before_candidate = before_result
+        .baseline
+        .expect("a settled report queue qualifies");
+    let before_report_cut = before_candidate.baseline.report_cut;
+    let before_source_cut = before_candidate.baseline.source_cut;
+    let before_write_cut = before_candidate.baseline.write_cut;
+    let before_roster = before_candidate.baseline.roster_revision;
+    let same_live_witness = before_candidate
+        .baseline
+        .report_witness
+        .same_queue(&report_witness);
+    fixture.report_read_only_meter(0.3);
+    slot.process_audio(&mut left, &mut right, 16);
+    let visit = runtime.control_visit().unwrap();
+    let before_forwarded = visit
+        .on_ui_thread_within(
+            ui.as_ref(),
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            |plugin| plugin.flush_parameters_off_audio_thread(),
+        )
+        .unwrap();
+    drop(visit);
+    let before_drained = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(!plugin.has_pending_vst3_controller_updates())
+        })
+        .unwrap();
+    let before_cut_changed = report_witness
+        .cut()
+        .is_some_and(|cut| cut != before_report_cut);
+    let before_other_cuts_unchanged = queue.vst3_quiescent_cut() == Some(before_source_cut)
+        && fence.quiescent_cut() == Some(before_write_cut)
+        && queue.vst3_roster_revision() == Some(before_roster);
+    before_publish
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            Some(before_candidate),
+        )
+        .unwrap();
+    let drained_before_publication_withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    drop(before_publish);
+
+    let after_publish = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let after_result = after_publish.apply(&state, &bytes, &document).unwrap();
+    let after_candidate = after_result
+        .baseline
+        .expect("a later restore requalifies the actual report cut");
+    let after_value = after_candidate.baseline.parameters[0].value;
+    let after_report_cut = after_candidate.baseline.report_cut;
+    let after_source_cut = after_candidate.baseline.source_cut;
+    let after_write_cut = after_candidate.baseline.write_cut;
+    let after_roster = after_candidate.baseline.roster_revision;
+    after_publish
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            Some(after_candidate),
+        )
+        .unwrap();
+    let installed_before_late_report = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_some();
+    fixture.report_read_only_meter(0.4);
+    slot.process_audio(&mut left, &mut right, 16);
+    let visit = runtime.control_visit().unwrap();
+    let after_forwarded = visit
+        .on_ui_thread_within(
+            ui.as_ref(),
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            |plugin| plugin.flush_parameters_off_audio_thread(),
+        )
+        .unwrap();
+    drop(visit);
+    let after_drained = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(!plugin.has_pending_vst3_controller_updates())
+        })
+        .unwrap();
+    let after_cut_changed = report_witness
+        .cut()
+        .is_some_and(|cut| cut != after_report_cut);
+    let after_other_cuts_unchanged = queue.vst3_quiescent_cut() == Some(after_source_cut)
+        && fence.quiescent_cut() == Some(after_write_cut)
+        && queue.vst3_roster_revision() == Some(after_roster);
+    let drained_after_publication_withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    drop(after_publish);
     drop(slot);
     drop(runtime);
 
@@ -805,6 +929,16 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
                 .is_some_and(|actual| Arc::ptr_eq(actual, &queue)),
         )
     };
+    let attached_runtime =
+        Arc::clone(&state.engine_plugins.lock().unwrap()["dormant-vst3"].runtime);
+    let attached_witness = attached_runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.vst3_controller_report_witness())
+        })
+        .unwrap()
+        .unwrap();
+    let same_report_witness = report_witness.same_queue(&attached_witness);
+    drop(attached_runtime);
     let dormant_removed = !state.plugins.lock().unwrap().contains_key("dormant-vst3");
     let attached_count = attached.len();
     ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
@@ -846,6 +980,23 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     assert!(pending_report_before && pending_report_after);
     assert!(pending_baseline_was_none);
     assert!(forwarded && !pending_after_forward);
+    assert!(
+        same_live_witness
+            && before_forwarded
+            && before_drained
+            && before_cut_changed
+            && before_other_cuts_unchanged
+    );
+    assert!(drained_before_publication_withheld);
+    assert_eq!(after_value, 0.35);
+    assert!(
+        installed_before_late_report
+            && after_forwarded
+            && after_drained
+            && after_cut_changed
+            && after_other_cuts_unchanged
+    );
+    assert!(drained_after_publication_withheld && same_report_witness);
     assert_eq!(attached_count, 1);
     assert!(dormant_removed && same_receipt && same_fence && same_queue);
     assert_eq!(

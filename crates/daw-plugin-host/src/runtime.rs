@@ -79,6 +79,16 @@ impl HostedRuntime {
         }
     }
 
+    /// Retain the VST3 controller report queue without retaining the plugin host.
+    pub fn vst3_controller_report_witness(
+        &self,
+    ) -> Option<crate::vst3_host::Vst3ControllerReportWitness> {
+        match self {
+            Self::Vst3(plugin) => Some(plugin.host_state().controller_report_witness()),
+            Self::Clap(_) => None,
+        }
+    }
+
     /// Whether a VST3 processor report still waits for its controller.
     pub fn has_pending_vst3_controller_updates(&self) -> bool {
         matches!(self, Self::Vst3(plugin) if plugin.has_pending_controller_updates())

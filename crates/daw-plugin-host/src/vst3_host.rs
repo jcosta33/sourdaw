@@ -171,6 +171,21 @@ struct ParameterGestureQueue {
     dropped: AtomicU32,
 }
 
+/// Primitive report words and slots, without the plugin or its host lifetime.
+#[derive(Clone)]
+pub struct Vst3ControllerReportWitness(Arc<ParameterGestureQueue>);
+
+impl Vst3ControllerReportWitness {
+    /// A control-seam sample, or an off-seam invalidation check only.
+    pub fn cut(&self) -> Option<(u64, u32)> {
+        self.0.controller_cut()
+    }
+
+    pub fn same_queue(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 impl ParameterGestureQueue {
     fn new() -> Self {
         Self {
@@ -716,7 +731,7 @@ pub struct Vst3HostState {
     /// own modulation moved reaches the plugin's editor only if the host
     /// carries it. Coalesced per parameter like `gestures`: the controller is
     /// owed the value the processor last reported, not every block's.
-    controller_updates: ParameterGestureQueue,
+    controller_updates: Arc<ParameterGestureQueue>,
     deferred_messages: [DeferredMessage; MAX_DEFERRED_MESSAGES],
 }
 
@@ -743,7 +758,7 @@ impl Vst3HostState {
             request_notifier: OnceLock::new(),
             gestures: ParameterGestureQueue::new(),
             parameter_events: Arc::new(parameter_events),
-            controller_updates: ParameterGestureQueue::new(),
+            controller_updates: Arc::new(ParameterGestureQueue::new()),
             deferred_messages: std::array::from_fn(|_| DeferredMessage::new()),
         };
         (state, processor_reports)
@@ -985,6 +1000,11 @@ impl Vst3HostState {
             let _ = self.controller_updates.record_controller(param_id, value);
             signal_pending_parameter_flush();
         }
+    }
+
+    /// Retain only the controller report queue's primitive witness.
+    pub fn controller_report_witness(&self) -> Vst3ControllerReportWitness {
+        Vst3ControllerReportWitness(Arc::clone(&self.controller_updates))
     }
 
     /// The controller report words sampled while the caller excludes processing.

@@ -231,6 +231,11 @@ impl HostedRecovery {
                         let prior = stream.starting_baseline()?;
                         let source = stream.queue.vst3_quiescent_cut()?;
                         let roster = stream.queue.vst3_roster_revision()?;
+                        let report_witness = plugin.vst3_controller_report_witness()?;
+                        let report_cut = report_witness.cut()?;
+                        if !prior.report_witness.same_queue(&report_witness) {
+                            return None;
+                        }
                         let write = stream.write_fence.quiescent_cut()?;
                         let same_fence = read_runtime
                             .vst3_write_fence
@@ -242,7 +247,7 @@ impl HostedRecovery {
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh())
-                        .then_some((prior, source, write, roster))
+                        .then_some((prior, source, write, roster, report_witness, report_cut))
                     });
                     let (instance, read_live) = inspect_retained_runtime(
                         plugin,
@@ -253,7 +258,14 @@ impl HostedRecovery {
                     )?;
                     let baseline = match (cuts, original_stream.as_ref(), registered_ui.as_ref()) {
                         (
-                            Some((prior, source_cut, write_cut, roster_revision)),
+                            Some((
+                                prior,
+                                source_cut,
+                                write_cut,
+                                roster_revision,
+                                report_witness,
+                                report_cut,
+                            )),
                             Some(stream),
                             Some(ui),
                         ) if read_live
@@ -261,6 +273,7 @@ impl HostedRecovery {
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh()
+                            && report_witness.cut() == Some(report_cut)
                             && stream.queue.vst3_roster_revision() == Some(roster_revision)
                             && stream.queue.vst3_quiescent_cut() == Some(source_cut)
                             && stream.write_fence.quiescent_cut() == Some(write_cut)
@@ -277,6 +290,8 @@ impl HostedRecovery {
                                     source_cut,
                                     write_cut,
                                     roster_revision,
+                                    report_cut,
+                                    report_witness,
                                     ui_registration: Arc::downgrade(ui),
                                 },
                             ))

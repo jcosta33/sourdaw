@@ -238,6 +238,8 @@ impl PluginStateRestore {
             let ticket = self.ticket;
             let read_stream = stream.clone();
             let read = visit.on_ui_thread_within(ui.as_ref(), timeout, timeout, move |plugin| {
+                let report_witness = plugin.vst3_controller_report_witness()?;
+                let report_cut = report_witness.cut()?;
                 // SAFETY: the synchronous UI hop finishes or withdraws before state is released.
                 let current_before =
                     unsafe { state_before.with(|state| read_document.is_current(state)) };
@@ -247,6 +249,7 @@ impl PluginStateRestore {
                     || runtime.has_pending_parameter_writes()
                     || plugin.has_pending_vst3_controller_updates()
                     || plugin.has_pending_vst3_controller_refresh()
+                    || report_witness.cut() != Some(report_cut)
                     || read_stream.queue.vst3_roster_revision() != Some(roster_revision)
                     || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
                     || read_stream.write_fence.quiescent_cut() != Some(write_cut)
@@ -263,6 +266,7 @@ impl PluginStateRestore {
                     || runtime.has_pending_parameter_writes()
                     || plugin.has_pending_vst3_controller_updates()
                     || plugin.has_pending_vst3_controller_refresh()
+                    || report_witness.cut() != Some(report_cut)
                     || read_stream.queue.vst3_roster_revision() != Some(roster_revision)
                     || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
                     || read_stream.write_fence.quiescent_cut() != Some(write_cut)
@@ -272,9 +276,9 @@ impl PluginStateRestore {
                 {
                     return None;
                 }
-                Some(parameters)
+                Some((parameters, report_witness, report_cut))
             });
-            if let Ok(Some(parameters)) = read {
+            if let Ok(Some((parameters, report_witness, report_cut))) = read {
                 baseline = Some(Vst3BaselineCandidate {
                     stream_id: stream.id,
                     baseline: Vst3Baseline {
@@ -282,6 +286,8 @@ impl PluginStateRestore {
                         source_cut,
                         write_cut,
                         roster_revision,
+                        report_cut,
+                        report_witness,
                         ui_registration,
                     },
                 });
