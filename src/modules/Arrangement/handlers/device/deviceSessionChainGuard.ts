@@ -12,7 +12,10 @@ export function chainWithDeviceIdInsertedAtForwardPosition(
     afterDeviceId: string | undefined,
     deviceId: string
 ): readonly string[] {
-    const anchorIndex = afterDeviceId === undefined ? -1 : preAddDeviceIds.indexOf(afterDeviceId);
+    if (afterDeviceId === undefined) {
+        return [...preAddDeviceIds, deviceId];
+    }
+    const anchorIndex = preAddDeviceIds.indexOf(afterDeviceId);
     const anchorIsUnique = anchorIndex >= 0 && preAddDeviceIds.lastIndexOf(afterDeviceId) === anchorIndex;
     const insertionIndex = anchorIsUnique ? anchorIndex + 1 : preAddDeviceIds.length;
     return [...preAddDeviceIds.slice(0, insertionIndex), deviceId, ...preAddDeviceIds.slice(insertionIndex)];

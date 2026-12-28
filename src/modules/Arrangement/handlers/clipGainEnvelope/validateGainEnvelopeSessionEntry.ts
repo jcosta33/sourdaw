@@ -221,7 +221,6 @@ function isNonEmptyAddPointReplayPair(
         redo.expectedEnvelope === undefined ||
         redo.expectedEnvelope === null ||
         redo.envelope === null ||
-        redo.envelope === undefined ||
         !isEnvelopeForClip(action.payload.clipId, redo.expectedEnvelope) ||
         !isEnvelopeForClip(action.payload.clipId, redo.envelope)
     ) {
