@@ -10,7 +10,6 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 import { getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { createTrack } from '../../models/Track';
-import { getAudioWaveformOccurrences } from '../../presentations/renderers/audioWaveformSpan';
 import { activeRecordingRef } from '../../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../../stores/clipDragPreviewRef';
 import { inlineMidiNotePreviewRef } from '../../stores/inlineMidiNotePreviewRef';
@@ -24,9 +23,9 @@ import { hitTestClip } from '../timelineInteractions/hitTestClip/hitTestClip';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { Preferences } from '#/modules/Preferences/stores';
 import type { TransportState } from '#/modules/Transport/stores';
+import type { ClipRenderModel } from '../../models/TimelineRenderModel';
 import type { TakeLaneStoreState } from '../../stores/takeLaneStore';
 import type { TimelineViewState } from '../../stores/timelineViewStore';
-import type { ClipRenderModel } from '../../models/TimelineRenderModel';
 import type { TrackStoreState } from '../../stores/trackStore';
 
 type TrackStoreSubscribe = (typeof import('../../stores/trackStore'))['trackStore']['subscribe'];
@@ -1328,17 +1327,15 @@ describe('buildTimelineRenderModel — clip mapping', () => {
                 },
             ],
             ghostClips: [
-                {
-                    ...clip({
-                        id: 'g1',
-                        trackId: 't',
-                        name: 'ghost',
-                        startBeat: 8,
-                        endBeat: 12,
-                        type: 'audio',
-                        color: '',
-                    }),
-                },
+                clip({
+                    id: 'g1',
+                    trackId: 't',
+                    name: 'ghost',
+                    startBeat: 8,
+                    endBeat: 12,
+                    type: 'audio',
+                    color: '',
+                }),
             ],
         });
         const clips = buildTimelineRenderModel().tracks[0]!.clips;
@@ -1811,19 +1808,15 @@ describe('buildTimelineRenderModel — drag preview loop anchors', () => {
     function previewShapes(emitted: ClipRenderModel) {
         const shapes: Array<{ x: number; y: number; width: number; height: number; strength: number }> = [];
         forEachMidiPreviewShape(emitted, { frame, window }, {}, (shape) => {
-            shapes.push({ ...shape });
+            shapes.push({
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+                strength: shape.strength,
+            });
         });
         return shapes.sort((first, second) => first.x - second.x || first.y - second.y);
-    }
-
-    function audioOccurrences(emitted: ClipRenderModel, model: ReturnType<typeof buildTimelineRenderModel>) {
-        return getAudioWaveformOccurrences({
-            clip: emitted,
-            model,
-            sampleRate: 48_000,
-            bufferLength: 480_000,
-            maxBins: 600,
-        });
     }
 
     it('moves a trimmed looped MIDI clip’s seams and note geometry with the drag preview', () => {
@@ -1885,7 +1878,7 @@ describe('buildTimelineRenderModel — drag preview loop anchors', () => {
         expect(preview.loopOriginBeat).toBe(committed.loopOriginBeat);
     });
 
-    it('moves a looped audio clip’s seams and waveform occurrences with the drag preview', () => {
+    it('moves a looped audio clip’s seams and loop anchors with the drag preview', () => {
         seedStores({
             tracks: [
                 {
@@ -1901,12 +1894,11 @@ describe('buildTimelineRenderModel — drag preview loop anchors', () => {
                 },
             ],
         });
-        const committedModel = buildTimelineRenderModel();
-        const committed = committedModel.tracks[0]!.clips[0]!;
+        const committed = buildTimelineRenderModel().tracks[0]!.clips[0]!;
         const committedSeams = loopSeams(committed);
-        const committedOccurrences = audioOccurrences(committed, committedModel);
         expect(committedSeams).toEqual([7, 11]);
-        expect(committedOccurrences.length).toBeGreaterThan(0);
+        expect(committed.loopOriginBeat).toBe(3);
+        expect(committed.audioLoopPassOriginBeat).toBe(3);
 
         seedStores({ tracks: [{ ...audioTrack(), clips: [loopedAudioClip({ startBeat: 3, endBeat: 12 })] }] });
         clipDragPreviewRef.current = {
@@ -1914,11 +1906,11 @@ describe('buildTimelineRenderModel — drag preview loop anchors', () => {
             originals: new Map(),
         };
 
-        const previewModel = buildTimelineRenderModel();
-        const preview = previewModel.tracks[0]!.clips[0]!;
+        const preview = buildTimelineRenderModel().tracks[0]!.clips[0]!;
         expect([preview.startBeat, preview.endBeat]).toEqual([6, 15]);
         expect(loopSeams(preview)).toEqual(committedSeams);
-        expect(audioOccurrences(preview, previewModel)).toEqual(committedOccurrences);
+        expect(preview.loopOriginBeat).toBe(committed.loopOriginBeat);
+        expect(preview.audioLoopPassOriginBeat).toBe(committed.audioLoopPassOriginBeat);
     });
 
     it('keeps explicit preview anchors and an in-place preview’s base anchors', () => {

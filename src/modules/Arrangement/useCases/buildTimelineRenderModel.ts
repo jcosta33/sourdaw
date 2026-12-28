@@ -1,5 +1,4 @@
 import { logger } from '#/infra/logger/appLogger';
-import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
 import { isDrumDevice, isToasterDevice, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type Preferences } from '#/modules/Preferences/stores';
@@ -13,6 +12,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
+import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
 
 import {
     type TimelineRenderModel,
@@ -35,8 +35,8 @@ import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTrac
 import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
-import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
+import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
