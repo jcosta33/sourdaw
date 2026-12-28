@@ -7,7 +7,11 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { type Track } from '../../models/Track';
-import { applySoloLogic as calculateSoloLogic, type ApplySoloLogicOutput } from '../../services/applySoloLogic';
+import {
+    applySoloLogic as calculateSoloLogic,
+    type ApplySoloLogicOutput,
+    type SoloLogicAction,
+} from '../../services/applySoloLogic';
 import { soloModeStore } from '../../stores/soloModeStore';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
@@ -20,6 +24,19 @@ type ApplySoloLogicUseCaseInput = {
     trackId?: string;
     refreshSavedGainsFor?: ReadonlySet<string>;
 };
+
+function resolvePlannedSoloGain(
+    action: Extract<SoloLogicAction, { type: 'setGain' }>,
+    nextSavedGains: ApplySoloLogicOutput['savedGains'],
+    projectRestoredGains: boolean
+): number {
+    // The solo plan keeps the saved base only while its unity override is active.
+    const isRestoringGain = !nextSavedGains.has(action.trackId);
+    if (projectRestoredGains && isRestoringGain) {
+        return projectTrackGainWithAdjustmentLayers(action.trackId, action.gain);
+    }
+    return action.gain;
+}
 
 function applySoloEffects(
     result: ApplySoloLogicOutput,
@@ -35,12 +52,7 @@ function applySoloEffects(
             continue;
         }
         if (action.type === 'setGain') {
-            // The solo plan keeps the saved base only while its unity override is active.
-            const isRestoringGain = !result.savedGains.has(action.trackId);
-            const gain =
-                projectRestoredGains && isRestoringGain
-                    ? projectTrackGainWithAdjustmentLayers(action.trackId, action.gain)
-                    : action.gain;
+            const gain = resolvePlannedSoloGain(action, result.savedGains, projectRestoredGains);
             setTrackGain(action.trackId, gain);
             continue;
         }
