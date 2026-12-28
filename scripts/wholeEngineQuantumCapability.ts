@@ -87,7 +87,7 @@ function validateDutyMean(
     mean: number
 ): void {
     const count = finite(row.sampleCount, `${id} sample count`);
-    if (!Number.isSafeInteger(count) || count < 1 || count * Number.EPSILON >= 0.5) {
+    if (!Number.isSafeInteger(count) || count < 1 || count > 2 ** 32 - 1) {
         throw new Error(`Whole-engine reference row ${id} has invalid population`);
     }
     const tickCount = Math.max(1, Math.round(count / period));
@@ -95,7 +95,7 @@ function validateDutyMean(
     if (idleCount === 0 && idle !== 0) {
         throw new Error(`Whole-engine reference row ${id} has invalid idle cost`);
     }
-    const expected = (tick * tickCount + idle * idleCount) / count;
+    const expected = tick * (tickCount / count) + idle * (idleCount / count);
     // Both sorted and partitioned means use naive summation over at most count values.
     const gamma = (count * Number.EPSILON) / (1 - count * Number.EPSILON);
     const tolerance = (2 * gamma + 4 * Number.EPSILON) * Math.max(tick, idle);

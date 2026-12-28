@@ -3706,7 +3706,14 @@ describe('release inventory', () => {
                 idleFloorMs: 0,
                 amortisedFloorMs: 0,
             });
-            Object.assign(forgedDutyMean.referenceProject, { audioUpperBoundMs: 0, audioWorstQuantumUpperMs: 0 });
+            const forgedUpper = forgedDutyMean.referenceProject.audioThread.reduce((total, [id, count]) => {
+                const row = member(forgedDutyMean, id);
+                return total + (row.dutyCycle === null ? row.stats.median : row.dutyCycle.amortisedMeanMs) * count;
+            }, 0);
+            Object.assign(forgedDutyMean.referenceProject, {
+                audioUpperBoundMs: forgedUpper,
+                audioWorstQuantumUpperMs: forgedUpper,
+            });
             write(forgedDutyMean);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty mean');
             const invalidModeFloor = valid();
@@ -3717,6 +3724,30 @@ describe('release inventory', () => {
             floorKnead.dutyCycle.tickFloorMs = floorKnead.dutyCycle.tickCostMs + 1;
             write(invalidModeFloor);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            for (const [count, idle] of [
+                [1, 0],
+                [17, 0.01],
+            ] as const) {
+                const control = structuredClone(zero);
+                const row = member(control, 'knead');
+                if (row.dutyCycle === null) {
+                    throw new Error('Missing Knead duty fixture');
+                }
+                const tick = 0.8;
+                const mean = (tick + idle * (count - 1)) / count;
+                Object.assign(row, { sampleCount: count });
+                Object.assign(row.dutyCycle, { tickCostMs: tick, idleCostMs: idle, amortisedMeanMs: mean });
+                Object.assign(control.referenceProject, {
+                    audioUpperBoundMs: mean,
+                    audioWorstQuantumUpperMs: mean + (tick - idle),
+                });
+                write(control);
+                expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            }
+            const oversized = structuredClone(zero);
+            Object.assign(member(oversized, 'knead'), { sampleCount: 2 ** 32 });
+            write(oversized);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid population');
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {
