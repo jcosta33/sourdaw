@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, setAutomationMode } from '#/modules/Arrangement/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { type AutomationPoint, createAutomationLane } from '../../../models/Automation';
@@ -242,6 +242,26 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         });
         stopAutomationRecording();
 
+        expect(getAutomationValueAtBeat(LANE_ID, 2.5)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 3.9)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
+    });
+
+    it('finalizes a loop-held Touch when the track leaves Touch for Read', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 3.9);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        setAutomationMode(TRACK_ID, 'read');
+
+        expect(trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.automationMode).toBe('read');
         expect(getAutomationValueAtBeat(LANE_ID, 2.5)).toBeCloseTo(0.2, 10);
         expect(getAutomationValueAtBeat(LANE_ID, 3.9)).toBeCloseTo(0.2, 10);
         expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
