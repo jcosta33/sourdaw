@@ -557,8 +557,10 @@ describe('exportProjectFile round-trip shape', () => {
             ],
             activeArrangementId: 'arrangement-live',
         });
+        const arrangementStoreBefore = arrangementStore.value;
 
         await exportProjectFile();
+        expect(arrangementStore.value).toBe(arrangementStoreBefore);
 
         const expected_buffer_ids = [
             'buf-current-freeze',
@@ -572,6 +574,11 @@ describe('exportProjectFile round-trip shape', () => {
         expect(export_input?.bufferIds).toEqual(expect.arrayContaining(expected_buffer_ids));
         expect(export_input?.bufferIds).toHaveLength(expected_buffer_ids.length);
         const bundle = await writtenBundle();
+        const activeArrangement = bundle.snapshot.arrangements?.find(
+            (arrangement) => arrangement.id === bundle.snapshot.activeArrangementId
+        );
+        expect(activeArrangement?.tracks?.tracks).toEqual(bundle.snapshot.arrangement.tracks);
+        expect(activeArrangement?.tracks?.tracks.map((track) => track.id)).toEqual(['track-current']);
         expect(bundle.manifest.assets).toHaveLength(1);
         expect(bundle.manifest.assets[0]?.bufferIds).toEqual(['buf-current-clip', 'buf-arrangement-alt']);
         expect(bundle.manifest.missingBufferIds).toEqual(

@@ -747,6 +747,61 @@ describe('project export snapshot consistency integration', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
 
+    it('captures only the snapshot original hashes when references change during original media capture', async () => {
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: 'original-clip',
+                trackId: 'track-a',
+                startBeat: 4,
+                endBeat: 8,
+                name: 'Original Clip',
+                type: 'audio',
+                audioBufferId: AUDIO_BUFFER_A,
+                assetHash: ORIGINAL_HASH,
+            },
+        });
+        flushAutomergeStorageWrites();
+        const laterOriginalHash = hashBytesSha256(new TextEncoder().encode('later original source bytes'));
+        const originals = pauseAt('originals');
+
+        const exporting = exportToDesktopPath();
+        await originals.reached();
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: 'later-original-clip',
+                trackId: 'track-a',
+                startBeat: 8,
+                endBeat: 12,
+                name: 'Later Original Clip',
+                type: 'audio',
+                audioBufferId: AUDIO_BUFFER_A,
+                assetHash: laterOriginalHash,
+            },
+        });
+        flushAutomergeStorageWrites();
+        originals.release();
+        await expect(exporting).resolves.toBe('written');
+
+        expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledTimes(1);
+        expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledWith(
+            projectStore.value?.projectId,
+            [ORIGINAL_HASH],
+            expect.any(Function)
+        );
+        const [bundle] = await Promise.all(exportedNativeBundles());
+        if (!bundle) {
+            throw new Error('Expected an exported portable bundle');
+        }
+        expect(bundle.manifest.originalMedia.map((asset) => asset.assetHash)).toEqual([ORIGINAL_HASH]);
+        const snapshotClipIds = bundle.snapshot.arrangement.tracks.flatMap((track) =>
+            track.clips.map((clip) => clip.id)
+        );
+        expect(snapshotClipIds).not.toContain('later-original-clip');
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
+    });
+
     it('writes no file when another project is opened during original media capture', async () => {
         await executeAppAction({
             type: 'addClip',
