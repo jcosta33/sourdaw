@@ -577,6 +577,7 @@ export function normalizeLegacyProjectData(value: unknown): NormalizeLegacyProje
             timeSignatureMap: normalizedGrooves.timeSignatureMap,
             takeLanes: normalizedGrooves.takeLanes,
             sidechainRoutes: normalizedGrooves.sidechainRoutes,
+            ...(normalizedGrooves.audioBuffers === undefined ? {} : { audioBuffers: normalizedGrooves.audioBuffers }),
             arrangements,
             activeArrangementId,
             history: { checkpoints: [] },
