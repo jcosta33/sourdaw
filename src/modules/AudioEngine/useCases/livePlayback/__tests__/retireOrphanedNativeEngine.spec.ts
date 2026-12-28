@@ -109,12 +109,12 @@ describe('retireOrphanedNativeEngine', () => {
         const hold = excludeRecordingForNativeClapAuxReturnRemoval();
         hold.markUnconfirmed();
         try {
-            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'rendering' });
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'rendering', retiredInstanceIds: [] });
             await retireOrphanedNativeEngine();
             expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
             expect(nativeLiveGraphSession.orphanedBackend).toBe(orphan);
 
-            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'no-engine' });
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'no-engine', retiredInstanceIds: [] });
             await retireOrphanedNativeEngine();
             expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
         } finally {
