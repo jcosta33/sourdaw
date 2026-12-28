@@ -1,4 +1,4 @@
-use crate::host::plugin_host_requests::is_registered_ui_thread;
+use crate::host::plugin_host_requests::{is_registered_ui_thread, ui_registration_revision};
 use crate::host::ui_thread::UiThread;
 use crate::state::AppState;
 use daw_plugin_host::PluginParameterEventQueue;
@@ -99,6 +99,7 @@ pub(crate) struct Vst3Baseline {
     pub report_cut: (u64, u32),
     pub report_witness: daw_plugin_host::vst3_host::Vst3ControllerReportWitness,
     pub ui_registration: Weak<dyn UiThread>,
+    pub ui_revision: usize,
 }
 
 #[derive(Clone)]
@@ -153,6 +154,7 @@ impl HostedVst3Stream {
         let baseline = self.baseline.as_deref()?;
         let ui = baseline.ui_registration.upgrade()?;
         if is_registered_ui_thread(&ui) != Ok(true)
+            || ui_registration_revision() != Some(baseline.ui_revision)
             || self.queue.vst3_quiescent_cut() != Some(baseline.source_cut)
             || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
             || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
@@ -200,6 +202,7 @@ impl HostedVst3Stream {
                 || source != source_through
                 || roster != baseline.roster_revision
                 || is_registered_ui_thread(&ui) != Ok(true)
+                || ui_registration_revision() != Some(baseline.ui_revision)
                 || self.queue.vst3_quiescent_cut() != Some(source)
                 || self.queue.vst3_roster_revision() != Some(roster)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
@@ -248,6 +251,7 @@ impl HostedVst3Stream {
                             != Some(daw_plugin_host::parameter_events::Vst3EventOrigin::Controller)
                 })
                 || is_registered_ui_thread(&ui) != Ok(true)
+                || ui_registration_revision() != Some(baseline.ui_revision)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
                 || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
                 || baseline.report_witness.cut() != Some(coverage.report_through)

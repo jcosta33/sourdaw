@@ -12,7 +12,9 @@ use crate::host::native_bridge::PluginControlRefusal;
 use crate::host::native_bridge::PluginStateError;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
-use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
+use crate::host::plugin_host_requests::{
+    is_registered_ui_thread, registered_ui_thread, ui_registration_revision,
+};
 use crate::host::ui_thread::LentRef;
 use crate::state::AppState;
 use daw_core::PluginInstanceId;
@@ -238,12 +240,14 @@ impl PluginStateRestore {
             let ticket = self.ticket;
             let read_stream = stream.clone();
             let read = visit.on_ui_thread_within(ui.as_ref(), timeout, timeout, move |plugin| {
+                let ui_revision = ui_registration_revision()?;
                 let report_witness = plugin.vst3_controller_report_witness()?;
                 let report_cut = report_witness.cut()?;
                 // SAFETY: the synchronous UI hop finishes or withdraws before state is released.
                 let current_before =
                     unsafe { state_before.with(|state| read_document.is_current(state)) };
                 if is_registered_ui_thread(&registered) != Ok(true)
+                    || ui_registration_revision() != Some(ui_revision)
                     || !current_before
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
@@ -261,6 +265,7 @@ impl PluginStateRestore {
                 let current_after =
                     unsafe { state_after.with(|state| read_document.is_current(state)) };
                 if is_registered_ui_thread(&registered) != Ok(true)
+                    || ui_registration_revision() != Some(ui_revision)
                     || !current_after
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
@@ -276,9 +281,9 @@ impl PluginStateRestore {
                 {
                     return None;
                 }
-                Some((parameters, report_witness, report_cut))
+                Some((parameters, report_witness, report_cut, ui_revision))
             });
-            if let Ok(Some((parameters, report_witness, report_cut))) = read {
+            if let Ok(Some((parameters, report_witness, report_cut, ui_revision))) = read {
                 baseline = Some(Vst3BaselineCandidate {
                     stream_id: stream.id,
                     baseline: Vst3Baseline {
@@ -289,6 +294,7 @@ impl PluginStateRestore {
                         report_cut,
                         report_witness,
                         ui_registration,
+                        ui_revision,
                     },
                 });
             }

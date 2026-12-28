@@ -68,6 +68,7 @@ use daw_plugin_host::{
 };
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -571,14 +572,45 @@ fn report_state_change(
 /// thread, so it carries the restart there through the same lending seam the
 /// editor commands use.
 static UI_THREAD: RwLock<Option<Arc<dyn UiThread>>> = RwLock::new(None);
+static UI_REGISTRATION_REVISION: AtomicUsize = AtomicUsize::new(0);
+
+// All writers hold UI_THREAD's existing write lock. Odd revisions are in flight;
+// the terminal range is never eligible and cannot alias an earlier registration.
+fn begin_ui_registration_change(revision: &AtomicUsize) -> Option<usize> {
+    let current = revision.load(Ordering::SeqCst);
+    if current % 2 != 0 || current >= usize::MAX - 3 {
+        revision.store(usize::MAX, Ordering::SeqCst);
+        return None;
+    }
+    revision.store(current + 1, Ordering::SeqCst);
+    Some(current + 2)
+}
+
+fn finish_ui_registration_change(revision: &AtomicUsize, next: Option<usize>) {
+    if let Some(next) = next {
+        revision.store(next, Ordering::SeqCst);
+    }
+}
+
+fn stable_ui_registration_revision(revision: &AtomicUsize) -> Option<usize> {
+    let revision = revision.load(Ordering::SeqCst);
+    (revision < usize::MAX - 3 && revision % 2 == 0).then_some(revision)
+}
+
+pub(crate) fn ui_registration_revision() -> Option<usize> {
+    stable_ui_registration_revision(&UI_REGISTRATION_REVISION)
+}
 
 /// Name the thread a plugin's restarts are carried to: a bus or reload restart
 /// here, and a latency restart in `host/latency_watcher.rs`. The shell's window
 /// host is that thread; registering a later one replaces the first.
 pub fn use_ui_thread(ui: Arc<dyn UiThread>) {
-    *UI_THREAD
+    let mut current = UI_THREAD
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ui);
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let next = begin_ui_registration_change(&UI_REGISTRATION_REVISION);
+    *current = Some(ui);
+    finish_ui_registration_change(&UI_REGISTRATION_REVISION, next);
 }
 
 pub(crate) fn registered_ui_thread() -> Option<Arc<dyn UiThread>> {
@@ -608,9 +640,12 @@ pub(crate) struct RegisteredUiGuard {
 #[cfg(test)]
 impl Drop for RegisteredUiGuard {
     fn drop(&mut self) {
-        *UI_THREAD
+        let mut current = UI_THREAD
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = self.previous.take();
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = begin_ui_registration_change(&UI_REGISTRATION_REVISION);
+        *current = self.previous.take();
+        finish_ui_registration_change(&UI_REGISTRATION_REVISION, next);
     }
 }
 
@@ -619,12 +654,13 @@ pub(crate) fn registered_ui_thread_guard(ui: Option<Arc<dyn UiThread>>) -> Regis
     let guard = UI_THREAD_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let previous = std::mem::replace(
-        &mut *UI_THREAD
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        ui,
-    );
+    let mut current = UI_THREAD
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let next = begin_ui_registration_change(&UI_REGISTRATION_REVISION);
+    let previous = std::mem::replace(&mut *current, ui);
+    finish_ui_registration_change(&UI_REGISTRATION_REVISION, next);
+    drop(current);
     RegisteredUiGuard {
         previous,
         _guard: guard,
@@ -881,6 +917,40 @@ mod tests {
             task.run();
             Ok(())
         }
+    }
+
+    #[test]
+    fn ui_registration_revision_rejects_an_in_flight_or_terminal_change() {
+        let revision = AtomicUsize::new(4);
+        assert_eq!(stable_ui_registration_revision(&revision), Some(4));
+        let next = begin_ui_registration_change(&revision);
+        assert_eq!(stable_ui_registration_revision(&revision), None);
+        finish_ui_registration_change(&revision, next);
+        assert_eq!(stable_ui_registration_revision(&revision), Some(6));
+
+        let terminal = AtomicUsize::new(usize::MAX - 3);
+        assert_eq!(stable_ui_registration_revision(&terminal), None);
+        let next = begin_ui_registration_change(&terminal);
+        assert_eq!(next, None);
+        finish_ui_registration_change(&terminal, next);
+        assert_eq!(terminal.load(Ordering::SeqCst), usize::MAX);
+        assert_eq!(stable_ui_registration_revision(&terminal), None);
+        assert_eq!(begin_ui_registration_change(&terminal), None);
+
+        let interrupted = AtomicUsize::new(7);
+        assert_eq!(begin_ui_registration_change(&interrupted), None);
+        assert_eq!(interrupted.load(Ordering::SeqCst), usize::MAX);
+        assert_eq!(stable_ui_registration_revision(&interrupted), None);
+    }
+
+    #[test]
+    fn ui_registration_revision_changes_when_the_same_ui_is_registered_again() {
+        let ui: Arc<dyn UiThread> = Arc::new(CountingUiThread::default());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+        let original = ui_registration_revision().unwrap();
+        use_ui_thread(Arc::clone(&ui));
+        assert_eq!(is_registered_ui_thread(&ui), Ok(true));
+        assert!(ui_registration_revision().is_some_and(|current| current > original));
     }
 
     #[test]

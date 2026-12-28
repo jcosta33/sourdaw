@@ -639,6 +639,88 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .is_some();
     let refreshed_read_threads = fixture.take_normalized_getter_threads();
     drop(refreshed);
+    use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+    let same_registration_revoked = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    let same_ui_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let same_ui_result = same_ui_restore.apply(&state, &bytes, &document).unwrap();
+    let same_ui_new_candidate = same_ui_result.baseline.is_some();
+    same_ui_restore
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            same_ui_result.baseline,
+        )
+        .unwrap();
+    let same_ui_new_installed = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_some();
+    let _ = fixture.take_normalized_getter_threads();
+    drop(same_ui_restore);
+
+    let same_ui_before_publish =
+        PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let same_ui_before_result = same_ui_before_publish
+        .apply(&state, &bytes, &document)
+        .unwrap();
+    let same_ui_before_candidate = same_ui_before_result.baseline.is_some();
+    use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+    same_ui_before_publish
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            same_ui_before_result.baseline,
+        )
+        .unwrap();
+    let same_ui_before_withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    drop(same_ui_before_publish);
+    let fresh_ui = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let fresh_ui_result = fresh_ui.apply(&state, &bytes, &document).unwrap();
+    let fresh_ui_candidate = fresh_ui_result.baseline.is_some();
+    fresh_ui
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            fresh_ui_result.baseline,
+        )
+        .unwrap();
+    let fresh_ui_installed = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_some();
+    let _ = fixture.take_normalized_getter_threads();
+    drop(fresh_ui);
     let replacement = Arc::new(DedicatedUiWindowHost::start());
     use_ui_thread(Arc::clone(&replacement) as Arc<dyn UiThread>);
     let revoked = receipt
@@ -960,6 +1042,13 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     assert!(refreshed_installed);
     assert_eq!(refreshed_read_threads, vec![ui.thread_id]);
     assert!(revoked);
+    assert!(same_registration_revoked && same_ui_new_candidate && same_ui_new_installed);
+    assert!(
+        same_ui_before_candidate
+            && same_ui_before_withheld
+            && fresh_ui_candidate
+            && fresh_ui_installed
+    );
     assert!(later_candidate_exists);
     assert!(replaced_before_publish);
     assert_eq!(later_read_threads, vec![ui.thread_id]);

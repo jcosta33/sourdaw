@@ -3,7 +3,9 @@ use super::plugin_types::HostBackend;
 use super::registry::{authorize_plugin_file, refuse_if_quarantined, VettedRegistryEntry};
 use crate::host::hosted_reload::{HostedPluginDocument, HostedVst3Stream, Vst3Baseline};
 use crate::host::native_bridge::{SharedHostedPlugin, PARAMETER_TEXT_BUDGET};
-use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
+use crate::host::plugin_host_requests::{
+    is_registered_ui_thread, registered_ui_thread, ui_registration_revision,
+};
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
 use crate::host::plugin_registry_store::PluginRegistryStore;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
@@ -207,6 +209,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
     lend_on_ui_thread(windows_host, runtime, move |runtime| {
         // SAFETY: the synchronous lend finishes or withdraws before the state borrow ends.
         let current_before = unsafe { before.with(|state| document.is_current(state)) };
+        let ui_revision = ui_registration_revision();
         let source_cut = stream.queue.vst3_quiescent_cut();
         let roster_revision = stream.queue.vst3_roster_revision();
         let report_witness = runtime.vst3_controller_report_witness();
@@ -228,6 +231,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
         // SAFETY: the same synchronous lend still owns the state borrow.
         let current_after = unsafe { after.with(|state| document.is_current(state)) };
         let baseline = match (
+            ui_revision,
             source_cut,
             write_cut,
             roster_revision,
@@ -235,6 +239,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
             report_cut,
         ) {
             (
+                Some(ui_revision),
                 Some(source_cut),
                 Some(write_cut),
                 Some(roster_revision),
@@ -243,6 +248,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
             ) if initially_eligible
                 && current_after
                 && is_registered_ui_thread(&ui) == Ok(true)
+                && ui_registration_revision() == Some(ui_revision)
                 && !runtime.has_pending_vst3_controller_updates()
                 && !runtime.has_pending_vst3_controller_refresh()
                 && report_witness.cut() == Some(report_cut)
@@ -261,6 +267,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
                     report_cut,
                     report_witness,
                     ui_registration: Arc::downgrade(&ui),
+                    ui_revision,
                 })
             }
             _ => None,

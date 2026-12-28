@@ -16,7 +16,9 @@ use crate::host::native_bridge::PluginControlError;
 use crate::host::native_bridge::PluginControlRefusal;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
-use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
+use crate::host::plugin_host_requests::{
+    is_registered_ui_thread, registered_ui_thread, ui_registration_revision,
+};
 use crate::host::plugin_window::PluginWindowHost;
 use crate::host::ui_thread::LentRef;
 use crate::host::ui_thread::UiThread;
@@ -229,6 +231,7 @@ impl HostedRecovery {
                     }?;
                     let cuts = original_stream.as_ref().and_then(|stream| {
                         let prior = stream.starting_baseline()?;
+                        let ui_revision = ui_registration_revision()?;
                         let source = stream.queue.vst3_quiescent_cut()?;
                         let roster = stream.queue.vst3_roster_revision()?;
                         let report_witness = plugin.vst3_controller_report_witness()?;
@@ -244,10 +247,19 @@ impl HostedRecovery {
                         let ui = registered_ui.as_ref()?;
                         (same_fence
                             && is_registered_ui_thread(ui) == Ok(true)
+                            && ui_registration_revision() == Some(ui_revision)
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh())
-                        .then_some((prior, source, write, roster, report_witness, report_cut))
+                        .then_some((
+                            prior,
+                            source,
+                            write,
+                            roster,
+                            report_witness,
+                            report_cut,
+                            ui_revision,
+                        ))
                     });
                     let (instance, read_live) = inspect_retained_runtime(
                         plugin,
@@ -265,11 +277,13 @@ impl HostedRecovery {
                                 roster_revision,
                                 report_witness,
                                 report_cut,
+                                ui_revision,
                             )),
                             Some(stream),
                             Some(ui),
                         ) if read_live
                             && is_registered_ui_thread(ui) == Ok(true)
+                            && ui_registration_revision() == Some(ui_revision)
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh()
@@ -293,6 +307,7 @@ impl HostedRecovery {
                                     report_cut,
                                     report_witness,
                                     ui_registration: Arc::downgrade(ui),
+                                    ui_revision,
                                 },
                             ))
                         }
