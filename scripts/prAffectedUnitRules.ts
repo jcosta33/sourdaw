@@ -155,11 +155,41 @@ export function classifyAffectedUnitChanges(
     const outsideV1Reasons: AffectedUnitReason[] = [];
     const configDependencySet = new Set(configDependencies);
     const canonicalChanges = canonicalChangedRecords(changes);
+    const summaryLines = normalizeDiffSummary(diffSummary.join('\n'));
+    const regularCreateModePaths = new Set<string>();
+    for (const line of summaryLines) {
+        const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
+        if (create !== null) {
+            const path = create[1];
+            if (path !== undefined) {
+                regularCreateModePaths.add(path);
+            }
+        }
+    }
     const representedByChanges: DiffSummaryRepresentation = {
         addedPaths: new Set(canonicalChanges.filter((change) => change.status === 'A').map((change) => change.path)),
         deletedPaths: new Set(canonicalChanges.filter((change) => change.status === 'D').map((change) => change.path)),
         hasRename: canonicalChanges.some((change) => change.status.startsWith('R')),
         hasCopy: canonicalChanges.some((change) => change.status.startsWith('C')),
+    };
+    const admitInput = (path: string): boolean => {
+        if (path.includes('?') || path.includes('#')) {
+            fullReasons.push({
+                code: 'graph-path-unsupported',
+                path,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            });
+            return false;
+        }
+        if (representedByChanges.addedPaths.has(path) && !regularCreateModePaths.has(path)) {
+            fullReasons.push({
+                code: 'added-file-mode-unproven',
+                path,
+                detail: 'missing create mode 100644 or 100755 summary',
+            });
+            return false;
+        }
+        return true;
     };
 
     for (const change of canonicalChanges) {
@@ -201,16 +231,20 @@ export function classifyAffectedUnitChanges(
                 continue;
             }
             if (isV1UnitSpecPath(change.path)) {
-                changedSpecs.add(change.path);
-            } else {
+                if (admitInput(change.path)) {
+                    changedSpecs.add(change.path);
+                }
+            } else if (admitInput(change.path)) {
                 changedSources.add(change.path);
             }
             continue;
         }
-        changedSources.add(change.path);
+        if (admitInput(change.path)) {
+            changedSources.add(change.path);
+        }
     }
 
-    for (const line of normalizeDiffSummary(diffSummary.join('\n'))) {
+    for (const line of summaryLines) {
         if (isDiffSummaryRepresented(line, representedByChanges)) {
             continue;
         }

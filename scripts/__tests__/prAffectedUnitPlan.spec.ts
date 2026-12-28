@@ -282,6 +282,7 @@ describe('affected unit plan classification', () => {
             unitSpecs: [SPEC_A, SPEC_OTHER],
             selectedByPath: { [SOURCE]: [SPEC_A] },
             combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${SOURCE}`],
         });
         expect(content.outcome).toBe('affected');
         expect(content.selectedSpecs).toEqual([SPEC_A]);
@@ -295,6 +296,7 @@ describe('affected unit plan classification', () => {
         const spec = 'src/modules/Sample/__tests__/added.spec.ts';
         const { content, calls } = await planFor([change(spec, 'A')], {
             unitSpecs: [spec, SPEC_OTHER],
+            diffSummary: [`create mode 100644 ${spec}`],
         });
         expect(content.outcome).toBe('affected');
         expect(content.selectedSpecs).toEqual([spec]);
@@ -308,6 +310,7 @@ describe('affected unit plan classification', () => {
             unitSpecs: [SPEC_A],
             selectedByPath: { [input]: [SPEC_A] },
             combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${input}`],
         });
         expect(content.outcome).toBe('affected');
         expect(content.selectedSpecs).toEqual([SPEC_A]);
@@ -321,6 +324,7 @@ describe('affected unit plan classification', () => {
         const { content, calls } = await planFor([change(input, 'A')], {
             unitSpecs: [SPEC_A],
             combined: [],
+            diffSummary: [`create mode 100644 ${input}`],
         });
         expect(content.outcome).toBe('full');
         expect(content.reasons).toEqual([{ code: 'no-covering-spec', path: input }]);
@@ -408,6 +412,118 @@ describe('affected unit plan classification', () => {
         }
     );
 
+    it.each([
+        ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
+        ['src source', SOURCE],
+    ])('refuses an added %s without a create-mode summary', async (_label, path) => {
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'added-file-mode-unproven',
+                path,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it.each([
+        ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
+        ['src source', SOURCE],
+    ])('refuses an added %s whose create-mode summary names another path', async (_label, path) => {
+        const summary = 'create mode 100644 src/modules/Sample/models/other-added.ts';
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({
+            code: 'added-file-mode-unproven',
+            path,
+            detail: 'missing create mode 100644 or 100755 summary',
+        });
+        expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('keeps an added symlink spec at the full fallback for its create mode 120000 summary', async () => {
+        const spec = 'src/modules/Sample/__tests__/link.spec.ts';
+        const summary = `create mode 120000 ${spec}`;
+        const { content, calls } = await planFor([change(spec, 'A')], {
+            unitSpecs: [spec, SPEC_OTHER],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            {
+                code: 'added-file-mode-unproven',
+                path: spec,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('routes a modified path containing a query marker to full without graph selection', async () => {
+        const path = 'src/modules/Sample/models/queried.ts?raw';
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'graph-path-unsupported',
+                path,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('routes an added path containing a fragment marker to full without graph selection', async () => {
+        const path = 'src/modules/Sample/models/hashed#fragment.ts';
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'graph-path-unsupported',
+                path,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
     it('does not duplicate a delete summary when the D record already forces full', () => {
         const path = 'src/modules/Sample/models/removed.ts';
         const classification = classifyAffectedUnitChanges([change(path, 'D')], [`delete mode 100644 ${path}`]);
@@ -462,7 +578,14 @@ describe('affected unit plan classification', () => {
             diffSummary: [summary],
         });
         expect(content.outcome).toBe('full');
-        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
+        expect(content.reasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            {
+                code: 'added-file-mode-unproven',
+                path: SOURCE,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
         expect(calls.combined).toEqual([]);
