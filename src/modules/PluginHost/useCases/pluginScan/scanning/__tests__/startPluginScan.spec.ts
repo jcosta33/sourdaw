@@ -203,6 +203,29 @@ describe('startPluginScan', () => {
         );
     });
 
+    it.each(['refused', 'no paths', 'throws'])('invalidates success when retry %s', async (failure) => {
+        const plugin = create_scanned_plugin();
+        mocks.pluginScanStoreValue.value = create_plugin_scan_state({
+            scannedPlugins: [plugin],
+            scanComplete: true,
+            scanSucceeded: true,
+        });
+        if (failure === 'refused') {
+            mocks.scanPlugins.mockResolvedValueOnce({ ran: false, reason: 'Unavailable' });
+        } else if (failure === 'no paths') {
+            mocks.getDefaultPluginPaths.mockResolvedValueOnce([]);
+        } else {
+            mocks.scanPlugins.mockRejectedValueOnce(new Error('Unavailable'));
+        }
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value).toEqual(
+            expect.objectContaining({ scannedPlugins: [plugin], scanSucceeded: false, scanComplete: true })
+        );
+        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result({ plugins: [plugin] }) });
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
+    });
+
     it('sets isScanning and then updates with results', async () => {
         const mockPlugins = [create_scanned_plugin({ id: 'p1', name: 'Synth' })];
         mocks.scanPlugins.mockResolvedValue({

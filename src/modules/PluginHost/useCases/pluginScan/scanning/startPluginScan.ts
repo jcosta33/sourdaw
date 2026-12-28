@@ -66,7 +66,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
     if (state.isScanning) {
         return;
     }
-    pluginScanStore.set({ ...state, isScanning: true, errors: [], notices: [] });
+    pluginScanStore.set({ ...state, isScanning: true, scanSucceeded: false, errors: [], notices: [] });
 
     try {
         const defaultPaths = await getDefaultPluginPaths();
