@@ -45,7 +45,7 @@ describe('handleDrawClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.addClip.mockReturnValue({ id: 'clip-next' });
-        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', clips: [] }] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [] }] });
         mocks.planRippleInsert.mockReturnValue(null);
     });
 
@@ -201,6 +201,7 @@ describe('handleDrawClip', () => {
             tracks: [
                 {
                     id: 't1',
+                    kind: 'audio',
                     clips: [
                         { id: 'clip-next', startBeat: 2, endBeat: 5 },
                         { id: 'c9', startBeat: 8, endBeat: 12 },
@@ -215,6 +216,11 @@ describe('handleDrawClip', () => {
         expect(mocks.undoRippleInsertClip).toHaveBeenCalledWith({
             trackId: 't1',
             plan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
+        });
+        // The undo removed the drawn clip and restored its neighbor; redo sees
+        // that post-undo state.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [{ id: 'c9', startBeat: 5, endBeat: 9 }] }],
         });
 
         const redo = desc.redoAction;
@@ -296,6 +302,7 @@ describe('handleDrawClip', () => {
             tracks: [
                 {
                     id: 't1',
+                    kind: 'audio',
                     clips: [
                         { id: 'clip-next', startBeat: 10, endBeat: 13 },
                         { id: 'c9', startBeat: 8, endBeat: 12 },
