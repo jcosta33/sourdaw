@@ -21,6 +21,7 @@ import {
     resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
+    replaysRecordedHistory,
     withRackDevice,
 } from './rackState';
 
@@ -150,7 +151,8 @@ function hasValidPresenceGuard(payload: ParamAction['payload']): boolean {
 function admitsGuardedScalar(
     action: ParamAction,
     processor: YeastProcessorInfo,
-    currentValue: number | undefined
+    currentValue: number | undefined,
+    context: Pick<HandlerValidationContext, 'replaysRecordedHistory' | 'recordedRedo'> | undefined
 ): boolean {
     const { paramId, value, expectedValuePresent, deleteParameter } = action.payload;
     if (expectedValuePresent === undefined && deleteParameter === undefined) {
@@ -159,7 +161,11 @@ function admitsGuardedScalar(
     if (!hasValidPresenceGuard(action.payload)) {
         return false;
     }
-    if (!deleteParameter && !isProcessorScalarWriteEffective(processor.type, paramId, processor.params)) {
+    if (
+        !deleteParameter &&
+        !replaysRecordedHistory(context) &&
+        !isProcessorScalarWriteEffective(processor.type, paramId, processor.params)
+    ) {
         return false;
     }
     if (!isProcessorScalarValue(processor.type, paramId, value)) {
@@ -267,7 +273,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             return false;
         }
         return (
-            admitsGuardedScalar(action, processor, plannedValue) && valueMatchesExpected(action.payload, plannedValue)
+            admitsGuardedScalar(action, processor, plannedValue, context) &&
+            valueMatchesExpected(action.payload, plannedValue)
         );
     },
     execute: async (action, context) => {
@@ -287,7 +294,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         }
         const currentValue = liveParamValue(processor, action.payload.paramId);
         if (
-            !admitsGuardedScalar(action, processor, currentValue) ||
+            !admitsGuardedScalar(action, processor, currentValue, context) ||
             !valueMatchesExpected(action.payload, currentValue)
         ) {
             return { status: 'conflict' };
@@ -332,7 +339,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         const currentValue = liveParamValue(processor, action.payload.paramId);
         if (
             (action.payload.expectedValuePresent !== undefined || action.payload.deleteParameter !== undefined) &&
-            (!admitsGuardedScalar(action, processor, currentValue) ||
+            (!admitsGuardedScalar(action, processor, currentValue, context) ||
                 !valueMatchesExpected(action.payload, currentValue))
         ) {
             return false;

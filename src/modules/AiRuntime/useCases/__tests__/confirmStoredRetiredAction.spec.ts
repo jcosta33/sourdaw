@@ -82,6 +82,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     };
 });
 
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
 registerDeviceEnginePorts();
 
 type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
@@ -1522,6 +1524,115 @@ describe('confirming stored proposals with retired runtime actions', () => {
             expect(savedValue).toBe(expectedStatus === 'grounded' ? value : undefined);
         }
     );
+
+    it.each([
+        { edited: 'timing_sigma_ms', before: 5, after: 7, peer: 'preset', peerValue: 1, grouped: false },
+        { edited: 'preset', before: 1, after: 2, peer: 'vel_sigma', peerValue: 9, grouped: false },
+        { edited: 'timing_sigma_ms', before: 5, after: 7, peer: 'preset', peerValue: 1, grouped: true },
+    ] as const)(
+        'replays $edited history after an independent $peer change (grouped: $grouped)',
+        async ({ edited, before, after, peer, peerValue, grouped }) => {
+            await seedRealYeastPair('humanizer');
+            await executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: 'device-b', processorId: 'same-id', paramId: edited, value: before },
+            });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const action = {
+                type: 'setYeastProcessorParam',
+                payload: {
+                    deviceId: 'device-b',
+                    processorId: 'same-id',
+                    paramId: edited,
+                    value: after,
+                    expectedValuePresent: true,
+                    expectedValue: before,
+                },
+            } as const;
+            const id = `humanizer-replay-${edited}`;
+            const bypass = {
+                type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-b', processorId: 'same-id', bypassed: true, expectedBypassed: false },
+            } as const;
+            setupCompiledProposal({
+                id,
+                declaredActions: grouped ? [action, bypass] : [action],
+                compileWithOwner: true,
+            });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            const history = structuredClone(undoHistoryStore.value);
+            expect(history?.past).toHaveLength(grouped ? 2 : 1);
+            await executeAppAction(
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: peer, value: peerValue },
+                },
+                { skipUndo: true, skipMacroRecording: true }
+            );
+            expect(undoHistoryStore.value).toEqual(history);
+            const entries = () =>
+                Object.entries(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params ?? {});
+            expect(entries()).toEqual([
+                [edited, after],
+                [peer, peerValue],
+            ]);
+            expect((await undo()).headConsumed).toBe(true);
+            expect(entries()).toEqual([
+                [edited, before],
+                [peer, peerValue],
+            ]);
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(undoHistoryStore.value?.future).toHaveLength(grouped ? 2 : 1);
+            await redo();
+            expect(entries()).toEqual([
+                [edited, after],
+                [peer, peerValue],
+            ]);
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(undoHistoryStore.value?.past).toHaveLength(grouped ? 2 : 1);
+        }
+    );
+
+    it('keeps guarded Humanizer history on a same-key conflict', async () => {
+        await seedRealYeastPair('humanizer');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 5 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const action = {
+            type: 'setYeastProcessorParam',
+            payload: {
+                deviceId: 'device-b',
+                processorId: 'same-id',
+                paramId: 'timing_sigma_ms',
+                value: 7,
+                expectedValuePresent: true,
+                expectedValue: 5,
+            },
+        } as const;
+        setupCompiledProposal({ id: 'humanizer-same-key', declaredActions: [action], compileWithOwner: true });
+        expect(await confirmPendingChatActions({ confirmationId: 'humanizer-same-key' })).toEqual({
+            status: 'executed',
+        });
+        await executeAppAction(
+            {
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 9 },
+            },
+            { skipUndo: true, skipMacroRecording: true }
+        );
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        expect((await undo()).headConsumed).toBe(false);
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
 
     it('refuses a stored shadowed Humanizer scalar before reservations or writes', async () => {
         await seedRealYeastPair('humanizer');
