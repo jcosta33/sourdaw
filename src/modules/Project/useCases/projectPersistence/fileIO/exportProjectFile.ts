@@ -311,7 +311,7 @@ function resolveDownloadOutcome(selection: OpenSelection, outcome: DownloadProje
 
 function wasProjectEditedDuringExport(selection: OpenSelection, snapshotRevision: string): boolean {
     if (!isStillOpen(selection)) {
-        return false;
+        return true;
     }
     try {
         return !settledProjectRevisionMatchesLiveIgnoringSaveWrites(snapshotRevision);

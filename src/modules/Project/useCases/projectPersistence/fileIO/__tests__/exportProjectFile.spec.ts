@@ -251,6 +251,7 @@ describe('exportProjectFile', () => {
         projectState.identityMigrationPending = false;
         projectLoadFailureStore.set(null);
         audioRuntime.changedSinceSnapshot.value = false;
+        vi.mocked(settledProjectRevisionMatchesLiveIgnoringSaveWrites).mockClear();
         audioRuntime.openedBufferIds.length = 0;
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(downloadProjectFile).mockImplementation(() =>
@@ -549,6 +550,22 @@ describe('exportProjectFile', () => {
         expect(notifyUser).not.toHaveBeenCalledWith(FAILED, 'error');
         expect(logger.error).not.toHaveBeenCalled();
         expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports that changes may be missing when another branch opens during the download', async () => {
+        vi.mocked(downloadProjectFile).mockImplementationOnce(async () => {
+            branchStoreValue.activeBranchId = 'other';
+            return { status: 'written', fileName: 'P.sourdaw' };
+        });
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(settledProjectRevisionMatchesLiveIgnoringSaveWrites).not.toHaveBeenCalled();
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            `${successMessage('P.sourdaw')} ${CHANGES_SENTENCE}`,
+            'info'
+        );
     });
 
     it('writes no file and says another project or branch opened when that happens while audio is packed', async () => {
