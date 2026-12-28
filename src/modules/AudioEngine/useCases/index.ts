@@ -253,7 +253,6 @@ export { resolveTrackClipsWithComping } from './offlineRender/resolveTrackClipsW
 
 export { scheduleAdjustmentLayers } from './adjustmentLayer/scheduleAdjustmentLayers';
 export { getSharedAdjustmentLayerApplier } from './adjustmentLayer/sharedAdjustmentLayerApplier';
-export { projectTrackFaderWithAdjustmentLayers } from './adjustmentLayer/projectTrackFaderWithAdjustmentLayers';
 
 export { builtinSynthVoice } from './scheduling/builtinSynthVoice';
 export { scheduleClick } from './scheduling/scheduleClick';

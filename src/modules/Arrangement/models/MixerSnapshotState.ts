@@ -74,15 +74,3 @@ export function canonicalMixerSnapshotJson(value: unknown): string {
         );
     });
 }
-
-export function isLosslessMixerSnapshotState(value: unknown): boolean {
-    if (!isRecord(value) || !Array.isArray(value.snapshots)) {
-        return false;
-    }
-
-    try {
-        return canonicalMixerSnapshotJson(value) === canonicalMixerSnapshotJson(sanitizeMixerSnapshotState(value));
-    } catch {
-        return false;
-    }
-}

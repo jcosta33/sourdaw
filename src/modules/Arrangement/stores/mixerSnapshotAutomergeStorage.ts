@@ -4,11 +4,12 @@ import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeSto
 
 import {
     canonicalMixerSnapshotJson,
-    isLosslessMixerSnapshotState,
     sanitizeMixerSnapshotState,
     type MixerSnapshotState,
 } from '../models/MixerSnapshotState';
 import { type MixerSnapshot } from '../models/MixerSnapshotTypes';
+
+import { isLosslessMixerSnapshotState } from './isLosslessMixerSnapshotState';
 
 type RecordValue = Record<string, unknown>;
 type Entity = { deleted: boolean; value: MixerSnapshot };

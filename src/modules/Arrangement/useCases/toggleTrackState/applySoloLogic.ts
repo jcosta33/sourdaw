@@ -1,10 +1,4 @@
-import {
-    hostsPadOutputs,
-    projectTrackFaderWithAdjustmentLayers,
-    setTrackGain,
-    setTrackMute,
-    setTrackSoloGate,
-} from '#/modules/AudioEngine/useCases';
+import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
 import { type Track } from '../../models/Track';
 import {
@@ -25,17 +19,18 @@ type ApplySoloLogicUseCaseInput = {
     refreshSavedGainsFor?: ReadonlySet<string>;
 };
 
-function resolvePlannedSoloGain(
+function applyPlannedSoloGain(
     action: Extract<SoloLogicAction, { type: 'setGain' }>,
     nextSavedGains: ApplySoloLogicOutput['savedGains'],
     projectRestoredGains: boolean
-): number {
+): void {
     // The solo plan keeps the saved base only while its unity override is active.
     const isRestoringGain = !nextSavedGains.has(action.trackId);
     if (projectRestoredGains && isRestoringGain) {
-        return projectTrackFaderWithAdjustmentLayers(action.trackId, 'gain', action.gain);
+        setTrackGain(action.trackId, action.gain, 'with-adjustment-layers');
+        return;
     }
-    return action.gain;
+    setTrackGain(action.trackId, action.gain);
 }
 
 function applySoloEffects(
@@ -52,8 +47,7 @@ function applySoloEffects(
             continue;
         }
         if (action.type === 'setGain') {
-            const gain = resolvePlannedSoloGain(action, result.savedGains, projectRestoredGains);
-            setTrackGain(action.trackId, gain);
+            applyPlannedSoloGain(action, result.savedGains, projectRestoredGains);
             continue;
         }
         let muted = action.muted;
