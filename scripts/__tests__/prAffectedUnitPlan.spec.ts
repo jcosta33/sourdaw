@@ -191,6 +191,24 @@ describe('affected unit plan classification', () => {
         expect(calls.perPath).toEqual([]);
     });
 
+    it('keeps added documentation out of the v1 unit inputs', async () => {
+        const { content, calls } = await planFor([
+            change('docs/06-testing.md', 'A'),
+            change('README.md', 'A'),
+            change('.agents/skills/example.md', 'A'),
+        ]);
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toEqual([
+            { code: 'outside-v1-scope', path: '.agents/skills/example.md' },
+            { code: 'outside-v1-scope', path: 'README.md' },
+            { code: 'outside-v1-scope', path: 'docs/06-testing.md' },
+        ]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
     it.each([
         'scripts/affectedUnitFixtureTool.ts',
         'electron/affectedUnitFixture.ts',
@@ -259,13 +277,101 @@ describe('affected unit plan classification', () => {
         expect(calls.perPath).toEqual([]);
     });
 
-    it.each(['A', 'D', 'T', 'U', 'R100', 'C100'])('routes non-M status %s to full fallback', async (status) => {
-        const { content, calls } = await planFor([change('src/added.ts', status)], {
+    it('plans an added src source through the graph and selects its covering spec', async () => {
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A, SPEC_OTHER],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
+        expect(content.reasons).toEqual([{ code: 'graph-affected', path: SOURCE }]);
+        expect(calls.combined).toEqual([[SOURCE]]);
+        expect(calls.perPath).toEqual([SOURCE]);
+    });
+
+    it('selects an added v1 unit spec directly', async () => {
+        const spec = 'src/modules/Sample/__tests__/added.spec.ts';
+        const { content, calls } = await planFor([change(spec, 'A')], {
+            unitSpecs: [spec, SPEC_OTHER],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([spec]);
+        expect(content.reasons).toEqual([{ code: 'changed-spec-selected', path: spec }]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('plans an added non-src input through the resolved graph', async () => {
+        const input = 'electron/affectedUnitFixture.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [input]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.reasons).toEqual([{ code: 'graph-affected', path: input }]);
+        expect(calls.combined).toEqual([[input]]);
+        expect(calls.perPath).toEqual([input]);
+    });
+
+    it('routes an added src source with no covering spec to full with no-covering-spec', async () => {
+        const input = 'src/modules/Sample/models/added-unreferenced.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path: input }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([[input]]);
+        expect(calls.perPath).toEqual([input]);
+    });
+
+    it.each([
+        ['vite.config.ts', 'global-config-input'],
+        ['src/setupTests.ts', 'test-runner-input'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+        ['.github/workflows/validation.yml', 'workflow-self-change'],
+        [EXCLUDED_SPEC, 'existing-runner-excluded'],
+    ])('keeps the specific full fallback for an added protected input %s', async (path, code) => {
+        const { content, calls } = await planFor([change(path, 'A')], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code, path }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+    });
+
+    it('routes an added resolved Vite config dependency to full without graph selection', async () => {
+        const leaf = 'scripts/configLeaf.ts';
+        const { content, calls } = await planFor([change(leaf, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [leaf]: [SPEC_A] },
+            combined: [SPEC_A],
+            configDependencies: ['vite.config.ts', 'scripts/configHelper.ts', leaf],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'global-config-input', path: leaf, detail: 'resolved Vite config dependency' },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it.each(['D', 'T', 'U', 'R100', 'C100'])('routes non-modified status %s to full fallback', async (status) => {
+        const { content, calls } = await planFor([change('src/removed.ts', status)], {
             unitSpecs: [SPEC_A],
         });
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual(
-            expect.objectContaining({ code: 'change-status-not-modified', path: 'src/added.ts', detail: status })
+            expect.objectContaining({
+                code: 'change-status-not-modified',
+                path: 'src/removed.ts',
+                detail: status,
+            })
         );
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
@@ -286,7 +392,84 @@ describe('affected unit plan classification', () => {
         expect(classification.changedSources).toEqual([]);
     });
 
-    it('routes any non-empty diff summary, including a mode change, to full fallback', async () => {
+    it.each(['100644', '100755'])(
+        'plans an added file through the graph when its create mode %s is represented',
+        async (mode) => {
+            const { content, calls } = await planFor([change(SOURCE, 'A')], {
+                unitSpecs: [SPEC_A],
+                selectedByPath: { [SOURCE]: [SPEC_A] },
+                combined: [SPEC_A],
+                diffSummary: [`create mode ${mode} ${SOURCE}`],
+            });
+            expect(content.outcome).toBe('affected');
+            expect(content.selectedSpecs).toEqual([SPEC_A]);
+            expect(content.reasons).toEqual([{ code: 'graph-affected', path: SOURCE }]);
+            expect(calls.combined).toEqual([[SOURCE]]);
+        }
+    );
+
+    it('does not duplicate a delete summary when the D record already forces full', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [`delete mode 100644 ${path}`]);
+        expect(classification.fullReasons).toEqual([{ code: 'change-status-not-modified', path, detail: 'D' }]);
+    });
+
+    it('does not duplicate a rename summary when R records already force full', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [`rename ${oldPath} => ${newPath} (100%)`]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+    });
+
+    it('does not duplicate a copy summary when C records already force full', () => {
+        const source = 'src/modules/Sample/models/copy-source.ts';
+        const copy = 'src/modules/Sample/models/copy-target.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [`copy ${source} => ${copy} (100%)`]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it.each<[string, ChangedRecord[]]>([
+        ['create mode 100644 src/modules/Sample/models/other-added.ts', [change(SOURCE, 'A')]],
+        [
+            'delete mode 100644 src/modules/Sample/models/other-deleted.ts',
+            [change('src/modules/Sample/models/deleted.ts', 'D')],
+        ],
+        ['rename src/modules/Sample/models/from.ts => src/modules/Sample/models/to.ts (100%)', [change(SOURCE, 'A')]],
+        ['copy src/modules/Sample/models/from.ts => src/modules/Sample/models/to.ts (100%)', [change(SOURCE, 'A')]],
+    ])('still falls back for an unrepresented summary line %s', (summary, changes) => {
+        const classification = classifyAffectedUnitChanges(changes, [summary]);
+        expect(classification.fullReasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+    });
+
+    it.each(['120000', '160000'])('routes an added entry with create mode %s to full fallback', async (mode) => {
+        const summary = `create mode ${mode} ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('routes a mode-change diff summary to full fallback', async () => {
         const summary = 'mode change 100644 => 100755 src/modules/Sample/models/alpha.ts';
         const { content, calls } = await planFor([change(SOURCE)], {
             unitSpecs: [SPEC_A],

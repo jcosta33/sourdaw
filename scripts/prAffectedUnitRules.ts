@@ -108,9 +108,41 @@ export type AffectedUnitChangeClassification = {
     outsideV1Reasons: AffectedUnitReason[];
 };
 
+type DiffSummaryRepresentation = {
+    addedPaths: ReadonlySet<string>;
+    deletedPaths: ReadonlySet<string>;
+    hasRename: boolean;
+    hasCopy: boolean;
+};
+
+function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepresentation): boolean {
+    if (line.startsWith('rename ')) {
+        return representation.hasRename;
+    }
+    if (line.startsWith('copy ')) {
+        return representation.hasCopy;
+    }
+
+    const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
+    if (create !== null) {
+        const path = create[1];
+        return path !== undefined && representation.addedPaths.has(path);
+    }
+
+    const remove = /^delete mode \S+ (.+)$/u.exec(line);
+    if (remove !== null) {
+        const path = remove[1];
+        return path !== undefined && representation.deletedPaths.has(path);
+    }
+
+    return false;
+}
+
 /**
- * Classify changed paths for v1: only M-status inputs reach the graph, but every non-doc input
- * outside src does too. Documentation is the only proven not-applicable class.
+ * Classify changed paths for v1: modified inputs and added files pass the safety checks into
+ * graph classification, and every non-doc input outside src does too. Documentation is the only
+ * proven not-applicable class; unsupported statuses and diff-summary lines that the change
+ * records do not represent force a full fallback.
  */
 export function classifyAffectedUnitChanges(
     changes: readonly ChangedRecord[],
@@ -122,9 +154,16 @@ export function classifyAffectedUnitChanges(
     const changedSources = new Set<string>();
     const outsideV1Reasons: AffectedUnitReason[] = [];
     const configDependencySet = new Set(configDependencies);
+    const canonicalChanges = canonicalChangedRecords(changes);
+    const representedByChanges: DiffSummaryRepresentation = {
+        addedPaths: new Set(canonicalChanges.filter((change) => change.status === 'A').map((change) => change.path)),
+        deletedPaths: new Set(canonicalChanges.filter((change) => change.status === 'D').map((change) => change.path)),
+        hasRename: canonicalChanges.some((change) => change.status.startsWith('R')),
+        hasCopy: canonicalChanges.some((change) => change.status.startsWith('C')),
+    };
 
-    for (const change of canonicalChangedRecords(changes)) {
-        if (change.status !== 'M') {
+    for (const change of canonicalChanges) {
+        if (change.status !== 'M' && change.status !== 'A') {
             fullReasons.push({ code: 'change-status-not-modified', path: change.path, detail: change.status });
             continue;
         }
@@ -172,6 +211,9 @@ export function classifyAffectedUnitChanges(
     }
 
     for (const line of normalizeDiffSummary(diffSummary.join('\n'))) {
+        if (isDiffSummaryRepresented(line, representedByChanges)) {
+            continue;
+        }
         fullReasons.push({ code: 'diff-summary-change', detail: line });
     }
 
