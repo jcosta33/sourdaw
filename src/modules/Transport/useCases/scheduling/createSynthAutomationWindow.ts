@@ -208,22 +208,31 @@ export function createWindowProjections(
     };
 }
 
+type SynthParams = HeldSynthVoice['params'];
+type NumericSynthParam = {
+    [Key in keyof SynthParams]: SynthParams[Key] extends number ? Key : never;
+}[keyof SynthParams];
+
+function isNumericSynthParam(params: SynthParams, key: string): key is NumericSynthParam {
+    return typeof Object.getOwnPropertyDescriptor(params, key)?.value === 'number';
+}
+
 /** Read a newly admitted voice without keeping automation values in project state. */
 export function readSynthOnsetParams(
     projection: BuiltinSynthAutomation | null,
-    params: HeldSynthVoice['params'],
+    params: SynthParams,
     beat: number
-): HeldSynthVoice['params'] | null {
+): SynthParams | null {
     if (!projection) {
         return null;
     }
     const { followedParams } = projection.parametersForNote(beat, Infinity);
-    const keys = (Object.keys(params) as (keyof typeof params)[]).filter((key) => followedParams.has(key));
-    if (keys.length === 0) {
-        return null;
-    }
-    const effective = { ...params };
-    for (const key of keys) {
+    let effective: SynthParams | null = null;
+    for (const key of followedParams) {
+        if (!isNumericSynthParam(params, key)) {
+            continue;
+        }
+        effective ??= { ...params };
         const reading = projection.readAtBeat(key, beat);
         effective[key] = projection.modulatedValueAtBeat(key, beat, reading.value);
     }

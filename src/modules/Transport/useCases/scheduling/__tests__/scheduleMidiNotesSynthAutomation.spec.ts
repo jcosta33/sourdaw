@@ -386,6 +386,18 @@ describe('synth automation at an admitted frame', () => {
         const disabled = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
         expect(readSynthOnsetParams(disabled, params, 1)).toBeNull();
         expect(readSynthOnsetParams(null, params, 1)).toBeNull();
+        setLanes(lane({ points: [] }));
+        const empty = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
+        expect(readSynthOnsetParams(empty, params, 1)).toBeNull();
+        expect(projection).not.toBeNull();
+        const invalid = {
+            ...projection!,
+            parametersForNote: () => ({
+                laneParams: new Set<string>(),
+                followedParams: new Set(['waveform', 'missing']),
+            }),
+        };
+        expect(readSynthOnsetParams(invalid, params, 1)).toBeNull();
     });
 
     it('reads the current lane and modulation before the next scheduler window', () => {
