@@ -710,7 +710,7 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
             },
             {
                 ...straddler,
-                id: 'clip-it-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                id: 'clip-it-bbbbbbbb',
                 startBeat: 8,
                 endBeat: 20,
                 name: 'straddler (R)',
@@ -767,7 +767,7 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
             },
             {
                 ...straddler,
-                id: 'clip-it-dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                id: 'clip-it-dddddddd',
                 startBeat: 9,
                 endBeat: 20,
                 name: 'looped (R)',

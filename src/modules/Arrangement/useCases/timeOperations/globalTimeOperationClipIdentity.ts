@@ -281,7 +281,7 @@ function allocateClipReplayPlan(
         const randomId = crypto.randomUUID();
         let targetClipId = `clip-dt-${randomId}`;
         if (request.role === 'insert-right') {
-            targetClipId = `clip-it-${randomId}`;
+            targetClipId = `clip-it-${randomId.slice(0, 8)}`;
         }
         if (request.role === 'delete-discard') {
             targetClipId = `clip-dt-discard-${randomId}`;

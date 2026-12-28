@@ -85,7 +85,11 @@ function createdClipIds(): string[] {
 }
 
 function noteIds(): string[] {
-    const ids = Object.values(midiStore.value.notesByClipId).flatMap((notes) => notes.map((note) => note.id));
+    const state = midiStore.value;
+    if (state === null) {
+        throw new Error('Expected seeded MIDI state');
+    }
+    const ids = Object.values(state.notesByClipId).flatMap((notes) => notes.map((note) => note.id));
     return ids.toSorted();
 }
 
