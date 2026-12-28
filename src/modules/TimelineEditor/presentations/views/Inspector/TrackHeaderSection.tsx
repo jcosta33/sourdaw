@@ -174,7 +174,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                                 setEditingName(true);
                                 setNameValue(track.name);
                             }}
-                            aria-label={`Rename track ${track.name}`}
+                            aria-label={`Rename track: ${track.name}`}
                         >
                             {track.name}
                         </Button>

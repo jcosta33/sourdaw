@@ -158,13 +158,13 @@ describe('TrackHeaderSection', () => {
 
     it('names the track name button with its rename purpose and the track name', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        const renameButton = screen.getByRole('button', { name: 'Rename track Test Track' });
-        expect(renameButton).toHaveAccessibleName('Rename track Test Track');
+        const renameButton = screen.getByRole('button', { name: 'Rename track: Test Track' });
+        expect(renameButton).toHaveAccessibleName('Rename track: Test Track');
     });
 
     it('labels the editing name field with the authoritative track name and keeps it stable while typing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename track Test Track' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename track: Test Track' }));
         const nameInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
         expect(nameInput).toHaveAccessibleName('Track name for Test Track');
         expect(nameInput).toHaveValue('Test Track');
