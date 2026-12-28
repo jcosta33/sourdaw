@@ -253,6 +253,85 @@ describe('runGuardedSpecs', () => {
         specs: ['src/modules/Audio/foo.spec.ts'],
     };
 
+    it('isolates long specs and retains the full-list budget for an ordinary singleton', () => {
+        const long = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const short = 'src/ordinary.spec.ts';
+        const calls: string[][] = [];
+        const result = runGuardedSpecs({ ...context, specs: [short, long] }, (_command, args) => {
+            calls.push([...args]);
+            const run = args.indexOf('run');
+            if (run !== -1 && args.length - run - 1 > 1) {
+                return { status: 1, stdout: '', stderr: 'synthetic budget exceeded' };
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({ status: 'passed' });
+        expect(calls).toHaveLength(3);
+        expect(calls[0]).toContain('--frozen-lockfile');
+        expect(calls[1]?.slice(-1)).toEqual([long]);
+        expect(calls[2]?.slice(-1)).toEqual([short]);
+        expect(calls[1]).not.toContain('--max-rss-mib');
+        expect(calls[1]?.slice(0, 4)).toEqual([pinnedGuardScript, '--profile', 'focused', '--']);
+        expect(calls[2]?.slice(0, 6)).toEqual([
+            pinnedGuardScript,
+            '--profile',
+            'focused',
+            '--max-rss-mib',
+            '7680',
+            '--',
+        ]);
+        expect(
+            resolveDefaultMaxRssBytes({ profile: 'focused', command: 'pnpm', args: ['exec', 'vitest', 'run', long] })
+        ).toBe(7680 * 1024 ** 2);
+    });
+
+    it('keeps the default allowance for an ordinary singleton', () => {
+        const calls: string[][] = [];
+        runGuardedSpecs(context, (_command, args) => {
+            calls.push([...args]);
+            return { status: 0, stdout: '', stderr: '' };
+        });
+        expect(calls).toHaveLength(2);
+        expect(calls[1]).not.toContain('--max-rss-mib');
+        expect(
+            resolveDefaultMaxRssBytes({
+                profile: 'focused',
+                command: 'pnpm',
+                args: ['exec', 'vitest', 'run', ...context.specs],
+            })
+        ).toBe(3072 * 1024 ** 2);
+    });
+
+    it('keeps ordinary specs together in their original order', () => {
+        const specs = ['src/b.spec.ts', 'src/a.spec.ts'];
+        const calls: string[][] = [];
+        const result = runGuardedSpecs({ ...context, specs }, (_command, args) => {
+            calls.push([...args]);
+            return { status: 0, stdout: '', stderr: '' };
+        });
+        expect(result).toEqual({ status: 'passed' });
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.slice(-2)).toEqual(specs);
+        expect(calls[1]).not.toContain('--max-rss-mib');
+    });
+
+    it('stops on a later group failure with its paths and preserves ordinary order', () => {
+        const long = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const specs = ['src/a.spec.ts', long, 'src/b.spec.ts'];
+        const calls: string[][] = [];
+        const result = runGuardedSpecs({ ...context, specs }, (_command, args) => {
+            calls.push([...args]);
+            return calls.length === 3
+                ? { status: 1, stdout: '', stderr: 'failure' }
+                : { status: 0, stdout: '', stderr: '' };
+        });
+        expect(calls).toHaveLength(3);
+        expect(calls[1]?.slice(-1)).toEqual([long]);
+        expect(calls[2]?.slice(-2)).toEqual([specs[0], specs[2]]);
+        expect(result).toEqual({ status: 'specs-failed', detail: 'group 2/2 (src/a.spec.ts, src/b.spec.ts): failure' });
+    });
+
     it('runs offline install then vitest using the pinned snapshot resourceGuard.ts', () => {
         const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
         const result = runGuardedSpecs(context, (command, args, options) => {

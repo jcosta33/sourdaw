@@ -5,6 +5,8 @@ import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
 import { fail } from './prContract.ts';
+import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
+import { profiles, resolveVitestBudgetBytes } from './resourceGuardBudgets.ts';
 
 const UNIT_SPEC_PATTERN = /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
 const E2E_SPEC_PATTERN = /\.e2e\.spec\./u;
@@ -137,9 +139,13 @@ function captureGit(cwd: string, args: string[]): string {
     return result.stdout;
 }
 
-export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
+function buildVitestArgs(specs: readonly string[]): string[] {
     const safeSpecs = specs.map((spec) => (spec.startsWith('-') ? `./${spec}` : spec));
-    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
+    return ['run', ...safeSpecs];
+}
+
+export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', ...buildVitestArgs(specs)];
 }
 
 export function buildGuardedSpecsEnv(
@@ -191,25 +197,42 @@ export function runGuardedSpecs(
         };
     }
 
-    const vitestResult = spawn(process.execPath, buildGuardedVitestArgs(guardScript, context.specs), {
-        cwd: context.worktreeDir,
-        encoding: 'utf8',
-        shell: false,
-        maxBuffer: MAX_BUFFER_BYTES,
-        env: buildGuardedSpecsEnv(),
-    });
-    if (vitestResult.error !== undefined) {
-        return { status: 'specs-failed', detail: vitestResult.error.message };
+    const isolated: string[][] = [];
+    const ordinary: string[] = [];
+    for (const spec of context.specs) {
+        if ((prUnitTestDurationsMs.get(spec) ?? 0) >= profiles.focused.timeoutMs) {
+            isolated.push([spec]);
+        } else {
+            ordinary.push(spec);
+        }
     }
-    if (vitestResult.status !== 0) {
-        return {
-            status: 'specs-failed',
-            detail: summarizeOutput(
-                vitestResult.stderr,
-                vitestResult.stdout,
-                `vitest run exited ${vitestResult.status ?? 'signal'}`
-            ),
-        };
+    const groups = ordinary.length > 0 ? [...isolated, ordinary] : isolated;
+    if (groups.length === 0) {
+        groups.push([]);
+    }
+    const fullBudget = resolveVitestBudgetBytes(buildVitestArgs(context.specs), { allowSubcommand: true });
+
+    for (const [index, specs] of groups.entries()) {
+        const vitestArgs = buildVitestArgs(specs);
+        const args = [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', ...vitestArgs];
+        const budget = resolveVitestBudgetBytes(vitestArgs, { allowSubcommand: true });
+        if (budget < fullBudget) {
+            args.splice(3, 0, '--max-rss-mib', String(fullBudget / 1024 ** 2));
+        }
+        const result = spawn(process.execPath, args, {
+            cwd: context.worktreeDir,
+            encoding: 'utf8',
+            shell: false,
+            maxBuffer: MAX_BUFFER_BYTES,
+            env: buildGuardedSpecsEnv(),
+        });
+        if (result.error !== undefined || result.status !== 0) {
+            const detail =
+                result.error?.message ??
+                summarizeOutput(result.stderr, result.stdout, `vitest run exited ${result.status ?? 'signal'}`);
+            const prefix = groups.length > 1 ? `group ${index + 1}/${groups.length} (${specs.join(', ')}): ` : '';
+            return { status: 'specs-failed', detail: `${prefix}${detail}` };
+        }
     }
     return { status: 'passed' };
 }
