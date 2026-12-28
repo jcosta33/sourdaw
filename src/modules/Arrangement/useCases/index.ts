@@ -377,4 +377,4 @@ export { findClipWriteRefusal } from './findClipWriteRefusal';
 
 export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
 
-export { beginMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';
+export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';

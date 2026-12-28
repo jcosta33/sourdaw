@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 
 import { createTrack } from '../../../../models/Track';
 import { readDeviceParameterPreview } from '../../../../stores/deviceParameterGesturePreview';
 import { defaultTrackState, trackStore } from '../../../../stores/trackStore';
-import { beginMappedDeviceParameterGesture } from '../beginMappedDeviceParameterGesture';
+import { createMappedDeviceParameterGesture } from '../beginMappedDeviceParameterGesture';
 
 const mocks = vi.hoisted(() => ({
     owner: Symbol('runtime'),
@@ -38,6 +40,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
         discard: mocks.recordingDiscard,
     }),
 }));
+
+const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+    captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+    captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+});
 
 describe('mapped device gesture', () => {
     beforeEach(() => {

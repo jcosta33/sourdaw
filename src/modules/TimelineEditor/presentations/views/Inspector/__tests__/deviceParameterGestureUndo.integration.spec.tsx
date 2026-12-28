@@ -11,12 +11,13 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { type Device, type Track, readDeviceParameterPreview, trackStore } from '#/modules/Arrangement/stores';
 import {
-    beginMappedDeviceParameterGesture,
+    createMappedDeviceParameterGesture,
     getArrangementHandlers,
     getPluginById,
     setDeviceParameter,
 } from '#/modules/Arrangement/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     getAudioContext,
     initEngineDeviceCollaborators,
     isDeviceCarriedByNativeSession,
@@ -25,7 +26,11 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import * as automationUseCases from '#/modules/Automation/useCases';
-import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
+import {
+    captureTouchAutomationRecordingAuthority,
+    setAutomationRecordingDependencies,
+    stopAutomationRecording,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -360,6 +365,11 @@ function sliderTrack(): HTMLElement {
     });
     return root;
 }
+
+const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+    captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+    captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+});
 
 describe('Inspector continuous parameter gestures through real history', () => {
     initEngineDeviceCollaborators();
@@ -1052,37 +1062,42 @@ describe('Inspector continuous parameter gestures through real history', () => {
         }
     });
 
-    it('records MIDI physical samples once without an idle or replay sample', async () => {
-        let beat = 1;
-        const recording = vi.spyOn(automationUseCases, 'recordAutomationValue');
-        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
-        trackStore.set({
-            ...trackStore.value!,
-            tracks: [{ ...testTrack([structuredClone(synth)]), automationMode: 'write' }],
-        });
-        transportStore.set({ ...defaultTransportState, isPlaying: true });
-        settlePendingProjectWritesAndCaptureRevision();
-        installMidiDetuneMapping();
-        try {
-            handleMidiMessage(0, 74, 32, 0.25);
-            beat = 2;
-            handleMidiMessage(0, 74, 83, 0.65);
-            const samples = [
-                ['track-1', 'synth-1:detune', 25, 1, expect.any(Symbol)],
-                ['track-1', 'synth-1:detune', 65, 2, expect.any(Symbol)],
-            ];
-            expect(recording.mock.calls).toEqual(samples);
-            await expectCommitted('detune', 65, 1);
-            expect(recording.mock.calls).toEqual(samples);
-            await act(() => undo());
-            expect(rawValues()?.detune).toBe(5);
-            await act(() => redo());
-            expect(rawValues()?.detune).toBe(65);
-            expect(recording.mock.calls).toEqual(samples);
-        } finally {
-            midiLearnStore.set(null);
+    it.each(['write', 'touch'] as const)(
+        'records MIDI physical samples once in %s mode without an idle or replay sample',
+        async (mode) => {
+            let beat = 1;
+            const recording = vi.spyOn(automationUseCases, 'recordAutomationValue');
+            setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: [{ ...testTrack([structuredClone(synth)]), automationMode: mode }],
+            });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            settlePendingProjectWritesAndCaptureRevision();
+            installMidiDetuneMapping();
+            try {
+                handleMidiMessage(0, 74, 32, 0.25);
+                beat = 2;
+                handleMidiMessage(0, 74, 83, 0.65);
+                const samples = [
+                    ['track-1', 'synth-1:detune', 25, 1, expect.any(Symbol)],
+                    ['track-1', 'synth-1:detune', 65, 2, expect.any(Symbol)],
+                ];
+                expect(recording.mock.calls).toEqual(samples);
+                expect(automationUseCases.isRecordingAutomation('track-1', 'synth-1:detune')).toBe(true);
+                await expectCommitted('detune', 65, 1);
+                expect(automationUseCases.isRecordingAutomation('track-1', 'synth-1:detune')).toBe(mode === 'write');
+                expect(recording.mock.calls).toEqual(samples);
+                await act(() => undo());
+                expect(rawValues()?.detune).toBe(5);
+                await act(() => redo());
+                expect(rawValues()?.detune).toBe(65);
+                expect(recording.mock.calls).toEqual(samples);
+            } finally {
+                midiLearnStore.set(null);
+            }
         }
-    });
+    );
 
     it('previews every real Synth pointer sample without truth writes, then commits one undo entry', async () => {
         render(<Control />);

@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    beginMappedDeviceParameterGesture,
+    createMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -39,6 +39,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
     updateDevicePatch,
@@ -50,6 +51,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import {
+    captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     isValidAutomationTimeStateRestorePlan,
@@ -410,6 +412,10 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+        captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+        captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+    });
     const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,

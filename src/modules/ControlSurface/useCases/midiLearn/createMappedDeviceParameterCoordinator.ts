@@ -1,9 +1,10 @@
-import { type beginMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
+import { type createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-type Gesture = NonNullable<ReturnType<typeof beginMappedDeviceParameterGesture>>;
+type BeginGesture = ReturnType<typeof createMappedDeviceParameterGesture>;
+type Gesture = NonNullable<ReturnType<BeginGesture>>;
 type Witness = ReturnType<Gesture['readWitness']>;
 type Receipt = Map<string, NonNullable<Witness>>;
 type Member = {
@@ -216,7 +217,7 @@ function finishSettledBurst(
 }
 
 type CoordinatorState = {
-    begin: typeof beginMappedDeviceParameterGesture;
+    begin: BeginGesture;
     bursts: Map<string, Burst>;
     pending: Map<string, Burst>;
     latest: Map<string, Member>;
@@ -401,7 +402,7 @@ function receiveSample(state: CoordinatorState, sample: Sample): void {
     burst.timer = setTimeout(() => seal(state, currentBurst), 250);
 }
 
-export function createMappedDeviceParameterCoordinator(begin: typeof beginMappedDeviceParameterGesture) {
+export function createMappedDeviceParameterCoordinator(begin: BeginGesture) {
     const state: CoordinatorState = {
         begin,
         bursts: new Map(),

@@ -4,7 +4,9 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { beginMappedDeviceParameterGesture, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { createMappedDeviceParameterGesture, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
 import {
@@ -31,6 +33,11 @@ const unused = () => {
 };
 
 registerDeviceEnginePorts();
+
+const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+    captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+    captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+});
 
 describe('a controller mapped to Gluten Amount', () => {
     beforeEach(async () => {

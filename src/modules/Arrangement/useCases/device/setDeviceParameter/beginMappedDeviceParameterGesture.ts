@@ -1,5 +1,5 @@
-import { captureDeviceParameterRuntimeWriteAuthority, updateDeviceParam } from '#/modules/AudioEngine/useCases';
-import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
+import { type captureDeviceParameterRuntimeWriteAuthority, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { type captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { captureProjectIdentity, captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { type AppAction } from '#/utils/handlerContract';
@@ -302,7 +302,17 @@ function restoreOwnedDevicePreview({
     }
 }
 
-function captureMappedGestureContext(deviceId: string, paramId: string, runtimeOwner?: symbol) {
+type CaptureDependencies = {
+    captureRuntimeAuthority: typeof captureDeviceParameterRuntimeWriteAuthority;
+    captureRecordingAuthority: typeof captureTouchAutomationRecordingAuthority;
+};
+
+function captureMappedGestureContext(
+    deviceId: string,
+    paramId: string,
+    runtimeOwner: symbol | undefined,
+    dependencies: CaptureDependencies
+) {
     const starting = readWitness(deviceId, paramId);
     if (!starting || starting.playingValue === undefined || !Number.isFinite(starting.playingValue)) {
         return undefined;
@@ -313,19 +323,14 @@ function captureMappedGestureContext(deviceId: string, paramId: string, runtimeO
     if (!transition.isCurrent()) {
         return undefined;
     }
-    const runtime = captureDeviceParameterRuntimeWriteAuthority(starting.trackId, deviceId, paramId, runtimeOwner);
+    const runtime = dependencies.captureRuntimeAuthority(starting.trackId, deviceId, paramId, runtimeOwner);
     const linkedRuntime = Object.keys(
         linkedDeviceParameterValues(starting.deviceType, paramId, starting.playingValue)
     ).map((linkedParamId) => ({
         paramId: linkedParamId,
-        authority: captureDeviceParameterRuntimeWriteAuthority(
-            starting.trackId,
-            deviceId,
-            linkedParamId,
-            runtime.owner
-        ),
+        authority: dependencies.captureRuntimeAuthority(starting.trackId, deviceId, linkedParamId, runtime.owner),
     }));
-    const recording = captureTouchAutomationRecordingAuthority(starting.trackId, `${deviceId}:${paramId}`);
+    const recording = dependencies.captureRecordingAuthority(starting.trackId, `${deviceId}:${paramId}`);
     function projectCurrent() {
         return transition.isCurrent() && captureProjectIdentity() === project && captureProjectRootIdentity() === root;
     }
@@ -462,8 +467,13 @@ function planMappedGesture(
     } as const;
 }
 
-export function beginMappedDeviceParameterGesture(deviceId: string, paramId: string, runtimeOwner?: symbol) {
-    const context = captureMappedGestureContext(deviceId, paramId, runtimeOwner);
+function beginMappedDeviceParameterGesture(
+    deviceId: string,
+    paramId: string,
+    runtimeOwner: symbol | undefined,
+    dependencies: CaptureDependencies
+) {
+    const context = captureMappedGestureContext(deviceId, paramId, runtimeOwner, dependencies);
     if (!context) {
         return undefined;
     }
@@ -536,4 +546,9 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
             finishMappedParameterGesture(context, state, releaseTouch);
         },
     };
+}
+
+export function createMappedDeviceParameterGesture(dependencies: CaptureDependencies) {
+    return (deviceId: string, paramId: string, runtimeOwner?: symbol) =>
+        beginMappedDeviceParameterGesture(deviceId, paramId, runtimeOwner, dependencies);
 }

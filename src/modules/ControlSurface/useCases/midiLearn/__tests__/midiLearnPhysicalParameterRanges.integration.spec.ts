@@ -8,11 +8,13 @@ import {
     getAllTracks,
     getDeviceParameterRange,
     getPluginById,
-    beginMappedDeviceParameterGesture,
+    createMappedDeviceParameterGesture,
     getArrangementHandlers,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
 } from '#/modules/Arrangement/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -123,6 +125,11 @@ function learnTarget(target: LearningTarget, channel: number, cc: number, mappin
 }
 
 registerDeviceEnginePorts();
+
+const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+    captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+    captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+});
 
 describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
     afterEach(() => {
