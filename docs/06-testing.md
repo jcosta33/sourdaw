@@ -193,9 +193,9 @@ Notes on this shape:
 
 ## 6. How to test each layer
 
-Each subsection names the owning spec under `src/`. Code excerpts are copied from that spec, any
-elided imports, module mocks or setup helpers are stated beside the excerpt, and the linked spec
-file is the source of truth.
+Subsections with a single owning spec link it under `src/`; pattern summaries describe the testing
+approach instead. Code excerpts are copied from the linked spec, any elided imports, module mocks
+or setup helpers are stated beside the excerpt, and the linked spec file is the source of truth.
 
 ### 6.1 Use cases
 
@@ -1031,7 +1031,7 @@ latest observed guard peak or the nearest command; without an estimate the guard
 measured budget it records for known scripts (with a lower focused budget for a single ordinary
 Vitest spec file), or the profile ceiling otherwise, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
-`measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
+`scripts/resourceGuardBudgets.ts`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers the new command and the 2 GiB system reserve. It still
 enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Admission waits up to
 30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.

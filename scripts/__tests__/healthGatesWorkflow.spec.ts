@@ -642,6 +642,23 @@ describe('health-gate workflow contracts', () => {
     const workflows = parseHealthGateWorkflows(repositoryRoot);
     const localActions = listLocalCompositeActions(repositoryRoot);
 
+    it('allows pnpm setup acquisition retries while keeping failure blocking', () => {
+        const steps = toArray(getJob(workflows, 'validation.yml', 'lint').steps, 'lint steps').map((step) =>
+            toObject(step, 'step')
+        );
+        const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
+
+        expect(setupSteps).toHaveLength(1);
+        const setupStep = setupSteps[0];
+        if (setupStep === undefined) {
+            throw new Error('Missing pnpm setup step in validation.yml:lint');
+        }
+
+        expect(setupStep['timeout-minutes']).toBe(10);
+        expect(setupStep['continue-on-error']).toBeUndefined();
+        expect(setupStep.if).toBeUndefined();
+    });
+
     describe('registered workflow inventory', () => {
         it('matches the live .github/workflows directory', () => {
             expect(() => assertRegisteredWorkflowInventory(repositoryRoot)).not.toThrow();
@@ -3553,7 +3570,7 @@ print('fixture passed')
             }
 
             const downstreamTimeouts = new Map<string, number>([
-                ['Set up pnpm', 5],
+                ['Set up pnpm', 10],
                 ['Set up Node', 3],
                 ['Install dependencies', 5],
                 ['Lint', 20],
@@ -3599,9 +3616,9 @@ print('fixture passed')
                     `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
                 );
             }
-            if (declaredStepTimeouts !== 55) {
+            if (declaredStepTimeouts !== 60) {
                 throw new Error(
-                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 1 + 10 + 10 + 1 + 5 + 3 + 5 + 20 = 55`
+                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 1 + 10 + 10 + 1 + 10 + 3 + 5 + 20 = 60`
                 );
             }
         };
@@ -3912,9 +3929,7 @@ print('fixture passed')
             const addedStepTimeout = mutateLintSteps((steps) => {
                 steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 1 });
             });
-            expect(() => assertLintValidationCheckoutBounds(addedStepTimeout)).toThrow(
-                'must be 1 + 10 + 10 + 1 + 5 + 3 + 5 + 20 = 55'
-            );
+            expect(() => assertLintValidationCheckoutBounds(addedStepTimeout)).toThrow('exceeds the job timeout');
 
             const addedOversizedStepTimeout = mutateLintSteps((steps) => {
                 steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 10 });
@@ -3926,7 +3941,7 @@ print('fixture passed')
 
         it('rejects a changed timeout cap on each downstream Lint budget step', () => {
             for (const [name, timeout] of new Map<string, number>([
-                ['Set up pnpm', 5],
+                ['Set up pnpm', 10],
                 ['Set up Node', 3],
                 ['Install dependencies', 5],
                 ['Lint', 20],
