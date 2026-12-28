@@ -12,6 +12,7 @@
     "scripts": {
         "dev": "vite",
         "guard": "node scripts/resourceGuard.ts",
+        "claims:check": "node scripts/claimStateCheck.ts",
         "listen": "tsx scripts/listen.ts",
         "listen:run": "node --import tsx scripts/listenRun.ts",
         "listen:restore": "tsx scripts/listenRestore.ts",

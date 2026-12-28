@@ -92,10 +92,17 @@ export const LEGACY_FREEZE_MIN_TAIL_BEATS = 4;
  * send return. A frozen track's content hash does not capture this rule change,
  * so only the version can mark prior takes stale for re-freeze.
  *
+ * Version 5 is #9068. Freezes now apply a clip's uncommitted Knead pitch edits,
+ * and the native renderer declines projects whose new render rule includes
+ * those edits. A buffer baked before this rule holds the unshifted pitch while
+ * the same project now plays and exports the edit, and an existing take's
+ * stored hash cannot reveal the difference. Only the version can mark prior
+ * takes stale for re-freeze.
+ *
  * Bounced clips and exported stems carry no version at all and are outside this
  * mechanism entirely. They can only be handled in the release note.
  */
-export const FREEZE_BAKE_VERSION = 4;
+export const FREEZE_BAKE_VERSION = 5;
 
 /**
  * Floor for an unknown baked tail, in seconds.

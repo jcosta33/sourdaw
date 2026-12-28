@@ -1406,7 +1406,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:633dcef8262529439952a45ec69cc0e63ddba1b6ffa044016c3dc79c2bbff1c9:public/wasm/manifest.json"
+                "sha256:ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1963,7 +1963,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "633dcef8262529439952a45ec69cc0e63ddba1b6ffa044016c3dc79c2bbff1c9"
+            "sha256": "ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265"
         }
     ],
     "externalReferences": [
@@ -2164,6 +2164,11 @@
             "file": "scripts/checkLgplRuntimeProvenance.ts",
             "value": "https://registry.npmjs.org/${slot}/${slot}",
             "templateSha256": "02a95343498392e262fd383338c97f045485a631775cadc86192aadc4cdbd478"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/claimStateCheck.ts",
+            "value": "https://api.typesafe.ai/v1/systemone"
         },
         {
             "surface": "project-source",

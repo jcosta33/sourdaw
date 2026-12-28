@@ -1,7 +1,18 @@
 # WASM DSP Pipeline
 
-Sourdaw's built-in device DSP is written in Rust and compiled to WebAssembly for the browser. This
-document describes the WASM build, codegen, loading path, and its traps.
+This document covers the two compiled DSP paths by which Sourdaw's built-in device DSP reaches the
+browser: Rust DSP crates compiled to WebAssembly — the build, codegen, and loading path described
+here — and built-in Faust DSP registered through `registerFaustDSP` and compiled in the browser with
+`@grame/faustwasm`. Standard Web Audio-node built-in effects are a separate built-in path outside
+this pipeline: `BUILTIN_DEVICE_NODE_FACTORIES` in
+`src/modules/AudioEngine/repositories/deviceNodeFactory.ts` lists their factories (for example
+`builtin-eq`, `builtin-filter`, `builtin-gain`, and `builtin-lufs-meter`). The live Faust
+registration sites are
+`src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts` (which calls `registerSupersawUnison.ts`),
+`src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts`, and
+`src/modules/Synth/useCases/proSynthInstruments.ts`. The built-in Faust device descriptors
+(`FAUST_EFFECT_DESCRIPTORS` and `FAUST_INSTRUMENT_DESCRIPTORS`) are in
+`src/modules/Arrangement/models/PluginDescriptors/` and aggregate into `BUILTIN_PLUGINS`.
 
 It complements:
 
@@ -88,12 +99,12 @@ only public non-artifact control file. Every declared text artifact is scanned a
 
 ## 3. What runs where
 
-| Crate                  | WASM | Native | Notes                                                                                            |
-| ---------------------- | ---- | ------ | ------------------------------------------------------------------------------------------------ |
-| daw-dsp                | ✓    | ✓      | Grand Boule uses Worker/live and inline/offline hosts; Crumbs WASM uses an in-memory sample pool |
-| proof-chamber (reverb) | ✓    | —      | WASM-only crate; "Dutch Oven" device id                                                          |
-| scoring (tuner)        | ✓    | —      | WASM-only crate; passthrough audio + telemetry                                                   |
-| daw-wasm-decoder       | ✓    | —      | main-thread decode for codecs `decodeAudioData` can't handle (ALAC, m4a, FLAC/OGG edge cases)    |
+| Crate                  | WASM | Native | Notes                                                                                                       |
+| ---------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| daw-dsp                | ✓    | ✓      | Grand Boule uses Worker/live and inline/offline hosts; Crumbs WASM uses an in-memory sample pool            |
+| proof-chamber (reverb) | ✓    | ✓      | Dual-target `cdylib` + `rlib`; `daw-engine` links it natively and its WASM build is the "Dutch Oven" device |
+| scoring (tuner)        | ✓    | ✓      | Dual-target `cdylib` + `rlib`; `daw-engine` links it natively and its WASM build is the tuner worklet       |
+| daw-wasm-decoder       | ✓    | —      | main-thread decode for codecs `decodeAudioData` can't handle (ALAC, m4a, FLAC/OGG edge cases)               |
 
 `daw-wasm-decoder` has no worklet generator — it is used on the main thread where async fetch is fine.
 

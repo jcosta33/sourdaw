@@ -37,6 +37,10 @@ export type TempoClockWriteIntent = TempoWriteIntent | TempoMapRowWriteIntent;
 let pending: { readonly intent: TempoClockWriteIntent; readonly owner: object | undefined } | undefined;
 let pendingSource: { readonly value: SourcePreservation; readonly owner: object | undefined } | undefined;
 
+export function hasPendingTempoClockIntent(): boolean {
+    return pending !== undefined || pendingSource !== undefined;
+}
+
 /** Supplied only after actual Arrangement admission, then consumed synchronously. */
 export function runWithTempoSourcePreservation<Result>(value: SourcePreservation, callback: () => Result): Result {
     const previous = pendingSource;

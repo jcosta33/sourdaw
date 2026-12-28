@@ -652,7 +652,7 @@ jobs:
     # contract checks answer to files a prose-classified path can still touch.
     if: needs.decide.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Start checkout observation
         if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
@@ -781,7 +781,21 @@ jobs:
           (root / 'done').touch()
           PYOBSERVER
 
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 10-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and lint keep the default success() condition and are
+      # skipped if it fails.
       - name: Checkout
+        id: lint-checkout
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.lint-checkout.outcome == 'failure'
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -1169,7 +1183,30 @@ jobs:
     steps:
       # Rebuild from the exact PR head, not the merged test commit, so the
       # comparison observes the same tree whose committed artifacts gate.
+      # A checkout fetch can stall before transfer speed is observed. The
+      # 4-minute cap bounds the whole attempt and kills the action before its
+      # internal retry sees a failed child; this soft-failed first attempt only
+      # lets the job reach the retry below.
       - name: Checkout
+        id: wasm-freshness-checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale locks from the cancelled attempt and reinitializes an unusable
+      # workspace. A failed retry is blocking; the 45-minute job budget covers
+      # 4 + 4 minutes for both checkout attempts plus the 3-minute Node setup
+      # (11 declared minutes). Every later success-gated step keeps the default
+      # success() condition, so the freshness check never runs against an
+      # incomplete tree.
+      - name: Retry stalled checkout
+        if: steps.wasm-freshness-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
