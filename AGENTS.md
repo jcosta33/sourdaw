@@ -131,6 +131,13 @@ and physical devices. State what you observed and what remains unverified.
 | Restamp a tracked set     | `pnpm release:restamp:tracked-set` |
 | Restamp a dependency bump | `pnpm release:restamp`             |
 
+The claim-versus-state advisory checks an operator-facing message's claims across an enumerated
+state table before dispatch: `zsh -c 'pnpm claims:check <input.json>'`. Its per-claim readings are
+advice for the orchestrator, never a gate, and a live run spends against the operator's TypeSafe
+account. `TYPESAFE_API_KEY` is exported from the operator's `~/.zshenv`, which a plain
+non-interactive shell does not load. See
+[claim-versus-state advisory](.agents/skills/delivery-orchestration/references/claim-state-advisory.md).
+
 ## Review
 
 <!-- sourdaw-review-general-verdict-v1 -->
