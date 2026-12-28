@@ -4,7 +4,8 @@ import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { type TrackStoreState } from '../../stores/trackStore';
 import { timeOperationStateCodec } from '../../useCases/timeOperations/timeOperationStateCodec';
 
-import { type DeleteRange, takeLanesTouchesOnlySelected } from './validateSelectedRangeTakeLanes';
+import { type DeleteRange } from './validateSelectedRangeTakeLaneRegions';
+import { takeLanesTouchesOnlySelected } from './validateSelectedRangeTakeLanes';
 
 type DecodedNodeResult = { ok: true; value: unknown } | { ok: false };
 
