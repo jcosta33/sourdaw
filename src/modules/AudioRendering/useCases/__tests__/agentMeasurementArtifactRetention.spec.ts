@@ -121,7 +121,12 @@ describe('agent measurement audition retention', () => {
     });
 
     it('keeps the complete highest-energy excerpt on both sides within the share', () => {
-        const values = new Map([[0, 0.5], [50, 0.5], [250, Math.sqrt(0.5)], [400, Math.sqrt(0.495)]]);
+        const values = new Map([
+            [0, 0.5],
+            [50, 0.5],
+            [250, Math.sqrt(0.5)],
+            [400, Math.sqrt(0.495)],
+        ]);
         const baseline = bufferOfSamples(500, (frame) => values.get(frame) ?? 0);
         const preview = bufferOfSamples(500, (frame) => frame / 1000);
         const pairsSharing = Math.floor(MAX_BYTES / 2000);
