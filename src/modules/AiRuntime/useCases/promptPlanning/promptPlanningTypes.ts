@@ -82,7 +82,7 @@ export type PromptPlanningProposal = {
     proposedBatch: ToolCallResult | undefined;
     proposedConstraints: PerceptualConstraintReading;
     refinement: ReturnType<typeof admitProposalRefinement>;
-    refinementFields: { refines?: string; requiresConfirmation?: boolean };
+    refinementFields: { refines?: string; requiresConfirmation?: boolean; removePendingCreations?: string[] };
     refinedCard: PendingPromptConfirmation | null;
     refinedProtections: PendingPromptConfirmation['approvalSnapshot']['protectionFacts'] | undefined;
     selectedCompilations: readonly RetainedCompilation[];

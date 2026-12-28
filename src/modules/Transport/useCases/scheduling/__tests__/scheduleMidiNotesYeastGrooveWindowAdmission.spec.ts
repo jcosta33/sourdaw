@@ -124,7 +124,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
     getAutomationValueAtBeat: vi.fn(() => null),
     isRecordingAutomation: vi.fn(() => false),
     // Read by the AudioEngine offline render (see the Arrangement stores double).
-    buildOfflineModulatorPlans: vi.fn(),
+    buildOfflineModulatorPlans: vi.fn(() => []),
     getAutomationLaneCeiling: vi.fn(),
 }));
 vi.mock('#/modules/Toaster/stores', () => ({ toasterStore: { value: null } }));
