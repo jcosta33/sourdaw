@@ -115,6 +115,32 @@ type DiffSummaryRepresentation = {
     hasCopy: boolean;
 };
 
+type ChangeClassification =
+    | { kind: 'full'; reason: AffectedUnitReason }
+    | { kind: 'outside'; reason: AffectedUnitReason }
+    | { kind: 'v1-spec' }
+    | { kind: 'v1-source' }
+    | { kind: 'source' };
+
+function regularCreateModePath(line: string): string | undefined {
+    const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
+    if (create === null) {
+        return undefined;
+    }
+    return create[1];
+}
+
+function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string> {
+    const paths = new Set<string>();
+    for (const line of summaryLines) {
+        const path = regularCreateModePath(line);
+        if (path !== undefined) {
+            paths.add(path);
+        }
+    }
+    return paths;
+}
+
 function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepresentation): boolean {
     if (line.startsWith('rename ')) {
         return representation.hasRename;
@@ -123,10 +149,9 @@ function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepre
         return representation.hasCopy;
     }
 
-    const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
-    if (create !== null) {
-        const path = create[1];
-        return path !== undefined && representation.addedPaths.has(path);
+    const createPath = regularCreateModePath(line);
+    if (createPath !== undefined) {
+        return representation.addedPaths.has(createPath);
     }
 
     const remove = /^delete mode \S+ (.+)$/u.exec(line);
@@ -136,6 +161,72 @@ function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepre
     }
 
     return false;
+}
+
+function classifyGuardedChange(change: ChangedRecord, configDependencySet: ReadonlySet<string>): ChangeClassification {
+    if (change.status !== 'M' && change.status !== 'A') {
+        return {
+            kind: 'full',
+            reason: { code: 'change-status-not-modified', path: change.path, detail: change.status },
+        };
+    }
+    if (isGlobalConfigInput(change.path)) {
+        return { kind: 'full', reason: { code: 'global-config-input', path: change.path } };
+    }
+    if (configDependencySet.has(change.path)) {
+        return {
+            kind: 'full',
+            reason: {
+                code: 'global-config-input',
+                path: change.path,
+                detail: 'resolved Vite config dependency',
+            },
+        };
+    }
+    if (TEST_RUNNER_INPUT_PATHS.has(change.path)) {
+        return { kind: 'full', reason: { code: 'test-runner-input', path: change.path } };
+    }
+    if (isSelectorInputPath(change.path)) {
+        return { kind: 'full', reason: { code: 'selector-self-change', path: change.path } };
+    }
+    if (isWorkflowInput(change.path)) {
+        return { kind: 'full', reason: { code: 'workflow-self-change', path: change.path } };
+    }
+    if (isDocumentation(change.path)) {
+        return { kind: 'outside', reason: { code: 'outside-v1-scope', path: change.path } };
+    }
+    if (change.path.startsWith(V1_UNIT_SPEC_ROOT)) {
+        if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(change.path)) {
+            return { kind: 'full', reason: { code: 'existing-runner-excluded', path: change.path } };
+        }
+        if (isV1UnitSpecPath(change.path)) {
+            return { kind: 'v1-spec' };
+        }
+        return { kind: 'v1-source' };
+    }
+    return { kind: 'source' };
+}
+
+function inputAdmissionFailure(
+    path: string,
+    representation: DiffSummaryRepresentation,
+    regularCreateModePaths: ReadonlySet<string>
+): AffectedUnitReason | undefined {
+    if (path.includes('?') || path.includes('#')) {
+        return {
+            code: 'graph-path-unsupported',
+            path,
+            detail: 'Vitest related query treats ? and # as query or fragment',
+        };
+    }
+    if (representation.addedPaths.has(path) && !regularCreateModePaths.has(path)) {
+        return {
+            code: 'added-file-mode-unproven',
+            path,
+            detail: 'missing create mode 100644 or 100755 summary',
+        };
+    }
+    return undefined;
 }
 
 /**
@@ -156,90 +247,32 @@ export function classifyAffectedUnitChanges(
     const configDependencySet = new Set(configDependencies);
     const canonicalChanges = canonicalChangedRecords(changes);
     const summaryLines = normalizeDiffSummary(diffSummary.join('\n'));
-    const regularCreateModePaths = new Set<string>();
-    for (const line of summaryLines) {
-        const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
-        if (create !== null) {
-            const path = create[1];
-            if (path !== undefined) {
-                regularCreateModePaths.add(path);
-            }
-        }
-    }
+    const regularCreateModePaths = regularCreateModePathsFrom(summaryLines);
     const representedByChanges: DiffSummaryRepresentation = {
         addedPaths: new Set(canonicalChanges.filter((change) => change.status === 'A').map((change) => change.path)),
         deletedPaths: new Set(canonicalChanges.filter((change) => change.status === 'D').map((change) => change.path)),
         hasRename: canonicalChanges.some((change) => change.status.startsWith('R')),
         hasCopy: canonicalChanges.some((change) => change.status.startsWith('C')),
     };
-    const admitInput = (path: string): boolean => {
-        if (path.includes('?') || path.includes('#')) {
-            fullReasons.push({
-                code: 'graph-path-unsupported',
-                path,
-                detail: 'Vitest related query treats ? and # as query or fragment',
-            });
-            return false;
-        }
-        if (representedByChanges.addedPaths.has(path) && !regularCreateModePaths.has(path)) {
-            fullReasons.push({
-                code: 'added-file-mode-unproven',
-                path,
-                detail: 'missing create mode 100644 or 100755 summary',
-            });
-            return false;
-        }
-        return true;
-    };
 
     for (const change of canonicalChanges) {
-        if (change.status !== 'M' && change.status !== 'A') {
-            fullReasons.push({ code: 'change-status-not-modified', path: change.path, detail: change.status });
+        const classification = classifyGuardedChange(change, configDependencySet);
+        if (classification.kind === 'full') {
+            fullReasons.push(classification.reason);
             continue;
         }
-        if (isGlobalConfigInput(change.path)) {
-            fullReasons.push({ code: 'global-config-input', path: change.path });
+        if (classification.kind === 'outside') {
+            outsideV1Reasons.push(classification.reason);
             continue;
         }
-        if (configDependencySet.has(change.path)) {
-            fullReasons.push({
-                code: 'global-config-input',
-                path: change.path,
-                detail: 'resolved Vite config dependency',
-            });
+        const admissionFailure = inputAdmissionFailure(change.path, representedByChanges, regularCreateModePaths);
+        if (admissionFailure !== undefined) {
+            fullReasons.push(admissionFailure);
             continue;
         }
-        if (TEST_RUNNER_INPUT_PATHS.has(change.path)) {
-            fullReasons.push({ code: 'test-runner-input', path: change.path });
-            continue;
-        }
-        if (isSelectorInputPath(change.path)) {
-            fullReasons.push({ code: 'selector-self-change', path: change.path });
-            continue;
-        }
-        if (isWorkflowInput(change.path)) {
-            fullReasons.push({ code: 'workflow-self-change', path: change.path });
-            continue;
-        }
-        if (isDocumentation(change.path)) {
-            outsideV1Reasons.push({ code: 'outside-v1-scope', path: change.path });
-            continue;
-        }
-        if (change.path.startsWith(V1_UNIT_SPEC_ROOT)) {
-            if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(change.path)) {
-                fullReasons.push({ code: 'existing-runner-excluded', path: change.path });
-                continue;
-            }
-            if (isV1UnitSpecPath(change.path)) {
-                if (admitInput(change.path)) {
-                    changedSpecs.add(change.path);
-                }
-            } else if (admitInput(change.path)) {
-                changedSources.add(change.path);
-            }
-            continue;
-        }
-        if (admitInput(change.path)) {
+        if (classification.kind === 'v1-spec') {
+            changedSpecs.add(change.path);
+        } else {
             changedSources.add(change.path);
         }
     }
