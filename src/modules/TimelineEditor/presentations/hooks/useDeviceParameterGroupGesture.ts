@@ -469,9 +469,10 @@ export function useDeviceParameterGroupGesture({
             params
                 .map((param) => {
                     const preview = readDeviceParameterPreview(previewKeyFor(trackId, device.id, param.id));
-                    return preview?.isCurrent() && preview.value !== undefined && Number.isFinite(preview.value)
-                        ? String(preview.value)
-                        : '';
+                    if (!preview?.isCurrent() || preview.value === undefined || !Number.isFinite(preview.value)) {
+                        return '';
+                    }
+                    return String(preview.value);
                 })
                 .join(',')
     );
