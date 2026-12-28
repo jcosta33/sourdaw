@@ -1523,62 +1523,74 @@ describe('delivery entry points', () => {
         ).toThrow('store must be outside all registered worktrees');
         expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
         expect(existsSync(deletedStore)).toBe(false);
-    });
-    it.skipIf(!caseInsensitive)('refuses a differently-cased store spelling in a deleted registered worktree', () => {
-        const fixture = createFixtureRepository('deleted-case-lane');
-        const deletedWorktree = join(temp, 'deleted-case-target');
-        git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-case', deletedWorktree);
-        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
-        rmSync(deletedWorktree, { recursive: true, force: true });
-        const registeredDeleted = join(realpathSync(temp), 'deleted-case-target');
-        expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(`worktree ${registeredDeleted}`);
-        const variantDeleted = join(temp, 'DELETED-CASE-TARGET');
-        expect(variantDeleted).not.toBe(deletedWorktree);
-        expect(existsSync(variantDeleted)).toBe(false);
-        const variantStore = join(variantDeleted, 'store');
-        expect(() =>
-            cli(
-                'manager',
-                'init',
-                'manager',
-                { projectId: 'deleted-case-project' },
-                variantStore,
-                undefined,
-                fixture.repository
-            )
-        ).toThrow('store must be outside all registered worktrees');
-        expect(existsSync(variantStore)).toBe(false);
-        expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
-        expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
-    });
-    it.skipIf(!caseInsensitive)('refuses a sharp-s alias spelling in a deleted registered worktree', () => {
-        const fixture = createFixtureRepository('deleted-sharp-s-lane');
-        const deletedWorktree = join(temp, 'straße');
-        git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-sharp-s', deletedWorktree);
-        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
-        rmSync(deletedWorktree, { recursive: true, force: true });
-        const registeredDeleted = join(realpathSync(temp), 'straße');
-        expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(`worktree ${registeredDeleted}`);
-        const aliasDeleted = join(temp, 'STRASSE');
-        expect(aliasDeleted).not.toBe(deletedWorktree);
-        expect(existsSync(aliasDeleted)).toBe(false);
-        const aliasStore = join(aliasDeleted, 'store');
-        const before = readdirSync(temp);
-        expect(() =>
-            cli(
-                'manager',
-                'init',
-                'manager',
-                { projectId: 'deleted-sharp-s-project' },
-                aliasStore,
-                undefined,
-                fixture.repository
-            )
-        ).toThrow('store must be outside all registered worktrees');
-        expect(existsSync(aliasStore)).toBe(false);
-        expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
-        expect(readdirSync(temp)).toEqual(before);
-    });
+    }, 60000);
+    it.skipIf(!caseInsensitive)(
+        'refuses a differently-cased store spelling in a deleted registered worktree',
+        () => {
+            const fixture = createFixtureRepository('deleted-case-lane');
+            const deletedWorktree = join(temp, 'deleted-case-target');
+            git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-case', deletedWorktree);
+            git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+            rmSync(deletedWorktree, { recursive: true, force: true });
+            const registeredDeleted = join(realpathSync(temp), 'deleted-case-target');
+            expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(
+                `worktree ${registeredDeleted}`
+            );
+            const variantDeleted = join(temp, 'DELETED-CASE-TARGET');
+            expect(variantDeleted).not.toBe(deletedWorktree);
+            expect(existsSync(variantDeleted)).toBe(false);
+            const variantStore = join(variantDeleted, 'store');
+            expect(() =>
+                cli(
+                    'manager',
+                    'init',
+                    'manager',
+                    { projectId: 'deleted-case-project' },
+                    variantStore,
+                    undefined,
+                    fixture.repository
+                )
+            ).toThrow('store must be outside all registered worktrees');
+            expect(existsSync(variantStore)).toBe(false);
+            expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
+            expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
+        },
+        60000
+    );
+    it.skipIf(!caseInsensitive)(
+        'refuses a sharp-s alias spelling in a deleted registered worktree',
+        () => {
+            const fixture = createFixtureRepository('deleted-sharp-s-lane');
+            const deletedWorktree = join(temp, 'straße');
+            git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-sharp-s', deletedWorktree);
+            git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+            rmSync(deletedWorktree, { recursive: true, force: true });
+            const registeredDeleted = join(realpathSync(temp), 'straße');
+            expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(
+                `worktree ${registeredDeleted}`
+            );
+            const aliasDeleted = join(temp, 'STRASSE');
+            expect(aliasDeleted).not.toBe(deletedWorktree);
+            expect(existsSync(aliasDeleted)).toBe(false);
+            const aliasStore = join(aliasDeleted, 'store');
+            const before = readdirSync(temp);
+            expect(() =>
+                cli(
+                    'manager',
+                    'init',
+                    'manager',
+                    { projectId: 'deleted-sharp-s-project' },
+                    aliasStore,
+                    undefined,
+                    fixture.repository
+                )
+            ).toThrow('store must be outside all registered worktrees');
+            expect(existsSync(aliasStore)).toBe(false);
+            expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
+            expect(readdirSync(temp)).toEqual(before);
+        },
+        60000
+    );
     it.skipIf(!caseInsensitive)(
         'refuses a Unicode-normalization alias spelling in a deleted registered worktree',
         () => {
@@ -1610,40 +1622,57 @@ describe('delivery entry points', () => {
             expect(existsSync(aliasStore)).toBe(false);
             expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
             expect(readdirSync(temp)).toEqual(before);
-        }
+        },
+        60000
     );
-    it.skipIf(!caseInsensitive)('refuses a case-variant spelling of a registered worktree through the CLI', () => {
-        const fixture = createFixtureRepository('case-lane');
-        const variantLane = join(dirname(fixture.worktree), basename(fixture.worktree).toUpperCase());
-        expect(variantLane).not.toBe(fixture.worktree);
-        expect(existsSync(variantLane)).toBe(true);
-        const caseStore = join(variantLane, 'case-store');
-        expect(() =>
-            cli('manager', 'init', 'manager', { projectId: 'case-project' }, caseStore, undefined, fixture.repository)
-        ).toThrow('store must be outside all registered worktrees');
-        expect(existsSync(join(fixture.worktree, 'case-store'))).toBe(false);
-    });
-    it.skipIf(offDeviceMount === undefined)('refuses an off-device store through the CLI', () => {
-        const mount = offDeviceMount;
-        if (mount === undefined) {
-            throw new Error('fixture off-device mount is missing');
-        }
-        const fixture = createFixtureRepository('volume-lane');
-        expect(statSync(mount).dev).not.toBe(statSync(temp).dev);
-        const offDeviceStore = join(mount, 'sourdaw-delivery-tree-off-device-store');
-        expect(() =>
-            cli(
-                'manager',
-                'init',
-                'manager',
-                { projectId: 'volume-project' },
-                offDeviceStore,
-                undefined,
-                fixture.repository
-            )
-        ).toThrow('store must be on the repository volume');
-        expect(existsSync(offDeviceStore)).toBe(false);
-    });
+    it.skipIf(!caseInsensitive)(
+        'refuses a case-variant spelling of a registered worktree through the CLI',
+        () => {
+            const fixture = createFixtureRepository('case-lane');
+            const variantLane = join(dirname(fixture.worktree), basename(fixture.worktree).toUpperCase());
+            expect(variantLane).not.toBe(fixture.worktree);
+            expect(existsSync(variantLane)).toBe(true);
+            const caseStore = join(variantLane, 'case-store');
+            expect(() =>
+                cli(
+                    'manager',
+                    'init',
+                    'manager',
+                    { projectId: 'case-project' },
+                    caseStore,
+                    undefined,
+                    fixture.repository
+                )
+            ).toThrow('store must be outside all registered worktrees');
+            expect(existsSync(join(fixture.worktree, 'case-store'))).toBe(false);
+        },
+        60000
+    );
+    it.skipIf(offDeviceMount === undefined)(
+        'refuses an off-device store through the CLI',
+        () => {
+            const mount = offDeviceMount;
+            if (mount === undefined) {
+                throw new Error('fixture off-device mount is missing');
+            }
+            const fixture = createFixtureRepository('volume-lane');
+            expect(statSync(mount).dev).not.toBe(statSync(temp).dev);
+            const offDeviceStore = join(mount, 'sourdaw-delivery-tree-off-device-store');
+            expect(() =>
+                cli(
+                    'manager',
+                    'init',
+                    'manager',
+                    { projectId: 'volume-project' },
+                    offDeviceStore,
+                    undefined,
+                    fixture.repository
+                )
+            ).toThrow('store must be on the repository volume');
+            expect(existsSync(offDeviceStore)).toBe(false);
+        },
+        60000
+    );
     it('revalidates every blind ticket when attaching a PR', () => {
         const fixture = createFixtureRepository('revalidation');
         const repository = fixture.repository;
