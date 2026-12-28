@@ -167,6 +167,17 @@ describe('a Gluten change the project refused', () => {
         });
     });
 
+    it('truncates a fractional saved oversampling value as hydration does', async () => {
+        savedDevice({ oversampling: 1.9 });
+
+        setGlutenParamWithAudio('d1', 'oversampling', 4);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.oversampling).toBe(1);
+            expect(mocks.engineValues.get('oversampling')).toBe(1);
+        });
+    });
+
     it('restores the default when the saved threshold is not finite', async () => {
         savedDevice({ threshold: Number.NaN });
 

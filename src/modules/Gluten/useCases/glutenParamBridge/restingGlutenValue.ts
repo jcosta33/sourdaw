@@ -39,12 +39,26 @@ function panelValueAt(key: keyof GlutenPatch, encoded: number): GlutenPatch[keyo
     return indexMap === undefined ? fallback : (nameAtEncodedIndex(indexMap, encoded) ?? fallback);
 }
 
+function truncatesBeforeClamp(key: keyof GlutenPatch): boolean {
+    return key === 'thrust' || key === 'recovery' || key === 'vcaType' || key === 'oversampling';
+}
+
+function normalizeNumericValue(key: keyof GlutenPatch, value: number): number {
+    let truncated = value;
+    if (truncatesBeforeClamp(key)) {
+        truncated = Math.trunc(value);
+    }
+    const clamped = clampDeviceParameterValue({ deviceType: 'gluten', paramId: key, value: truncated });
+    if (key === 'oversampling') {
+        return clampOversampling(clamped);
+    }
+    return clamped;
+}
+
 function normalizedEncodedValue(key: keyof GlutenPatch, value: number): number {
     const fallback = DEFAULT_PATCH[key];
     if (typeof fallback === 'number') {
-        const truncated = key === 'thrust' || key === 'recovery' || key === 'vcaType' ? Math.trunc(value) : value;
-        const clamped = clampDeviceParameterValue({ deviceType: 'gluten', paramId: key, value: truncated });
-        return key === 'oversampling' ? clampOversampling(clamped) : clamped;
+        return normalizeNumericValue(key, value);
     }
     if (typeof fallback === 'boolean' || key === 'detection') {
         return value > 0.5 ? 1 : 0;
