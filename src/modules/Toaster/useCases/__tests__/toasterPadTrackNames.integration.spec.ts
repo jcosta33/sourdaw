@@ -278,10 +278,12 @@ describe('factory kit pad track names', () => {
         await selectToasterFactoryKit('toaster', '909-punchy');
         const result = trackStore.value?.tracks.slice(1) ?? [];
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
-        const expectedHistoryPastLength =
-            scenario === 'incomplete'
-                ? 1
-                : 1 + source.pads.filter((pad, index) => index !== 5 && pad.name !== target.pads[index]?.name).length;
+        let expectedHistoryPastLength = 1;
+        if (scenario === 'custom') {
+            expectedHistoryPastLength += source.pads.filter(
+                (pad, index) => index !== 5 && pad.name !== target.pads[index]?.name
+            ).length;
+        }
         expect.soft(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
         expect
             .soft(raw?.slice(1).map((track) => [track.id, track.outputId]))
@@ -1548,10 +1550,10 @@ describe('factory kit pad track names', () => {
             expect(managedBefore).toHaveLength(16);
             expect(managedBefore.every((track) => isToasterPadTrackId(track.id))).toBe(true);
             const exceptional = managedBefore[5];
-            const expectedExceptional =
-                scenario === 'wrong-kind'
-                    ? { kind: 'audio', outputId: 'drums', nonMidiCount: 1, nonDrumCount: 0 }
-                    : { kind: 'midi', outputId: 'master', nonMidiCount: 0, nonDrumCount: 1 };
+            let expectedExceptional = { kind: 'midi', outputId: 'master', nonMidiCount: 0, nonDrumCount: 1 };
+            if (scenario === 'wrong-kind') {
+                expectedExceptional = { kind: 'audio', outputId: 'drums', nonMidiCount: 1, nonDrumCount: 0 };
+            }
             expect(exceptional?.kind).toBe(expectedExceptional.kind);
             expect(managedBefore.filter((track) => track.kind !== 'midi')).toHaveLength(
                 expectedExceptional.nonMidiCount
