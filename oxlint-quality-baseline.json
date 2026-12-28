@@ -4014,7 +4014,7 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipEditSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 10
+            "count": 9
         },
         "eslint/max-params": {
             "count": 1
@@ -5102,7 +5102,7 @@
             "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/__tests__/executeSelectedTimeRangeDeletionValidation.spec.ts": {
@@ -5175,9 +5175,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
@@ -5435,7 +5432,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -5456,14 +5453,6 @@
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/clipEditing/splitClipWithUndo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {
@@ -6199,13 +6188,10 @@
     },
     "src/modules/Arrangement/useCases/timeOperations/prepareTimeOperationStateRestore.ts": {
         "eslint/complexity": {
-            "count": 6
+            "count": 5
         },
         "eslint/max-lines-per-function": {
             "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts": {
