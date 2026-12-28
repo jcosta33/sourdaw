@@ -434,6 +434,52 @@ describe('restoreTakesForClip', () => {
         }
     );
 
+    it.each([
+        {
+            scenario: 'selects a captured-unselected fragment beside a selected live sibling',
+            liveLeftSelected: true,
+            capturedRightSelected: false,
+            retireBoth: false,
+            expectedSelectedIds: ['promoted-take', 'promoted-take:time-delete-right:4:4'],
+        },
+        {
+            scenario: 'keeps a captured-selected fragment unselected beside an unselected live sibling',
+            liveLeftSelected: false,
+            capturedRightSelected: true,
+            retireBoth: false,
+            expectedSelectedIds: [],
+        },
+        {
+            scenario: 'restores a captured-selected fragment when no live selection remains',
+            liveLeftSelected: false,
+            capturedRightSelected: true,
+            retireBoth: true,
+            expectedSelectedIds: ['promoted-take:time-delete-right:4:4'],
+        },
+    ])(
+        'uses the live split sibling selection: $scenario',
+        ({ liveLeftSelected, capturedRightSelected, retireBoth, expectedSelectedIds }) => {
+            const left = {
+                ...createTake('c1', 'Promoted', 0, 4),
+                id: 'promoted-take',
+                selected: liveLeftSelected,
+            };
+            const right = {
+                ...createTake('c2', 'Promoted', 4, 8),
+                id: 'promoted-take:time-delete-right:4:4',
+                selected: capturedRightSelected,
+            };
+            const capturedLane = laneWithTakes('t1', [left, right]);
+            mocks.takeLaneStoreValue.value = { lanes: [capturedLane] };
+
+            const capture = removeTakesForClips(retireBoth ? ['c1', 'c2'] : ['c2']);
+            restoreTakesForClip(capture);
+
+            const restored = mocks.takeLaneStoreValue.value?.lanes[0];
+            expect(restored?.takes.filter((take) => take.selected).map((take) => take.id)).toEqual(expectedSelectedIds);
+        }
+    );
+
     it('merges a retired lane into the track lane instead of leaving two lanes for one track', () => {
         const retiredTake = createTake('c1', 'Retired', 0, 4);
         const capturedLane: TakeLane = {

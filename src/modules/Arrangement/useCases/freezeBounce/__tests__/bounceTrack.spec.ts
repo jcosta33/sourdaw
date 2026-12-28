@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
+import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { normalizeTrack, type Clip, type Track } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
 
 import type { TrackStoreState } from '../../../stores/trackStore';
@@ -127,6 +130,24 @@ function createTestAudioBuffer(): AudioBuffer {
     };
 }
 
+function createFadedEndAudioBuffer(): AudioBuffer {
+    const sampleRate = 48000;
+    const length = 2000;
+    const fadeFrames = Math.max(1, Math.floor(sampleRate * MICRO_FADE_SECONDS));
+    const channel = Float32Array.from({ length }, (_, index) => {
+        const framesLeft = length - index;
+        return framesLeft <= fadeFrames ? framesLeft / fadeFrames : 1;
+    });
+
+    return {
+        sampleRate,
+        length,
+        duration: length / sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
 function createAudioClip(overrides: Partial<Clip>): Clip {
     return {
         id: 'clip-1',
@@ -154,6 +175,15 @@ function createAudioTrack(overrides: Partial<Track> = {}): Track {
         clips: [createAudioClip({})],
         ...overrides,
     });
+}
+
+function takeLaneWithSpanningTake(selected: boolean): TakeLane {
+    const lane = createTakeLane('track-1');
+    lane.takes = [
+        { ...createTake('clip-a', 'Spanning take', 0, 8), id: 'take-span', selected },
+        { ...createTake('clip-b', 'Other take', 0, 8), id: 'take-other', selected: false },
+    ];
+    return lane;
 }
 
 function setTrackStoreState(state: TrackStoreState): void {
@@ -189,6 +219,7 @@ describe('bounceTrack', () => {
     });
 
     afterEach(() => {
+        takeLaneStore.set({ lanes: [] });
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
@@ -1412,6 +1443,77 @@ describe('bounceTrack', () => {
             const withoutPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
             expect(withoutPreEdge?.skipMicroFadeIn).toBe(true);
             expect(withoutPreEdge?.skipMicroFadeOut).toBe(true);
+        });
+
+        it('omits the right-edge skip flag when a selected take from a shorter clip masks the audio ending at the bounce end', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [
+                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 4 }),
+                    createAudioClip({ id: 'clip-b', startBeat: 0, endBeat: 8 }),
+                ],
+            });
+            // The selected take's [0,8] effective region masks clip-b, while its resolved
+            // fragment is clamped to clip-a's end at 4, so no resolved audio ends at the bounce end.
+            takeLaneStore.set({ lanes: [takeLaneWithSpanningTake(true)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) =>
+                clip.id.startsWith('bounced-clip-')
+            );
+            expect(bounced).toBeDefined();
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+        });
+
+        it('keeps the right-edge skip flag when no take is selected', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [
+                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 4 }),
+                    createAudioClip({ id: 'clip-b', startBeat: 0, endBeat: 8 }),
+                ],
+            });
+            takeLaneStore.set({ lanes: [takeLaneWithSpanningTake(false)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) =>
+                clip.id.startsWith('bounced-clip-')
+            );
+            expect(bounced?.skipMicroFadeOut).toBe(true);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
         });
     });
 });

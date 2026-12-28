@@ -3,28 +3,7 @@ import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type Take, type TakeLane } from '../../models/TakeLane';
 
 import { regionsOverlap } from './regionsOverlap';
-import { splitRootTakeId } from './splitRootTakeId';
-
-function selectedRootIdsToRestore(
-    liveTakes: readonly Take[],
-    capturedTakes: readonly Take[],
-    retiredTakeIdSet: ReadonlySet<string>,
-    liveTakesById: ReadonlyMap<string, Take>
-): ReadonlySet<string> {
-    const liveSelectedRootIds = new Set(
-        liveTakes.filter((take) => take.selected).map((take) => splitRootTakeId(take.id))
-    );
-    if (liveSelectedRootIds.size > 0) {
-        return liveSelectedRootIds;
-    }
-    const firstMissingSelected = capturedTakes.find(
-        (take) => take.selected && retiredTakeIdSet.has(take.id) && !liveTakesById.has(take.id)
-    );
-    if (firstMissingSelected === undefined) {
-        return new Set();
-    }
-    return new Set([splitRootTakeId(firstMissingSelected.id)]);
-}
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 
 /**
  * The captured pre-removal lane reconciled onto the live one, or null when live
@@ -56,10 +35,10 @@ function selectedRootIdsToRestore(
  * region overlaps itself, and a zero-length region (which `compRegionInterval`'s
  * `endBeat > startBeat` law never produces) is the only shape it could not absorb.
  * Order follows the capture for the takes it knows and appends the live-only ones;
- * regions are ordered by beat, as the store's own shape requires. Selection is
- * restored per split-root group: a live selection of one split sibling still allows
- * the selected fragments of that root to regain their captured selection, and when
- * no live root is selected at most one captured selected root group regains selection.
+ * regions are ordered by beat, as the store's own shape requires. A restored take
+ * follows the re-key selection law: a selected eligible split sibling wins, a live
+ * unselected sibling preserves the peer's current choice, and captured selection
+ * applies only when no live sibling remains (at most one prior group).
  */
 export function reconcileLane(
     live: TakeLane,
@@ -69,10 +48,13 @@ export function reconcileLane(
 ): TakeLane | null {
     const retiredTakeIdSet = new Set(retiredTakeIds);
     const liveTakesById = new Map(live.takes.map((take) => [take.id, take]));
+    const liveTakeIds = new Set(liveTakesById.keys());
+    const capturedTakesById = new Map(captured.takes.map((take) => [take.id, take]));
+    const capturedTakeIds = new Set(capturedTakesById.keys());
 
     const reAddedTakeIds = new Set<string>();
     const takes: Take[] = [];
-    const selectedRootIds = selectedRootIdsToRestore(live.takes, captured.takes, retiredTakeIdSet, liveTakesById);
+    let hasSelectedTake = live.takes.some((take) => take.selected);
     for (const take of captured.takes) {
         const liveTake = liveTakesById.get(take.id);
         if (liveTake !== undefined) {
@@ -81,12 +63,19 @@ export function reconcileLane(
         }
         if (retiredTakeIdSet.has(take.id)) {
             const restored = structuredClone(take);
-            restored.selected = take.selected && selectedRootIds.has(splitRootTakeId(take.id));
+            restored.selected = resolveRestoredTakeSelected({
+                target: take,
+                reconciled: takes,
+                live: live.takes,
+                toById: capturedTakesById,
+                fromIds: liveTakeIds,
+                hasSelectedTake,
+            });
+            hasSelectedTake = hasSelectedTake || restored.selected;
             takes.push(restored);
             reAddedTakeIds.add(take.id);
         }
     }
-    const capturedTakeIds = new Set(captured.takes.map((take) => take.id));
     for (const take of live.takes) {
         if (!capturedTakeIds.has(take.id)) {
             takes.push(take);
