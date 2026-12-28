@@ -9,6 +9,7 @@ import {
 import { SESSION_VIEW_WIDTH_BOUNDS, TRACK_LIST_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { hasUserArrangeTracks } from '../../helpers/hasUserArrangeTracks';
 import { useTracks } from '../../hooks/useTracks';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
@@ -16,9 +17,6 @@ type ArrangeViewLayoutOptions = {
     arrangeRowRef: RefObject<HTMLDivElement | null>;
     timelineContainerRef: RefObject<HTMLDivElement | null>;
 };
-
-const hasUserArrangeTracks = (tracks: ReturnType<typeof useTracks>['tracks']): boolean =>
-    tracks.some((track) => track.kind !== 'master' && track.kind !== 'folder');
 
 const useArrangeTrackListWidth = (externalWidth: number, setPersistedWidth: (width: number) => void) => {
     const [localWidth, setLocalWidth] = useState(externalWidth);
