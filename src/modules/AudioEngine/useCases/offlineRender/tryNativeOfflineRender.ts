@@ -79,8 +79,9 @@ export async function tryNativeOfflineRender(
     // the capture, so the selection and the programme admit the same devices.
     const hostedPluginRuntime = readNativeOfflineHostedRuntime(input.loadedExternalInstanceIds);
     const selection = await selectOfflineRenderEngine({
-        // The exact count the native render requests below, so an export past
-        // its ceiling stays on Web Audio instead of failing there.
+        // The exact count the native render requests below, so an export this
+        // host cannot render stays on Web Audio instead of failing there: the
+        // u32 wire bound, or the sectioned commands an older host lacks.
         frameCount,
         renderableTracks: allRenderableTracks,
         scheduledTracks,

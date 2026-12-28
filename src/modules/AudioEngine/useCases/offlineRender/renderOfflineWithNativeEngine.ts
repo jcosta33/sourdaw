@@ -45,14 +45,14 @@
  *     and do throw — a prior that no longer replays, and a malformed wire
  *     result — because neither describes anything the incoming batch asked
  *     for.
- *   - **Render phase.** `backend.render` catches nothing. Every batch was
- *     accepted whole by then, so a failure there describes the render request
- *     or the runtime, and falling back would hide it behind a second render
- *     that silently succeeded. The one exception is a trimmed render whose
- *     compensation head takes it past the engine's frame ceiling
- *     (`offline-render-head-past-ceiling`): the selection gate cannot see
- *     that head, which includes hosted plugin latency, so the refusal
- *     declines exactly as the gate would have.
+ *   - **Render phase.** `renderInto` catches nothing of its own that would
+ *     let a failed render decline. Every batch was accepted whole by then, so
+ *     a failure there describes the render request or the runtime, and
+ *     falling back would hide it behind a second render that silently
+ *     succeeded. A compensation head that would take a one-shot print past
+ *     the engine's frame ceiling is not a failure: the backend retries the
+ *     same programme through the sectioned render, whose head is consumed in
+ *     bounded pieces, and only a failure of that render throws.
  *
  * A clip whose loop expansion is past the strip's remaining native clip
  * capacity is a third case, and it is neither: `admitNativeClipExpansion`

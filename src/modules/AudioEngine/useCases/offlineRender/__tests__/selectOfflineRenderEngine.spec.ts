@@ -148,7 +148,7 @@ function createClip(
     };
 }
 
-/** Ten minutes at 44.1 kHz: inside the native render's frame ceiling. */
+/** Ten minutes at 44.1 kHz: inside the native one-shot reply bound. */
 const FITTING_FRAME_COUNT = 44_100 * 600;
 
 /** A project the native engine can hold: no gate applies. */
