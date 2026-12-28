@@ -15599,11 +15599,6 @@
             "count": 1
         }
     },
-    "src/modules/Yeast/presentations/views/__tests__/YeastPanel.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Yeast/presentations/views/__tests__/YeastPanelGrooveAssignment.spec.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
