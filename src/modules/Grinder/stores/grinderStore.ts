@@ -138,14 +138,20 @@ function alignBaseChainOrder(
     base_pedals: readonly GrinderPedal[],
     project_pedals: readonly GrinderPedal[]
 ): readonly GrinderPedal[] {
-    const desired_order = getGrinderSupportedChainOrder(project_pedals, { include_missing: false });
     const base_supported = base_pedals.filter((pedal) => isSupportedGrinderChainPedalType(pedal.type));
-    if (base_supported.length !== desired_order.length) {
+    const base_types = new Set(base_supported.map((pedal) => pedal.type));
+    if (base_types.size !== base_supported.length) {
         return base_pedals;
     }
 
+    const desired_types = getGrinderSupportedChainOrder(project_pedals, { include_missing: false }).filter(
+        (pedal_type) => base_types.has(pedal_type)
+    );
+    if (desired_types.length !== base_supported.length) {
+        return base_pedals;
+    }
     const pedals_by_type = new Map(base_supported.map((pedal) => [pedal.type, pedal]));
-    const ordered = desired_order.map((pedal_type) => pedals_by_type.get(pedal_type));
+    const ordered = desired_types.map((pedal_type) => pedals_by_type.get(pedal_type));
     if (ordered.some((pedal) => pedal === undefined)) {
         return base_pedals;
     }

@@ -50,7 +50,7 @@ vi.mock('../../../useCases/restoreGrinderNeuralLibrary', () => ({
 }));
 
 describe('Grinder chain order undo in the mounted editor', () => {
-    beforeEach(async () => {
+    async function mountEditor(pedal_parameters: Record<string, number>) {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Grinder chain order undo');
@@ -84,12 +84,7 @@ describe('Grinder chain order undo in the mounted editor', () => {
                                 name: 'Grinder A',
                                 type: 'grinder',
                                 bypassed: false,
-                                parameterValues: {
-                                    preCompressorOrder: 0,
-                                    preCompressorEnabled: 1,
-                                    preOverdriveOrder: 1,
-                                    preOverdriveEnabled: 1,
-                                },
+                                parameterValues: pedal_parameters,
                             },
                         ],
                     },
@@ -121,7 +116,7 @@ describe('Grinder chain order undo in the mounted editor', () => {
             const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
             complete();
         });
-    });
+    }
 
     afterEach(() => {
         cleanup();
@@ -150,6 +145,12 @@ describe('Grinder chain order undo in the mounted editor', () => {
     }
 
     it('undoes a Move left before an earlier rename, redoes it, then undoes a Move right in order', async () => {
+        await mountEditor({
+            preCompressorOrder: 0,
+            preCompressorEnabled: 1,
+            preOverdriveOrder: 1,
+            preOverdriveEnabled: 1,
+        });
         render(<GrinderPanel deviceId="a" />);
         expect(await screen.findByText('1 Compressor')).toBeInTheDocument();
         expect(screen.getByText('2 Overdrive')).toBeInTheDocument();
@@ -169,7 +170,11 @@ describe('Grinder chain order undo in the mounted editor', () => {
         expect(rawGrinderParameterValues()).toMatchObject({
             preCompressorOrder: 1,
             preOverdriveOrder: 0,
+            preDistortionOrder: 2,
+            preFuzzOrder: 3,
         });
+        expect(await screen.findByText('3 Distortion')).toBeInTheDocument();
+        expect(screen.getByText('4 Fuzz')).toBeInTheDocument();
         expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Renamed');
 
         await act(undo);
@@ -181,11 +186,21 @@ describe('Grinder chain order undo in the mounted editor', () => {
             preCompressorOrder: 0,
             preOverdriveOrder: 1,
         });
+        expect(rawGrinderParameterValues()).not.toHaveProperty('preDistortionOrder');
+        expect(rawGrinderParameterValues()).not.toHaveProperty('preFuzzOrder');
+        expect(screen.queryByText('3 Distortion')).not.toBeInTheDocument();
+        expect(screen.queryByText('4 Fuzz')).not.toBeInTheDocument();
         expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Renamed');
 
         await act(redo);
         expect(undoStepStore.value?.pastSteps).toHaveLength(2);
         expect(await screen.findByText('1 Overdrive')).toBeInTheDocument();
+        expect(await screen.findByText('3 Distortion')).toBeInTheDocument();
+        expect(screen.getByText('4 Fuzz')).toBeInTheDocument();
+        expect(rawGrinderParameterValues()).toMatchObject({
+            preDistortionOrder: 2,
+            preFuzzOrder: 3,
+        });
 
         fireEvent.click(screen.getByRole('button', { name: 'Move Overdrive right' }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(3));
@@ -205,6 +220,56 @@ describe('Grinder chain order undo in the mounted editor', () => {
         expect(await screen.findByText('1 Compressor')).toBeInTheDocument();
         expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Renamed');
 
+        await act(undo);
+        expect(undoStepStore.value?.pastSteps).toHaveLength(0);
+        expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Keys');
+    });
+
+    it('undoes a chain move whose swapped order keys were absent and redoes the written order', async () => {
+        await mountEditor({ preCompressorEnabled: 1, preOverdriveEnabled: 1 });
+        render(<GrinderPanel deviceId="a" />);
+        expect(await screen.findByText('1 Compressor')).toBeInTheDocument();
+        expect(screen.getByText('2 Overdrive')).toBeInTheDocument();
+        expect(rawGrinderParameterValues()).not.toHaveProperty('preCompressorOrder');
+
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'other', name: 'Renamed' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Move Overdrive left' }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(2));
+        expect(undoStepStore.value?.pastSteps.at(-1)?.label).toBe('Move Grinder Overdrive left');
+        expect(await screen.findByText('1 Overdrive')).toBeInTheDocument();
+        expect(screen.getByText('2 Compressor')).toBeInTheDocument();
+        expect(rawGrinderParameterValues()).toMatchObject({
+            preCompressorOrder: 1,
+            preOverdriveOrder: 0,
+            preDistortionOrder: 2,
+            preFuzzOrder: 3,
+        });
+
+        await act(undo);
+        expect(undoStepStore.value?.pastSteps).toHaveLength(1);
+        expect(undoStepStore.value?.pastSteps.at(-1)?.label).toBe('Rename track to "Renamed"');
+        expect(await screen.findByText('1 Compressor')).toBeInTheDocument();
+        expect(screen.getByText('2 Overdrive')).toBeInTheDocument();
+        const restored_orders = rawGrinderParameterValues();
+        expect(restored_orders).not.toHaveProperty('preCompressorOrder');
+        expect(restored_orders).not.toHaveProperty('preOverdriveOrder');
+        expect(restored_orders).not.toHaveProperty('preDistortionOrder');
+        expect(restored_orders).not.toHaveProperty('preFuzzOrder');
+        expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Renamed');
+
+        await act(redo);
+        expect(undoStepStore.value?.pastSteps).toHaveLength(2);
+        expect(await screen.findByText('1 Overdrive')).toBeInTheDocument();
+        expect(rawGrinderParameterValues()).toMatchObject({
+            preCompressorOrder: 1,
+            preOverdriveOrder: 0,
+            preDistortionOrder: 2,
+            preFuzzOrder: 3,
+        });
+
+        await act(undo);
+        expect(undoStepStore.value?.pastSteps).toHaveLength(1);
+        expect(await screen.findByText('1 Compressor')).toBeInTheDocument();
         await act(undo);
         expect(undoStepStore.value?.pastSteps).toHaveLength(0);
         expect(trackStore.value?.tracks.find((track) => track.id === 'other')?.name).toBe('Keys');

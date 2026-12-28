@@ -124,6 +124,56 @@ describe('grinderStore', () => {
         expect(state.basePatch.prePedals.find((pedal) => pedal.type === 'overdrive')?.params.drive).toBe(2);
     });
 
+    it('keeps the snapshot base in the project relative order when the project carries extra pedals', () => {
+        loadGrinderPatch(device_id, {
+            ...DEFAULT_PATCH,
+            prePedals: [
+                {
+                    id: 'comp1',
+                    type: 'compressor',
+                    enabled: true,
+                    params: { threshold: -20, ratio: 2, attack: 10, release: 100 },
+                },
+                { id: 'od1', type: 'overdrive', enabled: true, params: { drive: 2, tone: 2, level: 2 } },
+            ],
+            snapshots: [{ id: 'clean', name: 'Clean', paramOverrides: {}, bypassStates: { comp1: true, od1: true } }],
+        });
+
+        const project_parameters = {
+            preCompressorOrder: 0,
+            preCompressorEnabled: 1,
+            preOverdriveOrder: 1,
+            preOverdriveEnabled: 1,
+            preDistortionOrder: 2,
+            preDistortionEnabled: 0,
+            preFuzzOrder: 3,
+            preFuzzEnabled: 0,
+        };
+        replaceGrinderProjectParameters(device_id, project_parameters);
+        expect(getGrinderState(device_id).patch.prePedals.map((pedal) => pedal.type)).toEqual([
+            'compressor',
+            'overdrive',
+            'distortion',
+            'fuzz',
+        ]);
+
+        replaceGrinderProjectParameters(device_id, {
+            ...project_parameters,
+            preCompressorOrder: 1,
+            preOverdriveOrder: 0,
+        });
+        expect(getGrinderState(device_id).basePatch.prePedals.map((pedal) => pedal.type)).toEqual([
+            'overdrive',
+            'compressor',
+        ]);
+
+        recallGrinderSnapshot(device_id, 0);
+        expect(getGrinderState(device_id).patch.prePedals.map((pedal) => pedal.type)).toEqual([
+            'overdrive',
+            'compressor',
+        ]);
+    });
+
     it('should recall snapshots from the stable base patch instead of accumulating prior snapshot state', () => {
         loadGrinderPatch(device_id, {
             ...DEFAULT_PATCH,
