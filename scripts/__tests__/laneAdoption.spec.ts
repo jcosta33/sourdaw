@@ -593,6 +593,7 @@ ctrl=""
 IFS= read -r ctrl < ${shellQuote(control)} || :
 has_fetch=0
 has_remote=0
+has_branch=0
 n=$#
 i=0
 while [ "$i" -lt "$n" ]; do
@@ -600,6 +601,7 @@ while [ "$i" -lt "$n" ]; do
     shift
     i=$((i + 1))
     [ "$arg" = "fetch" ] && has_fetch=1
+    [ "$arg" = ${shellQuote(`refs/heads/${PR.branch}`)} ] && has_branch=1
     [ "$arg" = ${shellQuote(remoteUrl)} ] && has_remote=1
     if [ "$arg" = 'https://github.com/jcosta33/sourdaw.git' ]; then
         set -- "$@" ${shellQuote(remote)}
@@ -612,6 +614,15 @@ case "$ctrl" in
         if [ "$has_fetch" -eq 1 ] && [ "$has_remote" -eq 1 ]; then
             printf '%s' 'controlled origin fetch failure' >&2
             exit 86
+        fi
+        ;;
+esac
+case "$ctrl" in
+    *'"concurrentFetch":true'*)
+        if [ "$has_fetch" -eq 1 ] && [ "$has_branch" -eq 1 ]; then
+            ${shellQuote(gitPath)} "$@" || exit $?
+            ${shellQuote(gitPath)} -C ${shellQuote(primary)} fetch --no-tags ${shellQuote(remote)} main || exit $?
+            exit 0
         fi
         ;;
 esac
@@ -836,6 +847,25 @@ describe('real pinned publisher package with a stale physical primary', () => {
         expect(second.status, second.stderr).toBe(0);
         expect(readFileSync(laneAdoptionPath(f.primary, PR.branch), 'utf8')).toBe(receipt);
         expectNoRemoteOrAdoptedExecution(f);
+    }, 30_000);
+    it('binds the fetched adoption head despite an independent primary fetch', () => {
+        const f = nativeFixture();
+        writeFileSync(f.control, JSON.stringify({ concurrentFetch: true }));
+        const result = f.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(f.git('rev-parse', `refs/heads/${PR.branch}`)).toBe(f.head);
+        expect(f.git('-C', f.lane, 'rev-parse', 'HEAD')).toBe(f.head);
+        expect(readLaneAdoptionRecord(f.primary, PR.branch)?.pullRequest.head).toBe(f.head);
+        expect(f.git('rev-parse', 'FETCH_HEAD^{commit}')).toBe(f.pin);
+    }, 30_000);
+    it('refuses when the fetched branch differs from the observed head', () => {
+        const f = nativeFixture();
+        f.git('push', '--force', 'origin', `${f.base}:refs/heads/${PR.branch}`);
+        const result = f.run();
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('adopted branch moved during fetch');
+        expect(f.git('for-each-ref', '--format=%(objectname)', `refs/heads/${PR.branch}`)).toBe('');
+        expect(existsSync(f.lane)).toBe(false);
     }, 30_000);
     it('binds the executed snapshot pin despite a later origin/main ref movement', () => {
         const f = nativeFixture();
