@@ -13,6 +13,7 @@ import { executePromptChatPlanActions } from './executePromptChatPlanActions';
 import {
     type AgentApplyReceipt,
     type DispatchPromptChatPlanInput,
+    type ExecutePromptChatPlanActionsInput,
     type PromptChatPlanContext,
     type PromptChatRequestInput,
     type PromptPlanRefusalCategory,
@@ -164,6 +165,9 @@ async function completePromptChatRevertOrHandoff(input: {
     return false;
 }
 
+type PromptChatNonActionOutcome =
+    { completed: true } | { completed: false; interactionMode: ExecutePromptChatPlanActionsInput['interactionMode'] };
+
 async function completePromptChatNonActionOutcome(input: {
     request: PromptChatRequestInput;
     admission: PromptRequestAdmission;
@@ -173,7 +177,7 @@ async function completePromptChatNonActionOutcome(input: {
     result: PromptPlanResult;
     planningOutcome: PromptPlanResult['planningOutcome'] | undefined;
     projectRevision: string;
-}): Promise<boolean> {
+}): Promise<PromptChatNonActionOutcome> {
     const { request, admission, aborter, releaseStop, state, result, planningOutcome, projectRevision } = input;
     // The outcome kind is read before the actions: an answer says the run changes nothing, so no
     // batch that arrived beside it may run.
@@ -186,20 +190,25 @@ async function completePromptChatNonActionOutcome(input: {
             projectRevision,
             outcome: planningOutcome,
         });
-        return true;
+        return { completed: true };
     }
     if (request.interactionMode === 'explain') {
         await completeExplainPromptChatPlan({ request, admission, aborter, result, projectRevision });
-        return true;
+        return { completed: true };
     }
-    return completePromptChatRevertOrHandoff({
-        request,
-        admission,
-        aborter,
-        releaseStop,
-        state,
-        planningOutcome,
-    });
+    if (
+        await completePromptChatRevertOrHandoff({
+            request,
+            admission,
+            aborter,
+            releaseStop,
+            state,
+            planningOutcome,
+        })
+    ) {
+        return { completed: true };
+    }
+    return { completed: false, interactionMode: request.interactionMode };
 }
 
 export async function dispatchPromptChatPlan(
@@ -208,18 +217,17 @@ export async function dispatchPromptChatPlan(
     const { request, admission, aborter, state, context, projectRevision } = input;
     const result = getPromptPlanResult(request, input.result);
     const planningOutcome = readPromptPlanningOutcome(result);
-    if (
-        await completePromptChatNonActionOutcome({
-            request,
-            admission,
-            aborter,
-            releaseStop: input.releaseStop,
-            state,
-            result,
-            planningOutcome,
-            projectRevision,
-        })
-    ) {
+    const nonActionOutcome = await completePromptChatNonActionOutcome({
+        request,
+        admission,
+        aborter,
+        releaseStop: input.releaseStop,
+        state,
+        result,
+        planningOutcome,
+        projectRevision,
+    });
+    if (nonActionOutcome.completed) {
         return undefined;
     }
     if (request.options?.resume && result.actions.length === 0) {
@@ -255,7 +263,7 @@ export async function dispatchPromptChatPlan(
             result,
             projectRevision,
             refinement: admissionDecision.refinement,
-            interactionMode: request.interactionMode,
+            interactionMode: nonActionOutcome.interactionMode,
         });
     }
     await completePromptChatPlanWithoutActions({ request, admission, context, result });

@@ -64,14 +64,14 @@ function appendUndoPromptMessages(request: PromptChatRequestInput, state: Prompt
     return assistantMessageId;
 }
 
-async function completeRevertedUndo(input: {
+function completeRevertedUndo(input: {
     request: PromptChatRequestInput;
     admission: PromptRequestAdmission;
     outcome: CompleteRevertedPromptChatRunInput['outcome'];
     runIsLive: () => boolean;
     reverted: RevertedThreadCommit;
     assistantMessageId: string;
-}): Promise<void> {
+}): void {
     const { request, admission, outcome, runIsLive, reverted, assistantMessageId } = input;
     agentRunLifecycle.recordCommittedWork({
         runId: admission.runId,
@@ -143,7 +143,7 @@ export async function completeRevertedPromptChatRun(input: CompleteRevertedPromp
         return;
     }
     // A run cancelled while the replay wrote has still committed it, so it ends partially completed.
-    await completeRevertedUndo({
+    completeRevertedUndo({
         request,
         admission,
         outcome,

@@ -10,6 +10,10 @@ import { appendAnswerChatMessages } from './appendAnswerChatMessages';
 import { type CompleteAnsweredPromptChatRunInput } from './promptChatRequestContracts';
 import { recordApplicationToolOnlyPlan } from './recordApplicationToolOnlyPlan';
 
+function isRequestAborted(aborter: AbortController): boolean {
+    return aborter.signal.aborted;
+}
+
 /**
  * An answer completes its run the same way on a first turn and on a decision resume: the receipts
  * it read are recorded, a resumed decision counts as settled by the replacement attempt, and the
@@ -18,7 +22,7 @@ import { recordApplicationToolOnlyPlan } from './recordApplicationToolOnlyPlan';
 export async function completeAnsweredPromptChatRun(input: CompleteAnsweredPromptChatRunInput): Promise<void> {
     const { request, admission, aborter, receipts, projectRevision, outcome } = input;
     recordApplicationToolOnlyPlan({ runId: admission.runId, revision: projectRevision, receipts });
-    if (aborter.signal.aborted) {
+    if (isRequestAborted(aborter)) {
         await agentRunCancellation.cancel({
             runId: admission.runId,
             reason: 'User cancelled the run before planning completed.',
@@ -29,7 +33,7 @@ export async function completeAnsweredPromptChatRun(input: CompleteAnsweredPromp
         throw new AiProposalInvalidatedError();
     }
     request.options?.onResumedPlanAccepted?.();
-    if (aborter.signal.aborted) {
+    if (isRequestAborted(aborter)) {
         await agentRunCancellation.cancel({
             runId: admission.runId,
             reason: 'User cancelled the run before planning completed.',

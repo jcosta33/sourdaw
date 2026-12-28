@@ -37,6 +37,8 @@ type PromptChatConfirmationDescription = ReturnType<typeof describeChatConfirmat
 
 type MaterializedPromptChatPlan = Exclude<ReturnType<typeof materializePromptCommandPlan>, { status: 'terminal' }>;
 
+type PromptChatCommandGroup = MaterializedPromptChatPlan['commandGroup'];
+
 type CompiledPromptChatExecution = MaterializedPromptChatPlan['compiledActionExecution'];
 
 type ConfirmedPromptChatExecution = Extract<CompiledPromptChatExecution, { requiresConfirmation: true }>;
@@ -204,7 +206,7 @@ async function persistPromptChatConfirmation(input: {
     assistantMessageId: string;
     confirmationDescription: PromptChatConfirmationDescription;
     protectionFacts: ProposalProtectionFacts;
-    commandGroup: string;
+    commandGroup: PromptChatCommandGroup;
     compiledActionExecution: ConfirmedPromptChatExecution;
     parsedCommandBatch: ParsedPromptChatBatch;
     projectRevision: string;
@@ -320,7 +322,7 @@ async function executePromptChatImmediateActions(input: {
     result: PromptPlanResult;
     projectRevision: string;
     assistantMessageId: string;
-    commandGroup: string;
+    commandGroup: PromptChatCommandGroup;
     compiledActionExecution: CompiledPromptChatExecution;
     parsedCommandBatch: ParsedPromptChatBatch;
 }): Promise<AgentApplyReceipt | undefined> {
@@ -371,7 +373,7 @@ async function completePromptChatConfirmation(input: {
     assistantMessageId: string;
     confirmationDescription: PromptChatConfirmationDescription;
     protectionFacts: ProposalProtectionFacts;
-    commandGroup: string;
+    commandGroup: PromptChatCommandGroup;
     compiledActionExecution: ConfirmedPromptChatExecution;
     parsedCommandBatch: ParsedPromptChatBatch;
     refinement: AdmittedRefinement | null;
