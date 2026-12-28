@@ -15,7 +15,7 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type SetClipGainAction = Extract<AppAction, { type: 'setClipGain' }>;
 
@@ -110,6 +110,7 @@ function assessRequest(action: SetClipGainAction, context: HandlerValidationCont
 }
 
 export const handleSetClipGain = createHandler<'setClipGain'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {
@@ -132,7 +133,9 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         if (!requested.ok) {
             return { status: 'conflict', reason: requested.reason };
         }
-        return toHandlerExecutionResult(setClipGain(alpha.payload.clipId, requested.linear));
+        return toGuardedHandlerExecutionResult(setClipGain(alpha.payload.clipId, requested.linear), {
+            guarded: alpha.payload.expectedGain !== undefined,
+        });
     },
     describe: (alpha, context) => {
         // A second `setClipGain` on the same clip — or one following a

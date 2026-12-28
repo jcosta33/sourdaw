@@ -125,4 +125,20 @@ describe('handleRestoreClipPlacement', () => {
         expect(handleRestoreClipPlacement.requiresAbortCompensation).toBe(false);
         expect(handleRestoreClipPlacement.undoable).toBe(false);
     });
+
+    it('does not treat a locked clip at replacement placement as a no-op and returns conflict on execute', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [{ id: 'clip-1', startBeat: 2, endBeat: 10, locked: true }],
+                },
+            ],
+        });
+        mocks.clipAutomationMoveStateMatches.mockReturnValue(true);
+
+        expect(handleRestoreClipPlacement.isNoop?.(action)).toBe(false);
+        expect(handleRestoreClipPlacement.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
+    });
 });
