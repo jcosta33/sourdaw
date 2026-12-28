@@ -248,29 +248,28 @@ describe('clip metadata handler replay', () => {
                     replacement: { present: true, enabled: true, loopLength: 8 },
                 },
             });
+            const inverseAction = description.inverseAction;
+            const redoAction = description.redoAction;
+            if (inverseAction?.type !== 'restoreClipLoop' || redoAction?.type !== 'restoreClipLoop') {
+                throw new Error('Expected recorded loop actions');
+            }
             expect(
                 isSetClipLoopSessionEntry({
                     action,
-                    inverseAction: description.inverseAction,
-                    redoAction: description.redoAction,
+                    inverseAction,
+                    redoAction,
                 })
             ).toBe(true);
 
             expect(handleSetClipLoop.execute(action)).toEqual({ status: 'written' });
             expect(trackStore.value?.tracks[0]?.clips[0]?.loopLength).toBe(8);
 
-            if (description.inverseAction?.type !== 'restoreClipLoop') {
-                throw new Error('Expected loop inverse action');
-            }
-            expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });
+            expect(handleRestoreClipLoop.execute(inverseAction)).toEqual({ status: 'written' });
             const restored = trackStore.value?.tracks[0]?.clips[0];
             expect(restored?.loopEnabled).toBe(false);
             expect(Object.hasOwn(restored ?? {}, 'loopLength')).toBe(false);
 
-            if (description.redoAction?.type !== 'restoreClipLoop') {
-                throw new Error('Expected loop redo action');
-            }
-            expect(handleRestoreClipLoop.execute(description.redoAction)).toEqual({ status: 'written' });
+            expect(handleRestoreClipLoop.execute(redoAction)).toEqual({ status: 'written' });
             expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ loopEnabled: true, loopLength: 8 });
         }
     );
