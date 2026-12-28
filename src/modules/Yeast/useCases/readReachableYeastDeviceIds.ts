@@ -3,7 +3,7 @@ import { arrangementStore } from '#/modules/Project/stores';
 
 import { yeastDeviceIdsInProjectOrder } from '../stores/yeastStore';
 
-export const YEAST_DEVICE_TYPE = 'yeast';
+const YEAST_DEVICE_TYPE = 'yeast';
 
 type UndoEntry = UndoHistoryStoreState['past'][number];
 type ActionUndoEntry = Extract<UndoEntry, { kind: 'action' }>;
@@ -114,7 +114,7 @@ function addTrackDeviceIds(tracks: readonly TrackLike[], ids: Set<string>): void
 
 /**
  * Every Yeast device the project can still bring back or show: the live tracks, the tracks stored
- * in every arrangement, and every device an undo or redo entry can restore. A rack outside this set
+ * in the other arrangements, and every device an undo or redo entry can restore. A rack outside this set
  * is unreachable — no track holds its device and no history entry names it — so the rack and its
  * groove assignments can be retired.
  *

@@ -10,15 +10,14 @@ import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignmen
  * gone the rack and the assignments of its groove processors are dropped. The parked legacy rack
  * is kept for the first future Yeast device to adopt, as migration requires.
  */
-export function pruneUnreachableYeastRacks(): boolean {
+export function pruneUnreachableYeastRacks(): void {
     const reachable = readReachableYeastDeviceIds();
     const unreachableDeviceIds = readAllYeastRackEntries()
         .map((entry) => entry.deviceId)
         .filter((deviceId) => deviceId !== LEGACY_SHARED_RACK_DEVICE_ID && !reachable.has(deviceId));
     if (unreachableDeviceIds.length === 0) {
-        return false;
+        return;
     }
     removeYeastRacks(unreachableDeviceIds);
     reconcileYeastGrooveAssignments();
-    return true;
 }
