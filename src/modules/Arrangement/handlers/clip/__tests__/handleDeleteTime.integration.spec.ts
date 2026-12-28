@@ -20,6 +20,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore as undoStore
 import {
     clearUndoHistory,
     executeAppAction,
+    executeUserAppAction,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -1753,6 +1754,77 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         await undo();
         expect(readMapsAroundTimeEdit()).toEqual(original);
     });
+
+    it('single dispatch rejects untrimmed, duplicate, and empty selected track ids without writes or history', async () => {
+        hydrateProductionContracts();
+        const clip = ClipDummy.create({
+            id: 'clip',
+            trackId: ' t1 ',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'buffer',
+        });
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: ' t1 ', kind: 'audio', clips: [clip] })],
+            selectedTrackId: ' t1 ',
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        const originalState = structuredClone(trackStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        for (const trackIds of [[' t1 '], [' t1 ', ' t1 '], ['']]) {
+            await executeUserAppAction({
+                type: 'deleteTime',
+                payload: { startBeat: 2, endBeat: 4, trackIds },
+            });
+            expect(trackStore.value).toEqual(originalState);
+            expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+        }
+    });
+
+    it.each([
+        { label: 'frozen track', frozen: true, clipLocked: false, refusal: 'frozen' },
+        { label: 'locked overlapping clip', frozen: false, clipLocked: true, refusal: 'locked' },
+    ])(
+        'single dispatch protection admission refuses an untrimmed selected target on a $label',
+        async ({ frozen, clipLocked, refusal }) => {
+            hydrateProductionContracts();
+            const clip = ClipDummy.create({
+                id: 'clip',
+                trackId: ' t1 ',
+                type: 'audio',
+                startBeat: 2,
+                endBeat: 8,
+                audioBufferId: 'buffer',
+                locked: clipLocked,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: ' t1 ', kind: 'audio', clips: [clip], frozen })],
+                selectedTrackId: ' t1 ',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const originalState = structuredClone(trackStore.value);
+            const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+            await expect(
+                executeAppAction({
+                    type: 'deleteTime',
+                    payload: { startBeat: 2, endBeat: 4, trackIds: [' t1 '] },
+                })
+            ).rejects.toThrow(refusal);
+            expect(trackStore.value).toEqual(originalState);
+            expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+        }
+    );
 
     it('persists selected-track deleteTimeRange across CRDT save/load and rehydration while leaving unselected peer tracks untouched', async () => {
         hydrateProductionContracts();

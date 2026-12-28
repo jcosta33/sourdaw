@@ -3,6 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
 import { executeSelectedTimeRangeDeletion } from '../../useCases/clipEditing/executeSelectedTimeRangeDeletion';
+import { selectedTimeRangeDeletionInput } from '../../useCases/clipEditing/selectedTimeRangeDeletionInput';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
@@ -48,10 +49,6 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
 
-function isValidTrimmedTrackId(value: unknown): value is string {
-    return typeof value === 'string' && value.trim().length > 0 && value.trim() === value;
-}
-
 function findSelectedTrackIdsRefusal(trackIds: unknown): string | null {
     if (trackIds === undefined) {
         return null;
@@ -61,7 +58,7 @@ function findSelectedTrackIdsRefusal(trackIds: unknown): string | null {
     }
     const seen = new Set<string>();
     for (const trackId of trackIds) {
-        if (!isValidTrimmedTrackId(trackId)) {
+        if (!selectedTimeRangeDeletionInput.isTrimmedTrackId(trackId)) {
             return 'Selected track ids must be non-empty trimmed strings';
         }
         if (seen.has(trackId)) {
@@ -80,15 +77,16 @@ function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
     if (!Array.isArray(trackIds)) {
         return {};
     }
-    const validTrackIds = trackIds.filter(isValidTrimmedTrackId);
-    const selectedTrackIds = new Set(validTrackIds);
+    // Admission judges every declared target. Filtering malformed ids here would
+    // hide a frozen track or locked clip behind an id the use case rejects.
+    const selectedTrackIds = new Set(trackIds);
     const tracks = getTrackStoreState()?.tracks ?? [];
     const overlappingClipIds = tracks
         .filter((track) => selectedTrackIds.has(track.id))
         .flatMap((track) =>
             track.clips.filter((clip) => clip.startBeat < endBeat && clip.endBeat > startBeat).map((clip) => clip.id)
         );
-    return { trackIds: validTrackIds, clipIds: overlappingClipIds };
+    return { trackIds, clipIds: overlappingClipIds };
 }
 
 function findRefusal(action: DeleteTimeAction): string | null {

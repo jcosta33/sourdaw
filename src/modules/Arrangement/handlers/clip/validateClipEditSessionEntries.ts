@@ -8,6 +8,7 @@ import { isExactClipSnapshot as isClipSnapshot } from '../../stores/isExactClipS
 import { clipSplitSource } from '../../useCases/clipEditing/clipSplitSource';
 import { isClipRestoreOrderSnapshot } from '../../useCases/clipEditing/isClipRestoreOrderSnapshot';
 import { projectClipSplitSourceWindow } from '../../useCases/clipEditing/projectClipSplitSourceWindow';
+import { selectedTimeRangeDeletionInput } from '../../useCases/clipEditing/selectedTimeRangeDeletionInput';
 import { retiredTakeSourceMatches } from '../../useCases/comping/retiredTakeSourceMatches';
 import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
 import { isReKeyLaneTransition } from '../../useCases/timeOperations/isReKeyLaneTransition';
@@ -528,7 +529,7 @@ function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string
     return (
         Array.isArray(trackIds) &&
         trackIds.length > 0 &&
-        trackIds.every((id) => typeof id === 'string' && id.trim().length > 0 && id.trim() === id) &&
+        trackIds.every((id) => selectedTimeRangeDeletionInput.isTrimmedTrackId(id)) &&
         new Set(trackIds).size === trackIds.length
     );
 }
