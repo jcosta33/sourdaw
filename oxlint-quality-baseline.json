@@ -4741,9 +4741,6 @@
         }
     },
     "src/modules/Arrangement/repositories/presets/__tests__/faustRegistrationScan.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
@@ -8834,9 +8831,6 @@
     "src/modules/Bacteria/presentations/components/NodeGraphEditor.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
@@ -8878,7 +8872,7 @@
     },
     "src/modules/Bacteria/presentations/components/__tests__/NodeGraphEditor.spec.tsx": {
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 8
+            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/views/BacteriaPanel.tsx": {
@@ -14757,11 +14751,6 @@
     "src/modules/Transport/useCases/__tests__/setMasterGain.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 6
-        }
-    },
-    "src/modules/Transport/useCases/__tests__/setTimeSignature.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
         }
     },
     "src/modules/Transport/useCases/createMusicalPositionProjector.ts": {

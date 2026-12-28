@@ -36,7 +36,11 @@ export function resolveTimeSignatureFieldState(
     const isMidBarEvent =
         isEventTarget &&
         !getBarAtBeat(input.changes, segment.startBeat, input.defaultNumerator, input.defaultDenominator).opensBar;
-    const hasBeatZeroOverride = input.changes.some((change) => Math.abs(change.beat) <= BEAT_EPSILON);
+    const hasBeatZeroOverride = input.changes.some(
+        (change) =>
+            Math.abs(change.beat) <= BEAT_EPSILON &&
+            (change.numerator !== input.defaultNumerator || change.denominator !== input.defaultDenominator)
+    );
 
     return {
         numerator: segment.numerator,
