@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -31,18 +31,23 @@ test.describe('MIDI overdub arm', () => {
 
     test('arming a MIDI track mounts Overdub and disarming removes it', async ({ page }) => {
         const overdub = page.getByRole('button', { name: 'Overdub', exact: true });
+        let settings = await open_transport_settings(page);
         await expect(overdub).toHaveCount(0);
+        await settings.close();
 
         await hover_track_row(page.getByRole('button', { name: /^Arm MIDI/ }));
         await page.getByRole('button', { name: /^Arm MIDI/ }).click();
         await expect(page.getByRole('button', { name: /^Disarm MIDI/ })).toBeVisible();
+        settings = await open_transport_settings(page);
         await expect(overdub).toBeVisible();
         await expect(overdub).not.toHaveAttribute('aria-pressed', 'true');
 
         await overdub.click();
         await expect(overdub).toHaveAttribute('aria-pressed', 'true');
+        await settings.close();
 
         await page.getByRole('button', { name: /^Disarm MIDI/ }).click();
+        await open_transport_settings(page);
         await expect(overdub).toHaveCount(0);
     });
 });

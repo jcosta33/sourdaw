@@ -808,6 +808,53 @@ describe('loadInstrumentFromManifest', () => {
         expect(registered[0]).not.toHaveProperty('crossfadeInMs');
     });
 
+    it('carries a microphone position on a tagged transition and omits it on a shared one', async () => {
+        const port = makePort();
+        const manifest = {
+            ...MANIFEST,
+            legatoTransitions: [
+                {
+                    file: 'slur-room.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                    micId: 0,
+                },
+                {
+                    file: 'slur-shared.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                },
+            ],
+        };
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({
+                ok: true,
+                status: 200,
+                json: () => Promise.resolve(manifest),
+            })
+        );
+
+        await loadInstrumentFromManifest({
+            manifestUrl: '/m.json',
+            buildZoneTables,
+            basePath: '/base',
+            expectedInstrumentId: 'violin-1',
+            nodePort: port,
+        });
+
+        const registered = port.postMessage.mock.calls
+            .map(([message]) => message as Record<string, unknown>)
+            .filter((message) => message.type === 'addLegatoTransition');
+        expect(registered).toHaveLength(2);
+        expect(registered[0]).toMatchObject({ micId: 0 });
+        expect(registered[1]).not.toHaveProperty('micId');
+    });
+
     it('posts no legato transition for a bank that authors none', async () => {
         const port = makePort();
 

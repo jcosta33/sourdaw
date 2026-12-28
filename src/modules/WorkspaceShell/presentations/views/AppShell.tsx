@@ -33,6 +33,7 @@ import { useWorkspaceState } from '../hooks/useWorkspaceState';
 import {
     AppShellDialogs,
     AppShellGlobalChannels,
+    ShellCollaborationPanel,
     useOnboardingStart,
     useShellDialogs,
 } from './appShell/AppShellDialogs';
@@ -175,7 +176,12 @@ const isShellInert = (shell: ShellState): boolean =>
     shell.dialogs.cheatSheetOpen ||
     shell.onboarding.active;
 
-const AppShellFrame = ({
+/**
+ * The plates and the gaps between them: a margin round the window, and the same gap between the bars,
+ * the notices and the middle row. It stands apart from the shell root so that the skip link and the
+ * dialogs keep the whole window, and no closed dialog takes a gap of its own.
+ */
+const ShellPlates = ({
     shell,
     bottomDock,
     centerColumnRef,
@@ -189,6 +195,51 @@ const AppShellFrame = ({
         aiPanelOpen: shell.aiPanelOpen,
         viewportWidth: shell.viewportWidth,
     };
+    return (
+        <Stack grow className="min-h-0 gap-[6px] p-[6px]" data-testid="app-shell-plates">
+            <TransportBar onReviewRun={shell.bottomTabs.reviewAgentRun} />
+
+            {/* Non-modal on purpose: it explains a refusal, and every route out
+                of one lives in the workspace it sits above. It is deliberately
+                absent from `anyDialogOpen` and from the `inert` set. */}
+            {shell.project.initialized && shell.projectMutationRefusal !== null ? (
+                <ProjectMutationRefusedBanner
+                    refusal={shell.projectMutationRefusal}
+                    onRepair={repairProjectData}
+                    onUnlock={unlockProjectScopedBrief}
+                />
+            ) : null}
+
+            {/* Whole-engine failure, not a per-device problem: mounted once at
+                the shell and non-modal like the refusal banner. */}
+            {shell.engineFallback.showNotice ? (
+                <EngineFallbackNotice onDismiss={shell.engineFallback.dismissNotice} />
+            ) : null}
+
+            <Row align="stretch" grow className="relative overflow-hidden">
+                <ShellSidePanels side="left" {...sidePanels} />
+                <ShellCenterColumn
+                    shell={shell}
+                    bottomDock={bottomDock}
+                    centerColumnRef={centerColumnRef}
+                    bottomDockSeparatorRef={bottomDockSeparatorRef}
+                    keyboardSeparatorRef={keyboardSeparatorRef}
+                >
+                    {children}
+                </ShellCenterColumn>
+                <ShellSidePanels side="right" {...sidePanels} />
+                <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
+                <UndoHistoryPanel />
+                <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
+            </Row>
+
+            <StatusBar />
+        </Stack>
+    );
+};
+
+const AppShellFrame = (props: AppShellFrameProps): ReactElement => {
+    const { shell } = props;
     const shellInert = isShellInert(shell);
     return (
         <>
@@ -204,48 +255,12 @@ const AppShellFrame = ({
                         Skip to content
                     </a>
                 )}
-                <TransportBar onReviewRun={shell.bottomTabs.reviewAgentRun} />
-
-                {/* Non-modal on purpose: it explains a refusal, and every route out
-                    of one lives in the workspace it sits above. It is deliberately
-                    absent from `anyDialogOpen` and from the `inert` set. */}
-                {shell.project.initialized && shell.projectMutationRefusal !== null ? (
-                    <ProjectMutationRefusedBanner
-                        refusal={shell.projectMutationRefusal}
-                        onRepair={repairProjectData}
-                        onUnlock={unlockProjectScopedBrief}
-                    />
-                ) : null}
-
-                {/* Whole-engine failure, not a per-device problem: mounted once at
-                    the shell and non-modal like the refusal banner. */}
-                {shell.engineFallback.showNotice ? (
-                    <EngineFallbackNotice onDismiss={shell.engineFallback.dismissNotice} />
-                ) : null}
-
-                <Row align="stretch" grow className="relative overflow-hidden">
-                    <ShellSidePanels side="left" {...sidePanels} />
-                    <ShellCenterColumn
-                        shell={shell}
-                        bottomDock={bottomDock}
-                        centerColumnRef={centerColumnRef}
-                        bottomDockSeparatorRef={bottomDockSeparatorRef}
-                        keyboardSeparatorRef={keyboardSeparatorRef}
-                    >
-                        {children}
-                    </ShellCenterColumn>
-                    <ShellSidePanels side="right" {...sidePanels} />
-                    <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
-                    <UndoHistoryPanel />
-                </Row>
-
-                <StatusBar />
+                <ShellPlates {...props} />
                 <AppShellDialogs
                     dialogs={shell.dialogs}
                     showAlphaNotice={shell.showAlphaNotice}
                     showLaunch={shell.launch.showLaunch}
                     launchExiting={shell.launch.launchExiting}
-                    collaborationPanelOpen={shell.workspaceState.collaborationPanelOpen}
                     branchManagerOpen={shell.workspaceState.branchManagerOpen}
                 />
             </Stack>

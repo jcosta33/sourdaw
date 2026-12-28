@@ -3665,15 +3665,12 @@ fn name_ordered_keys(values: &HashMap<String, f64>) -> Vec<&str> {
 /// addressed commands, so what a key resolves to differs; the record is read
 /// and the values are checked the same way either side, and one collector is
 /// what keeps that one fact. Keys are read in name order
-/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw: gluten's
-/// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-/// (`vca.rs:159-169`), and neither is named by
-/// `BuiltinEffectType::patch_precedence`, so this route has no law to bring
-/// one ahead of the other. Name order is also the descriptor's order for
-/// that pair (`GlutenDescriptor.ts` lists `vcaCharacter` before `vcaType`),
-/// so reading keys this way makes `vca_type`'s preset win here exactly as it
-/// does on the web host, which applies a device's record in descriptor
-/// order.
+/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw, and the
+/// body's precedence law ([`BuiltinEffectType::patch_precedence`]) then leads
+/// the names it defines. Gluten's `vca_type` and `vca_character` both write
+/// the VCA's own `vca_k2` (`vca.rs:159-169`); `vca_type` leads the
+/// name-ordered remainder, so the explicit Color the patch saves after it
+/// wins here as it does on the web host.
 fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,
@@ -15999,12 +15996,14 @@ mod tests {
         }
     }
 
-    /// A gluten batch routes `style`, `topology` and `amount` first, in that
-    /// order — `style` leads because the engine's style write also selects
-    /// the style's own topology, so the explicit `topology` behind it wins
-    /// (#4709) — whatever order the wire record draws — the same law
+    /// A gluten batch routes `style`, `topology`, `amount` and `vca_type`
+    /// first, in that order — `style` leads because the engine's style write
+    /// also selects the style's own topology, so the explicit `topology`
+    /// behind it wins (#4709), and `vca_type` leads the explicit
+    /// `vca_character` behind it so a Color turned after the type wins —
+    /// whatever order the wire record draws — the same law
     /// [`set_device_parameters_routes_a_fermenter_batch_through_active_layer_first`]
-    /// proves for the fermenter's own routing key, applied to gluten's three
+    /// proves for the fermenter's own routing key, applied to gluten's
     /// macros instead of one.
     #[test]
     fn set_device_parameters_routes_a_gluten_batch_macros_first() {
@@ -16018,14 +16017,18 @@ mod tests {
             "amount": 50.0,
             "style": 0.0,
             "topology": 0.0,
-            "ratio": 4.0
+            "ratio": 4.0,
+            "vca_character": 0.02,
+            "vca_type": 2.0
         });
         let expected = vec![
             gluten_write("style", 0.0),
             gluten_write("topology", 0.0),
             gluten_write("amount", 50.0),
+            gluten_write("vca_type", 2.0),
             gluten_write("ratio", 4.0),
             gluten_write("threshold", -18.0),
+            gluten_write("vca_character", 0.02),
         ];
 
         for draw in 0..DRAWS {
@@ -21952,19 +21955,15 @@ mod tests {
         );
     }
 
-    /// A gluten patch builds one compressor whatever order the record draws,
-    /// even for a pair `BuiltinEffectType::patch_precedence` names nothing
-    /// about.
+    /// A gluten patch plays the VCA Color the record saves whatever order the
+    /// record draws.
     ///
     /// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-    /// (`vca.rs:159-169`), and neither is one of `GLUTEN_MACRO_KEYS`'s three
-    /// names, so the precedence law has no say in which of the two lands
-    /// last. `resolved_param_writes` reads the record in name order
-    /// regardless, which is why every draw below renders the same samples,
-    /// and why the render matches `vca_type`'s preset rather than
-    /// `vca_character`'s own value: `vca_character` sorts before
-    /// `vca_type`, so the type preset is the one applied last, exactly as
-    /// `GlutenDescriptor.ts` orders the pair and the web host applies it.
+    /// (`vca.rs:159-169`). `vca_type` is one of `GLUTEN_MACRO_KEYS`, so the
+    /// precedence law lands it ahead of the explicit `vca_character` and the
+    /// Color turned after the type wins, as the web host's replay does;
+    /// `resolved_param_writes` reads the record in name order regardless,
+    /// which is why every draw below renders the same samples.
     #[test]
     fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
         const TOLERANCE: f32 = 1e-6;
@@ -21997,13 +21996,13 @@ mod tests {
         ));
 
         assert!(
-            (first - type_alone).abs() <= TOLERANCE,
-            "the type preset did not win over the character value: {first} vs {type_alone}"
+            (first - character_alone).abs() <= TOLERANCE,
+            "the explicit character did not win over the type preset: {first} vs {character_alone}"
         );
         assert!(
-            (first - character_alone).abs() > TOLERANCE,
-            "the character value alone settles at the same level as the type preset, so this \
-             spec cannot tell the two orders apart: {first} vs {character_alone}"
+            (first - type_alone).abs() > TOLERANCE,
+            "the type preset alone settles at the same level as the explicit character, so this \
+             spec cannot tell the two orders apart: {first} vs {type_alone}"
         );
     }
 

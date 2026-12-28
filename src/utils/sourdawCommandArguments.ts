@@ -76,7 +76,7 @@ export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> =
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
     ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
-    ['load_sample', ['instance_id', 'file_path']],
+    ['load_sample', ['instance_id', 'file_path', 'expected_incarnation']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
     ['next_graph_offline_section', ['render_id']],
     ['open_midi_input', ['port_index']],

@@ -59,9 +59,12 @@ const TAG_ICONS = {
 const SelectionTagChip = ({ tag, onRemove }: { tag: SelectionTag; onRemove: () => void }): ReactElement => {
     const Icon = TAG_ICONS[tag.icon];
     return (
-        <DawMicroBadge tone="primary" className="shrink-0 gap-1 text-[10px]">
+        <DawMicroBadge tone="primary" className="shrink-0 gap-1 text-[11px]">
             <Icon className="size-2.5" aria-hidden="true" />
-            <span className="truncate max-w-20">{tag.label}</span>
+            {/* 144px fits every Concrete Pulse demo selection name at 11px; longer user names keep the ellipsis and title. */}
+            <span className="truncate max-w-36" title={tag.label}>
+                {tag.label}
+            </span>
             <Button
                 variant="bare"
                 size="bare"
@@ -185,7 +188,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
         return (
             <div className="daw-floating-surface absolute top-full left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-lg py-1">
                 {listboxOpen && !hasQuery ? (
-                    <div className="px-3 py-1 text-[9px] uppercase tracking-wider text-muted-foreground/50 font-medium">
+                    <div className="px-3 py-1 text-[11px] uppercase tracking-wider text-text-tertiary font-medium">
                         Available commands
                     </div>
                 ) : null}
@@ -203,7 +206,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
                     </div>
                 ) : null}
                 {showNoMatchesHint ? (
-                    <div role="status" className="px-3 py-2 text-xs text-muted-foreground/60 italic">
+                    <div role="status" className="px-3 py-2 text-xs text-text-tertiary italic">
                         No matching commands — press Enter to try AI
                     </div>
                 ) : null}
@@ -216,7 +219,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             <Row
                 as="form"
                 gap={1.5}
-                className="daw-readout-well h-8 rounded-sm px-2 py-0.5"
+                className="daw-readout-well h-[26px] rounded-sm px-2 py-0.5"
                 ref={prompt.formRef}
                 onSubmit={prompt.handleSubmit}
             >

@@ -60,6 +60,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
         isExactClipAutomationMoveSnapshots: actual.isExactClipAutomationMoveSnapshots,
         recordAutomationValue: vi.fn(),
         releaseTouchAutomation: (...args: unknown[]) => mockReleaseTouchAutomation(...args),
+        releaseTouchAutomationForTrack: vi.fn(),
         removeAutomationLane: vi.fn(),
         removeAutomationLanesForTrack: vi.fn(),
         removeMapping: vi.fn(),

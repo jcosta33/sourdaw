@@ -32,9 +32,22 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 
 const trackStoreMock = vi.hoisted((): { value: { tracks: unknown[] } } => ({ value: { tracks: [] } }));
+const mixerSnapshotStoreMock = vi.hoisted(() => ({
+    value: {
+        snapshots: [
+            {
+                id: 'mix-verse',
+                name: 'Verse',
+                createdAt: 3,
+                channels: [{ trackId: 'master', gain: 0.65, pan: -15, muted: true, soloed: false }],
+            },
+        ],
+    },
+}));
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: trackStoreMock,
     markerStore: { value: { markers: [] } },
+    mixerSnapshotStore: mixerSnapshotStoreMock,
     takeLaneStore: { value: undefined },
     adjustmentLayerStore: { value: { layers: [] } },
     vcaGroupStore: { value: { groups: [] } },
@@ -639,6 +652,18 @@ describe('buildProjectData', () => {
         }
         expect(inactiveArrangement.tracks.tracks[0]?.freezeState.frozenBufferId).toBe('inactive-arrangement-freeze');
         expect(inactiveArrangement.tracks.tracks[0]?.clips[0]?.bufferId).toBe('inactive-arrangement-buffer');
+    });
+
+    it('serializes the mixer snapshot collection with its channel settings', async () => {
+        arrangementStoreMock.value = sanitize_arrangement_store_state({
+            arrangements: [],
+            activeArrangementId: null,
+        });
+
+        const built = await buildProjectData({ includeAudioBuffers: false });
+
+        expect(built?.data.mixerSnapshots).toEqual(mixerSnapshotStoreMock.value);
+        expect(built?.data.mixerSnapshots).not.toBe(mixerSnapshotStoreMock.value);
     });
 
     it('serializes the current chord-track read contract into project truth', async () => {
