@@ -652,21 +652,24 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             options: { kneadDevice?: boolean; bypassed?: boolean; clipMuted?: boolean } = {}
         ): Track {
             const { kneadDevice = true, bypassed = false, clipMuted = false } = options;
+            const devices: Track['devices'] = [];
+            if (kneadDevice) {
+                devices.push({ id: 'knead-1', name: 'Knead', type: 'knead', bypassed, parameterValues: {} });
+            }
+            const clip = createClip({
+                id: 'clip-knead',
+                trackId: 'track-a',
+                audioBufferId: 'mat-a',
+                muted: clipMuted,
+            });
+            if (kneadState) {
+                clip.kneadState = kneadState;
+            }
             return createTrack({
                 id: 'track-a',
                 name: 'Vocal A',
-                devices: kneadDevice
-                    ? [{ id: 'knead-1', name: 'Knead', type: 'knead', bypassed, parameterValues: {} }]
-                    : [],
-                clips: [
-                    createClip({
-                        id: 'clip-knead',
-                        trackId: 'track-a',
-                        audioBufferId: 'mat-a',
-                        muted: clipMuted,
-                        ...(kneadState ? { kneadState } : {}),
-                    }),
-                ],
+                devices,
+                clips: [clip],
             });
         }
 
