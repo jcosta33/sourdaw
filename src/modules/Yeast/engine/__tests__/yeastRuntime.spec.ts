@@ -2258,11 +2258,12 @@ describe('yeastRuntime', () => {
 
             expect(node.setProjection).toHaveBeenLastCalledWith(parameterProjection);
             expect(releases).not.toHaveBeenCalled();
+            expect(panic).not.toHaveBeenCalled();
             runtime.destroyYeastRuntime();
             expect(releases).toHaveBeenCalledExactlyOnceWith([
                 { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'kept' }] },
             ]);
-            expect(panic).not.toHaveBeenCalled();
+            expect(panic).toHaveBeenCalledOnce();
         }
     );
 
