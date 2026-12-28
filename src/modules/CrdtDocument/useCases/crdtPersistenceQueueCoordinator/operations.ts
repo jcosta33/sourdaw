@@ -8,6 +8,7 @@ import { isBranchStateLockAvailable } from '../../repositories/isBranchStateLock
 import { branchTransitionHold } from '../crdtBranching/branchTransitionHold';
 import { runWithBranchPersistenceLock } from '../crdtBranching/runWithBranchPersistenceLock';
 import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
+import { type PersistenceAttempt } from '../crdtPersistenceQueueTypes';
 import { inFlightProjectLoads } from '../inFlightProjectLoads';
 import {
     crdtPersistenceLoadStateReconciler,
@@ -46,6 +47,62 @@ async function runWithQueueLock<TResult>(
     });
 }
 
+type PersistenceBarrierProgress = {
+    invoked: boolean;
+    result: CrdtPersistenceBarrierResult | null;
+};
+
+async function runBarrierOperation(
+    operation: CrdtPersistenceBarrierOperation,
+    barrier: PersistenceBarrierProgress,
+    generation: number,
+    attempt: PersistenceAttempt
+): Promise<void> {
+    await operation({
+        persistCurrentProject: async (expectedRootHeads) => {
+            barrier.invoked = true;
+            let result: CrdtPersistenceBarrierResult;
+            try {
+                if (!expectedRootHeads) {
+                    await incrementalPersistence.persistIncrementalCrdtProject({
+                        generation,
+                        settlePendingWrites: true,
+                        attempt,
+                        allowDetached: true,
+                    });
+                } else {
+                    await automergeRepository.transactSnapshot(async (snapshotTransaction) => {
+                        automergeRepository.reserveSnapshotTransactionDocuments(snapshotTransaction, [DOC_PREFIX_ROOT]);
+                        assertExpectedRootHeads(expectedRootHeads);
+                        // The caller demands the root's exact heads survive this
+                        // persist unmoved, so this call must not force this
+                        // generation's own deferred writes to land: doing so could
+                        // move the root heads the assert below re-checks.
+                        await incrementalPersistence.persistIncrementalCrdtProject({
+                            generation,
+                            settlePendingWrites: false,
+                            attempt,
+                            allowDetached: false,
+                        });
+                        assertExpectedRootHeads(expectedRootHeads);
+                    });
+                }
+            } catch (error) {
+                result = { status: 'failed', durable: attempt.durable, error };
+                barrier.result = result;
+                return result;
+            }
+            if (generation === persistenceState.persistenceGeneration) {
+                result = queueAttempts.getSuccessfulBarrierResult(attempt, expectedRootHeads);
+            } else {
+                result = { status: 'superseded', durable: attempt.durable };
+            }
+            barrier.result = result;
+            return result;
+        },
+    });
+}
+
 /**
  * Run a cross-store lifecycle on the same tail as autosave and explicit CRDT
  * persistence. The caller may publish one exact repository revision and then
@@ -60,55 +117,8 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
                 if (generation !== persistenceState.persistenceGeneration) {
                     return { status: 'superseded', durable: attempt.durable } satisfies CrdtPersistenceBarrierResult;
                 }
-                const barrier: { invoked: boolean; result: CrdtPersistenceBarrierResult | null } = {
-                    invoked: false,
-                    result: null,
-                };
-                await operation({
-                    persistCurrentProject: async (expectedRootHeads) => {
-                        barrier.invoked = true;
-                        let result: CrdtPersistenceBarrierResult;
-                        try {
-                            if (!expectedRootHeads) {
-                                await incrementalPersistence.persistIncrementalCrdtProject({
-                                    generation,
-                                    settlePendingWrites: true,
-                                    attempt,
-                                    allowDetached: true,
-                                });
-                            } else {
-                                await automergeRepository.transactSnapshot(async (snapshotTransaction) => {
-                                    automergeRepository.reserveSnapshotTransactionDocuments(snapshotTransaction, [
-                                        DOC_PREFIX_ROOT,
-                                    ]);
-                                    assertExpectedRootHeads(expectedRootHeads);
-                                    // The caller demands the root's exact heads survive this
-                                    // persist unmoved, so this call must not force this
-                                    // generation's own deferred writes to land: doing so could
-                                    // move the root heads the assert below re-checks.
-                                    await incrementalPersistence.persistIncrementalCrdtProject({
-                                        generation,
-                                        settlePendingWrites: false,
-                                        attempt,
-                                        allowDetached: false,
-                                    });
-                                    assertExpectedRootHeads(expectedRootHeads);
-                                });
-                            }
-                        } catch (error) {
-                            result = { status: 'failed', durable: attempt.durable, error };
-                            barrier.result = result;
-                            return result;
-                        }
-                        if (generation === persistenceState.persistenceGeneration) {
-                            result = queueAttempts.getSuccessfulBarrierResult(attempt, expectedRootHeads);
-                        } else {
-                            result = { status: 'superseded', durable: attempt.durable };
-                        }
-                        barrier.result = result;
-                        return result;
-                    },
-                });
+                const barrier: PersistenceBarrierProgress = { invoked: false, result: null };
+                await runBarrierOperation(operation, barrier, generation, attempt);
                 if (!barrier.invoked) {
                     return {
                         status: 'skipped',
