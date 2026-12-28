@@ -1,4 +1,5 @@
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
+import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 
 import { renameClip } from '../../useCases/clipEditing/renameClip';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -17,4 +18,13 @@ export const handleRenameClip = createExpectedValueHandler<'renameClip', string>
         payload: { clipId: action.payload.clipId, name, expectedName },
     }),
     write: (action) => toHandlerExecutionResult(renameClip(action.payload.clipId, action.payload.name)),
+    validateSessionEntry: createExpectedValueSessionEntryValidator({
+        readLeg: (action) => {
+            if (action === null || action === undefined || action.type !== 'renameClip') {
+                return null;
+            }
+            const { clipId, name, expectedName } = action.payload;
+            return { target: clipId, value: name, expected: expectedName };
+        },
+    }),
 });

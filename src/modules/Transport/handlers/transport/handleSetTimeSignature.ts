@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setTimeSignature } from '../../useCases/setTimeSignature';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetTimeSignatureSessionEntry } from './isTransportSettingSessionEntry';
 import {
     isValidTimeSignature,
     projectTimeSignatureThroughPriorBatchActions,
@@ -100,4 +101,5 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetTimeSignatureSessionEntry,
 });
