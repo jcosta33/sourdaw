@@ -1634,6 +1634,95 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
+    it.each([
+        { edited: 'timing_sigma_ms', value: 7, peer: 'preset', peerValue: 1 },
+        { edited: 'preset', value: 1, peer: 'timing_sigma_ms', peerValue: 7 },
+    ] as const)(
+        'holds Undo when removing $edited would lose its order with a later $peer',
+        async ({ edited, value, peer, peerValue }) => {
+            await seedRealYeastPair('humanizer');
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const action = {
+                type: 'setYeastProcessorParam',
+                payload: {
+                    deviceId: 'device-b',
+                    processorId: 'same-id',
+                    paramId: edited,
+                    value,
+                    expectedValuePresent: false,
+                },
+            } as const;
+            const id = `humanizer-absent-${edited}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            const history = structuredClone(undoHistoryStore.value);
+            await executeAppAction(
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: peer, value: peerValue },
+                },
+                { skipUndo: true, skipMacroRecording: true }
+            );
+            expect(undoHistoryStore.value).toEqual(history);
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const entries = () =>
+                Object.entries(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params ?? {});
+            expect(entries()).toEqual([
+                [edited, value],
+                [peer, peerValue],
+            ]);
+            expect((await undo()).headConsumed).toBe(false);
+            expect(entries()).toEqual([
+                [edited, value],
+                [peer, peerValue],
+            ]);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it('replays an absent Humanizer scalar safely when the preset was first', async () => {
+        await seedRealYeastPair('humanizer');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const action = {
+            type: 'setYeastProcessorParam',
+            payload: {
+                deviceId: 'device-b',
+                processorId: 'same-id',
+                paramId: 'timing_sigma_ms',
+                value: 7,
+                expectedValuePresent: false,
+            },
+        } as const;
+        setupCompiledProposal({ id: 'humanizer-preset-first', declaredActions: [action], compileWithOwner: true });
+        expect(await confirmPendingChatActions({ confirmationId: 'humanizer-preset-first' })).toEqual({
+            status: 'executed',
+        });
+        const entries = () =>
+            Object.entries(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params ?? {});
+        expect(entries()).toEqual([
+            ['preset', 1],
+            ['timing_sigma_ms', 7],
+        ]);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(entries()).toEqual([['preset', 1]]);
+        await redo();
+        expect(entries()).toEqual([
+            ['preset', 1],
+            ['timing_sigma_ms', 7],
+        ]);
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+    });
+
     it('refuses a stored shadowed Humanizer scalar before reservations or writes', async () => {
         await seedRealYeastPair('humanizer');
         await executeAppAction({

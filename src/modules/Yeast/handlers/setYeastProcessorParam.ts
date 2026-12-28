@@ -162,8 +162,7 @@ function admitsGuardedScalar(
         return false;
     }
     if (
-        !deleteParameter &&
-        !replaysRecordedHistory(context) &&
+        (deleteParameter || !replaysRecordedHistory(context)) &&
         !isProcessorScalarWriteEffective(processor.type, paramId, processor.params)
     ) {
         return false;
@@ -239,7 +238,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // Conflicts when the live parameter no longer matches `expectedValue`, or
     // the processor vanished. Per-key only: a peer editing another parameter of
     // this processor, or another processor entirely, never blocks the undo
-    // (#2111). Proven by the `canReportConflict` registry honesty spec; undo
+    // (#2111), except when deleting a Humanizer control would lose its order
+    // relative to a coupled preset or manual control. Undo
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
