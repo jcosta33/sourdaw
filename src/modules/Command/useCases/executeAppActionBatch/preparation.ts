@@ -12,6 +12,7 @@ import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
 
 import { admitPreparedBatchActions } from './admission';
 import { compensationRefusal } from './compensationRefusal';
+import { createBatchDescribedActions, type BatchDescribedActions } from './describedActions';
 
 import type {
     AppAction,
@@ -330,6 +331,7 @@ function prepareActionBatchCommands(input: {
     recordedRedos: ReadonlyMap<AppAction, HandlerValidationContext['recordedRedo']>;
     undoEntryIds: readonly string[] | undefined;
     options: ExecuteAppActionBatchOptions | undefined;
+    describedActions: BatchDescribedActions;
 }): { status: 'ready'; preparedActions: PreparedBatchAction[] } | { status: 'rejected'; reason: string } {
     const canonicalActions = input.canonicalizedActions.map((candidate) => candidate.action);
     const preparedActions: PreparedBatchAction[] = [];
@@ -344,6 +346,9 @@ function prepareActionBatchCommands(input: {
         const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
         if (recordedRedo) {
             context = { ...context, recordedRedo };
+        }
+        if (handler.undoable || handler.executionKind === 'runtime') {
+            input.describedActions.track(action, handler);
         }
         const described = describeBatchAction(action, handler, context);
         if (described.status === 'rejected') {
@@ -366,6 +371,7 @@ function prepareActionBatchCommands(input: {
         const command = commandEnvelope({ action, canonicalized, description, options: input.options });
         preparedActions.push({
             action: command.action,
+            describedAction: action,
             requestedAction: canonicalized.requestedAction,
             afterAbort: null,
             afterCommit: null,
@@ -448,6 +454,7 @@ export type PreparedAppActionBatch = {
     preparedActions: PreparedBatchAction[];
     batchValidation: ReadyBatchValidation;
     productionBriefAdmission: ReturnType<typeof productionBriefAdmissionPort.capture>;
+    describedActions: BatchDescribedActions;
 };
 
 function initialBatchRejection(input: {
@@ -492,6 +499,7 @@ export async function prepareAppActionBatch(input: {
     options: ExecuteAppActionBatchOptions | undefined;
 }): Promise<{ kind: 'result'; result: ExecuteAppActionBatchResult } | ({ kind: 'ready' } & PreparedAppActionBatch)> {
     const { undoEntryIds } = input.options ?? {};
+    const describedActions = createBatchDescribedActions();
     const recordedRedos = captureRecordedRedos(input.actions, input.options);
     const initialRejection = initialBatchRejection(input);
     if (initialRejection) {
@@ -531,24 +539,41 @@ export async function prepareAppActionBatch(input: {
     if (!productionBriefAdmission.allowsCurrent()) {
         return { kind: 'result', result: productionBriefConflict() };
     }
-    const prepared = prepareActionBatchCommands({
-        canonicalizedActions: canonicalized.canonicalizedActions,
-        recordedRedos,
-        undoEntryIds,
-        options: input.options,
-    });
+    let prepared: ReturnType<typeof prepareActionBatchCommands>;
+    try {
+        prepared = prepareActionBatchCommands({
+            canonicalizedActions: canonicalized.canonicalizedActions,
+            recordedRedos,
+            undoEntryIds,
+            options: input.options,
+            describedActions,
+        });
+    } catch (error) {
+        describedActions.releaseUnattempted();
+        throw error;
+    }
     if (prepared.status === 'rejected') {
+        describedActions.releaseUnattempted();
         return { kind: 'result', result: rejectedResult(prepared.reason) };
     }
     if (prepared.preparedActions.length === 0) {
+        describedActions.releaseUnattempted();
         return { kind: 'result', result: { status: 'no-op', actions: [] } };
     }
-    const admitted = await admitPreparedBatchActions({
-        preparedActions: prepared.preparedActions,
-        options: input.options,
-        undoEntryIds,
-    });
+    let admitted: Awaited<ReturnType<typeof admitPreparedBatchActions>>;
+    try {
+        admitted = await admitPreparedBatchActions({
+            preparedActions: prepared.preparedActions,
+            options: input.options,
+            undoEntryIds,
+            describedActions,
+        });
+    } catch (error) {
+        describedActions.releaseUnattempted();
+        throw error;
+    }
     if (admitted.kind === 'result') {
+        describedActions.releaseUnattempted();
         return admitted;
     }
     return {
@@ -556,5 +581,6 @@ export async function prepareAppActionBatch(input: {
         preparedActions: prepared.preparedActions,
         batchValidation: gate.batchValidation,
         productionBriefAdmission,
+        describedActions,
     };
 }

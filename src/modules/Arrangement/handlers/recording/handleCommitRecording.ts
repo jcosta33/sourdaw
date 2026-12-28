@@ -25,6 +25,16 @@ function controllerCommit(action: CommitRecordingAction) {
     return prepared;
 }
 
+function abandonPreparedControllers(action: CommitRecordingAction, prepared = preparedControllers.get(action)): void {
+    if (!prepared) {
+        return;
+    }
+    if (preparedControllers.get(action) === prepared) {
+        preparedControllers.delete(action);
+    }
+    prepared.release();
+}
+
 function owningTrackExists(action: CommitRecordingAction): boolean {
     return getTrackStoreState()?.tracks.some((candidate) => candidate.id === action.payload.clip.trackId) === true;
 }
@@ -88,8 +98,13 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
     validate: owningTrackExists,
-    prepareAbort: (action) => () => {
-        preparedControllers.get(action)?.release();
+    releaseDescribed: (action) => abandonPreparedControllers(action),
+    prepareAbort: (action) => {
+        const prepared = preparedControllers.get(action);
+        if (!prepared) {
+            return () => undefined;
+        }
+        return () => abandonPreparedControllers(action, prepared);
     },
     validationRefusalReason: (action) =>
         owningTrackExists(action) ? null : missingCommitRecordingTrackReason(action.payload.clip.trackId),
@@ -98,7 +113,7 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
         if (!owningTrackExists(action)) {
             // Refusal publishes nothing and cannot consume runtime capture.
             // The captured terminal retires only its committed missing owner.
-            preparedControllers.get(action)?.release();
+            abandonPreparedControllers(action);
             return { status: 'conflict', reason: missingCommitRecordingTrackReason(clip.trackId) };
         }
         updateTrack(clip.trackId, (time) => {

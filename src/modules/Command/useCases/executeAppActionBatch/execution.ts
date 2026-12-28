@@ -14,6 +14,7 @@ import { registerHandlerCommitValidation } from '../registerHandlerCommitValidat
 import { commitExecutedBatch } from './commit';
 import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchApprovalError, AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
+import { type BatchDescribedActions } from './describedActions';
 import { recoverAttemptedBatchEffects } from './recovery';
 
 import type { AppAction, ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
@@ -96,6 +97,7 @@ function applyPreparedHandlerResult(input: {
 
 async function executePreparedBatch(input: {
     preparedActions: readonly PreparedBatchAction[];
+    describedActions: BatchDescribedActions;
     scope: AutomergeStorageTransactionScope;
     attemptedActions: PreparedBatchAction[];
     options: ExecuteAppActionBatchOptions | undefined;
@@ -113,6 +115,7 @@ async function executePreparedBatch(input: {
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
             prepared.afterAbort = prepared.handler.prepareAbort?.(prepared.action) ?? null;
             input.attemptedActions.push(prepared);
+            input.describedActions.markAttempted(prepared.describedAction);
             const result = await executePreparedActionHandler({
                 prepared,
                 scope: input.scope,
@@ -266,6 +269,7 @@ async function prepareBatchPostconditions(input: {
 
 function startBatchStorageTransaction(input: {
     preparedActions: PreparedBatchAction[];
+    describedActions: BatchDescribedActions;
     batchValidation: ReadyCommandBatchValidation | null;
     productionBriefAdmission: ReturnType<typeof productionBriefAdmissionPort.capture>;
     options: ExecuteAppActionBatchOptions | undefined;
@@ -283,6 +287,7 @@ function startBatchStorageTransaction(input: {
                 validation: executionValidation?.validation,
                 execution: executePreparedBatch({
                     preparedActions: input.preparedActions,
+                    describedActions: input.describedActions,
                     scope,
                     attemptedActions,
                     options: input.options,
@@ -304,6 +309,7 @@ function startBatchStorageTransaction(input: {
 
 export async function executePreparedAppActionBatch(input: {
     preparedActions: PreparedBatchAction[];
+    describedActions: BatchDescribedActions;
     batchValidation: ReadyCommandBatchValidation | null;
     productionBriefAdmission: ReturnType<typeof productionBriefAdmissionPort.capture>;
     options: ExecuteAppActionBatchOptions | undefined;

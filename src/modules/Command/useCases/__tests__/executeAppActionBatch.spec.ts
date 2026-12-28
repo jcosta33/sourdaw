@@ -115,6 +115,7 @@ function createHandler<Action extends AppAction>(input: {
     materializeCommandArgumentsAt?: ActionHandler<Action>['materializeCommandArgumentsAt'];
     validate?: ActionHandler<Action>['validate'];
     compensationRefusalReason?: ActionHandler<Action>['compensationRefusalReason'];
+    releaseDescribed?: ActionHandler<Action>['releaseDescribed'];
     requiresAbortCompensation?: boolean;
     undoable?: boolean;
 }): ActionHandler<Action> {
@@ -128,6 +129,7 @@ function createHandler<Action extends AppAction>(input: {
         materializeCommandArgumentsAt: input.materializeCommandArgumentsAt,
         validate: input.validate ?? (() => true),
         compensationRefusalReason: input.compensationRefusalReason,
+        releaseDescribed: input.releaseDescribed,
         requiresAbortCompensation: input.requiresAbortCompensation,
         undoable: input.undoable ?? true,
     };
@@ -2445,5 +2447,224 @@ describe('executeAppActionBatch', () => {
         expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
         expect(mocks.recordAction).toHaveBeenCalledOnce();
         expect(afterCommit).toHaveBeenCalledOnce();
+    });
+
+    it('releases describe-time reservations when a later sibling refuses preparation', async () => {
+        const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const firstRelease = vi.fn();
+        const secondRelease = vi.fn();
+        const firstExecute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: firstExecute,
+                releaseDescribed: firstRelease,
+            }),
+            setSnapValue: createHandler<SetSnapValueAction>({
+                execute: vi.fn(),
+                describe: () => {
+                    throw new Error('snap value snapshot failed');
+                },
+                releaseDescribed: secondRelease,
+            }),
+        });
+
+        const result = await executeAppActionBatch([first, second]);
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Could not preflight setSnapValue: snap value snapshot failed',
+            actions: [],
+        });
+        expect(firstRelease).toHaveBeenCalledOnce();
+        expect(firstRelease).toHaveBeenCalledWith(first);
+        expect(secondRelease).toHaveBeenCalledOnce();
+        expect(secondRelease).toHaveBeenCalledWith(second);
+        expect(firstExecute).not.toHaveBeenCalled();
+    });
+
+    it('releases describe-time reservations when admission refuses the batch', async () => {
+        const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const firstRelease = vi.fn();
+        const secondRelease = vi.fn();
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                validate: () => true,
+                releaseDescribed: firstRelease,
+            }),
+            setSnapValue: createHandler<SetSnapValueAction>({
+                execute,
+                validate: () => false,
+                releaseDescribed: secondRelease,
+            }),
+        });
+
+        const result = await executeAppActionBatch([first, second]);
+
+        expect(result).toEqual({
+            status: 'conflicted',
+            reason: 'Action conflicts with current project state: setSnapValue',
+            actions: [],
+        });
+        expect(firstRelease).toHaveBeenCalledWith(first);
+        expect(secondRelease).toHaveBeenCalledWith(second);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('releases describe-time reservations when the first-handler approval refuses the batch', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const release = vi.fn();
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                releaseDescribed: release,
+            }),
+        });
+
+        const result = await executeAppActionBatch([action], {
+            authorizeFirstHandler: () => 'not authorized',
+        });
+
+        expect(result).toEqual({ status: 'rejected', reason: 'not authorized', actions: [] });
+        expect(release).toHaveBeenCalledWith(action);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('releases describe-time reservations when execution authority is revoked before the first handler', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const release = vi.fn();
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                releaseDescribed: release,
+            }),
+        });
+        let authorized = true;
+
+        const result = await executeAppActionBatch([action], {
+            shouldExecute: () => {
+                const current = authorized;
+                authorized = false;
+                return current;
+            },
+        });
+
+        expect(result).toEqual({
+            status: 'cancelled',
+            reason: 'Batch execution authority was revoked',
+            actions: [],
+        });
+        expect(release).toHaveBeenCalledWith(action);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('releases describe-time reservations when the batch storage transaction cannot start', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const release = vi.fn();
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                releaseDescribed: release,
+            }),
+        });
+
+        const result = await executeAppActionBatch([action], {
+            prepareValidation: () => ({
+                status: 'ready',
+                prepareExecution: () => ({ status: 'rejected', reason: 'batch storage validation refused' }),
+            }),
+        });
+
+        expect(result).toEqual({
+            status: 'conflicted',
+            reason: 'batch storage validation refused',
+            actions: [],
+            failureKind: 'verification',
+        });
+        expect(release).toHaveBeenCalledWith(action);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('releases only the described actions execution never attempted', async () => {
+        const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const firstRelease = vi.fn();
+        const secondRelease = vi.fn();
+        const firstExecute = vi.fn(() => {
+            throw new Error('first handler failed');
+        });
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: firstExecute,
+                requiresAbortCompensation: false,
+                releaseDescribed: firstRelease,
+            }),
+            setSnapValue: createHandler<SetSnapValueAction>({
+                execute: vi.fn(),
+                requiresAbortCompensation: false,
+                releaseDescribed: secondRelease,
+            }),
+        });
+
+        const result = await executeAppActionBatch([first, second]);
+
+        expect(result.status).toBe('failed');
+        expect(firstExecute).toHaveBeenCalledOnce();
+        expect(firstRelease).not.toHaveBeenCalled();
+        expect(secondRelease).toHaveBeenCalledOnce();
+        expect(secondRelease).toHaveBeenCalledWith(second);
+    });
+
+    it('releases a described action skipped as a no-op while a committed sibling keeps its reservation', async () => {
+        const skipped: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const committed: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const skippedRelease = vi.fn();
+        const committedRelease = vi.fn();
+        const skippedExecute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: skippedExecute,
+                isNoop: () => true,
+                releaseDescribed: skippedRelease,
+            }),
+            setSnapValue: createHandler<SetSnapValueAction>({
+                execute: () => undefined,
+                releaseDescribed: committedRelease,
+            }),
+        });
+
+        const result = await executeAppActionBatch([skipped, committed]);
+
+        expect(result.status).toBe('committed');
+        expect(skippedExecute).not.toHaveBeenCalled();
+        expect(skippedRelease).toHaveBeenCalledOnce();
+        expect(skippedRelease).toHaveBeenCalledWith(skipped);
+        expect(committedRelease).not.toHaveBeenCalled();
+    });
+
+    it('keeps a runtime action reservation that admission executed', async () => {
+        const action: SetPlaybackAction = { type: 'setPlayback', payload: { playing: true } };
+        const release = vi.fn();
+        const execute = vi.fn();
+        registerHandlerMap({
+            setPlayback: createHandler<SetPlaybackAction>({
+                execute,
+                executionKind: 'runtime',
+                undoable: false,
+                releaseDescribed: release,
+            }),
+        });
+
+        const result = await executeAppActionBatch([action]);
+
+        expect(result.status).toBe('executed');
+        expect(execute).toHaveBeenCalledOnce();
+        expect(release).not.toHaveBeenCalled();
     });
 });
