@@ -316,6 +316,24 @@ function publishRetainedConfirmation(
     }
 }
 
+function reportRetainedReplacementFailure(
+    input: PersistPromptActionConfirmationInput,
+    confirmationId: string,
+    proposedContent: string,
+    error: unknown
+): boolean {
+    if (!input.preparedStemReplacement || !getPendingActionConfirmation(confirmationId)) {
+        return false;
+    }
+    const reason = 'The replacement was created, but its run details could not be saved.';
+    logger.error(new Error(reason, { cause: error }));
+    updateChatMessage(input.assistantMessageId, {
+        error: reason,
+        content: `${proposedContent}\n\n${reason}`,
+    });
+    return true;
+}
+
 export function persistPromptActionConfirmation(input: PersistPromptActionConfirmationInput): string | null {
     const confirmationId = input.confirmationId ?? createPromptConfirmationId();
     // A batch whose handlers cannot describe themselves still deserves a semantic view, so
@@ -357,13 +375,7 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
         publishRetainedConfirmation(input, confirmation, confirmationId, proposedContent);
         return confirmationId;
     } catch (error) {
-        if (input.preparedStemReplacement && getPendingActionConfirmation(confirmationId)) {
-            const reason = 'The replacement was created, but its run details could not be saved.';
-            logger.error(new Error(reason, { cause: error }));
-            updateChatMessage(input.assistantMessageId, {
-                error: reason,
-                content: `${proposedContent}\n\n${reason}`,
-            });
+        if (reportRetainedReplacementFailure(input, confirmationId, proposedContent, error)) {
             return confirmationId;
         }
         if (getPendingActionConfirmation(confirmationId)) {
