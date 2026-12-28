@@ -18,7 +18,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
-import { beatAtSecondsFromAnchor, getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
+import { getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
 import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
 import { retireSupersededMidiMedia } from '../playheadScheduler/retireSupersededMidiMedia';
@@ -28,6 +28,7 @@ import { gainNodePool } from './audioClipSchedulingState';
 import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { type AudioSegmentPlan, prepareAudioPassSegments } from './prepareAudioPassSegments';
 import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
+import { rejoinEmissionFromBeat } from './rejoinEmissionFromBeat';
 import { resolveScheduledMicroFades } from './resolveScheduledMicroFades';
 import {
     scheduledAudioPartKeys,
@@ -166,49 +167,6 @@ type EmissionTiming = {
 function reachesTransportLoopEnd(emission: TrackAudioEmission, beat: number): boolean {
     const { transport, loopGateFromBeat } = emission;
     return transport.isLooping === true && loopGateFromBeat < transport.loopEnd && beat >= transport.loopEnd;
-}
-
-/**
- * The beat a rejoining window opens at: the accumulated beat heard at the
- * clock once track compensation is accounted for. Inside the seam fence the
- * dying pass is still the programme being heard, so the window stays at the
- * incoming pass's loopStart instead of rewinding into the pre-loop tail.
- */
-type RejoinEmissionFromBeatInput = {
-    rejoinsAtPlayhead: boolean;
-    transport: TransportState;
-    changes: readonly TempoChange[];
-    accumulatedPosition: number;
-    fromBeat: number;
-    compensation: number;
-    beatToAudioTime: (beat: number) => number;
-};
-
-function rejoinEmissionFromBeat(input: RejoinEmissionFromBeatInput): number {
-    const { rejoinsAtPlayhead, transport, changes, accumulatedPosition, fromBeat, compensation, beatToAudioTime } =
-        input;
-    if (!rejoinsAtPlayhead) {
-        return fromBeat;
-    }
-    const now = getCurrentTime();
-    const audibleBeat = beatAtSecondsFromAnchor(
-        changes,
-        accumulatedPosition,
-        now - beatToAudioTime(accumulatedPosition),
-        transport.tempo
-    );
-    const seamAudioTime = schedulerSession.lastLoopSeamAudioTime;
-    const seamFenceHolds =
-        transport.isLooping === true &&
-        seamAudioTime !== null &&
-        now >= seamAudioTime &&
-        now - seamAudioTime < compensation &&
-        accumulatedPosition >= transport.loopStart &&
-        audibleBeat < transport.loopStart;
-    if (seamFenceHolds) {
-        return transport.loopStart;
-    }
-    return audibleBeat;
 }
 
 /**
@@ -748,7 +706,8 @@ export function scheduleAudioClips(
 
     const reenteredTrackIds = scheduledAudioPartKeys.peekReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
-        const rejoinsThisTrack = rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
+        const rejoinsThisTrack =
+            !floorsToWindowStart && rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
         const compensation = compensationAt(compensationByTrack, track.id);
 
         // Single source of truth for beat → audio-context time on the timeline.

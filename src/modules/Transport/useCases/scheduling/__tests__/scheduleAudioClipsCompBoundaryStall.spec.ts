@@ -1736,11 +1736,11 @@ describe('scheduleAudioClips — comp parts', () => {
                 expect(playback.active).toEqual([]);
 
                 trackStoreState.value = { tracks: [trackFixture('track-a')] };
-                resolvedParts.value = [
-                    silent === 'muted'
-                        ? compPart(8, 9.05, 0, { muted: true })
-                        : compPart(8, 9.05, 0, { audioBufferId: 'missing-buffer' }),
-                ];
+                if (silent === 'muted') {
+                    resolvedParts.value = [compPart(8, 9.05, 0, { muted: true })];
+                } else {
+                    resolvedParts.value = [compPart(8, 9.05, 0, { audioBufferId: 'missing-buffer' })];
+                }
                 expect(steadyWindow(playback, 8.9)).toEqual([]);
 
                 resolvedParts.value = [compPart(8, 9.05, 0)];
@@ -1987,6 +1987,48 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(sources).toHaveLength(2);
             expectStart(sources[1], { when: 10.325, offset: 2.025, duration: 5.975 });
+        });
+    });
+
+    describe('a floored wrap-handover window keeps a pending track return at the window start', () => {
+        it('does not rejoin a returned clip to the negative-phase playhead', () => {
+            const playback = newPlayback();
+            const audioTracks = [{ track: { id: 'track-a' }, parts: [] }];
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            resolvedParts.value = [compPart(0, 16, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+
+            // Muting retires the source and records the pending return.
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+            expect(steadyWindow(playback, 8.8)).toEqual([]);
+            expect(playback.active).toEqual([]);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).has('track-a')).toBe(
+                true
+            );
+
+            // The unmute lands on a wrap-handover tick: the playhead is
+            // negative-phase below loopStart and the window opens ahead of it.
+            playback.transport = { ...defaultTransportState, isLooping: true, loopStart: 4, loopEnd: 12 };
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            audioClock.seconds = 10;
+            schedulerSession.pendingSeam = {
+                seamAudioTime: 10.1,
+                destinationBeat: 4,
+                anchorAudioTime: 9.9,
+                anchorPosition: 11.8,
+            };
+            schedulerSession.lastLoopSeamAudioTime = 10.1;
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+
+            const before = sources.length;
+            scheduleAudioClips(4.05, 4.1, 3.9, playback.scheduled, new Set(), playback.active, playback.transport);
+            const returned = sources.slice(before);
+
+            expect(returned).toHaveLength(1);
+            expectStart(returned[0], { when: 10.325, offset: 2.025, duration: 5.975 });
+            expect(playback.active).toContain(returned[0]);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).size).toBe(0);
         });
     });
 });

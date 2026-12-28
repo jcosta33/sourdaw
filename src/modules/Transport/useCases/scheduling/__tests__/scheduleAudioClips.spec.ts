@@ -23,8 +23,8 @@ import { schedulerSession, stopActiveSources } from '../../playheadScheduler/sch
 import { gainNodePool } from '../audioClipSchedulingState';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
-import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 import { type ResolvedAudioPart, type ScheduledPartSource, scheduledAudioPartKeys } from '../scheduledAudioPartKeys';
+import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 
 // trackStore holds a single active audio track; resolveClipsWithComping supplies
 // the clip(s) under test so the clip shape is controlled directly by each test.
