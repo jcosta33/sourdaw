@@ -227,6 +227,7 @@ async function boot() {
         recentProjectsStorage,
         defaultMissingMediaStoreState,
         runProjectLoadTransaction,
+        originalMediaPort: projectOriginalMediaPort,
         async dispose() {
             stopActiveAutoSave();
             await transport.stopPlayback();
@@ -707,8 +708,10 @@ describe('openSharedProject', () => {
     });
 
     it("stays in the open project when it is edited after choosing Don't Save while its own version is kept", async () => {
-        const { document, hostKey } = await createHostThenOwn();
-        mocks.failWriteOf = () => true;
+        const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        expect(await runtime.project.saveProject()).toBe(true);
+        // Leave the outgoing save failing, but let the copy of its saved version be written.
+        mocks.failWriteOf = (key) => key === hostKey;
         mocks.confirmUser.mockResolvedValue(true);
         let edited = false;
         mocks.afterNamedProjectRead = async (key) => {
@@ -772,6 +775,35 @@ describe('openSharedProject', () => {
         }
     );
 
+    it('stays when a direct project edit lands after the real load has begun, before its frame', async () => {
+        const { document } = await createHostThenOwn();
+        mocks.failWriteOf = () => true;
+        mocks.confirmUser.mockResolvedValue(true);
+        spies.push(vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1));
+        const restore = runtime.originalMediaPort.restore;
+        spies.push(
+            vi.spyOn(runtime.originalMediaPort, 'restore').mockImplementation(async (...args) => {
+                await restore(...args);
+                runtime.project.renameProject('Renamed while loading');
+            })
+        );
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(openName()).toBe('Renamed while loading');
+        expect(trackNames()).toContain('Own track');
+        expect(trackNames()).not.toContain('Host track');
+        expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Save failed — your latest changes could not be persisted.',
+            'error'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
     it('copies an own version under the same key, which survives the shared project being saved', async () => {
         const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
 
@@ -790,6 +822,38 @@ describe('openSharedProject', () => {
         expect(await runtime.project.loadRecentProject(copyKey)).toBe('committed');
         expect(openName()).toBe('Own (before joining)');
         expect(trackNames()).toContain('Own track');
+    });
+
+    it('removes a Recent-only own owner at the shared key so the shared project can save', async () => {
+        const { document, hostKey, ownId } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        runtime.recentProjectsStorage.set([{ name: 'Own', key: hostKey, updatedAt: Date.now(), projectId: ownId }]);
+        mocks.failWriteOf = () => true;
+        mocks.confirmUser.mockResolvedValue(true);
+
+        expect(await join(document)).toBe('opened-without-saving');
+
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)).toBeUndefined();
+        mocks.failWriteOf = null;
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(recentNames()).toContain('Host');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
+    });
+
+    it('removes a differing Recent owner while keeping a same-project Host snapshot', async () => {
+        const { document, hostKey, ownId } = await createHostThenOwn({
+            saveHost: true,
+            ownCreatedAt: HOST_CREATED_AT,
+        });
+        runtime.recentProjectsStorage.set([{ name: 'Own', key: hostKey, updatedAt: Date.now(), projectId: ownId }]);
+        mocks.confirmUser.mockResolvedValue(true);
+
+        expect(await join(document)).toBe('opened-without-saving');
+
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)).toBeUndefined();
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(recentNames()).toContain('Host');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
     });
 
     it('surfaces a stale snapshot cleanup failure and clears it on the next save', async () => {
@@ -1365,5 +1429,53 @@ describe('openSharedProject across a restart', () => {
         expect(third.name).toBe('Host');
         expect(third.tracks).toContain('Host track');
         expect(third.tracks).not.toContain('Own track');
+    });
+
+    it('clears a cleanup recorded before a restart and saves the shared project', { timeout: 120_000 }, async () => {
+        const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        let rejectSnapshotDelete = true;
+        let rejectRecentRestore = false;
+        const deleteIndexedDb = runtime.storageSupport.deleteIndexedDb;
+        spies.push(
+            vi.spyOn(runtime.storageSupport, 'deleteIndexedDb').mockImplementation(async (key: string) => {
+                if (rejectSnapshotDelete && key === hostKey) {
+                    rejectSnapshotDelete = false;
+                    rejectRecentRestore = true;
+                    throw new Error('IndexedDB delete failed');
+                }
+                return deleteIndexedDb(key);
+            })
+        );
+        const setItem = Storage.prototype.setItem;
+        spies.push(
+            vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+                this: Storage,
+                key: string,
+                value: string
+            ) {
+                if (rejectRecentRestore && key === RECENT_PROJECTS_KEY) {
+                    rejectRecentRestore = false;
+                    throw new DOMException('Recent is full', 'QuotaExceededError');
+                }
+                setItem.call(this, key, value);
+            })
+        );
+
+        expect(await join(document)).toBe('opened');
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
+            'error'
+        );
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)).toBeUndefined();
+        expect(await runtime.readNamedProjectJson(hostKey)).not.toBeNull();
+        const disk = await captureDisk();
+
+        const restarted = await startUpFrom(disk);
+
+        expect(restarted.name).toBe('Host');
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(recentNames()).toContain('Host');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
     });
 });

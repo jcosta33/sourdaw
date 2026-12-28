@@ -273,15 +273,12 @@ async function switchToSharedProject({
     const sharedKey = getProjectSnapshotKey(shared.createdAt);
     const openedProjectId = projectStore.value?.projectId;
     const copyWasSameAsOpen = kept.status === 'kept' ? await isSameAsOpenProject(kept.original) : false;
-    let staleIdentityCleared = true;
-    if (kept.status === 'kept') {
-        staleIdentityCleared = await clearStaleOwnIdentityAfterJoin({
-            sharedKey,
-            kept,
-            openedProjectId,
-            keptCopyKey: copyWasSameAsOpen ? null : kept.copyKey,
-        });
-    }
+    const staleIdentityCleared = await clearStaleOwnIdentityAfterJoin({
+        sharedKey,
+        kept,
+        openedProjectId,
+        keptCopyKey: kept.status === 'kept' && !copyWasSameAsOpen ? kept.copyKey : null,
+    });
     await settleKeptVersion(kept, copyWasSameAsOpen, folder.folderCopyName);
     if (!staleIdentityCleared) {
         notifyUser(

@@ -1,5 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import {
+    readPendingJoinIdentityCleanup,
+    removePendingJoinIdentityCleanup,
+    type PendingJoinIdentityCleanup,
+    writePendingJoinIdentityCleanup,
+} from '../../../repositories/project/pendingJoinIdentityCleanupStore';
 import { readNamedProjectJsonOrThrow } from '../../../repositories/project/readNamedProjectJsonOrThrow';
 import { removeNamedProjectJsonByKey } from '../../../repositories/project/removeNamedProjectJsonByKey';
 import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
@@ -7,20 +13,6 @@ import { getRecentProjects } from '../../recentProjects/helpers';
 import { removeFromRecentProjects } from '../../recentProjects/removeFromRecentProjects';
 
 import { type KeptOwnVersion } from './keepOwnSavedVersion';
-
-type PendingStaleIdentity = {
-    key: string;
-    openedProjectId: string | undefined;
-    staleProjectId: string;
-    /** Null when the kept version held the same content as the opened project. */
-    keptCopyKey: string | null;
-};
-
-const pendingStaleIdentities = new Map<string, PendingStaleIdentity>();
-
-function pendingKey(key: string, openedProjectId: string | undefined): string {
-    return `${key}\u0000${openedProjectId ?? ''}`;
-}
 
 function readSnapshotProjectId(raw: string | null): string | undefined {
     if (raw === null) {
@@ -41,13 +33,20 @@ async function keptCopyStillExists(key: string): Promise<boolean> {
     return (await readNamedProjectJsonOrThrow(key)) !== null;
 }
 
+function staleRecentOwners(pending: PendingJoinIdentityCleanup) {
+    return getRecentProjects().filter(
+        (entry) =>
+            entry.key === pending.key && entry.projectId !== undefined && entry.projectId !== pending.openedProjectId
+    );
+}
+
 /**
- * Remove the saved identity of the own project that was kept under the shared
- * project's key. The caller has already kept a copy (or proved the content is
- * identical), so the old snapshot and its Recent owner can go; a legitimate
- * same-project Host entry and a legacy entry without a project id stay.
+ * Remove the own project's saved identity under the shared project's key. A
+ * Recent owner that names another project is stale even without a saved
+ * snapshot; a snapshot is deleted only when it still names the stale own
+ * project and the kept version (when needed) is verified to exist.
  */
-async function clearStaleIdentity(pending: PendingStaleIdentity): Promise<boolean> {
+async function clearStaleIdentity(pending: PendingJoinIdentityCleanup): Promise<boolean> {
     let storedProjectId: string | undefined;
     try {
         storedProjectId = readSnapshotProjectId(await readNamedProjectJsonOrThrow(pending.key));
@@ -60,14 +59,15 @@ async function clearStaleIdentity(pending: PendingStaleIdentity): Promise<boolea
 
     if (
         storedProjectId !== undefined &&
-        storedProjectId !== pending.staleProjectId &&
-        storedProjectId !== pending.openedProjectId
+        storedProjectId !== pending.openedProjectId &&
+        storedProjectId !== pending.staleProjectId
     ) {
         logger.error(new Error('The shared project key now holds another project; its snapshot was left alone'));
         return false;
     }
 
-    if (storedProjectId === pending.staleProjectId && pending.keptCopyKey !== null) {
+    const deletesStaleSnapshot = pending.staleProjectId !== undefined && storedProjectId === pending.staleProjectId;
+    if (deletesStaleSnapshot && pending.keptCopyKey !== null) {
         try {
             if (!(await keptCopyStillExists(pending.keptCopyKey))) {
                 logger.error(new Error('The kept version of the own project is no longer available'));
@@ -79,16 +79,13 @@ async function clearStaleIdentity(pending: PendingStaleIdentity): Promise<boolea
         }
     }
 
-    const staleRecent = getRecentProjects().find(
-        (entry) =>
-            entry.key === pending.key && entry.projectId !== undefined && entry.projectId !== pending.openedProjectId
-    );
+    const staleRecent = staleRecentOwners(pending)[0];
     if (staleRecent && !removeFromRecentProjects(pending.key)) {
         logger.error(new Error('The stale Recent entry under the shared project key could not be removed'));
         return false;
     }
 
-    if (storedProjectId !== pending.staleProjectId) {
+    if (!deletesStaleSnapshot) {
         return true;
     }
 
@@ -114,26 +111,44 @@ export async function clearStaleOwnIdentityAfterJoin({
     keptCopyKey,
 }: {
     sharedKey: string;
-    kept: Extract<KeptOwnVersion, { status: 'kept' }>;
+    kept: KeptOwnVersion;
     openedProjectId: string | undefined;
     keptCopyKey: string | null;
 }): Promise<boolean> {
-    const staleProjectId = kept.original.meta.projectId;
-    if (staleProjectId === undefined || staleProjectId === openedProjectId) {
+    const keptProjectId = kept.status === 'kept' ? kept.original.meta.projectId : undefined;
+    const staleProjectId = keptProjectId !== undefined && keptProjectId !== openedProjectId ? keptProjectId : undefined;
+    const cleanup: PendingJoinIdentityCleanup = {
+        key: sharedKey,
+        openedProjectId,
+        staleProjectId,
+        keptCopyKey: staleProjectId === undefined ? null : keptCopyKey,
+    };
+    if (staleProjectId === undefined && staleRecentOwners(cleanup).length === 0) {
         return true;
     }
-    const pending: PendingStaleIdentity = { key: sharedKey, openedProjectId, staleProjectId, keptCopyKey };
-    const cleared = await clearStaleIdentity(pending);
-    const identity = pendingKey(sharedKey, openedProjectId);
-    if (cleared) {
-        pendingStaleIdentities.delete(identity);
-    } else {
-        pendingStaleIdentities.set(identity, pending);
+
+    try {
+        await writePendingJoinIdentityCleanup(cleanup);
+    } catch (error) {
+        logger.error(
+            new Error('The stale own project identity could not be recorded before clearing it', { cause: error })
+        );
+        return false;
     }
-    return cleared;
+
+    const cleared = await clearStaleIdentity(cleanup);
+    if (!cleared) {
+        return false;
+    }
+    try {
+        await removePendingJoinIdentityCleanup(cleanup.key, cleanup.openedProjectId);
+    } catch (error) {
+        logger.error(new Error('The cleared own project identity record could not be removed', { cause: error }));
+    }
+    return true;
 }
 
-/** Retry a cleanup whose storage write failed after the join had already switched. */
+/** Retry a cleanup that has not completed, including after a reload or crash. */
 export async function retryStaleOwnIdentityCleanup({
     key,
     projectId,
@@ -141,14 +156,25 @@ export async function retryStaleOwnIdentityCleanup({
     key: string;
     projectId: string | undefined;
 }): Promise<boolean> {
-    const identity = pendingKey(key, projectId);
-    const pending = pendingStaleIdentities.get(identity);
-    if (!pending) {
+    let pending: PendingJoinIdentityCleanup | null;
+    try {
+        pending = await readPendingJoinIdentityCleanup(key, projectId);
+    } catch (error) {
+        logger.error(new Error('The pending own project identity cleanup could not be read', { cause: error }));
+        return false;
+    }
+    if (pending === null) {
         return true;
     }
+
     const cleared = await clearStaleIdentity(pending);
-    if (cleared) {
-        pendingStaleIdentities.delete(identity);
+    if (!cleared) {
+        return false;
     }
-    return cleared;
+    try {
+        await removePendingJoinIdentityCleanup(key, projectId);
+    } catch (error) {
+        logger.error(new Error('The cleared own project identity record could not be removed', { cause: error }));
+    }
+    return true;
 }

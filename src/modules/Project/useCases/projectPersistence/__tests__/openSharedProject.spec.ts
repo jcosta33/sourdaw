@@ -11,6 +11,8 @@ import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { recentProjectsStorage } from '../../recentProjects/helpers';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { type HydratableProjectData } from '../helpers/isHydratableProjectData';
+import { type KeptOwnVersion } from '../helpers/keepOwnSavedVersion';
 import { retainedProjectTransition } from '../helpers/retainedProjectTransition';
 import { openSharedProject } from '../openSharedProject';
 import { markDirty } from '../saveProject/markDirty';
@@ -23,7 +25,7 @@ const mocks = vi.hoisted(() => ({
     confirmBranchLoss: vi.fn<() => Promise<'leave' | 'stay'>>(),
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
-    keepOwnSavedVersion: vi.fn<() => Promise<{ status: 'none' }>>(),
+    keepOwnSavedVersion: vi.fn<() => Promise<KeptOwnVersion>>(),
     saveProjectBeforeReplacement:
         vi.fn<
             (options?: {
@@ -72,6 +74,30 @@ function join() {
 }
 
 const OWN_CREATED_AT = 2;
+
+function keptOwnVersion(): Extract<KeptOwnVersion, { status: 'kept' }> {
+    const original: HydratableProjectData = {
+        version: 1,
+        meta: {
+            projectId: projectStore.value?.projectId,
+            name: 'Own',
+            createdAt: OWN_CREATED_AT,
+            updatedAt: OWN_CREATED_AT,
+            keyRoot: 0,
+            scaleName: 'chromatic',
+            tuning: { name: 'Equal Temperament', frequencies: [] },
+        },
+        arrangement: { tracks: [] },
+    };
+    return {
+        status: 'kept',
+        name: 'Own',
+        copyName: 'Own (before joining)',
+        copyKey: 'sourdaw:project:999',
+        original,
+        removeFromRecent: () => undefined,
+    };
+}
 
 const initialBranches = branchStore.value;
 
@@ -257,7 +283,7 @@ describe("openSharedProject after choosing Don't Save for a dirty project", () =
         mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
         mocks.keepOwnSavedVersion.mockImplementationOnce(() => {
             pluginStateEditCount.record();
-            return Promise.resolve({ status: 'none' });
+            return Promise.resolve(keptOwnVersion());
         });
         mocks.loadProject.mockImplementation(({ shouldProceed }) => Promise.resolve(shouldProceed?.() ?? true));
 
