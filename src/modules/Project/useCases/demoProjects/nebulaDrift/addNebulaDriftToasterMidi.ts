@@ -51,7 +51,7 @@ function createToasterSession(): ToasterSession {
         const range = TOASTER_SEG_RANGES[si];
         const padNotes = padSegNotes[pad]?.[si];
         if (range === undefined || padNotes === undefined) {
-            return;
+            throw new Error(`Nebula Drift Toaster pad ${pad} is missing its segment ${si} range or note slot.`);
         }
         const [segStart, segEnd] = range;
         if (absBeat < segStart || absBeat >= segEnd) {
@@ -208,7 +208,7 @@ function createToasterClips(nebula: NebulaDriftTracks, padSegNotes: MidiNote[][]
         const time = nebula.toasterPadTracks[padIdx];
         const segments = padSegNotes[padIdx];
         if (time === undefined || segments === undefined) {
-            continue;
+            throw new Error(`Nebula Drift Toaster pad ${padIdx} is missing its track or segment notes.`);
         }
         const list: NebulaDriftClip[] = [];
         for (let state = 0; state < TOASTER_SEG_RANGES.length; state++) {
@@ -216,7 +216,9 @@ function createToasterClips(nebula: NebulaDriftTracks, padSegNotes: MidiNote[][]
             const range = TOASTER_SEG_RANGES[state];
             const label = TOASTER_SEG_LABELS[state];
             if (arr === undefined || range === undefined || label === undefined) {
-                continue;
+                throw new Error(
+                    `Nebula Drift Toaster pad ${padIdx} segment ${state} is missing its notes, range, or label.`
+                );
             }
             if (arr.length === 0) {
                 continue;

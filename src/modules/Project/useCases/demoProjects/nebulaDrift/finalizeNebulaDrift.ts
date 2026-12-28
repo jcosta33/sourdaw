@@ -122,10 +122,14 @@ function restoreNebulaDriftChords(): void {
 function restoreNebulaDriftSidechain(nebula: NebulaDriftTracks): void {
     // ── Sidechain route: Toaster Pad 0 (kick) → Rye Reese's sidechain comp ─
     const reeseSidechainDev = nebula.tBassGroove.devices.find((d) => d.type === 'builtin-sidechain-compressor');
-    const kickPad = nebula.toasterPadTracks[0];
-    if (reeseSidechainDev !== undefined && kickPad !== undefined) {
-        addSidechainRoute(kickPad.id, nebula.tBassGroove.id, reeseSidechainDev.id, 'sc-comp-threshold');
+    if (reeseSidechainDev === undefined) {
+        return;
     }
+    const kickPad = nebula.toasterPadTracks[0];
+    if (kickPad === undefined) {
+        throw new Error('Nebula Drift Toaster pad 0 is missing for the Rye Reese sidechain route.');
+    }
+    addSidechainRoute(kickPad.id, nebula.tBassGroove.id, reeseSidechainDev.id, 'sc-comp-threshold');
 }
 
 export function finalizeNebulaDrift(nebula: NebulaDriftTracks): void {

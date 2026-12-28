@@ -29,7 +29,7 @@ const demoSource = readdirSync(demoDirectory)
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
     .sort()
     .map((file) => readFileSync(join(demoDirectory, file), 'utf8'))
-    .join(',');
+    .join('\n');
 
 describe('createNebulaDriftDemo', () => {
     it('exports demo5_NebulaDrift', () => {
