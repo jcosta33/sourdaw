@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureDurableDocumentWitness: () => 'content',
     packageRootDocument: mocks.packageRootDocument,
     prepareExternalProjectDocument: () => Promise.resolve({ commit: () => undefined }),
     settlePendingProjectWritesAndCaptureRevision: () => 'revision',
