@@ -332,6 +332,56 @@ describe('loop buffer work and lifetime ownership', () => {
             expect(vi.mocked(source.stop).mock.calls).toEqual(stops[index]);
         }
     });
+    it('drops metadata for a reconciled-away key when a failed window rolls back to the prior pass', () => {
+        const owner = make();
+        owner.refill(input());
+        const emittedBefore = emitted.length;
+        expect(emittedBefore).toBeGreaterThan(0);
+
+        fixture.time = 10.1;
+        fixture.tracks[0]!.freezeState = { status: 'frozen', frozenBufferId: 'buffer' };
+        fixture.fail = true;
+        expect(() => owner.refill(input(0.25, 10.1, 0))).toThrow('Source emission failed');
+        expect(emitted.length).toBeGreaterThan(emittedBefore);
+
+        const failedAudio = audioSets.at(-1)!;
+        expect(failedAudio.size).toBe(0);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(failedAudio)).toBe(0);
+        expect(scheduledAudioPartKeys.snapshotScheduledPartMetadata(failedAudio)).toBeUndefined();
+    });
+    it('does not snapshot or restore scheduled-part key membership the dedup set no longer holds', () => {
+        const scheduled = new Set(['kept', 'absent']);
+        const meta = {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: 0,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        };
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'kept', meta);
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'absent', meta);
+        scheduled.delete('absent');
+
+        const snapshot = scheduledAudioPartKeys.snapshotScheduledPartMetadata(scheduled);
+        expect(snapshot?.records.get('source')?.scheduledKeys).toEqual(new Set(['kept']));
+
+        const absent = new Set<string>();
+        scheduledAudioPartKeys.restoreScheduledPartMetadata(absent, snapshot);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(absent)).toBe(0);
+
+        const kept = new Set(['kept']);
+        scheduledAudioPartKeys.restoreScheduledPartMetadata(kept, snapshot);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(kept)).toBe(1);
+        const restored = scheduledAudioPartKeys.snapshotScheduledPartMetadata(kept);
+        expect(restored?.records.get('source')?.scheduledKeys).toEqual(new Set(['kept']));
+        expect(restored).not.toBe(snapshot);
+    });
     it('reconciles only the retained admitted window rather than widening it to the whole pass', () => {
         const owner = make();
         owner.refill(input(4));

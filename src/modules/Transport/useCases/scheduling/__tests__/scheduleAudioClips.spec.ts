@@ -24,6 +24,7 @@ import { gainNodePool } from '../audioClipSchedulingState';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
+import { type ScheduledPartSource } from '../scheduledAudioPartKeys';
 
 // trackStore holds a single active audio track; resolveClipsWithComping supplies
 // the clip(s) under test so the clip shape is controlled directly by each test.
@@ -2313,23 +2314,23 @@ describe('scheduleAudioClips', () => {
             { field: 'skipMicroFadeOut', before: {}, after: { skipMicroFadeOut: true } },
             {
                 field: 'fadeInStartGain',
-                before: { fadeInBeats: 2 },
-                after: { fadeInBeats: 2, fadeInStartGain: 0.25 },
+                before: { fadeInBeats: 0.5 },
+                after: { fadeInBeats: 0.5, fadeInStartGain: 0.25 },
             },
             {
                 field: 'fadeInEndGain',
-                before: { fadeInBeats: 2 },
-                after: { fadeInBeats: 2, fadeInEndGain: 0.5 },
+                before: { fadeInBeats: 0.5 },
+                after: { fadeInBeats: 0.5, fadeInEndGain: 0.5 },
             },
             {
                 field: 'fadeOutStartGain',
-                before: { fadeOutBeats: 2 },
-                after: { fadeOutBeats: 2, fadeOutStartGain: 0.5 },
+                before: { fadeOutBeats: 0.5 },
+                after: { fadeOutBeats: 0.5, fadeOutStartGain: 0.5 },
             },
             {
                 field: 'fadeOutEndGain',
-                before: { fadeOutBeats: 2 },
-                after: { fadeOutBeats: 2, fadeOutEndGain: 0.25 },
+                before: { fadeOutBeats: 0.5 },
+                after: { fadeOutBeats: 0.5, fadeOutEndGain: 0.25 },
             },
         ])('re-emits at the playhead when only the $field micro-fade field changed', ({ before, after }) => {
             withGainLedger((ledger) => {
@@ -2337,7 +2338,7 @@ describe('scheduleAudioClips', () => {
                 const second = makeFakeSource();
                 mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
                 mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
-                mockResolveClips.mockReturnValue([makeAudioClip(before)] as never);
+                mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 8, endBeat: 9.05, ...before })] as never);
                 trackStoreState.value = { tracks: [makeAudioTrack([])] };
 
                 const scheduled = new Set<string>();
@@ -2348,17 +2349,24 @@ describe('scheduleAudioClips', () => {
                 endFirstSource(first);
                 expect(active).toEqual([]);
 
-                mockResolveClips.mockReturnValue([makeAudioClip(after)] as never);
-                vi.mocked(getCurrentTime).mockReturnValue(4.2);
-                ledger.context.currentTime = 4.2;
+                mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 8, endBeat: 9.05, ...after })] as never);
+                vi.mocked(getCurrentTime).mockReturnValue(4.45);
+                ledger.context.currentTime = 4.45;
                 mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
-                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+                scheduleAudioClips(9.1, 9.3, 8.9, scheduled, new Set(), active, defaultTransportState);
 
                 expect(second.start).toHaveBeenCalledTimes(1);
                 const [when, offset, duration] = second.start.mock.calls[0]!;
-                expect(when).toBeCloseTo(4.2, 9);
-                expect(offset).toBeCloseTo(0.2, 9);
-                expect(duration).toBeCloseTo(1.8, 9);
+                expect(when).toBeCloseTo(4.45, 9);
+                expect(offset).toBeCloseTo(0.45, 9);
+                expect(duration).toBeCloseTo(0.075, 9);
+                const firstTag = (first as unknown as ScheduledPartSource).scheduledPart!;
+                const secondTag = (second as unknown as ScheduledPartSource).scheduledPart!;
+                expect(secondTag.partKey).not.toBe(firstTag.partKey);
+                expect(secondTag.scheduledKey).not.toBe(firstTag.scheduledKey);
+                expect((second as unknown as ScheduledPartSource).scheduledAudioKey).not.toBe(
+                    (first as unknown as ScheduledPartSource).scheduledAudioKey
+                );
             });
         });
 

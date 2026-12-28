@@ -746,7 +746,7 @@ export function scheduleAudioClips(
         compensationByTrack,
     });
 
-    const reenteredTrackIds = scheduledAudioPartKeys.takeReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
+    const reenteredTrackIds = scheduledAudioPartKeys.peekReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
         const rejoinsThisTrack = rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
         const compensation = compensationAt(compensationByTrack, track.id);
@@ -843,4 +843,18 @@ export function scheduleAudioClips(
         }
     }
     retireSupersededMidiMedia(unfrozenTracks, ctx, scheduledAudioClipsSet, scheduledFrozenTracks, activeAudioSources);
+
+    const soundingTrackIds = new Set<string>();
+    for (const source of activeAudioSources as SourceWithFade[]) {
+        if (source.scheduledTrackId !== undefined) {
+            soundingTrackIds.add(source.scheduledTrackId);
+        }
+    }
+    const consumedTrackIds = new Set<string>();
+    for (const trackId of reenteredTrackIds) {
+        if (soundingTrackIds.has(trackId)) {
+            consumedTrackIds.add(trackId);
+        }
+    }
+    scheduledAudioPartKeys.consumeReenteredTrackIds(scheduledAudioClipsSet, consumedTrackIds);
 }

@@ -194,6 +194,7 @@ export type ScheduledPartMetadataSnapshot = {
 
 let scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartRecord>>();
 let scheduledTrackReturnsBySet = new WeakMap<Set<string>, Set<string>>();
+let scheduledPartSetSizes = new WeakMap<Set<string>, number>();
 
 function recordScheduledPartKey(
     scheduledAudioClipsSet: Set<string>,
@@ -213,16 +214,44 @@ function recordScheduledPartKey(
         Object.assign(record, meta);
     }
     record.scheduledKeys.add(scheduledKey);
+    scheduledPartSetSizes.set(scheduledAudioClipsSet, scheduledAudioClipsSet.size);
 }
 
 function clearScheduledPartMetadata(scheduledAudioClipsSet: Set<string>): void {
     scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
     scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
+    scheduledPartSetSizes.delete(scheduledAudioClipsSet);
+}
+
+/**
+ * The one authoritative scheduled-key removal: the key leaves its dedup Set and
+ * every metadata record that named it, and a record whose last key is gone is
+ * dropped with the AudioBuffer and programme snapshot it pinned. The separate
+ * track-return Set is deliberately untouched.
+ */
+function forgetScheduledAudioKey(scheduledAudioClipsSet: Set<string>, scheduledKey: string): void {
+    scheduledAudioClipsSet.delete(scheduledKey);
+    const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata) {
+        return;
+    }
+    for (const [partKey, record] of metadata) {
+        if (!record.scheduledKeys.delete(scheduledKey)) {
+            continue;
+        }
+        if (record.scheduledKeys.size === 0) {
+            metadata.delete(partKey);
+        }
+    }
+    if (metadata.size === 0) {
+        scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+    }
 }
 
 function resetScheduledPartMetadata(): void {
     scheduledPartMetadataBySet = new WeakMap();
     scheduledTrackReturnsBySet = new WeakMap();
+    scheduledPartSetSizes = new WeakMap();
 }
 
 function rememberScheduledTrackReturn(scheduledAudioClipsSet: Set<string>, trackId: string): void {
@@ -248,10 +277,23 @@ function snapshotScheduledPartMetadata(
     const records: Map<string, ScheduledPartRecord> = new Map();
     if (metadata) {
         for (const [partKey, record] of metadata) {
-            records.set(partKey, { ...record, scheduledKeys: new Set(record.scheduledKeys) });
+            const scheduledKeys = new Set<string>();
+            for (const scheduledKey of record.scheduledKeys) {
+                if (scheduledAudioClipsSet.has(scheduledKey)) {
+                    scheduledKeys.add(scheduledKey);
+                }
+            }
+            if (scheduledKeys.size === 0) {
+                continue;
+            }
+            records.set(partKey, { ...record, scheduledKeys });
         }
     }
-    return { records, trackReturns: new Set(trackReturns) };
+    const snapshotReturns = new Set(trackReturns);
+    if (records.size === 0 && snapshotReturns.size === 0) {
+        return undefined;
+    }
+    return { records, trackReturns: snapshotReturns };
 }
 
 function restoreScheduledPartMetadata(
@@ -264,10 +306,24 @@ function restoreScheduledPartMetadata(
     if (!snapshot) {
         scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
         scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
+        scheduledPartSetSizes.delete(scheduledAudioClipsSet);
         return;
     }
-    if (snapshot.records.size > 0) {
-        scheduledPartMetadataBySet.set(scheduledAudioClipsSet, snapshot.records);
+    const records: Map<string, ScheduledPartRecord> = new Map();
+    for (const [partKey, record] of snapshot.records) {
+        const scheduledKeys = new Set<string>();
+        for (const scheduledKey of record.scheduledKeys) {
+            if (scheduledAudioClipsSet.has(scheduledKey)) {
+                scheduledKeys.add(scheduledKey);
+            }
+        }
+        if (scheduledKeys.size === 0) {
+            continue;
+        }
+        records.set(partKey, { ...record, scheduledKeys });
+    }
+    if (records.size > 0) {
+        scheduledPartMetadataBySet.set(scheduledAudioClipsSet, records);
     } else {
         scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
     }
@@ -276,6 +332,7 @@ function restoreScheduledPartMetadata(
     } else {
         scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
     }
+    scheduledPartSetSizes.set(scheduledAudioClipsSet, scheduledAudioClipsSet.size);
 }
 
 function scheduledPartMetadataCount(scheduledAudioClipsSet: Set<string>): number {
@@ -323,8 +380,7 @@ function retainOwnedScheduledKeys(
             retained = true;
             continue;
         }
-        scheduledAudioClipsSet.delete(scheduledKey);
-        record.scheduledKeys.delete(scheduledKey);
+        forgetScheduledAudioKey(scheduledAudioClipsSet, scheduledKey);
     }
     return retained;
 }
@@ -337,7 +393,12 @@ type SchedulableAudioTrack = { track: { id: string }; parts: readonly ResolvedAu
 
 const NO_REENTERED_TRACKS: ReadonlySet<string> = new Set();
 
-function takeReenteredTrackIds(
+/**
+ * Tracks whose last return is pending and which this pass can sound. Peeking
+ * never consumes: a track that emits nothing, or a pass that throws, keeps its
+ * pending return for a later pass.
+ */
+function peekReenteredTrackIds(
     scheduledAudioClipsSet: Set<string>,
     audioTracks: readonly SchedulableAudioTrack[]
 ): ReadonlySet<string> {
@@ -352,13 +413,23 @@ function takeReenteredTrackIds(
             reenteredTrackIds.add(trackId);
         }
     }
-    for (const trackId of reenteredTrackIds) {
+    return reenteredTrackIds;
+}
+
+function consumeReenteredTrackIds(scheduledAudioClipsSet: Set<string>, trackIds: ReadonlySet<string>): void {
+    if (trackIds.size === 0) {
+        return;
+    }
+    const trackReturns = scheduledTrackReturnsBySet.get(scheduledAudioClipsSet);
+    if (!trackReturns) {
+        return;
+    }
+    for (const trackId of trackIds) {
         trackReturns.delete(trackId);
     }
     if (trackReturns.size === 0) {
         scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
     }
-    return reenteredTrackIds;
 }
 
 function indexCandidatePartsByClipId(
@@ -566,7 +637,7 @@ function forgetScheduledKeyIfUnowned(
             return;
         }
     }
-    scheduledAudioClipsSet.delete(scheduledKey);
+    forgetScheduledAudioKey(scheduledAudioClipsSet, scheduledKey);
 }
 
 /**
@@ -632,9 +703,17 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
     const candidatesByClipId = indexCandidatePartsByClipId(audioTracks, metadata);
     let ownedScheduledKeys = scheduledKeysOwnedBy(activeAudioSources);
     const validation = recordValidationContext(compensationByTrack, Math.min(accumulatedPosition, fromBeat), toBeat);
+    const pruneMissingKeys = scheduledPartSetSizes.get(scheduledAudioClipsSet) !== scheduledAudioClipsSet.size;
     let cutAny = false;
     let supersededPlayable = false;
     for (const [partKey, record] of metadata) {
+        if (pruneMissingKeys) {
+            forgetMissingScheduledKeys(record, scheduledAudioClipsSet);
+            if (record.scheduledKeys.size === 0) {
+                metadata.delete(partKey);
+                continue;
+            }
+        }
         const trackIsScheduled = audioTrackIds.has(record.trackId);
         const candidates = candidatesByClipId.get(record.clipId) ?? [];
         if (!trackIsScheduled) {
@@ -660,6 +739,10 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
             supersededPlayable = true;
         }
     }
+    if (metadata.size === 0) {
+        scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+    }
+    scheduledPartSetSizes.set(scheduledAudioClipsSet, scheduledAudioClipsSet.size);
     return { cutAny, supersededPlayable };
 }
 
@@ -669,6 +752,7 @@ export const scheduledAudioPartKeys = {
     audioPartKey,
     cutSupersededParts,
     recordScheduledPartKey,
+    forgetScheduledAudioKey,
     compensationAt,
     partKeyForPass,
     retireSupersededKeys,
@@ -677,5 +761,6 @@ export const scheduledAudioPartKeys = {
     snapshotScheduledPartMetadata,
     restoreScheduledPartMetadata,
     scheduledPartMetadataCount,
-    takeReenteredTrackIds,
+    peekReenteredTrackIds,
+    consumeReenteredTrackIds,
 };

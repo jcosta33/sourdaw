@@ -113,7 +113,7 @@ function rollbackWindow(
         for (const source of before.sources as Set<SourceWithFade>) {
             if (!pass.sources.includes(source)) {
                 if (source.scheduledAudioKey) {
-                    pass.audio.delete(source.scheduledAudioKey);
+                    scheduledAudioPartKeys.forgetScheduledAudioKey(pass.audio, source.scheduledAudioKey);
                 }
                 if (source.scheduledFrozenKey) {
                     pass.frozen.delete(source.scheduledFrozenKey);

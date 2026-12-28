@@ -1610,6 +1610,92 @@ describe('scheduleAudioClips — comp parts', () => {
         });
     });
 
+    describe('a pending track return is consumed only by a sounding source', () => {
+        const audioTracks = [{ track: { id: 'track-a' }, parts: [] }];
+
+        it.each(['muted', 'unavailable'] as const)(
+            'keeps the return through an unmute pass whose part is %s and rejoins the short tail later',
+            (silent) => {
+                const playback = newPlayback();
+                trackStoreState.value = { tracks: [trackFixture('track-a')] };
+                resolvedParts.value = [compPart(8, 9.05, 0)];
+                runWindow(playback, 8, 8.2, 8);
+                expectStart(sources[0], { when: 4, offset: 0, duration: 0.525 });
+
+                trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+                expect(steadyWindow(playback, 8.8)).toEqual([]);
+                expect(playback.active).toEqual([]);
+
+                trackStoreState.value = { tracks: [trackFixture('track-a')] };
+                resolvedParts.value = [
+                    silent === 'muted'
+                        ? compPart(8, 9.05, 0, { muted: true })
+                        : compPart(8, 9.05, 0, { audioBufferId: 'missing-buffer' }),
+                ];
+                expect(steadyWindow(playback, 8.9)).toEqual([]);
+
+                resolvedParts.value = [compPart(8, 9.05, 0)];
+                const restarted = steadyWindow(playback, 8.9);
+
+                expect(restarted).toHaveLength(1);
+                expectStart(restarted[0], { when: 4.45, offset: 0.45, duration: 0.075 });
+                expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).size).toBe(0);
+            }
+        );
+
+        it('consumes the return without re-emitting when an unchanged part already sounds', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            resolvedParts.value = [compPart(8, 12, 0, { id: 'protected' })];
+            runWindow(playback, 8, 8.2, 8);
+            const sounding = sources[0]!;
+            const tag = (sounding as unknown as ScheduledPartSource).scheduledPart!;
+            (sounding as unknown as ScheduledPartSource).scheduledStopTime = 4.5;
+            (sounding as unknown as ScheduledPartSource).scheduledMediaOwnerStopTime = 4.5;
+
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+            runWindow(playback, 8.2, 8.4, 8.2, 4.2);
+            expect(sounding.stop).not.toHaveBeenCalled();
+            expect(playback.scheduled.has(tag.scheduledKey)).toBe(true);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).has('track-a')).toBe(
+                true
+            );
+
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            const before = sources.length;
+            runWindow(playback, 8.2, 8.4, 8.3, 4.3);
+
+            expect(sources.slice(before)).toEqual([]);
+            expect(playback.active).toContain(sounding);
+            expect(playback.scheduled.has(tag.scheduledKey)).toBe(true);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).size).toBe(0);
+        });
+
+        it('releases pending returns when the dedup set is cleared or scheduling is disposed', () => {
+            const pendingReturn = () => {
+                const playback = newPlayback();
+                trackStoreState.value = { tracks: [trackFixture('track-a')] };
+                resolvedParts.value = [compPart(8, 12, 0)];
+                runWindow(playback, 8, 8.2, 8);
+                trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+                expect(steadyWindow(playback, 8.8)).toEqual([]);
+                expect(
+                    scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).has('track-a')
+                ).toBe(true);
+                return playback;
+            };
+
+            const cleared = pendingReturn();
+            cleared.scheduled.clear();
+            scheduledAudioPartKeys.clearScheduledPartMetadata(cleared.scheduled);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(cleared.scheduled, audioTracks).size).toBe(0);
+
+            const disposed = pendingReturn();
+            disposeAudioClipScheduling();
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(disposed.scheduled, audioTracks).size).toBe(0);
+        });
+    });
+
     describe('without a cut the window rules alone decide what joins', () => {
         it('does not pull a never-emitted part forward to the playhead', () => {
             const playback = newPlayback();
