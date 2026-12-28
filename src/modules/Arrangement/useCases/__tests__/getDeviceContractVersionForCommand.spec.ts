@@ -109,6 +109,12 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
     'faust-fm-synth': 'descriptor-v1:a198b63c',
     // Supersaw Unison declares the gain control note velocity writes (#4991).
     'faust-supersaw-unison': 'descriptor-v1:521524c5',
+    // The remaining shipped Faust instrument families declare their compiled controls (#9746).
+    'faust-minimoog-lead': 'descriptor-v1:c240ec9f',
+    'faust-acid-bass-303': 'descriptor-v1:aeddec63',
+    'faust-morphing-synth': 'descriptor-v1:45c50e0d',
+    'faust-additive-synth': 'descriptor-v1:ac575af5',
+    'faust-physical-model-string': 'descriptor-v1:a7a4cb77',
     'builtin-synth-mellotron': 'descriptor-v1:71cf9d31',
     'builtin-synth-strings': 'descriptor-v1:11f074db',
     'builtin-synth-808bass': 'descriptor-v1:274a35d6',
@@ -194,7 +200,16 @@ describe('getDeviceContractVersionForCommand', () => {
     });
 
     it('resolves the faust instrument types shipped by presets and templates', () => {
-        for (const deviceType of ['faust-rhodes', 'faust-fm-synth', 'faust-supersaw-unison']) {
+        for (const deviceType of [
+            'faust-rhodes',
+            'faust-fm-synth',
+            'faust-supersaw-unison',
+            'faust-minimoog-lead',
+            'faust-acid-bass-303',
+            'faust-morphing-synth',
+            'faust-additive-synth',
+            'faust-physical-model-string',
+        ]) {
             const descriptor = getPluginById(deviceType);
             if (!descriptor) {
                 throw new Error(`Expected a plugin descriptor for ${deviceType}`);
@@ -204,6 +219,40 @@ describe('getDeviceContractVersionForCommand', () => {
             );
             expect(getDeviceContractVersionForCommand(deviceType)).toMatch(/^descriptor-v1:[0-9a-f]{8}$/);
         }
+    });
+
+    it.each([
+        ['faust-minimoog-lead', 'glide', 0.1],
+        ['faust-acid-bass-303', 'lfo_rate', 4],
+        ['faust-morphing-synth', 'morph', 0.4],
+        ['faust-additive-synth', 'rolloff', 2],
+        ['faust-physical-model-string', 'damping', 0.4],
+    ])('captures a version when a %s inspector edit names its device', (deviceType, paramId, value) => {
+        const track = createTrack({
+            id: 'track-lead',
+            initialAlternativeId: 'alternative-lead',
+            kind: 'midi',
+            name: 'Lead',
+        });
+        track.devices = [
+            {
+                bypassed: false,
+                id: 'device-under-test',
+                name: 'Instrument',
+                parameterValues: {},
+                type: deviceType,
+            },
+        ];
+        trackStore.set({ selectedTrackId: null, tracks: [track] });
+        commandDeviceVersionsPort.setDeviceTypeResolver(getDeviceTypesForCommandDeviceIds);
+        commandDeviceVersionsPort.setResolver(getDeviceContractVersionForCommand);
+
+        expect(
+            commandDeviceVersionsPort.capture({
+                argumentsValue: { deviceId: 'device-under-test', paramId, value },
+                operation: 'setDeviceParameter',
+            })
+        ).toEqual({ [deviceType]: expect.stringMatching(/^descriptor-v1:[0-9a-f]{8}$/) });
     });
 
     it('pins the full descriptor registry and limits version changes to approved guidance updates', () => {
