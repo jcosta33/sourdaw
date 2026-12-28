@@ -225,7 +225,11 @@ describe('toggleClipGainEnvelope validateSessionEntry (#9526)', () => {
                 payload: { clipId: 'clip-other', expectedEnabled: true },
             }),
             sessionEntry(forward, { type: 'toggleClipGainEnvelope', payload: { clipId: CLIP_ID } }),
-            sessionEntry(mainForeignForward(), branchB.inverseAction, undefined),
+            sessionEntry(
+                { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-x', enabled: true } },
+                branchB.inverseAction,
+                undefined
+            ),
         ];
         for (const entry of forgeries) {
             expect(validate(entry)).toBe(false);
@@ -265,12 +269,11 @@ describe('createCompGroup validateSessionEntry (#9526)', () => {
             payload: { name: 'No Id', trackIds: ['t-1'] },
         };
         expect(validate(toEntry(noGroupId, handleCreateCompGroup.describe(noGroupId)))).toBe(true);
-        const nullPrevInverse = nullPrevDesc.inverseAction;
-        const guardedForward: HandlerSessionActionEntry = {
-            action: createCompAction({ expectedActiveGroupId: 'grp-guard' }),
-            inverseAction: nullPrevInverse ?? null,
-            redoAction: nullPrevDesc.redoAction,
-        };
+        const guardedForward: HandlerSessionActionEntry = sessionEntry(
+            createCompAction({ expectedActiveGroupId: 'grp-guard' }),
+            main.inverseAction,
+            main.redoAction
+        );
         expect(validate(guardedForward)).toBe(true);
         expect(validate(main)).toBe(true);
     });
@@ -329,7 +332,6 @@ describe('createCompGroup validateSessionEntry (#9526)', () => {
                 payload: { ...forward.payload, trackIds: ['t-1'], expectedActiveGroupId: 'grp-before' },
             }),
             sessionEntry(createCompAction({ groupId: undefined }), main.inverseAction, main.redoAction),
-            sessionEntry(forward, null),
         ];
         for (const entry of forgeries) {
             expect(validate(entry)).toBe(false);

@@ -470,18 +470,10 @@ describe('updateModulator validateSessionEntry (#9526)', () => {
             sessionEntry(main.action, null, main.redoAction),
             sessionEntry(main.action, main.inverseAction),
             sessionEntry(main.action, main.redoAction, main.redoAction),
-            sessionEntry(
-                main.action,
-                {
-                    type: 'updateModulator',
-                    payload: {
-                        modulatorId: MOD_ID,
-                        expectedPatch: { name: 'New Name', enabled: false },
-                        patch: { name: 'Wobble', enabled: true },
-                    },
-                },
-                main.redoAction
-            ),
+            sessionEntry(main.action, main.inverseAction, {
+                type: 'updateModulator',
+                payload: { modulatorId: MOD_ID, patch: { name: 'New Name', enabled: false } },
+            }),
             sessionEntry(
                 main.action,
                 {
