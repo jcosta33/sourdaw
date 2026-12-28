@@ -110,16 +110,16 @@ function configDependencyPaths(root: string, canonicalRoot: string, dependencies
     return [...paths].sort();
 }
 
-function relatedAbsolute(root: string, repoPath: string): string {
+function relatedAbsolute(canonicalRoot: string, repoPath: string): string {
     if (repoPath === '' || repoPath.startsWith('/') || repoPath.includes('\\') || repoPath.split('/').includes('..')) {
         throw new Error(`Related path is not a safe repo-relative path: ${repoPath}`);
     }
-    const absolute = resolve(root, repoPath);
-    const back = relative(root, absolute).split(sep).join('/');
+    const absolute = resolve(canonicalRoot, repoPath);
+    const back = relative(canonicalRoot, absolute).split(sep).join('/');
     if (back !== repoPath) {
         throw new Error(`Related path resolves outside the checkout: ${repoPath}`);
     }
-    return absolute;
+    return absolute.split(sep).join('/');
 }
 
 export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitGraph> {
@@ -137,7 +137,7 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             if (paths.length === 0) {
                 return [];
             }
-            vitest.config.related = paths.map((path) => relatedAbsolute(root, path));
+            vitest.config.related = paths.map((path) => relatedAbsolute(canonicalRoot, path));
             const specifications = await vitest.getRelevantTestSpecifications();
             return v1SpecsFrom(root, canonicalRoot, specifications);
         };

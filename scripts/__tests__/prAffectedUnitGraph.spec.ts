@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -192,6 +192,25 @@ describe('affected unit graph adapter', () => {
             BARREL_SPEC,
         ]);
         expect(await current.selectForPath(ALIAS_SPEC)).toEqual([ALIAS_SPEC]);
+    }, 60_000);
+
+    it('selects dependents through a symlinked checkout root', async () => {
+        const linkParent = mkdtempSync(join(tmpdir(), 'pr-affected-unit-graph-link-'));
+        folders.push(linkParent);
+        const linkedRoot = join(linkParent, 'checkout');
+        symlinkSync(root, linkedRoot, 'dir');
+
+        const linkedGraph = await openAffectedUnitGraph(linkedRoot);
+        try {
+            expect(await linkedGraph.selectForPath('src/aliasTarget.ts')).toEqual([ALIAS_SPEC]);
+            expect(await linkedGraph.selectForPaths(['src/aliasTarget.ts', 'src/internal/leaf.ts'])).toEqual([
+                ALIAS_SPEC,
+                BARREL_SPEC,
+            ]);
+            expect(await linkedGraph.selectForPath('src/unreferenced.ts')).toEqual([]);
+        } finally {
+            await linkedGraph.close();
+        }
     }, 60_000);
 
     it('selects literal dynamic imports and import.meta.glob expansions', async () => {
