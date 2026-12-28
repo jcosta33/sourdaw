@@ -25,12 +25,24 @@ export function readYeastDeviceScalarControls(deviceId: string) {
                 if (control.kind === 'choice') {
                     return {
                         ...control,
-                        options: control.options.map((option) => ({ ...option })),
+                        options: control.options.map(({ value, label }) => ({ value, label })),
                         value: saved ?? control.defaultValue,
                         valuePresent: saved !== undefined,
                     };
                 }
-                return { ...control, value: saved ?? control.defaultValue, valuePresent: saved !== undefined };
+                return {
+                    kind: control.kind,
+                    id: control.id,
+                    label: control.label,
+                    defaultValue: control.defaultValue,
+                    min: control.min,
+                    max: control.max,
+                    step: control.step,
+                    unit: control.unit,
+                    format: control.format,
+                    value: saved ?? control.defaultValue,
+                    valuePresent: saved !== undefined,
+                };
             }),
         })),
     };

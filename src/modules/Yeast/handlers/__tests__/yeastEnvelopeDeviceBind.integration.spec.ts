@@ -504,6 +504,11 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
         await executeAppAction(addProcessorAction({ deviceId: DEVICE_B, type: 'transposer', name: 'Transposer' }));
+        const semitones = readYeastDeviceScalarControls(DEVICE_B)?.processors[0]?.parameters.find(
+            (parameter) => parameter.id === 'semitones'
+        );
+        expect(semitones).toMatchObject({ kind: 'knob', min: -12, max: 12, step: 1, unit: 'st' });
+        expect(semitones).not.toHaveProperty('numericDomain');
         await executeAppAction({
             type: 'setYeastProcessorParam',
             payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'semitones', value: 1.25 },
