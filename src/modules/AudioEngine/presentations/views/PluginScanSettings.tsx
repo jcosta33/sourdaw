@@ -235,7 +235,11 @@ export const PluginScanSettings = (): ReactElement | null => {
                 </Row>
 
                 <Stack gap={1}>
-                    <DawReadoutRow label="Plugins Found" value={state.scannedPlugins.length} className="gap-2" />
+                    <DawReadoutRow
+                        label={state.scanComplete === false ? 'Plugins Found (partial)' : 'Plugins Found'}
+                        value={state.scannedPlugins.length}
+                        className="gap-2"
+                    />
                     <DawReadoutRow
                         label="Last Scan"
                         value={lastScanLabel}
@@ -243,6 +247,13 @@ export const PluginScanSettings = (): ReactElement | null => {
                         valueClassName="truncate text-right"
                     />
                 </Stack>
+
+                {state.scanComplete === false && !state.isScanning ? (
+                    <Row align="start" gap={1} className="text-[10px] text-muted-foreground">
+                        <Info className="size-3 shrink-0 mt-px" aria-hidden="true" />
+                        <span>The scan did not reach every plugin. Select Scan Now to try again.</span>
+                    </Row>
+                ) : null}
 
                 {state.errors.length > 0 ? (
                     <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
@@ -309,7 +320,10 @@ export const PluginScanSettings = (): ReactElement | null => {
                     </Stack>
                 ) : null}
 
-                {state.scannedPlugins.length > 0 && state.errors.length === 0 && !state.isScanning ? (
+                {state.scannedPlugins.length > 0 &&
+                state.scanComplete !== false &&
+                state.errors.length === 0 &&
+                !state.isScanning ? (
                     <DawMicroBadge tone="success" className="w-fit">
                         <CheckCircle2 className="size-3" aria-hidden="true" />
                         <span>All plugins scanned successfully</span>

@@ -182,6 +182,27 @@ describe('PluginScanSettings', () => {
         expect(screen.getByText('Failed to scan /invalid/path')).toBeInTheDocument();
     });
 
+    it('labels an incomplete scan as partial and offers an ordinary retry', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            scanPaths: ['/path'],
+            scannedPlugins: [{ id: 'p1' }],
+            isScanning: false,
+            scanComplete: false,
+            errors: [],
+            notices: [],
+            lastScanTime: Date.now(),
+            quarantined: [],
+            grantedFolders: [],
+        });
+        render(<PluginScanSettings />);
+        expect(screen.getByText('Plugins Found (partial)')).toBeInTheDocument();
+        expect(
+            screen.getByText('The scan did not reach every plugin. Select Scan Now to try again.')
+        ).toBeInTheDocument();
+        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
+    });
+
     it('should show success badge when all plugins scanned', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],

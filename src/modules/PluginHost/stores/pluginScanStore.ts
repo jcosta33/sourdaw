@@ -19,6 +19,8 @@ export type PluginScanState = {
     scanPaths: string[];
     isScanning: boolean;
     lastScanTime: number | null;
+    /** Whether the last scan that produced the list reached every candidate. Unknown for older stored lists. */
+    scanComplete?: boolean;
     /** Failures from the last scan. Rendered destructively; gates the success badge. */
     errors: string[];
     /**
@@ -224,6 +226,7 @@ function readPluginScanState(value: unknown): PluginScanState | null {
         scanPaths: readStrings(value.scanPaths),
         isScanning: false,
         lastScanTime: typeof value.lastScanTime === 'number' ? value.lastScanTime : null,
+        ...(typeof value.scanComplete === 'boolean' ? { scanComplete: value.scanComplete } : {}),
         errors: [],
         notices: [],
         quarantined,
