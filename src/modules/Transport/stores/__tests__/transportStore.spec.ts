@@ -5,8 +5,8 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
-import { defaultTransportState, transportStore, type TransportState } from '../transportStore';
 import { runWithTempoWriteIntent } from '../tempoWriteIntent';
+import { defaultTransportState, transportStore, type TransportState } from '../transportStore';
 
 type TestDoc = {
     [key: string]: unknown;

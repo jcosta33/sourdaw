@@ -354,17 +354,17 @@ function sanitize_project_store_state(value: unknown): ProjectStoreState {
     return normalize_project_store_state(value, get_valid_transient_state(value) ?? defaultProjectTransientState);
 }
 
+function hasSettledLifecycle(state: ProjectStoreState): boolean {
+    return state.initialized && !state.loading && !state.identityMigrationPending;
+}
+
 export const projectStore = createStore<ProjectStoreState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'projectMeta', {
         isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
             currentValue.dirty &&
             !nextValue.dirty &&
-            currentValue.initialized &&
-            nextValue.initialized &&
-            !currentValue.loading &&
-            !nextValue.loading &&
-            !currentValue.identityMigrationPending &&
-            !nextValue.identityMigrationPending &&
+            hasSettledLifecycle(currentValue) &&
+            hasSettledLifecycle(nextValue) &&
             isCanonicalProjectId(currentValue.projectId) &&
             (!nextValue.identityPersistencePending ||
                 currentValue.identityPersistencePending === nextValue.identityPersistencePending) &&

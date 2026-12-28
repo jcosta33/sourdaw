@@ -43,8 +43,8 @@ import {
 
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../stores/transportStore';
-import { recordingLifecycle } from '../recordingLifecycle';
 import { notePanicParticipants } from '../notePanicParticipants';
+import { recordingLifecycle } from '../recordingLifecycle';
 import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
 
