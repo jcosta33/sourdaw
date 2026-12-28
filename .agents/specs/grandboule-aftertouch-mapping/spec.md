@@ -549,8 +549,8 @@ in release. Run `cargo test` in debug or you are proving nothing. And a violatio
 `handle_alloc_error`, which **aborts** — expect `SIGABRT` with `memory allocation of N bytes failed`,
 not a normal test failure.
 
-If any Rust change lands, `pnpm wasm:verify` runs in the same PR — a conflict-free rebase ships stale
-wasm silently.
+If any Rust change lands, the required WASM artifact freshness check rebuilds affected packages in the
+same PR — a conflict-free rebase ships stale wasm silently.
 
 ### AC-7 — The two contradicted assertions in the landed panel spec are replaced deliberately
 
@@ -708,7 +708,8 @@ programme, not a failure.**
 - Run each affected test once through guarded package scripts; quote its exit code.
 - `pnpm typecheck` and `pnpm typecheck:test` at zero; `pnpm deps:validate` after any cross-module
   move.
-- If any Rust change lands, `pnpm wasm:verify` in the same PR.
+- If any Rust change lands, the required WASM artifact freshness check rebuilds affected packages in the
+  same PR.
 - Every `file:line` in a PR re-derived against the branch it ships from. The citations here were
   checked against `2b141b033`; they go stale.
 - No config, baseline, expected value or tolerance edited to make a gate pass unless the value

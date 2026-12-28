@@ -166,6 +166,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 // discardPreparedStemImportResources and createStemImportConfirmationResourceLease import getAssetTransfer.
 vi.mock('#/modules/Collaboration/useCases', () => ({
+    SharedAssetSizeError: class SharedAssetSizeError extends Error {},
+    exceedsAssetSizeLimit: () => false,
+    isCurrentAssetTransfer: () => true,
     getAssetTransfer: () => ({
         prepareDurablePromotionRecovery: mocks.prepareDurablePromotionRecovery,
         commitDurablePromotionRecovery: mocks.commitDurablePromotionRecovery,

@@ -7,7 +7,8 @@ import {
     renderOffline,
     restoreCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
@@ -222,10 +223,16 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
     const tracks = trackStore.value?.tracks ?? [];
     const soloMode = soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode;
     const honorMuted = run.input.draft.mode !== 'stems';
+    run.modulators = structuredClone(modulationStore.value?.modulators ?? []);
+    let modulatorPlans: TailDetectionSnapshot['modulatorPlans'] = [];
+    if (run.input.draft.autoTail) {
+        modulatorPlans = buildOfflineModulatorPlans({ tracks, modulators: run.modulators });
+    }
     const snapshot: TailDetectionSnapshot = {
         tracks,
         soloMode,
         automationLanes: automationStore.value?.lanes ?? [],
+        modulatorPlans,
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
         engineSampleRate: engineSampleRateOf(engineRtDiagnosticsStore.value),
@@ -305,6 +312,7 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
@@ -324,13 +332,14 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     }
     const endBeat = run.startBeat + run.durationBeats;
     const clipName = `Render ${new Date(run.ts).toLocaleTimeString()}`;
-    const result = renderToClip({
+    const result = await renderToClip({
         targetTrackId: run.input.draft.renderTargetTrackId,
         startBeat: run.startBeat,
         endBeat,
         tailSeconds: run.tail,
         buffer,
         name: clipName,
+        shouldCommit: () => !endedCancelled(run),
     });
     if (!result) {
         throw new Error('Render to clip: failed to place clip on target track.');
@@ -365,6 +374,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: run.canonicalSampleRate,
         onStemPlan: async (ids, shape) => {
             stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: run.tracks });
@@ -399,6 +409,7 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: run.canonicalSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 60;
@@ -542,6 +553,7 @@ export const createExportRun = (input: {
         output: undefined,
         committed: false,
         tracks: [],
+        modulators: [],
         startBeat: 0,
         durationBeats: 0,
         tail: 0,

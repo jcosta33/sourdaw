@@ -7,8 +7,7 @@
 use super::chorus::ChorusFlanger;
 use super::chorus::Phaser;
 use super::convolution::ConvolutionProcessor;
-use super::crossover::CrossoverEngine;
-use super::crossover::CrossoverSlope;
+use super::crossover::{CrossoverEngine, CrossoverSlope, LinearCrossoverRevision};
 use super::distortion::DistortionProcessor;
 use super::filter::SvfFilter;
 use super::granular::GranularProcessor;
@@ -1091,13 +1090,17 @@ impl StepSequencer {
 
 impl BacteriaEngine {
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    pub fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         let bands: Vec<BandChain> = (0..MAX_BANDS)
             .map(|_| BandChain::new(sample_rate))
             .collect();
 
         let mut engine = Self {
             sample_rate,
-            crossover: CrossoverEngine::new(sample_rate),
+            crossover: CrossoverEngine::with_linear_revision(sample_rate, revision),
             band_count: 1,
             crossover_freqs: [200.0, 800.0, 2500.0, 6000.0, 12000.0],
             bands,
@@ -3568,6 +3571,41 @@ mod tests {
             0,
             "returning to minimum phase must drop the report"
         );
+    }
+
+    #[test]
+    fn linear_crossover_revision_is_not_a_mutable_parameter() {
+        let mut changed = BacteriaEngine::new(48_000.0);
+        let mut untouched = BacteriaEngine::new(48_000.0);
+        let mut corrected =
+            BacteriaEngine::with_linear_revision(48_000.0, LinearCrossoverRevision::Corrected);
+        for engine in [&mut changed, &mut untouched, &mut corrected] {
+            engine.set_param("bandCount", 2.0);
+            engine.set_param("crossoverFreq1", 19_726.0);
+            engine.set_param("crossoverMode", 1.0);
+            engine.set_param("globalRouting", 1.0);
+            engine.set_param("band0_solo", 1.0);
+        }
+        changed.set_param("linearCrossoverRevision", 2.0);
+        let mut left = [0.0_f32; 512];
+        for (frame, sample) in left.iter_mut().enumerate() {
+            *sample = 0.75 * (2.0 * PI * 1000.0 * frame as f32 / 48_000.0).sin();
+        }
+        let mut right = left;
+        let mut untouched_left = left;
+        let mut untouched_right = right;
+        let mut corrected_left = left;
+        let mut corrected_right = right;
+        changed.process_block(&mut left, &mut right);
+        untouched.process_block(&mut untouched_left, &mut untouched_right);
+        corrected.process_block(&mut corrected_left, &mut corrected_right);
+        assert_eq!(left, untouched_left);
+        assert_eq!(right, untouched_right);
+        assert!(corrected_left.iter().any(|sample| sample.abs() > 0.01));
+        assert!(left
+            .iter()
+            .zip(corrected_left)
+            .any(|(legacy, corrected)| (legacy - corrected).abs() > 0.01));
     }
 
     // ── Modulation must reach the band modules (#2389) ─────────────────────

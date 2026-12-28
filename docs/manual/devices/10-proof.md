@@ -14,7 +14,7 @@ The panel is labelled **Mastering desk**. New devices open with **Macros** selec
 
 - Five modules in series: **EQ**, **Dynamics**, **Imager**, **Exciter**, **Limiter**.
 - **Target** sets a LUFS goal for the warning.
-- The toolbar keeps **A/B**, **Preset**, **Target**, **Ceiling**, and **Reset loudness** close at hand.
+- The toolbar keeps **Preset** and **Target** close at hand; **A/B**, **Ceiling**, and **Reset meters** live in the **Listening comparison** area.
 - The reading area shows input and output loudness, integrated loudness and peak.
 
 ## First moves
@@ -63,7 +63,7 @@ and output gain, the modules and dither. Integrated loudness and LRA hold in dry
 peak, momentary and short-term readings continue. **B / wet** is the default. A/B is not
 saved with the project.
 
-**Reset loudness** resets integrated loudness, true peak and LRA. The same reset is available
+**Reset meters** resets integrated loudness, true peak and LRA. The same reset is available
 in **Metering**. Momentary and short-term readings continue.
 
 ## Macros
