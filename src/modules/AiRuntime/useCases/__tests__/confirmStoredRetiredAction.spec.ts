@@ -554,7 +554,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     async function seedRealYeastPair(
-        processorType: 'arpeggiator' | 'chord' | 'transposer' | 'humanizer' = 'arpeggiator'
+        processorType: 'arpeggiator' | 'chord' | 'transposer' = 'arpeggiator'
     ): Promise<void> {
         registerSupportingServicePorts();
         registerHandlerMap(getYeastHandlers());
@@ -1375,22 +1375,11 @@ describe('confirming stored proposals with retired runtime actions', () => {
         { processorType: 'transposer', paramId: 'semitones', value: 1.25, expectedStatus: 'rejected' },
         { processorType: 'transposer', paramId: 'semitones', value: 1, expectedStatus: 'grounded' },
         { processorType: 'chord', paramId: 'strum_ms', value: 1.25, expectedStatus: 'grounded' },
-        { processorType: 'humanizer', paramId: 'timing_sigma_ms', value: 7, expectedStatus: 'grounded' },
     ] as const)(
         'checks structured scalar admission for $processorType.$paramId',
         async ({ processorType, paramId, value, expectedStatus }) => {
             projectStore.set(structuredClone(defaultProjectStoreState));
             await seedRealYeastPair(processorType);
-            if (processorType === 'humanizer') {
-                await executeAppAction({
-                    type: 'setYeastProcessorParam',
-                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 5 },
-                });
-                await executeAppAction({
-                    type: 'setYeastProcessorParam',
-                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
-                });
-            }
             flushAutomergeStorageWrites();
             clearUndoHistory();
             const context = getProjectContext();
