@@ -109,6 +109,20 @@ impl NativeVst3CommandFixture {
     pub fn state_for_gain(&self, gain: f64) -> Vec<u8> {
         encode_state(&gain.to_le_bytes(), b"")
     }
+    /// Perform a fixture editor gesture through the real component handler.
+    pub fn perform_editor_gesture(&self, value: f64) {
+        self.state.perform_edit_on(GAIN_PARAM, value);
+    }
+
+    /// Make the fake processor report its read-only meter on the next block.
+    pub fn report_read_only_meter(&self, value: f64) {
+        *self
+            .state
+            .output_reports
+            .lock()
+            .expect("processor report log") = vec![(METER_PARAM, value)];
+    }
+
     pub fn refuse_controller_component_state(&self, refuse: bool) {
         self.state
             .refuses_controller_component_state

@@ -9,10 +9,10 @@ use super::pending_parameters::{
 };
 #[cfg(test)]
 use super::recovery::{RecoveryInterleaving, RecoveryStep, TeardownWitness};
-use crate::host::hosted_reload::HostedReloadReceipt;
+use crate::host::hosted_reload::{HostedReloadReceipt, Vst3WriteFence, Vst3WriteTurn};
 use crate::host::ui_thread::{UiThread, UiThreadError};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostedPluginRuntime, HostedRuntime, PluginError,
+    signal_pending_process_refusal, AudioPlugin, HostedPluginRuntime, HostedRuntime, PluginError,
     PluginParameter, ProcessingGate,
 };
 use std::cell::UnsafeCell;
@@ -168,6 +168,7 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     /// Runtime-only provenance, shared with the replacement owner when a
     /// dormant runtime is moved into the engine.
     pub(crate) reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+    pub(crate) vst3_write_fence: Option<Arc<Vst3WriteFence>>,
     // State writes can outlive unload or a newer write's admission. Only the
     // latest turn may publish state provenance or its parameter snapshot.
     restore_ticket: AtomicU64,
@@ -227,6 +228,8 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     /// poll it again. A test waits on it to know the pass has met a held gate.
     #[cfg(test)]
     pub(super) text_pass_busy_gate_pauses: AtomicUsize,
+    #[cfg(test)]
+    vst3_audio_enqueue_interposition: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 // SAFETY: access_state enforces exclusive mutable access to wrapper. The audio
@@ -251,6 +254,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             name,
             wrapper: UnsafeCell::new(wrapper),
             reload_receipt: None,
+            vst3_write_fence: None,
             restore_ticket: AtomicU64::new(0),
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),
@@ -271,6 +275,8 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             recovery_interleaving: Mutex::new(None),
             #[cfg(test)]
             text_pass_busy_gate_pauses: AtomicUsize::new(0),
+            #[cfg(test)]
+            vst3_audio_enqueue_interposition: Mutex::new(None),
         }
     }
 
@@ -425,6 +431,14 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             return false;
         }
 
+        let _write = self.vst3_write_turn();
+        #[cfg(test)]
+        {
+            let hook = self.vst3_audio_enqueue_interposition.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         self.pending_parameters
             .enqueue(param_id, value, sample_offset)
             .is_ok()
@@ -449,6 +463,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
 
         // A control write has no timeline position: it lands at the head of
         // the next block.
+        let _write = self.vst3_write_turn();
         self.pending_parameters
             .enqueue(param_id, value, 0)
             .map_err(|()| ParameterWriteError::QueueFull {
@@ -468,6 +483,23 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             self.show_editor_the_host_writes(unsafe { &mut *self.wrapper.get() });
         }
         Ok(())
+    }
+
+    /// Clear pre-restore host writes while the caller holds the access seam.
+    fn clear_parameter_writes_after_restore(&self) {
+        self.pending_parameters.clear();
+        self.editor_parameter_writes.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interpose_vst3_audio_enqueue(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.vst3_audio_enqueue_interposition.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    pub(crate) fn vst3_write_turn(&self) -> Option<Vst3WriteTurn<'_>> {
+        self.vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.enter())
     }
 
     /// Hand the plugin's editor every host-side write it has not seen.
@@ -551,8 +583,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
                 return Ok(None);
             }
             plugin.set_state(plugin_state)?;
-            self.pending_parameters.clear();
-            self.editor_parameter_writes.clear();
+            self.clear_parameter_writes_after_restore();
             Ok(Some(plugin.get_parameters()))
         })
     }
@@ -1312,6 +1343,32 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         // processing and `_guard` releases it only at the end of this scope,
         // so no control visit can be inside the wrapper.
         unsafe { &mut *self.wrapper.get() }.sync_processing_state();
+    }
+}
+
+impl ControlVisit<'_, HostedRuntime> {
+    /// Restore once under this visit's access seam and retain ordinary engine parameters.
+    pub(crate) fn restore_vst3_state(
+        &self,
+        timeout: Duration,
+        state: &[u8],
+        engine_owned: bool,
+        admit: impl FnOnce() -> bool,
+    ) -> Result<Option<(Option<Vec<PluginParameter>>, Option<bool>)>, PluginControlError<PluginError>>
+    {
+        self.with_seam(timeout, |plugin| {
+            if !admit() {
+                return Ok(None);
+            }
+            let controller_accepted = plugin.set_state_with_vst3_acceptance(state)?;
+            let ordinary_parameters = if engine_owned {
+                self.owner.clear_parameter_writes_after_restore();
+                Some(plugin.get_parameters())
+            } else {
+                None
+            };
+            Ok(Some((ordinary_parameters, controller_accepted)))
+        })
     }
 }
 

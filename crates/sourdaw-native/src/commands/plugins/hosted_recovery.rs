@@ -60,6 +60,14 @@ pub(crate) fn wrap_hosted_runtime(
     receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
 ) -> SharedHostedPlugin {
     let mut wrapper = SharedHostedPlugin::new(runtime);
+    wrapper.vst3_write_fence = receipt.as_ref().and_then(|receipt| {
+        receipt.lock().ok().and_then(|receipt| {
+            receipt
+                .vst3_stream
+                .as_ref()
+                .map(|stream| Arc::clone(&stream.write_fence))
+        })
+    });
     wrapper.reload_receipt = receipt;
     wrapper
 }
@@ -340,15 +348,17 @@ impl HostedRecovery {
             });
         }
         let successor_stream = if receipt.is_vst3 {
-            let queue = receipt
-                .vst3_stream
-                .as_ref()
-                .map(|stream| Arc::clone(&stream.queue));
-            Some(queue.and_then(HostedVst3Stream::new).ok_or_else(|| {
-                PluginCommandError::Recorded(
-                    "VST3 parameter stream owner could not be transferred".into(),
-                )
-            })?)
+            Some(
+                receipt
+                    .vst3_stream
+                    .as_ref()
+                    .and_then(HostedVst3Stream::successor)
+                    .ok_or_else(|| {
+                        PluginCommandError::Recorded(
+                            "VST3 parameter stream owner could not be transferred".into(),
+                        )
+                    })?,
+            )
         } else {
             None
         };

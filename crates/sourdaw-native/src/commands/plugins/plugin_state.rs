@@ -4,7 +4,7 @@ use super::plugin_error::PluginCommandError;
 use super::unload::dormant_plugin_runtime;
 use crate::host::dormant_attach_wake::RuntimeClone;
 use crate::host::hosted_reload::state_digest;
-use crate::host::hosted_reload::HostedPluginDocument;
+use crate::host::hosted_reload::{HostedPluginDocument, Vst3Baseline};
 use crate::host::native_bridge::merge_parameter_text;
 use crate::host::native_bridge::with_unchanged_text_carried;
 use crate::host::native_bridge::PluginControlError;
@@ -12,6 +12,8 @@ use crate::host::native_bridge::PluginControlRefusal;
 use crate::host::native_bridge::PluginStateError;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
+use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
+use crate::host::ui_thread::LentRef;
 use crate::state::AppState;
 use daw_core::PluginInstanceId;
 use daw_plugin_host::AudioPlugin;
@@ -78,6 +80,16 @@ pub(crate) fn read_plugin_state_chunk(
     })
 }
 
+pub(crate) struct RestoreApplication {
+    pub ordinary_parameters: Option<Vec<PluginParameter>>,
+    pub baseline: Option<Vst3BaselineCandidate>,
+}
+
+pub(crate) struct Vst3BaselineCandidate {
+    stream_id: String,
+    pub baseline: Vst3Baseline,
+}
+
 pub(crate) struct PluginStateRestore {
     pub(crate) runtime: RuntimeClone,
     pub(crate) engine_owned: bool,
@@ -122,6 +134,9 @@ impl PluginStateRestore {
             if let Some(adoption) = &mut receipt.adoption {
                 adoption.accepted_state_sha256 = None;
             }
+            if let Some(stream) = &mut receipt.vst3_stream {
+                stream.clear_baseline();
+            }
         }
         let ticket = runtime.begin_state_restore();
         Ok(Self {
@@ -138,36 +153,137 @@ impl PluginStateRestore {
         state: &AppState,
         plugin_state: &[u8],
         document: &HostedPluginDocument,
-    ) -> Result<Option<Vec<PluginParameter>>, PluginCommandError> {
+    ) -> Result<RestoreApplication, PluginCommandError> {
         let admit =
             || self.runtime.state_restore_is_current(self.ticket) && document.is_current(state);
         let timeout = Duration::from_secs(2);
-        if self.engine_owned {
-            if let Some(parameters) = self
-                .runtime
-                .set_state_invalidating_pending_parameters(timeout, plugin_state, admit)
-                .map_err(PluginCommandError::StateWrite)?
-            {
-                return Ok(Some(parameters));
+        let stream = self.runtime.reload_receipt.as_ref().and_then(|receipt| {
+            receipt.lock().ok().and_then(|receipt| {
+                if receipt.owner == *document {
+                    receipt.vst3_stream.clone()
+                } else {
+                    None
+                }
+            })
+        });
+        let Some(stream) = stream else {
+            if self.engine_owned {
+                if let Some(parameters) = self
+                    .runtime
+                    .set_state_invalidating_pending_parameters(timeout, plugin_state, admit)
+                    .map_err(PluginCommandError::StateWrite)?
+                {
+                    return Ok(RestoreApplication {
+                        ordinary_parameters: Some(parameters),
+                        baseline: None,
+                    });
+                }
+            } else {
+                let restored = self
+                    .runtime
+                    .with_control(timeout, |plugin| {
+                        if !admit() {
+                            return Ok(false);
+                        }
+                        plugin.set_state(plugin_state)?;
+                        Ok(true)
+                    })
+                    .map_err(PluginCommandError::StateWrite)?;
+                if restored {
+                    return Ok(RestoreApplication {
+                        ordinary_parameters: None,
+                        baseline: None,
+                    });
+                }
             }
-        } else {
-            let restored = self
-                .runtime
-                .with_control(timeout, |plugin| {
-                    if !admit() {
-                        return Ok(false);
-                    }
-                    plugin.set_state(plugin_state)?;
-                    Ok(true)
-                })
-                .map_err(PluginCommandError::StateWrite)?;
-            if restored {
-                return Ok(None);
+            require_current_hosted_document(document, state)?;
+            return Err(PluginCommandError::HostedRestoreSuperseded);
+        };
+
+        let fence_matches = self
+            .runtime
+            .vst3_write_fence
+            .as_ref()
+            .is_some_and(|fence| Arc::ptr_eq(fence, &stream.write_fence));
+        let source_cut = stream.queue.vst3_quiescent_cut();
+        let write_cut = fence_matches
+            .then(|| stream.write_fence.quiescent_cut())
+            .flatten();
+        let visit = self
+            .runtime
+            .control_visit()
+            .map_err(|error| PluginCommandError::StateWrite(PluginControlError::Refused(error)))?;
+        let applied = visit
+            .restore_vst3_state(timeout, plugin_state, self.engine_owned, admit)
+            .map_err(PluginCommandError::StateWrite)?;
+        let Some((ordinary_parameters, controller_accepted)) = applied else {
+            require_current_hosted_document(document, state)?;
+            return Err(PluginCommandError::HostedRestoreSuperseded);
+        };
+        let mut baseline = None;
+        if let (Some(true), Some(source_cut), Some(write_cut), Some(ui)) = (
+            controller_accepted,
+            source_cut,
+            write_cut,
+            registered_ui_thread(),
+        ) {
+            let ui_registration = Arc::downgrade(&ui);
+            let registered = Arc::clone(&ui);
+            let read_document = document.clone();
+            let state_before = LentRef::new(state);
+            let state_after = LentRef::new(state);
+            let runtime = Arc::clone(&self.runtime);
+            let ticket = self.ticket;
+            let read_stream = stream.clone();
+            let read = visit.on_ui_thread_within(ui.as_ref(), timeout, timeout, move |plugin| {
+                // SAFETY: the synchronous UI hop finishes or withdraws before state is released.
+                let current_before =
+                    unsafe { state_before.with(|state| read_document.is_current(state)) };
+                if is_registered_ui_thread(&registered) != Ok(true)
+                    || !current_before
+                    || !runtime.state_restore_is_current(ticket)
+                    || runtime.has_pending_parameter_writes()
+                    || plugin.has_pending_vst3_controller_updates()
+                    || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
+                    || read_stream.write_fence.quiescent_cut() != Some(write_cut)
+                {
+                    return None;
+                }
+                let parameters = plugin.get_parameters();
+                // SAFETY: the same synchronous hop still holds the state borrow.
+                let current_after =
+                    unsafe { state_after.with(|state| read_document.is_current(state)) };
+                if is_registered_ui_thread(&registered) != Ok(true)
+                    || !current_after
+                    || !runtime.state_restore_is_current(ticket)
+                    || runtime.has_pending_parameter_writes()
+                    || plugin.has_pending_vst3_controller_updates()
+                    || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
+                    || read_stream.write_fence.quiescent_cut() != Some(write_cut)
+                    || parameters
+                        .iter()
+                        .any(|parameter| !parameter.value.is_finite())
+                {
+                    return None;
+                }
+                Some(parameters)
+            });
+            if let Ok(Some(parameters)) = read {
+                baseline = Some(Vst3BaselineCandidate {
+                    stream_id: stream.id,
+                    baseline: Vst3Baseline {
+                        parameters,
+                        source_cut,
+                        write_cut,
+                        ui_registration,
+                    },
+                });
             }
         }
-
-        require_current_hosted_document(document, state)?;
-        Err(PluginCommandError::HostedRestoreSuperseded)
+        Ok(RestoreApplication {
+            ordinary_parameters,
+            baseline,
+        })
     }
 
     pub(crate) fn publish(
@@ -177,6 +293,7 @@ impl PluginStateRestore {
         document: &HostedPluginDocument,
         digest: Option<String>,
         parameters: Option<&[PluginParameter]>,
+        baseline: Option<Vst3BaselineCandidate>,
     ) -> Result<(), PluginCommandError> {
         let _current_document = document
             .guard_current(state)
@@ -195,6 +312,7 @@ impl PluginStateRestore {
             {
                 self.record_accepted_state(digest)?;
                 instance.parameters = with_unchanged_text_carried(&instance.parameters, parameters);
+                self.publish_vst3_baseline(baseline);
                 return Ok(());
             }
         } else {
@@ -206,10 +324,45 @@ impl PluginStateRestore {
                 .get(instance_id)
                 .is_some_and(|instance| Arc::ptr_eq(&instance.plugin, &self.runtime))
             {
-                return self.record_accepted_state(digest);
+                self.record_accepted_state(digest)?;
+                self.publish_vst3_baseline(baseline);
+                return Ok(());
             }
         }
         Err(PluginCommandError::HostedRestoreSuperseded)
+    }
+
+    fn publish_vst3_baseline(&self, candidate: Option<Vst3BaselineCandidate>) {
+        let Some(candidate) = candidate else {
+            return;
+        };
+        let Some(receipt) = &self.runtime.reload_receipt else {
+            return;
+        };
+        let Ok(mut receipt) = receipt.lock() else {
+            return;
+        };
+        let Some(stream) = &mut receipt.vst3_stream else {
+            return;
+        };
+        let baseline = candidate.baseline;
+        let fence_matches = self
+            .runtime
+            .vst3_write_fence
+            .as_ref()
+            .is_some_and(|fence| Arc::ptr_eq(fence, &stream.write_fence));
+        if stream.id == candidate.stream_id
+            && fence_matches
+            && !self.runtime.has_pending_parameter_writes()
+            && stream.queue.vst3_quiescent_cut() == Some(baseline.source_cut)
+            && stream.write_fence.quiescent_cut() == Some(baseline.write_cut)
+            && baseline
+                .parameters
+                .iter()
+                .all(|parameter| parameter.value.is_finite())
+        {
+            stream.install_baseline(baseline);
+        }
     }
 
     pub(crate) fn publish_parameter_text(
@@ -319,7 +472,8 @@ pub(crate) async fn set_plugin_state_for_document(
         let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
         PluginStateRestore::begin(state, instance_id, document)?
     };
-    let parameters = restore.apply(state, plugin_state, document)?;
+    let applied = restore.apply(state, plugin_state, document)?;
+    let mut parameters = applied.ordinary_parameters;
     let has_adoption = match &restore.runtime.reload_receipt {
         Some(receipt) => receipt
             .lock()
@@ -332,9 +486,16 @@ pub(crate) async fn set_plugin_state_for_document(
     {
         let _runtime_guard = hold_plugin_runtime_gate().await;
         let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
-        restore.publish(state, instance_id, document, digest, parameters.as_deref())?;
+        restore.publish(
+            state,
+            instance_id,
+            document,
+            digest,
+            parameters.as_deref(),
+            applied.baseline,
+        )?;
     }
-    if let Some(mut parameters) = parameters {
+    if let Some(mut parameters) = parameters.take() {
         // The restore is already accepted. Text is optional and may wait on a
         // vendor, so leave the lifecycle turn free and merge only current text.
         restore

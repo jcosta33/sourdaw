@@ -465,9 +465,11 @@ fn an_attach_with_nothing_dormant_raises_no_editor_wake() {
 #[test]
 fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thread() {
     use crate::host::hosted_reload::HostedPluginDocument;
-    use crate::host::plugin_host_requests::registered_ui_thread_guard;
+    use crate::host::native_bridge::HostedPluginSlot;
+    use crate::host::plugin_host_requests::{registered_ui_thread_guard, use_ui_thread};
     use crate::host::plugin_window::testing::DedicatedUiWindowHost;
     use crate::host::ui_thread::{UiThread, UiThreadTask};
+    use daw_engine::plugin_slot::NativePlugin;
     use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
     use daw_plugin_host::AudioPlugin;
     use std::sync::mpsc;
@@ -479,13 +481,18 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     ui.run_on_ui_thread(&UiThreadTask::new(move || {
         let (wrapper, fixture) = native_vst3_command_fixture(0.2);
         let prior = wrapper.get_parameters()[0].value;
-        sender.send((wrapper, fixture, prior)).unwrap();
+        let queue = wrapper.parameter_event_queue();
+        let record = PluginInstanceData::dormant_fixture(wrapper.into());
+        sender.send((record, fixture, prior, queue)).unwrap();
     }))
     .unwrap();
-    let (wrapper, fixture, prior) = receiver.recv().unwrap();
+    let (mut record, fixture, prior, queue) = receiver.recv().unwrap();
     assert_eq!(prior, 0.2);
-    assert_eq!(fixture.take_normalized_getter_threads(), vec![ui.thread_id]);
-    let state = AppState::default();
+    assert_eq!(
+        fixture.take_normalized_getter_threads(),
+        vec![ui.thread_id, ui.thread_id]
+    );
+    let state = Arc::new(AppState::default());
     let document = HostedPluginDocument {
         window_id: "window".into(),
         document_id: "document".into(),
@@ -493,18 +500,29 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     state
         .set_hosted_plugin_document(Some(document.clone()))
         .unwrap();
-    state.plugins.lock().unwrap().insert(
-        "dormant-vst3".into(),
-        PluginInstanceData::dormant_fixture(wrapper.into()),
-    );
+    let stream = crate::host::hosted_reload::HostedVst3Stream::new(queue).unwrap();
+    let fence = Arc::clone(&stream.write_fence);
+    let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+        owner: document.clone(),
+        adoption: None,
+        is_vst3: true,
+        vst3_stream: Some(stream),
+    }));
+    let owner = Arc::get_mut(&mut record.plugin).unwrap();
+    owner.reload_receipt = Some(Arc::clone(&receipt));
+    owner.vst3_write_fence = Some(fence);
+    state
+        .plugins
+        .lock()
+        .unwrap()
+        .insert("dormant-vst3".into(), record);
     let bytes = fixture.state_for_gain(0.35);
 
     fixture.refuse_controller_component_state(true);
     let refused_controller = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
-    assert!(refused_controller
-        .apply(&state, &bytes, &document)
-        .unwrap()
-        .is_none());
+    let refused = refused_controller.apply(&state, &bytes, &document).unwrap();
+    assert!(refused.ordinary_parameters.is_none());
+    assert!(refused.baseline.is_none());
     assert_eq!(fixture.processor_gain(), 0.35);
     assert_eq!(fixture.controller_gain(), 0.2);
     drop(refused_controller);
@@ -515,22 +533,233 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     let processor = fixture.processor_gain();
     let controller = fixture.controller_gain();
     let read_threads = fixture.take_normalized_getter_threads();
-    drop(restore);
-    let record = state
-        .plugins
+    let ordinary_was_none = parameters.ordinary_parameters.is_none();
+    let accepted = parameters
+        .baseline
+        .as_ref()
+        .map(|candidate| candidate.baseline.parameters[0].value);
+    restore
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            parameters.baseline,
+        )
+        .unwrap();
+    let installed = receipt
         .lock()
         .unwrap()
-        .remove("dormant-vst3")
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_some();
+    let replacement = Arc::new(DedicatedUiWindowHost::start());
+    use_ui_thread(Arc::clone(&replacement) as Arc<dyn UiThread>);
+    let revoked = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+    drop(restore);
+
+    let later = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let later_parameters = later.apply(&state, &bytes, &document).unwrap();
+    let later_read_threads = fixture.take_normalized_getter_threads();
+    let later_candidate_exists = later_parameters.baseline.is_some();
+    use_ui_thread(Arc::clone(&replacement) as Arc<dyn UiThread>);
+    later
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            later_parameters.baseline,
+        )
         .unwrap();
-    let runtime = Arc::try_unwrap(record.plugin)
-        .ok()
-        .expect("the dormant runtime has one owner");
-    ui.run_on_ui_thread(&UiThreadTask::new_release(move || drop(runtime)))
+    let replaced_before_publish = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+    drop(later);
+
+    let runtime = Arc::clone(&state.plugins.lock().unwrap()["dormant-vst3"].plugin);
+    let fence = Arc::clone(runtime.vst3_write_fence.as_ref().unwrap());
+    let before_write = fence.quiescent_cut().unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (resume_tx, resume_rx) = mpsc::channel();
+    runtime.interpose_vst3_audio_enqueue(move || {
+        entered_tx.send(()).unwrap();
+        resume_rx.recv().unwrap();
+    });
+    let writer_runtime = Arc::clone(&runtime);
+    let writer =
+        std::thread::spawn(move || writer_runtime.enqueue_parameter_on_audio_thread(0, 0.6, 0));
+    entered_rx.recv().unwrap();
+    let slot_empty_while_held = !runtime.has_pending_parameter_writes();
+    let held_cut = fence.quiescent_cut();
+    let raced = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let raced_result = raced.apply(&state, &bytes, &document);
+    resume_tx.send(()).unwrap();
+    let write_accepted = writer.join().unwrap();
+    let pending_after_release = runtime.has_pending_parameter_writes();
+    let settled_cut = fence.quiescent_cut();
+    let raced_result = raced_result.unwrap();
+    let raced_baseline_was_none = raced_result.baseline.is_none();
+    drop(raced);
+    let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
+    let mut left = [1.0; 16];
+    let mut right = [1.0; 16];
+    slot.process_audio(&mut left, &mut right, 16);
+    let delivered_gain = fixture.processor_gain();
+
+    let late = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let late_application = late.apply(&state, &bytes, &document).unwrap();
+    let late_candidate_existed = late_application.baseline.is_some();
+    let late_write_accepted = runtime.enqueue_parameter_on_audio_thread(0, 0.7, 0);
+    slot.process_audio(&mut left, &mut right, 16);
+    let late_write_drained = !runtime.has_pending_parameter_writes();
+    let late_delivered_gain = fixture.processor_gain();
+    late.publish(
+        &state,
+        "dormant-vst3",
+        &document,
+        None,
+        None,
+        late_application.baseline,
+    )
+    .unwrap();
+    let drained_write_withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    drop(late);
+
+    let queue = Arc::clone(&receipt.lock().unwrap().vst3_stream.as_ref().unwrap().queue);
+    let source_before_gesture = queue.vst3_quiescent_cut();
+    let held_ui = ui.hold_next_task();
+    let worker_state = Arc::clone(&state);
+    let worker_document = document.clone();
+    let worker_bytes = bytes.clone();
+    let source_worker = std::thread::spawn(move || {
+        let restore = PluginStateRestore::begin(&worker_state, "dormant-vst3", &worker_document)?;
+        restore.apply(&worker_state, &worker_bytes, &worker_document)
+    });
+    held_ui.until_held();
+    fixture.perform_editor_gesture(0.8);
+    let source_after_gesture = queue.vst3_quiescent_cut();
+    held_ui.release();
+    let source_raced = source_worker.join().unwrap().unwrap();
+    let source_race_unqualified = source_raced.baseline.is_none();
+    let source_race_ordinary_succeeded = source_raced.ordinary_parameters.is_none();
+
+    let source_before_meter = queue.vst3_quiescent_cut();
+    fixture.report_read_only_meter(0.25);
+    slot.process_audio(&mut left, &mut right, 16);
+    let source_after_meter = queue.vst3_quiescent_cut();
+    let pending_report_before = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.has_pending_vst3_controller_updates())
+        })
         .unwrap();
+    let pending_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let pending_application = pending_restore.apply(&state, &bytes, &document).unwrap();
+    let pending_baseline_was_none = pending_application.baseline.is_none();
+    let pending_report_after = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.has_pending_vst3_controller_updates())
+        })
+        .unwrap();
+    let forwarded = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.flush_parameters_off_audio_thread())
+        })
+        .unwrap();
+    let pending_after_forward = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.has_pending_vst3_controller_updates())
+        })
+        .unwrap();
+    drop(pending_restore);
+    drop(slot);
+    drop(runtime);
+
+    let (engine, commands, retired) = daw_engine::engine_handle_for_command_capture(64).unwrap();
+    *state.engine.lock().unwrap() = Some(engine);
+    let attached = attach_dormant_plugins(&state, 1).unwrap();
+    let (same_receipt, same_fence, same_queue) = {
+        let plugins = state.engine_plugins.lock().unwrap();
+        let instance = plugins.get("dormant-vst3").unwrap();
+        (
+            instance
+                .runtime
+                .reload_receipt
+                .as_ref()
+                .is_some_and(|actual| Arc::ptr_eq(actual, &receipt)),
+            instance
+                .runtime
+                .vst3_write_fence
+                .as_ref()
+                .is_some_and(|actual| Arc::ptr_eq(actual, &fence)),
+            instance
+                .parameter_events
+                .as_ref()
+                .is_some_and(|actual| Arc::ptr_eq(actual, &queue)),
+        )
+    };
+    let dormant_removed = !state.plugins.lock().unwrap().contains_key("dormant-vst3");
+    let attached_count = attached.len();
+    ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
+        drop(commands);
+        drop(retired);
+        drop(state);
+        drop(fixture);
+    }))
+    .unwrap();
 
     assert_eq!(processor, 0.35);
     assert_eq!(controller, 0.35);
-    let accepted = parameters.as_ref().map(|parameters| parameters[0].value);
+    assert!(ordinary_was_none);
+    assert!(installed);
+    assert!(revoked);
+    assert!(later_candidate_exists);
+    assert!(replaced_before_publish);
+    assert_eq!(later_read_threads, vec![ui.thread_id]);
+    assert!(slot_empty_while_held);
+    assert_eq!(held_cut, None);
+    assert!(raced_baseline_was_none);
+    assert!(write_accepted && pending_after_release);
+    assert!(settled_cut.is_some_and(|cut| cut > before_write));
+    assert_eq!(delivered_gain, 0.6);
+    assert!(late_candidate_existed && late_write_accepted && late_write_drained);
+    assert_eq!(late_delivered_gain, 0.7);
+    assert!(drained_write_withheld);
+    assert!(source_before_gesture.is_some());
+    assert!(source_after_gesture > source_before_gesture);
+    assert!(source_race_unqualified && source_race_ordinary_succeeded);
+    assert!(source_before_meter.is_some());
+    assert_eq!(source_after_meter, source_before_meter);
+    assert!(pending_report_before && pending_report_after);
+    assert!(pending_baseline_was_none);
+    assert!(forwarded && !pending_after_forward);
+    assert_eq!(attached_count, 1);
+    assert!(dormant_removed && same_receipt && same_fence && same_queue);
     assert_eq!(
         accepted,
         Some(0.35),

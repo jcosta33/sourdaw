@@ -60,6 +60,22 @@ impl HostedRuntime {
         }
     }
 
+    /// Apply state once and report VST3 controller acceptance when applicable.
+    pub fn set_state_with_vst3_acceptance(
+        &mut self,
+        state: &[u8],
+    ) -> Result<Option<bool>, PluginError> {
+        match self {
+            Self::Clap(plugin) => plugin.set_state(state).map(|()| None),
+            Self::Vst3(plugin) => plugin.set_state_with_controller_acceptance(state).map(Some),
+        }
+    }
+
+    /// Whether a VST3 processor report still waits for its controller.
+    pub fn has_pending_vst3_controller_updates(&self) -> bool {
+        matches!(self, Self::Vst3(plugin) if plugin.has_pending_controller_updates())
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),

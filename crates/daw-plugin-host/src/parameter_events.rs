@@ -400,6 +400,20 @@ impl PluginParameterEventQueue {
         clock.issued.store(VST3_ORDINAL_LIMIT, Ordering::SeqCst);
     }
 
+    /// A nonterminal, quiescent VST3 issue position for a control-side read.
+    pub fn vst3_quiescent_cut(&self) -> Option<usize> {
+        let clock = self.vst3_clock.as_ref()?;
+        let settled = clock.settled.load(Ordering::SeqCst);
+        let issued = clock.issued.load(Ordering::SeqCst);
+        if settled != issued
+            || issued >= VST3_ORDINAL_LIMIT
+            || clock.exhausted.load(Ordering::SeqCst)
+        {
+            return None;
+        }
+        Some(issued)
+    }
+
     /// Drain the same event lanes with VST3 provenance and a loss-sensitive cut.
     pub fn drain_vst3(&self) -> Option<Vst3CapturedBatch> {
         self.drain_vst3_during(|| {})

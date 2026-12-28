@@ -1,9 +1,12 @@
+use crate::host::plugin_host_requests::is_registered_ui_thread;
+use crate::host::ui_thread::UiThread;
 use crate::state::AppState;
 use daw_plugin_host::PluginParameterEventQueue;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::RwLockReadGuard;
+use std::sync::{Arc, Weak};
 use uuid::{Uuid, Variant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,11 +58,53 @@ pub(crate) struct HostedReloadIdentity {
     pub accepted_state_sha256: Option<String>,
 }
 
+const VST3_WRITE_LIMIT: usize = usize::MAX / 2;
+
+#[derive(Default)]
+pub(crate) struct Vst3WriteFence {
+    issued: AtomicUsize,
+    settled: AtomicUsize,
+}
+
+pub(crate) struct Vst3WriteTurn<'a>(&'a Vst3WriteFence);
+
+impl Drop for Vst3WriteTurn<'_> {
+    fn drop(&mut self) {
+        self.0.settled.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl Vst3WriteFence {
+    pub fn enter(&self) -> Option<Vst3WriteTurn<'_>> {
+        if self.issued.load(Ordering::SeqCst) >= VST3_WRITE_LIMIT {
+            return None;
+        }
+        self.issued.fetch_add(1, Ordering::SeqCst);
+        Some(Vst3WriteTurn(self))
+    }
+
+    pub fn quiescent_cut(&self) -> Option<usize> {
+        let settled = self.settled.load(Ordering::SeqCst);
+        let issued = self.issued.load(Ordering::SeqCst);
+        (settled == issued && issued < VST3_WRITE_LIMIT).then_some(issued)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Vst3Baseline {
+    pub parameters: Vec<daw_plugin_host::PluginParameter>,
+    pub source_cut: usize,
+    pub write_cut: usize,
+    pub ui_registration: Weak<dyn UiThread>,
+}
+
 #[derive(Clone)]
 pub(crate) struct HostedVst3Stream {
     pub id: String,
     pub floor: usize,
     pub queue: Arc<PluginParameterEventQueue>,
+    pub write_fence: Arc<Vst3WriteFence>,
+    baseline: Option<Arc<Vst3Baseline>>,
 }
 
 impl HostedVst3Stream {
@@ -69,6 +114,42 @@ impl HostedVst3Stream {
             id: Uuid::new_v4().to_string(),
             floor,
             queue,
+            write_fence: Arc::new(Vst3WriteFence::default()),
+            baseline: None,
+        })
+    }
+
+    pub fn clear_baseline(&mut self) {
+        self.baseline = None;
+    }
+
+    /// Private evidence is usable only while its original UI and cuts remain current.
+    pub fn eligible_baseline(&self) -> Option<&Vst3Baseline> {
+        let baseline = self.baseline.as_deref()?;
+        let ui = baseline.ui_registration.upgrade()?;
+        if is_registered_ui_thread(&ui) != Ok(true)
+            || self.queue.vst3_quiescent_cut() != Some(baseline.source_cut)
+            || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+        {
+            return None;
+        }
+        Some(baseline)
+    }
+
+    pub fn install_baseline(&mut self, baseline: Vst3Baseline) {
+        self.baseline = Some(Arc::new(baseline));
+        if self.eligible_baseline().is_none() {
+            self.baseline = None;
+        }
+    }
+
+    pub fn successor(&self) -> Option<Self> {
+        Some(Self {
+            id: Uuid::new_v4().to_string(),
+            floor: self.queue.vst3_owner_floor()?,
+            queue: Arc::clone(&self.queue),
+            write_fence: Arc::clone(&self.write_fence),
+            baseline: None,
         })
     }
 }

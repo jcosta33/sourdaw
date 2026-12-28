@@ -50,6 +50,7 @@ pub(crate) fn write_plugin_parameter(
     if let Some(runtime) = dormant_plugin_runtime(state, &instance_id.0)? {
         return runtime
             .with_control(std::time::Duration::from_secs(2), |plugin| {
+                let _write = runtime.vst3_write_turn();
                 plugin.set_parameter(param_id, value);
                 Ok(())
             })

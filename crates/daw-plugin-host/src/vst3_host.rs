@@ -807,6 +807,14 @@ impl Vst3HostState {
         }
     }
 
+    /// Whether a processor report still waits for the controller.
+    pub fn has_pending_controller_updates(&self) -> bool {
+        self.controller_updates
+            .slots
+            .iter()
+            .any(|slot| slot.state.load(Ordering::Acquire) != SLOT_EMPTY)
+    }
+
     /// Move the processor's reported values waiting for the controller into
     /// `out`, in ascending parameter id. Control path.
     pub fn drain_controller_updates(&self, out: &mut [HostParameterUpdate]) -> usize {

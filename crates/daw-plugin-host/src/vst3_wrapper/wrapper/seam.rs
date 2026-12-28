@@ -103,38 +103,7 @@ impl AudioPlugin for Vst3Wrapper {
     /// waiting for a block predates it and is dropped; a refused load keeps
     /// them, because the processor is still running on what they were for.
     fn set_state(&mut self, state: &[u8]) -> Result<(), PluginError> {
-        let (component, controller_chunk) = decode_state(state)?;
-
-        let restored = write_chunk(&component, |stream| {
-            // SAFETY: control path only; the component is live.
-            unsafe { self.instance.component().setState(stream) }
-        });
-        if restored != kResultOk {
-            return Err(Vst3Error::ProcessorStateRefused {
-                name: self.instance.name().to_string(),
-            }
-            .into());
-        }
-        self.instance.host.state.discard_parameter_edits();
-        self.failed_writes.clear();
-
-        let Some(controller) = self.instance.controller() else {
-            return Ok(());
-        };
-
-        write_chunk(&component, |stream| {
-            // SAFETY: control path only; the controller is live.
-            unsafe { controller.setComponentState(stream) }
-        });
-
-        if !controller_chunk.is_empty() {
-            write_chunk(&controller_chunk, |stream| {
-                // SAFETY: control path only; the controller is live.
-                unsafe { controller.setState(stream) }
-            });
-        }
-
-        Ok(())
+        self.set_state_with_controller_acceptance(state).map(|_| ())
     }
 
     fn get_name(&self) -> &str {
@@ -457,5 +426,48 @@ impl HostedPluginRuntime for Vst3Wrapper {
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
         Some(change)
+    }
+}
+
+impl Vst3Wrapper {
+    /// Apply state once and report whether the controller accepted its state.
+    pub fn set_state_with_controller_acceptance(
+        &mut self,
+        state: &[u8],
+    ) -> Result<bool, PluginError> {
+        let (component, controller_chunk) = decode_state(state)?;
+        let restored = write_chunk(&component, |stream| {
+            // SAFETY: control path only; the component is live.
+            unsafe { self.instance.component().setState(stream) }
+        });
+        if restored != kResultOk {
+            return Err(Vst3Error::ProcessorStateRefused {
+                name: self.instance.name().to_string(),
+            }
+            .into());
+        }
+        self.instance.host.state.discard_parameter_edits();
+        self.failed_writes.clear();
+        let Some(controller) = self.instance.controller() else {
+            return Ok(false);
+        };
+        let component_accepted = write_chunk(&component, |stream| {
+            // SAFETY: control path only; the controller is live.
+            unsafe { controller.setComponentState(stream) }
+        }) == kResultOk;
+        let controller_accepted = if controller_chunk.is_empty() {
+            true
+        } else {
+            write_chunk(&controller_chunk, |stream| {
+                // SAFETY: control path only; the controller is live.
+                unsafe { controller.setState(stream) }
+            }) == kResultOk
+        };
+        Ok(component_accepted && controller_accepted)
+    }
+
+    /// A pending processor report may still replace the controller reading.
+    pub fn has_pending_controller_updates(&self) -> bool {
+        self.instance.host.state.has_pending_controller_updates()
     }
 }
