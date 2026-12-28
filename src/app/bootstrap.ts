@@ -160,6 +160,7 @@ import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { registerCommandPorts } from './registerCommandPorts';
+import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
@@ -393,6 +394,8 @@ function configureDeviceControlDependencies(): void {
         getAudioContext,
         getCompensationDelay,
     });
+
+    registerCompoundModulationRestore();
 
     setModulationDependencies({
         updateDeviceParam,

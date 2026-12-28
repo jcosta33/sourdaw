@@ -5,7 +5,7 @@
  */
 export const THREAD_CONTEXT_MAX_TURNS = 16;
 
-/** Each earlier request is the user's own text, bounded like every other imported string. */
+/** Each earlier turn's text — the user's question and the assistant's answer — is bounded like every other imported string. */
 export const MAX_THREAD_REQUEST_LENGTH = 512;
 
 /**
@@ -64,11 +64,17 @@ export type ThreadCommitStanding = (typeof THREAD_COMMIT_STANDINGS)[number];
 /**
  * What a chat thread holds when a new request is planned: its earlier requests, oldest first, the
  * proposal still waiting for the user, and the last run of the thread that committed. It exists
- * only while a proposal is pending or a commit sits inside the window; a thread with neither has
- * no state for the planner.
+ * while a proposal is pending, a commit or cancellation sits inside the window, or an earlier
+ * question has an answer; a thread with none of those has no state for the planner.
  */
 export type ThreadContext = {
     requests: string[];
+    /**
+     * The assistant's ordinary answer to the request at the same index, present only for a
+     * question-and-answer thread with no pending proposal, commit or cancellation. Absent from
+     * every other thread, so those carry exactly the state they always did.
+     */
+    answers?: ReadonlyArray<string | undefined>;
     pendingProposal: {
         runId: string;
         /**

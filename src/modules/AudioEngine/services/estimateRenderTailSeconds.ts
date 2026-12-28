@@ -47,6 +47,15 @@ export type TailDeclarationLike =
           defaultLoopSeconds: number;
       }
     | {
+          kind: 'mappedFeedbackLoop';
+          feedbackParameterId: string;
+          defaultFeedbackControlValue: number;
+          feedbackAtZero: number;
+          feedbackPerUnit: number;
+          maxFeedback: number;
+          loopSeconds: number;
+      }
+    | {
           kind: 'stateFeedbackLoop';
           feedbackPath: readonly string[];
           defaultFeedback: number;
@@ -165,6 +174,18 @@ function evaluateFeedbackLoop(
     });
 }
 
+function evaluateMappedFeedbackLoop(
+    device: DeviceLike,
+    tail: Extract<TailDeclarationLike, { kind: 'mappedFeedbackLoop' }>
+): number {
+    const control = readParameter(device, tail.feedbackParameterId, tail.defaultFeedbackControlValue);
+    return feedbackTailSeconds({
+        feedback: tail.feedbackAtZero + tail.feedbackPerUnit * control,
+        maxFeedback: tail.maxFeedback,
+        loopSeconds: tail.loopSeconds,
+    });
+}
+
 function evaluateStateFeedbackLoop(
     device: DeviceLike,
     tail: Extract<TailDeclarationLike, { kind: 'stateFeedbackLoop' }>
@@ -223,6 +244,10 @@ function evaluateDeclaration(device: DeviceLike, tail: TailDeclarationLike): num
 
     if (tail.kind === 'stateFeedbackLoop') {
         return evaluateStateFeedbackLoop(device, tail);
+    }
+
+    if (tail.kind === 'mappedFeedbackLoop') {
+        return evaluateMappedFeedbackLoop(device, tail);
     }
 
     if (tail.kind === 'fixed') {

@@ -74,12 +74,61 @@ describe('single-point timeline edits', () => {
     });
 });
 
-describe('time edits that create objects under fresh ids', () => {
-    it.each([
-        ['deleteTime', { range: { startBar: 9, endBar: 12 } }],
-        ['insertTime', { range: { startBar: 9, endBar: 9 }, durationBars: 2 }],
-        ['duplicateTimeRange', { range: { startBar: 9, endBar: 12 } }],
-    ])('leaves %s to no timeline edit strategy', (name, args) => {
-        expect(bridge(name, args)).toBeNull();
+describe('spanned timeline edits', () => {
+    const spannedNames = ['deleteTime', 'duplicateTimeRange'] as const;
+
+    it('leaves insertTime to no timeline edit strategy', () => {
+        expect(bridge('insertTime', { range: { startBar: 9, endBar: 9 }, durationBars: 2 })).toBeNull();
+    });
+
+    it.each(spannedNames)('admits one stated range for %s as beats', (name) => {
+        expect(bridge(name, { range: { startBar: 9, endBar: 12 } })).toEqual({
+            type: name,
+            payload: { startBeat: 32, endBeat: 48 },
+        });
+    });
+
+    it.each(spannedNames)('refuses %s when the call states no range alone', (name) => {
+        for (const args of [{}, { range: { startBar: 9, endBar: 12 }, durationBars: 2 }]) {
+            expect(bridge(name, args)).toEqual({
+                index: 0,
+                name,
+                reason: 'Expected exactly one range',
+            });
+        }
+        expect(bridge(name, { range: { startBar: 9 } })).toEqual({
+            index: 0,
+            name,
+            reason: 'Expected one range stated once, as a section, bars or beats',
+        });
+    });
+
+    it.each(spannedNames)('refuses %s when the range does not end after it starts', (name) => {
+        const identityPorts: TimelineEditPorts = {
+            resolveRange: (range) => {
+                const { startBeat, endBeat } = range;
+                if (typeof startBeat !== 'number' || typeof endBeat !== 'number') {
+                    throw new TypeError('Expected a beat range');
+                }
+                return { startBeat, endBeat };
+            },
+        };
+        for (const range of [
+            { startBeat: 8, endBeat: 8 },
+            { startBeat: 16, endBeat: 8 },
+        ]) {
+            expect(
+                bridgeTimelineEditToolCall({
+                    call: { name, arguments: { range } },
+                    context: projectContext,
+                    index: 0,
+                    timelineEditPorts: identityPorts,
+                })
+            ).toEqual({
+                index: 0,
+                name,
+                reason: 'Expected a range that ends after it starts',
+            });
+        }
     });
 });

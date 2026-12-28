@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { expect, it } from 'vitest';
 const addonPath = resolve('crates/sourdaw-native/sourdaw-native.node');
 
 it.runIf(existsSync(addonPath))('delivers native pitch progress as event name and payload arguments', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'sourdaw-event-arity-'));
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-event-arity-')));
     const scope = join(directory, '.sourdaw-native-runtime-scopes-v1', randomUUID());
     mkdirSync(scope, { recursive: true, mode: 0o700 });
     const audioPath = join(directory, 'synthetic.wav');
