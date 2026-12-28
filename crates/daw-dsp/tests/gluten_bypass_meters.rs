@@ -77,7 +77,12 @@ fn bypass_readouts_follow_the_signal_through_the_device() {
 
     engine.set_param("bypass", 1.0);
 
-    let (mut left, mut right) = tone(0.05, false);
+    // One 0.05 sample per channel gives peak 0.05 and RMS 0.05 / sqrt(128),
+    // so the crest is 10*log10(128) dB, far from the compressed warm-up's.
+    let mut left = vec![0.0_f32; BLOCK];
+    let mut right = vec![0.0_f32; BLOCK];
+    left[0] = 0.05;
+    right[0] = 0.05;
     engine.process_block(&mut left, &mut right);
 
     let expected_db = 20.0 * 0.05_f32.log10();
@@ -94,7 +99,13 @@ fn bypass_readouts_follow_the_signal_through_the_device() {
         "bypassed output",
     );
     assert_eq!(engine.current_gr_db(), 0.0, "bypassed reduction reads 0 dB");
-    assert_near(engine.current_crest(), 3.0103, 0.05, "bypassed crest");
+    let expected_crest = 10.0 * (BLOCK as f32).log10();
+    assert_near(
+        engine.current_crest(),
+        expected_crest,
+        LEVEL_TOLERANCE_DB,
+        "bypassed crest",
+    );
     assert_near(
         engine.current_phase_corr(),
         1.0,
