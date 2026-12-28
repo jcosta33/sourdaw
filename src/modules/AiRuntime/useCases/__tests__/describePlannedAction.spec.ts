@@ -56,6 +56,9 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     activeRecordingRef: { current: [] },
     isValidTakePlacement: vi.fn(),
     isValidTakeRange: vi.fn(),
+    isLosslessMixerSnapshotState: vi.fn(() => false),
+    mixerSnapshotStore: { value: null, subscribe: vi.fn(() => () => undefined) },
+    mixerSnapshotProjectRevisionStore: { value: 0, subscribe: vi.fn(() => () => undefined) },
 }));
 
 import { describeAction } from '#/modules/Command/useCases';

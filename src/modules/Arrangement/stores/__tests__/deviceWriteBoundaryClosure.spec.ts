@@ -814,10 +814,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // guarded write to preparation and the shared Command frame.
         'src/modules/Fermenter/useCases/fermenterParamBridge/setFermenterParamWithAudio.ts': 3,
         'src/modules/Fermenter/useCases/presetMorph/applyMorphedPatch.ts': 3,
-        // Count provenance: measured 4, was 7 — whole-patch preset auditioning
-        // now commits through Command; the remaining macro/mapping preview
-        // calls and their shared import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
+        // Count provenance: measured 5, was 4 — whole-patch preset auditioning
+        // still commits through Command; the remaining macro/mapping preview
+        // calls, including the single paired XY macro write, and their shared
+        // import are the only live engine-load route.
+        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
         'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,

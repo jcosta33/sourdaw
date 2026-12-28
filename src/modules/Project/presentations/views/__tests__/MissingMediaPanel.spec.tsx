@@ -234,6 +234,18 @@ describe('MissingMediaPanel', () => {
         expect(screen.queryByText(/Used by/)).toBeNull();
     });
 
+    it('keeps the full sentence on the key, with the count and the words marked apart', () => {
+        missingMediaStore.set({ items: [clipItem()] });
+
+        render(<MissingMediaPanel />);
+
+        const key = screen.getByRole('button', { name: '1 missing file — show details' });
+        expect(key).toHaveAttribute('title', '1 missing file');
+        expect(key).toHaveAttribute('data-missing-media', 'key');
+        expect(key.querySelector('[data-missing-media="label"]')?.textContent).toBe('1 missing file');
+        expect(key.querySelector('[data-missing-media="words"]')?.textContent).toBe(' missing file');
+    });
+
     it('gives split clips distinct react keys', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         missingMediaStore.set({

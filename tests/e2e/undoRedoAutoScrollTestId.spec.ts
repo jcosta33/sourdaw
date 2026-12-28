@@ -59,19 +59,21 @@ test.describe('Transport toggles — test-id targeted', () => {
     });
 
     test('auto-scroll toggle round-trips aria-pressed via test ID', async ({ page }) => {
-        const autoScroll = page.getByRole('button', { name: 'Auto-scroll follows playhead' });
+        const autoScroll = page.getByRole('button', { name: 'Follow playhead' });
         await expect(autoScroll).toBeVisible();
         await expect(autoScroll).toHaveAttribute('data-testid', 'transport-auto-scroll');
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
+        const lampColor = (): Promise<string> =>
+            autoScroll.evaluate((key) => getComputedStyle(key, '::before').backgroundColor);
+        const litColor = await lampColor();
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'false');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'ghost');
+        await expect.poll(lampColor).not.toBe(litColor);
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
+        await expect.poll(lampColor).toBe(litColor);
     });
 
     test('undo and redo buttons are present via test IDs', async ({ page }) => {
