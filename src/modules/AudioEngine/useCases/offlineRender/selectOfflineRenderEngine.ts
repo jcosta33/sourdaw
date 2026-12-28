@@ -44,6 +44,9 @@
  *   - **Clip gain envelopes** — the native wire has no envelope vocabulary
  *     (#2865), so a clip carrying one bounces through the Web Audio renderer
  *     that schedules the drawn curve.
+ *   - **Knead pitch edits** — the native Knead body receives the device's
+ *     parameters but not its per-clip pitch schedule, so a track whose clip
+ *     carries a shift the processor would apply renders through Web Audio.
  *   - **Bus → track routing** — a bus routed at an ordinary (non-master)
  *     track is still gated here. A bus whose resolved target is the master
  *     track is a mapper-accepted edge into the master strip, so the default
@@ -72,6 +75,7 @@
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
+import { isKneadDevice } from '../../engine/KneadNode';
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
@@ -166,6 +170,36 @@ export type SelectOfflineRenderEngineInput = Readonly<{
 /** Why this track's chain cannot render natively, or `null` when every device on it can. */
 function hostedDeviceGateReason(track: Track, device: Track['devices'][number]): string {
     return `track "${track.name}" carries hosted plugin "${device.name}", which the plugin scan records no kind for`;
+}
+
+/**
+ * The native render holds Knead's device parameters but has no channel for a
+ * clip's pitch schedule. An edit that would shift a sounding clip therefore
+ * keeps the export on Web Audio; a device that is bypassed, or a clip whose
+ * blobs shift nothing, needs no schedule and stays native.
+ */
+function kneadPitchEditGateReason(track: Track): string | null {
+    const activeKnead = track.devices.some((device) => !device.bypassed && isKneadDevice(device.type));
+    if (!activeKnead) {
+        return null;
+    }
+    const editedClip = track.clips.some(
+        (clip) =>
+            !clip.muted &&
+            clip.kneadState?.blobs.some((blob) => {
+                const original = blob.originalPitchCenterCents;
+                return (
+                    typeof original === 'number' &&
+                    Number.isFinite(original) &&
+                    Number.isFinite(blob.pitchCenterCents) &&
+                    original !== blob.pitchCenterCents
+                );
+            })
+    );
+    if (!editedClip) {
+        return null;
+    }
+    return `track "${track.name}" plays Knead pitch edits the native render does not apply`;
 }
 
 function deviceChainGateReason(
@@ -364,6 +398,10 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
         }
     }
     for (const track of scheduledTracks) {
+        const kneadGate = kneadPitchEditGateReason(track);
+        if (kneadGate !== null) {
+            return kneadGate;
+        }
         for (const clip of track.clips) {
             if (clip.muted) {
                 continue;
