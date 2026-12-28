@@ -581,6 +581,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
             continue;
         }
 
+        const sendBusId = getSendAutomationBusId(lane.parameterId);
+        const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
+
         // #4928: this lane's curve covers no span and an enabled sibling on the
         // same parameter carries material — the export merge gives the span to
         // the material lane, so the held duplicate stands down. Dropping the
@@ -592,6 +595,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
             const wasDriving = automationState.drivingLanes.delete(lane.id);
             automationState.pluginParamSlew.delete(lane.id);
+            if (!wasDriving || !readsCompensatedClock) {
+                continue;
+            }
             const index = resolveDeviceAutomationTargetIndex(
                 lane.parameterId,
                 track.devices,
@@ -599,7 +605,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
             );
             const paramId = getDeviceAutomationParameterId(lane.parameterId);
             const device = track.devices[index];
-            if (wasDriving && device && paramId) {
+            if (device && paramId) {
                 deferLinkedRestore(() => {
                     if (!readAppliedAutomationValue(device.id, paramId)) return;
                     restoreAutomationBaseValue({
@@ -626,8 +632,6 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // parameters — writes immediately rather than being scheduled ahead,
         // so it reads `compensatedBeatFor`: the beat whose audio is entering
         // the device chain right now, one PDC delay behind the playhead.
-        const sendBusId = getSendAutomationBusId(lane.parameterId);
-        const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
         const readBeat = readsCompensatedClock ? compensatedBeatFor(lane.trackId) : currentBeat;
         // Record this track's device-family read beat before any clip gating,
         // so a lane skipped below only because the compensated beat has not
