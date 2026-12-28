@@ -920,7 +920,7 @@ fn assert_claim_window_energy(
 fn time_stretch_wsola_claims_keep_rate_scaled_energy_without_gap_or_doubling() {
     let frames = 8192;
     for (name, decaying) in [("plateau", false), ("decaying", true)] {
-        for speed in [0.5_f64, 1.5, 2.0] {
+        for speed in [0.5_f64, 1.0, 1.5, 2.0] {
             let input = abrupt_envelope_input(frames, decaying);
             let [output] = render(&mut prepare::<1>(speed), [&input], REGULAR, &[]);
             let clock = source_clock_positions(output.len(), speed, &[]);
