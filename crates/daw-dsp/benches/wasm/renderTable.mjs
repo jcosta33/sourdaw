@@ -175,7 +175,7 @@ export function renderConsoleReference(rows, ref, budget) {
     if (audioBad.length > 0) {
         verdict = `NOT DECIDED: unreliable reference audio medians (${audioBad.map(([id]) => id).join(', ')}).`;
     } else if (ref.audioWorstQuantumUpperMs < budget) {
-        verdict = 'DECIDED: the upper bound already fits.';
+        verdict = 'AUDIO COMPUTE DECIDED: the upper bound already fits.';
     } else if (ref.audioFloorMs > budget) {
         verdict = 'DECIDED THE OTHER WAY: the lower bound already exceeds budget.';
     } else {
@@ -187,6 +187,11 @@ export function renderConsoleReference(rows, ref, budget) {
         `  worst quantum ${sig2(ref.audioWorstQuantumUpperMs)} ms (${pct(ref.audioWorstQuantumUpperMs)}) ${worstLabel}, + the largest duty spike`,
         `  WORKER >= ${sig2(ref.workerFloorMs)} ms (${pct(ref.workerFloorMs)}) lower bound; ${sig2(ref.workerMedianMs)} ms (${pct(ref.workerMedianMs)}) ${workerLabel}`,
         `  ${verdict}`,
+        ...(workerBad.length > 0
+            ? [
+                  `  Whole-engine capability unestablished: unreliable Worker median (${workerBad.map(([id]) => id).join(', ')}).`,
+              ]
+            : []),
     ].join('\n');
 }
 
@@ -369,8 +374,9 @@ cores. Floors remain valid under that load; medians marked unreliable are not up
 | Audio thread, worst quantum, ${audioReliable ? 'upper bound' : 'median-based total'} | ${sig2(ref.audioWorstQuantumUpperMs)} | ${pct(ref.audioWorstQuantumUpperMs)} | + the largest single duty spike${audioReliable ? '' : '; unreliable, not an upper bound'} |
 ${workerReferenceRow}
 
-**${audioReliable && ref.audioWorstQuantumUpperMs < budget ? 'DECIDED: the upper bound already fits.' : 'NOT DECIDED by compute alone.'}**
+**${audioReliable && ref.audioWorstQuantumUpperMs < budget ? 'AUDIO COMPUTE DECIDED: the upper bound already fits.' : 'AUDIO COMPUTE NOT DECIDED by compute alone.'}**
 ${audioReliable ? decidedProse(ref, budget) : `The audio total includes unreliable medians (${refList(untrustworthyAudio)}); it cannot establish an upper bound or a compute verdict.`}
+${workerReliable ? '' : `Whole-engine capability is unestablished because the Worker median is unreliable (${refList(untrustworthyWorker)}).`}
 
 ### Occupancy, verified after each timed run
 
