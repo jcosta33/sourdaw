@@ -9,7 +9,6 @@ import { type Clip, type Track } from '../../models/Track';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
-import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
 import { resolveClipsWithComping } from '../resolveComping';
 
@@ -24,10 +23,7 @@ function shouldSkipFlattenMicroFadeOut(
     if (frozenBuffer === undefined) {
         return false;
     }
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    const edgeCheckClips = resolveClipsWithComping(track.id, track.clips);
     const hasAudioClipEndingAtEnd =
         frozenTailSeconds === 0 &&
         edgeCheckClips.some(

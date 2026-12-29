@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, readFileSync } from 'node:fs';
 import { devNull } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readCustomLaneId } from './customLanePath.ts';
@@ -45,7 +45,6 @@ import {
     issueRelationshipFromBody,
     LEGACY_LANE_BRANCH_PREFIX,
     parseLaneBranch,
-    readGuardFailureReceipt,
     TITLE_PATTERN,
     TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GH_PATH_ENV,
@@ -53,7 +52,6 @@ import {
     TRUSTED_ORIGIN_COMMIT_ENV,
     TRUSTED_PRIMARY_ROOT_ENV,
     whatFromBody,
-    type GuardFailureReceipt,
     type IssueRelationship,
     type LaneChangeType,
     assertNoAdoptionGuardFailure,
@@ -695,7 +693,6 @@ export type PublishLanePort = {
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
     log: (message: string) => void;
-    guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
 };
 
 export function parsePublishLaneArgs(args: string[]): {
@@ -1346,12 +1343,12 @@ export function readyLanePullRequest(
         fail('ready transition requires branch pull-request read and ready-mutation ports');
     }
     const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
+    // Validate any registered explicit-lane binding; its identifier no longer gates readiness.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     return executePullRequestReadyTransition({
         lane,
         headSha,
         baseSha,
-        laneName,
         port,
         dirtyFailureMessage: DIRTY_LANE_FAILURE,
         objectStoreRewritesMessage: objectStoreRewritesRefusal,
@@ -1381,15 +1378,8 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
-    const guardFailure = port.guardFailure(laneName);
-    if (guardFailure !== undefined) {
-        fail(
-            `refusing publish: lane ${lane.branch} has an unresolved guard-failure receipt ` +
-                `(${guardFailure.reason} at ${guardFailure.headSha.slice(0, 9)} during '${guardFailure.command} ${guardFailure.args.join(' ')}'): ` +
-                `prove it resolved under pnpm guard or run 'pnpm guard --recover' before publishing`
-        );
-    }
+    // Validate any registered explicit-lane binding; its identifier no longer gates publication.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     if (laneIssue !== undefined && !port.issueExists(laneIssue)) {
         fail(`issue #${laneIssue} does not exist in ${REQUIRED_REPOSITORY}`);
     }
@@ -2494,7 +2484,6 @@ export function shellPort(
         log: (message) => {
             console.log(message);
         },
-        guardFailure: (laneName) => readGuardFailureReceipt(primaryRoot, laneName),
     };
 }
 

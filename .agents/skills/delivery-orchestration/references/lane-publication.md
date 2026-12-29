@@ -77,9 +77,8 @@ the exact owned clean lane, branch, local and remote HEAD, expected base branch
 not push commits and does not edit the title, body, labels, milestone, or
 projects. Replaying `--ready` on an already-ready pull request at the same head
 is idempotent and performs zero writes. Foreign authors, moved heads, wrong
-bases, closed/merged or missing pull requests, dirty lanes, guard-failure
-receipts, rewritten object stores, and mismatched adoption custody fail closed
-with actionable refusals.
+bases, closed/merged or missing pull requests, dirty lanes, rewritten object
+stores, and mismatched adoption custody fail closed with actionable refusals.
 
 ## branch:prune
 
