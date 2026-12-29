@@ -4,9 +4,8 @@ let registeredProjection: BacteriaModAssignmentsProjection | null = null;
 
 /**
  * The Bacteria routing projection the freeze signature reads. Arrangement may
- * not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before any
- * freeze signature can be computed.
+ * not import a device module, so the composition root fills this once at boot,
+ * before any freeze signature can be computed.
  */
 export const bacteriaModAssignmentsProjectionPort = {
     /**
