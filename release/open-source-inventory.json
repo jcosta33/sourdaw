@@ -1659,6 +1659,7 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
@@ -2934,6 +2935,7 @@
             "value": "SSL",
             "paths": [
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/Gluten/models/GlutenPatch.ts"
             ]
         }
