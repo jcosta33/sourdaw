@@ -1150,7 +1150,10 @@ describe('createCanvasRenderer', () => {
                 (colour: Rgba) => colour,
                 (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
             ];
-            for (const [index, selected] of [[0, true], [1, false]] as const) {
+            for (const [index, selected] of [
+                [0, true],
+                [1, false],
+            ] as const) {
                 const line = borders[index]!;
                 const fill = takeFills[index]!;
                 const name = names[index]!;

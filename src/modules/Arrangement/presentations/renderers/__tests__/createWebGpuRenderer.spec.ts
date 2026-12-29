@@ -3897,7 +3897,10 @@ describe('createWebGpuRenderer frame composition', () => {
                     (colour: Rgba) => colour,
                     (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
                 ];
-                for (const [index, selected] of [[0, true], [1, false]] as const) {
+                for (const [index, selected] of [
+                    [0, true],
+                    [1, false],
+                ] as const) {
                     const box = takeBox(
                         { startBeat: 2, endBeat: 6 },
                         { viewportStartBeat: 0, pixelsPerBeat: 25, dpr: 1 },
