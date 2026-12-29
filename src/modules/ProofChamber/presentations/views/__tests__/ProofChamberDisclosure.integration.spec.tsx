@@ -1,5 +1,5 @@
 import { getHeads } from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -10,7 +10,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
@@ -155,6 +155,54 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         expect(screen.getByRole('slider', { name: 'Width' })).toBeVisible();
         openSection(second.container, 'Advanced');
         expect(trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)).toEqual(parameters);
+    });
+
+    it('edits and reopens all six FDN decay EQ bands after storing Plate Freeze', async () => {
+        const panel = render(<ProofChamberPanel deviceId="a" />);
+        openSection(panel.container, 'Decay EQ');
+        const freeze = within(panel.container).getByRole('button', { name: 'Freeze' });
+        fireEvent.click(freeze);
+        await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1));
+
+        const algorithms = within(panel.container).getByRole('group', { name: 'Reverb algorithm' });
+        fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
+        await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1));
+        expect(freeze).toHaveAttribute('aria-disabled', 'true');
+
+        const names = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'];
+        const values = [0.75, 1.25, 1.5, 1.75, 2, 2.25];
+        for (const [index, name] of names.entries()) {
+            const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
+            expect(band).toBeVisible();
+            expect(band).toBeEnabled();
+            band.focus();
+            expect(band).toHaveFocus();
+            const value = values[index]!;
+            // JSDOM does not apply the browser's default range-key movement.
+            fireEvent.keyDown(band, { key: 'ArrowRight' });
+            fireEvent.change(band, { target: { value: String(value) } });
+            await waitFor(() =>
+                expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues[`decay_eq_${index}`]).toBe(value)
+            );
+        }
+
+        const saved = JSON.parse(JSON.stringify({ tracks: trackStore.value?.tracks, selectedTrackId: null }));
+        panel.unmount();
+        act(() => {
+            chamberStore.set({ activeInstanceId: null, instances: {} });
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            restoreTrackSnapshot(saved);
+        });
+
+        const reopened = render(<ProofChamberPanel deviceId="a" />);
+        openSection(reopened.container, 'Decay EQ');
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1);
+        for (const [index, name] of names.entries()) {
+            const band = within(reopened.container).getByRole('slider', { name: `Decay EQ ${name}` });
+            expect(band).toBeEnabled();
+            expect(band).toHaveValue(String(values[index]));
+        }
     });
 
     it('leaves saved Reverse decay EQ bands inspectable and refuses edits', async () => {
