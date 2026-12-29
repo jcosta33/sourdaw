@@ -6,12 +6,21 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaModAssignment, type BacteriaSnapshot } from '../models/BacteriaPatch';
-import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
+import { type BacteriaState, bacteriaStore, loadBacteriaPatch } from '../stores/bacteriaStore';
+import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 
+import { pushBacteriaModAssignmentsToEngine } from './bacteriaParamBridge/pushBacteriaModAssignmentsToEngine';
+import {
+    type BacteriaFieldBaseline,
+    bacteriaModBaselines,
+    bacteriaSnapshotBaselines,
+} from './bacteriaPendingFieldBaselines';
+import { captureBacteriaDeviceIncarnation } from './captureBacteriaDeviceIncarnation';
 import { commitBacteriaDeviceState } from './commitBacteriaDeviceState';
 import { findProjectDeviceState } from './findProjectDeviceState';
 import { isBacteriaModAssignmentsDocumented } from './isBacteriaModAssignmentsDocumented';
 import { isBacteriaSnapshotsDocumented } from './isBacteriaSnapshotsDocumented';
+import { isReliableBacteriaFieldBaseline } from './isReliableBacteriaFieldBaseline';
 
 const MAX_CONCURRENT_STATE_RETRIES = 4;
 const CONCURRENT_RETRY_QUIESCENCE_MS = 100;
@@ -38,10 +47,16 @@ function syncFieldEditState<TValue>(input: {
     committed: Map<string, TValue>;
     edited: Set<string>;
     isDocumented: (deviceId: string, value: TValue) => boolean;
+    baselines: Map<string, BacteriaFieldBaseline<TValue>>;
 }): boolean {
-    const { deviceId, current, committed, edited, isDocumented } = input;
+    const { deviceId, current, committed, edited, isDocumented, baselines } = input;
     const previous = committed.get(deviceId);
     committed.set(deviceId, current);
+    const priorBaseline = baselines.get(deviceId);
+    if (priorBaseline && !priorBaseline.authority.matchesCommittedParameters({})) {
+        baselines.delete(deviceId);
+        edited.delete(deviceId);
+    }
     if (previous === undefined) {
         return false;
     }
@@ -50,11 +65,25 @@ function syncFieldEditState<TValue>(input: {
     if (changed) {
         if (isDocumented(deviceId, current)) {
             edited.delete(deviceId);
+            baselines.delete(deviceId);
         } else {
+            if (!edited.has(deviceId)) {
+                const authority = captureBacteriaDeviceIncarnation(deviceId);
+                if (authority && isReliableBacteriaFieldBaseline(deviceId) && isDocumented(deviceId, previous)) {
+                    baselines.set(deviceId, { value: previous, current, authority });
+                } else {
+                    return false;
+                }
+            }
+            const baseline = baselines.get(deviceId);
+            if (baseline) {
+                baseline.current = current;
+            }
             edited.add(deviceId);
         }
     } else if (edited.has(deviceId) && isDocumented(deviceId, current)) {
         edited.delete(deviceId);
+        baselines.delete(deviceId);
     }
 
     return changed && edited.has(deviceId);
@@ -63,8 +92,11 @@ function syncFieldEditState<TValue>(input: {
 type WriteFlags = { writeModAssignments: boolean; writeSnapshots: boolean };
 
 type PersistenceRuntimeState = {
+    root: ReturnType<typeof captureProjectRootIdentity>;
     committedTables: Map<string, BacteriaModAssignment[]>;
     committedSnapshots: Map<string, BacteriaSnapshot[]>;
+    modBaselines: Map<string, BacteriaFieldBaseline<BacteriaModAssignment[]>>;
+    snapshotBaselines: Map<string, BacteriaFieldBaseline<BacteriaSnapshot[]>>;
     editedModDevices: Set<string>;
     editedSnapshotDevices: Set<string>;
     inFlightDevices: Set<string>;
@@ -98,9 +130,11 @@ function pruneAndResolveFlags(deviceId: string, state: BacteriaState, runtime: P
     const flags = resolveWriteFlags(deviceId, state, runtime.editedModDevices, runtime.editedSnapshotDevices);
     if (!flags.writeModAssignments) {
         runtime.editedModDevices.delete(deviceId);
+        runtime.modBaselines.delete(deviceId);
     }
     if (!flags.writeSnapshots) {
         runtime.editedSnapshotDevices.delete(deviceId);
+        runtime.snapshotBaselines.delete(deviceId);
     }
     return flags;
 }
@@ -121,6 +155,7 @@ function clearCommittedDirtyFlags(input: {
             isBacteriaModAssignmentsDocumented(deviceId, latest.patch.modAssignments))
     ) {
         runtime.editedModDevices.delete(deviceId);
+        runtime.modBaselines.delete(deviceId);
     }
     if (
         flags.writeSnapshots &&
@@ -129,6 +164,7 @@ function clearCommittedDirtyFlags(input: {
             isBacteriaSnapshotsDocumented(deviceId, latest.patch.snapshots))
     ) {
         runtime.editedSnapshotDevices.delete(deviceId);
+        runtime.snapshotBaselines.delete(deviceId);
     }
 }
 
@@ -168,6 +204,80 @@ function resolveSkippedStep(input: {
     return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
 }
 
+function retireUnsupportedCommit(
+    deviceId: string,
+    runtime: PersistenceRuntimeState,
+    root: ReturnType<typeof captureProjectRootIdentity>
+): void {
+    if (captureProjectRootIdentity() !== root || isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+        return;
+    }
+    const state = bacteriaStore.value?.[deviceId];
+    if (!state || !isDeviceInProject(deviceId)) {
+        return;
+    }
+
+    const modBaseline = runtime.modBaselines.get(deviceId);
+    const snapshotBaseline = runtime.snapshotBaselines.get(deviceId);
+    const restoreMod =
+        runtime.editedModDevices.has(deviceId) &&
+        modBaseline !== undefined &&
+        modBaseline.authority.matchesCommittedParameters({}) &&
+        runtime.committedTables.get(deviceId) === state.patch.modAssignments;
+    const restoreSnapshots =
+        runtime.editedSnapshotDevices.has(deviceId) &&
+        snapshotBaseline !== undefined &&
+        snapshotBaseline.authority.matchesCommittedParameters({}) &&
+        runtime.committedSnapshots.get(deviceId) === state.patch.snapshots;
+    if (!restoreMod && !restoreSnapshots) {
+        return;
+    }
+
+    if (restoreMod) {
+        runtime.editedModDevices.delete(deviceId);
+        runtime.modBaselines.delete(deviceId);
+    }
+    if (restoreSnapshots) {
+        runtime.editedSnapshotDevices.delete(deviceId);
+        runtime.snapshotBaselines.delete(deviceId);
+    }
+    if (!runtime.editedModDevices.has(deviceId) && !runtime.editedSnapshotDevices.has(deviceId)) {
+        runtime.pendingCommitDevices.delete(deviceId);
+        clearTrailingRetryTimer(runtime, deviceId);
+        runtime.episodes.end(deviceId);
+    }
+    const patch = {
+        ...state.patch,
+        modAssignments: restoreMod && modBaseline ? modBaseline.value : state.patch.modAssignments,
+        snapshots: restoreSnapshots && snapshotBaseline ? snapshotBaseline.value : state.patch.snapshots,
+    };
+    runtime.committedTables.set(deviceId, patch.modAssignments);
+    runtime.committedSnapshots.set(deviceId, patch.snapshots);
+    loadBacteriaPatch(deviceId, patch);
+    if (restoreMod && bacteriaStore.value?.[deviceId]?.patch.modAssignments === patch.modAssignments) {
+        pushBacteriaModAssignmentsToEngine(deviceId, patch.modAssignments);
+    }
+    notifyUser('This Bacteria device state version is unsupported. Pending changes were not saved.', 'warning');
+}
+
+function discardReplacedDeviceBaselines(deviceId: string, runtime: PersistenceRuntimeState): void {
+    const mod = runtime.modBaselines.get(deviceId);
+    const snapshots = runtime.snapshotBaselines.get(deviceId);
+    if (mod && !mod.authority.matchesCommittedParameters({})) {
+        runtime.modBaselines.delete(deviceId);
+        runtime.editedModDevices.delete(deviceId);
+    }
+    if (snapshots && !snapshots.authority.matchesCommittedParameters({})) {
+        runtime.snapshotBaselines.delete(deviceId);
+        runtime.editedSnapshotDevices.delete(deviceId);
+    }
+    if (!runtime.editedModDevices.has(deviceId) && !runtime.editedSnapshotDevices.has(deviceId)) {
+        runtime.pendingCommitDevices.delete(deviceId);
+        clearTrailingRetryTimer(runtime, deviceId);
+        runtime.episodes.end(deviceId);
+    }
+}
+
 async function runSingleDeviceCommitStep(
     deviceId: string,
     runtime: PersistenceRuntimeState,
@@ -189,12 +299,36 @@ async function runSingleDeviceCommitStep(
     const beforeDeviceState = findProjectDeviceState(deviceId);
     const committedModAssignments = latest.patch.modAssignments;
     const committedSnapshots = latest.patch.snapshots;
+    const dispatchedModBaseline = runtime.modBaselines.get(deviceId);
+    const dispatchedSnapshotBaseline = runtime.snapshotBaselines.get(deviceId);
     const outcome = await commitBacteriaDeviceState(deviceId, runtime.episodes, flags);
     if (runtime.isDisposed()) {
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }
+    if (captureProjectRootIdentity() !== beforeRoot) {
+        return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
+    }
+    discardReplacedDeviceBaselines(deviceId, runtime);
 
     if (outcome === 'committed') {
+        const modBaseline = runtime.modBaselines.get(deviceId);
+        const snapshotBaseline = runtime.snapshotBaselines.get(deviceId);
+        if (
+            flags.writeModAssignments &&
+            modBaseline &&
+            modBaseline === dispatchedModBaseline &&
+            runtime.editedModDevices.has(deviceId)
+        ) {
+            runtime.modBaselines.set(deviceId, { ...modBaseline, value: committedModAssignments });
+        }
+        if (
+            flags.writeSnapshots &&
+            snapshotBaseline &&
+            snapshotBaseline === dispatchedSnapshotBaseline &&
+            runtime.editedSnapshotDevices.has(deviceId)
+        ) {
+            runtime.snapshotBaselines.set(deviceId, { ...snapshotBaseline, value: committedSnapshots });
+        }
         clearCommittedDirtyFlags({
             deviceId,
             flags,
@@ -206,12 +340,20 @@ async function runSingleDeviceCommitStep(
     }
 
     if (outcome === 'refused') {
+        retireUnsupportedCommit(deviceId, runtime, beforeRoot);
+        if (!isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+            return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
+        }
         if (runtime.pendingCommitDevices.has(deviceId)) {
             return { continueLoop: true, nextConcurrentRetries: 0 };
         }
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }
 
+    retireUnsupportedCommit(deviceId, runtime, beforeRoot);
+    if (!isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+        return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
+    }
     return resolveSkippedStep({
         deviceId,
         runtime,
@@ -235,6 +377,10 @@ async function runDeviceCommitQueue(deviceId: string, runtime: PersistenceRuntim
         }
     } catch (error) {
         if (!runtime.isDisposed()) {
+            if (captureProjectRootIdentity() === stepContext.lastStepRoot) {
+                discardReplacedDeviceBaselines(deviceId, runtime);
+            }
+            retireUnsupportedCommit(deviceId, runtime, stepContext.lastStepRoot);
             logger.error(new Error('Failed to persist Bacteria device state', { cause: error }));
             if (captureProjectRootIdentity() === stepContext.lastStepRoot) {
                 const message = error instanceof Error ? error.message : 'Failed to save Bacteria device state.';
@@ -263,6 +409,8 @@ function handleBacteriaStoreChange(
     if (!instances) {
         runtime.committedTables.clear();
         runtime.committedSnapshots.clear();
+        runtime.modBaselines.clear();
+        runtime.snapshotBaselines.clear();
         runtime.editedModDevices.clear();
         runtime.editedSnapshotDevices.clear();
         runtime.pendingCommitDevices.clear();
@@ -279,6 +427,7 @@ function handleBacteriaStoreChange(
             current: state.patch.modAssignments,
             committed: runtime.committedTables,
             edited: runtime.editedModDevices,
+            baselines: runtime.modBaselines,
             isDocumented: isBacteriaModAssignmentsDocumented,
         });
         const shouldWriteSnaps = syncFieldEditState({
@@ -286,6 +435,7 @@ function handleBacteriaStoreChange(
             current: state.patch.snapshots,
             committed: runtime.committedSnapshots,
             edited: runtime.editedSnapshotDevices,
+            baselines: runtime.snapshotBaselines,
             isDocumented: isBacteriaSnapshotsDocumented,
         });
 
@@ -303,6 +453,8 @@ function handleBacteriaStoreChange(
         if (!(deviceId in instances)) {
             runtime.committedTables.delete(deviceId);
             runtime.committedSnapshots.delete(deviceId);
+            runtime.modBaselines.delete(deviceId);
+            runtime.snapshotBaselines.delete(deviceId);
             runtime.editedModDevices.delete(deviceId);
             runtime.editedSnapshotDevices.delete(deviceId);
             runtime.pendingCommitDevices.delete(deviceId);
@@ -343,8 +495,11 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
     }
 
     const runtime: PersistenceRuntimeState = {
+        root: captureProjectRootIdentity(),
         committedTables: new Map<string, BacteriaModAssignment[]>(),
         committedSnapshots: new Map<string, BacteriaSnapshot[]>(),
+        modBaselines: bacteriaModBaselines,
+        snapshotBaselines: bacteriaSnapshotBaselines,
         editedModDevices: new Set<string>(),
         editedSnapshotDevices: new Set<string>(),
         inFlightDevices: new Set<string>(),
@@ -400,12 +555,26 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
     }
 
     const stopStore = bacteriaStore.subscribe((instances) => {
+        const root = captureProjectRootIdentity();
+        if (runtime.root !== root) {
+            runtime.root = root;
+            runtime.committedTables.clear();
+            runtime.committedSnapshots.clear();
+            runtime.modBaselines.clear();
+            runtime.snapshotBaselines.clear();
+            runtime.editedModDevices.clear();
+            runtime.editedSnapshotDevices.clear();
+            runtime.pendingCommitDevices.clear();
+            runtime.episodes.endAll();
+        }
         handleBacteriaStoreChange(instances, runtime, scheduleCommit);
     });
 
     return () => {
         disposed = true;
         runtime.pendingCommitDevices.clear();
+        runtime.modBaselines.clear();
+        runtime.snapshotBaselines.clear();
         for (const deviceId of [...runtime.trailingRetryTimers.keys()]) {
             clearTrailingRetryTimer(runtime, deviceId);
         }

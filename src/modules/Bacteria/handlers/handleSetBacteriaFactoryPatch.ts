@@ -10,6 +10,7 @@ import { type HandlerExecutionResult, type HandlerValidationContext } from '#/ut
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
+import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
@@ -31,13 +32,19 @@ function readMatchingTarget(
     expected: BacteriaFactoryPatchSnapshot,
     context?: HandlerValidationContext
 ): MatchedTarget | null {
+    if (
+        !isSupportedBacteriaDeviceState(payload.before.deviceState) ||
+        !isSupportedBacteriaDeviceState(payload.after.deviceState)
+    ) {
+        return null;
+    }
     const target = readBacteriaFactoryPatchTarget(
         payload.deviceId,
         Object.keys(expected.parameterValues),
         payload.trackId,
         context
     );
-    if (!target) {
+    if (!target || !isSupportedBacteriaDeviceState(target.state.deviceState)) {
         return null;
     }
     if (!valuesEqual(target.deviceIds, payload.deviceIds)) {

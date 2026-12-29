@@ -1,7 +1,10 @@
 import { type Logger } from '#/infra/logger/types';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-import { setBacteriaModAssignmentsWithAudio } from './bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
+import { setBacteriaModAssignments } from '../stores/bacteriaStore';
+
+import { pushBacteriaModAssignmentsToEngine } from './bacteriaParamBridge/pushBacteriaModAssignmentsToEngine';
 import { hydrateBacteriaModAssignmentsFromProject } from './hydrateBacteriaModAssignmentsFromProject';
 
 type AudioDeviceLifecyclePayload = { deviceId: string; deviceType: string };
@@ -20,9 +23,8 @@ type BacteriaSubscriberEventBus = {
  * wrote it: the document was correct, the panel just never asked it for the
  * table on the device's next appearance.
  *
- * `setBacteriaModAssignmentsWithAudio` both writes the session store and pushes
- * the table to the worklet through `updateDevicePatch`, so this one call restores
- * both halves of the state the panel and the engine share.
+ * Project hydration can precede panel hydration, so it writes the decoded table
+ * directly before pushing it to the newly loaded worklet.
  */
 export function initBacteriaSubscribers(input: {
     eventBus: BacteriaSubscriberEventBus;
@@ -32,6 +34,9 @@ export function initBacteriaSubscribers(input: {
         if (payload.deviceType !== DEVICE_TYPE_IDS.bacteria) {
             return;
         }
+        if (resolveEligibleDeviceWriteTarget(payload.deviceId).status !== 'eligible') {
+            return;
+        }
 
         const assignments = hydrateBacteriaModAssignmentsFromProject(payload.deviceId);
         if (!assignments || assignments.length === 0) {
@@ -39,6 +44,7 @@ export function initBacteriaSubscribers(input: {
         }
 
         input.logger.info('Hydrating newly loaded Bacteria engine with the project modulation routing');
-        setBacteriaModAssignmentsWithAudio(payload.deviceId, assignments);
+        setBacteriaModAssignments(payload.deviceId, assignments);
+        pushBacteriaModAssignmentsToEngine(payload.deviceId, assignments);
     });
 }

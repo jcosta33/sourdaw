@@ -1,4 +1,7 @@
 import { inject } from '#/infra/di/inject';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { isSupportedBacteriaDeviceState } from '../../models/isSupportedBacteriaDeviceState';
 
 import {
     bacteriaStore,
@@ -8,8 +11,12 @@ import {
     setBacteriaSnapshotValues,
 } from '../../stores/bacteriaStore';
 import { findProjectDeviceState } from '../findProjectDeviceState';
+import { ownsPendingBacteriaField } from '../bacteriaPendingFieldBaselines';
+import { captureBacteriaDeviceIncarnation } from '../captureBacteriaDeviceIncarnation';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 import { isBacteriaPatchHydratedFromCurrentProject } from '../isBacteriaPatchHydratedFromCurrentProject';
+import { isBacteriaSnapshotsDocumented } from '../isBacteriaSnapshotsDocumented';
+import { isReliableBacteriaFieldBaseline } from '../isReliableBacteriaFieldBaseline';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
 import { flattenPatchParams } from './flattenPatchParams';
@@ -33,6 +40,10 @@ export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
             if (target.status !== 'eligible') {
                 return;
             }
+            if (!isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+                notifyUser('This Bacteria device state version is unsupported. The snapshot was not saved.', 'warning');
+                return;
+            }
             if (cornerIndex < 0 || cornerIndex >= MORPH_CORNER_COUNT) {
                 return;
             }
@@ -49,6 +60,16 @@ export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
                 markBacteriaPatchHydrated(deviceId, findProjectDeviceState(deviceId));
             }
 
+            if (
+                !isBacteriaPatchHydratedFromCurrentProject(deviceId) ||
+                !isReliableBacteriaFieldBaseline(deviceId) ||
+                (!isBacteriaSnapshotsDocumented(deviceId, getBacteriaState(deviceId).patch.snapshots) &&
+                    !ownsPendingBacteriaField(deviceId, 'snapshots', getBacteriaState(deviceId).patch.snapshots)) ||
+                !captureBacteriaDeviceIncarnation(deviceId)
+            ) {
+                notifyUser('The Bacteria snapshot cannot be saved until the device state is loaded.', 'warning');
+                return;
+            }
             setBacteriaSnapshotValues(deviceId, cornerIndex, flattenPatchParams(getBacteriaState(deviceId).patch));
         }
 );

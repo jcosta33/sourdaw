@@ -4,6 +4,7 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
+import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
 import {
     type BacteriaState,
@@ -58,6 +59,9 @@ export async function commitBacteriaDeviceState(
 
     const projectRoot = captureProjectRootIdentity();
     const priorDeviceState = findProjectDeviceState(deviceId);
+    if (!isSupportedBacteriaDeviceState(priorDeviceState)) {
+        return 'skipped';
+    }
     const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
 
     function isLiveStateCurrent(): boolean {
