@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { type GlutenFactoryPresetAction, type GlutenFactoryPresetMetadata } from '../../events/glutenAppActions';
-import { encodeGlutenPresetParameters } from '../../useCases/glutenParamBridge/encodeGlutenPresetParameters';
 import { getGlutenFactoryPreset } from '../../useCases/getGlutenFactoryPreset';
+import { encodeGlutenPresetParameters } from '../../useCases/glutenParamBridge/encodeGlutenPresetParameters';
 import {
     invertGlutenFactoryPresetAction,
     isGlutenFactoryPresetSessionEntry,
@@ -90,9 +90,7 @@ describe('glutenFactoryPresetCapture preset metadata', () => {
             )
         ).toBe(false);
         expect(
-            validGlutenFactoryPresetCapture(
-                makeUnknownPayload({ beforeMetadata: { presetName: 5 }, afterMetadata })
-            )
+            validGlutenFactoryPresetCapture(makeUnknownPayload({ beforeMetadata: { presetName: 5 }, afterMetadata }))
         ).toBe(false);
         expect(
             validGlutenFactoryPresetCapture(
