@@ -1193,7 +1193,7 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(late.dispose).toHaveBeenCalledOnce();
             expect(track.strip.deviceNodes[0]).toBe(replacement);
             expect(readinessDiagnostics.snapshot()).toEqual(before);
-            vi.spyOn(readinessDiagnostics, 'getLoadState').mockReturnValueOnce(undefined);
+            vi.spyOn(readinessDiagnostics, 'getLoadState').mockReturnValueOnce(null);
             expect(track.getDeviceLoadState('crumbs')).toBe('ready');
             deferred.progress(0, 0.5, 1);
             expect(progress).toHaveBeenCalledOnce();

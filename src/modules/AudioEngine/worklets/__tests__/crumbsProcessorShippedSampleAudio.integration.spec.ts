@@ -199,7 +199,7 @@ describe('shipped Crumbs sample commit and audio', () => {
         });
         expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual(['crumbs']);
         const replacement = processor;
-        if (!replacement || replacement === old) {
+        if (replacement === old) {
             throw new Error('Replacement processor was not admitted');
         }
         send(replacement, { type: 'init' });
