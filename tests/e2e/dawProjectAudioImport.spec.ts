@@ -62,8 +62,17 @@ function buildArchive(withAudio: boolean): Buffer {
 }
 
 async function readImportedClip(page: Page) {
-    const input = { entry: ENTRY, trackName: TRACK, clipName: CLIP };
-    return page.evaluate(async ({ entry, trackName, clipName }) => {
+    const input = {
+        entry: ENTRY,
+        trackName: TRACK,
+        clipName: CLIP,
+        transitionFrame: 12_000,
+        expectedPcm: [
+            { before: 8192 / 32768, after: -4096 / 32768 },
+            { before: -16384 / 32768, after: 12288 / 32768 },
+        ],
+    };
+    return page.evaluate(async ({ entry, trackName, clipName, transitionFrame, expectedPcm }) => {
         const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
         const track = arrangement.trackStore.value?.tracks.find((item) => item.name === trackName);
         const clip = track?.clips.find((item) => item.name === clipName);
@@ -77,9 +86,15 @@ async function readImportedClip(page: Page) {
                       channels: buffer.numberOfChannels,
                       sampleRate: buffer.sampleRate,
                       frames: buffer.length,
-                      samples: Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
-                          const samples = buffer.getChannelData(channel);
-                          return [samples[6000], samples[18000]];
+                      firstMismatchingFrames: Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
+                          const pattern = expectedPcm[channel];
+                          if (!pattern) {
+                              return 0;
+                          }
+                          return buffer.getChannelData(channel).findIndex((sample, frame) => {
+                              const expected = frame < transitionFrame ? pattern.before : pattern.after;
+                              return sample !== expected;
+                          });
                       }),
                   }
                 : null,
@@ -118,10 +133,7 @@ for (const withAudio of [true, false]) {
                 channels: 2,
                 sampleRate: SAMPLE_RATE,
                 frames: FRAMES,
-                samples: [
-                    [8192 / 32768, -4096 / 32768],
-                    [-16384 / 32768, 12288 / 32768],
-                ],
+                firstMismatchingFrames: [-1, -1],
             });
         } else {
             expect(imported.bufferId).toBeNull();
