@@ -41,6 +41,7 @@ on:
       - scripts/packagedHarnessPlugin.ts
       - scripts/packagedLegalPayload.ts
       - scripts/packagedRuntimeObservation.ts
+      - scripts/patentFreeElectronFfmpeg.ts
       - scripts/releaseVersion.ts
       - scripts/setupPnpm.ts
       - scripts/smokeDesktopPackage.ts

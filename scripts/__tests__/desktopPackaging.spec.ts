@@ -254,6 +254,10 @@ describe('installed desktop runtime provenance', () => {
                     target.platform === layout.platform && target.arch === layout.arch
                         ? noticeDigest
                         : target.noticesSha256,
+                ffmpegSha256:
+                    target.platform === layout.platform && target.arch === layout.arch
+                        ? digest(`${layout.platform} library`)
+                        : target.ffmpegSha256,
             })),
         };
         return { binary: join(root, layout.launch), contract, legal, library, notices, sourceLegal };

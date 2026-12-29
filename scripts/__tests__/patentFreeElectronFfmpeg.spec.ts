@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -8,7 +17,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
     ELECTRON_RUNTIME_CONTRACT,
-    MACOS_ELECTRON_FFMPEG_PATH,
     type ElectronReleaseTarget,
     type ElectronRuntimeContract,
 } from '../electronRuntimeContract';
@@ -17,6 +25,7 @@ import {
     MAX_FFMPEG_ARCHIVE_BYTES,
     PATENT_FREE_FFMPEG_CACHE_DIR,
     STAGED_ELECTRON_FFMPEG_PATH,
+    ensureStagedElectronFfmpeg,
     extractVerifiedFfmpegMember,
     extractedElectronFfmpegPath,
     ffmpegArchiveCachePath,
@@ -55,6 +64,45 @@ function makeContext(root: string, platform: string, arch: number): AfterPackCon
     };
 }
 
+// Literal per-OS layout independent of extractedElectronFfmpegPath under test.
+function literalLibraryPath(appOutDir: string, platform: string): string {
+    if (platform === 'darwin') {
+        return join(
+            appOutDir,
+            'Electron.app',
+            'Contents',
+            'Frameworks',
+            'Electron Framework.framework',
+            'Versions',
+            'A',
+            'Libraries',
+            'libffmpeg.dylib'
+        );
+    }
+    if (platform === 'win32') {
+        return join(appOutDir, 'ffmpeg.dll');
+    }
+    if (platform === 'linux') {
+        return join(appOutDir, 'libffmpeg.so');
+    }
+    throw new Error(`unexpected test platform ${platform}`);
+}
+
+function seedTargetFile(destination: string, contents: string): void {
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, contents);
+}
+
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
+    if (typeof input === 'string') {
+        return input;
+    }
+    if (input instanceof URL) {
+        return input.href;
+    }
+    return input.url;
+}
+
 function pinnedContractFor(
     platform: ElectronReleaseTarget['platform'],
     arch: ElectronReleaseTarget['arch'],
@@ -85,18 +133,15 @@ function zipFetcher(archiveBytes: Uint8Array): {
     const urls: string[] = [];
     const headers: unknown[] = [];
     const fetcher: typeof fetch = (input, init) => {
-        urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        urls.push(requestUrl(input));
         headers.push(init?.headers);
         return Promise.resolve(new Response(new Uint8Array(archiveBytes), { status: 200 }));
     };
     return { fetcher, urls, headers };
 }
 
-function seedExistingTarget(context: AfterPackContext, contents: string): string {
-    const destination = extractedElectronFfmpegPath(context);
-    mkdirSync(dirname(destination), { recursive: true });
-    writeFileSync(destination, contents);
-    return destination;
+function archiveUrl(contract: ElectronRuntimeContract, target: ElectronReleaseTarget): string {
+    return `https://github.com/electron/electron/releases/download/v${contract.version}/${target.ffmpegArchive}`;
 }
 
 afterEach(() => {
@@ -106,9 +151,10 @@ afterEach(() => {
 });
 
 describe('Electron non-proprietary FFmpeg contract', () => {
-    it('matches ELECTRON-SOURCES.json in JSON serialization and pins the non-proprietary archives', () => {
+    it('matches ELECTRON-SOURCES.json and pins the non-proprietary archives', () => {
         const manifestPath = join(import.meta.dirname, '..', '..', 'public', 'legal', 'ELECTRON-SOURCES.json');
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ElectronRuntimeContract;
+        const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        expect(manifest).toEqual(ELECTRON_RUNTIME_CONTRACT);
         expect(JSON.stringify(manifest)).toBe(JSON.stringify(ELECTRON_RUNTIME_CONTRACT));
         expect(ELECTRON_RUNTIME_CONTRACT.targets).toHaveLength(4);
 
@@ -158,47 +204,65 @@ describe('Electron non-proprietary FFmpeg contract', () => {
     });
 
     it('exports one repository-relative staged cache path for releaseProof', () => {
+        const expectedStaged = join('/checkout', 'node_modules/.cache/sourdaw-electron-ffmpeg/libffmpeg.dylib');
         expect(STAGED_ELECTRON_FFMPEG_PATH).toBe('node_modules/.cache/sourdaw-electron-ffmpeg/libffmpeg.dylib');
         expect(PATENT_FREE_FFMPEG_CACHE_DIR).toBe('node_modules/.cache/sourdaw-electron-ffmpeg');
-        expect(stagedElectronFfmpegPath('/checkout')).toBe(
-            join('/checkout', 'node_modules/.cache/sourdaw-electron-ffmpeg/libffmpeg.dylib')
-        );
+        expect(stagedElectronFfmpegPath('/checkout')).toBe(expectedStaged);
         expect(STAGED_ELECTRON_FFMPEG_PATH.startsWith('/')).toBe(false);
+    });
+});
+
+describe('extractedElectronFfmpegPath', () => {
+    it('resolves the literal darwin libffmpeg.dylib path inside Electron.app', () => {
+        const context = makeContext(tempRoot(), 'darwin', 3);
+        const expected = join(
+            context.appOutDir,
+            'Electron.app',
+            'Contents',
+            'Frameworks',
+            'Electron Framework.framework',
+            'Versions',
+            'A',
+            'Libraries',
+            'libffmpeg.dylib'
+        );
+        expect(extractedElectronFfmpegPath(context)).toBe(expected);
+    });
+
+    it('resolves the literal win32 ffmpeg.dll path', () => {
+        const context = makeContext(tempRoot(), 'win32', 1);
+        expect(extractedElectronFfmpegPath(context)).toBe(join(context.appOutDir, 'ffmpeg.dll'));
+    });
+
+    it('resolves the literal linux libffmpeg.so path', () => {
+        const context = makeContext(tempRoot(), 'linux', 1);
+        expect(extractedElectronFfmpegPath(context)).toBe(join(context.appOutDir, 'libffmpeg.so'));
     });
 });
 
 describe('replaceExtractedElectronFfmpeg', () => {
     it.each([
-        { platform: 'darwin' as const, arch: 'arm64' as const, archNumber: 3 },
-        { platform: 'win32' as const, arch: 'x64' as const, archNumber: 1 },
-        { platform: 'linux' as const, arch: 'x64' as const, archNumber: 1 },
-        { platform: 'linux' as const, arch: 'arm64' as const, archNumber: 3 },
+        { platform: 'darwin' as const, arch: 'arm64' as const, archNumber: 3, stagesSharedDylib: true },
+        { platform: 'win32' as const, arch: 'x64' as const, archNumber: 1, stagesSharedDylib: false },
+        { platform: 'linux' as const, arch: 'x64' as const, archNumber: 1, stagesSharedDylib: false },
+        { platform: 'linux' as const, arch: 'arm64' as const, archNumber: 3, stagesSharedDylib: false },
     ])('writes verified non-proprietary bytes to the $platform/$arch afterExtract path', async (entry) => {
         const memberBytes = Buffer.from(`non-proprietary ${entry.platform} ${entry.arch} ffmpeg`);
         const { contract, archiveBytes, target } = pinnedContractFor(entry.platform, entry.arch, memberBytes);
         const root = tempRoot();
         const cacheDir = join(root, PATENT_FREE_FFMPEG_CACHE_DIR);
         const context = makeContext(root, entry.platform, entry.archNumber);
-        const destination = seedExistingTarget(context, 'stock Electron libffmpeg with aac and h264');
+        const destination = literalLibraryPath(context.appOutDir, entry.platform);
+        seedTargetFile(destination, 'stock Electron libffmpeg with aac and h264');
 
         const { fetcher, urls, headers } = zipFetcher(archiveBytes);
         await replaceExtractedElectronFfmpeg(context, contract, { fetcher, cacheDir });
 
+        expect(extractedElectronFfmpegPath(context)).toBe(destination);
         expect(readFileSync(destination).equals(memberBytes)).toBe(true);
-        if (process.platform !== 'win32') {
-            expect(statSync(destination).mode & 0o777).toBe(0o755);
-        }
-        expect(urls).toEqual([
-            `https://github.com/electron/electron/releases/download/v${contract.version}/${target.ffmpegArchive}`,
-        ]);
+        expect(urls).toEqual([archiveUrl(contract, target)]);
         expect(headers).toEqual([{ Accept: 'application/zip, application/octet-stream' }]);
-
-        if (entry.platform === 'darwin') {
-            expect(destination).toBe(join(context.appOutDir, 'Electron.app', MACOS_ELECTRON_FFMPEG_PATH));
-            expect(readFileSync(stagedElectronFfmpegPath(root)).equals(memberBytes)).toBe(true);
-        } else {
-            expect(existsSync(join(cacheDir, 'libffmpeg.dylib'))).toBe(false);
-        }
+        expect(existsSync(join(cacheDir, 'libffmpeg.dylib'))).toBe(entry.stagesSharedDylib);
 
         const offlineFetcher: typeof fetch = () => {
             throw new Error('unexpected network request on verified cache hit');
@@ -207,19 +271,56 @@ describe('replaceExtractedElectronFfmpeg', () => {
         expect(readFileSync(destination).equals(memberBytes)).toBe(true);
     });
 
-    it('does not overwrite a staged darwin dylib cache file during a Windows or Linux pack', async () => {
-        const cacheDir = tempRoot();
-        const staged = join(cacheDir, 'libffmpeg.dylib');
-        writeFileSync(staged, 'darwin reference');
-        const { contract, archiveBytes } = pinnedContractFor('win32', 'x64', Buffer.from('patent-free ffmpeg.dll'));
+    it('stages the verified darwin libffmpeg.dylib reference at the shared path', async () => {
+        const memberBytes = Buffer.from('verified darwin non-proprietary dylib');
+        const { contract, archiveBytes, target } = pinnedContractFor('darwin', 'arm64', memberBytes);
+        const root = tempRoot();
+        const cacheDir = join(root, PATENT_FREE_FFMPEG_CACHE_DIR);
+        const context = makeContext(root, 'darwin', 3);
+        const destination = literalLibraryPath(context.appOutDir, 'darwin');
+        seedTargetFile(destination, 'stock dylib');
 
-        await replaceExtractedElectronFfmpeg(makeContext(tempRoot(), 'win32', 1), contract, {
+        await replaceExtractedElectronFfmpeg(context, contract, {
             fetcher: zipFetcher(archiveBytes).fetcher,
             cacheDir,
         });
 
-        expect(readFileSync(staged, 'utf8')).toBe('darwin reference');
+        const staged = stagedElectronFfmpegPath(root);
+        expect(staged).toBe(join(cacheDir, 'libffmpeg.dylib'));
+        expect(readFileSync(staged).equals(memberBytes)).toBe(true);
+        expect(sha256(readFileSync(staged))).toBe(target.ffmpegSha256);
     });
+
+    it.skipIf(process.platform === 'win32')('sets mode 0o755 on the replaced target on POSIX', async () => {
+        const { contract, archiveBytes } = pinnedContractFor('darwin', 'arm64', Buffer.from('dylib bytes'));
+        const context = makeContext(tempRoot(), 'darwin', 3);
+        const destination = literalLibraryPath(context.appOutDir, 'darwin');
+        seedTargetFile(destination, 'stock dylib');
+
+        await replaceExtractedElectronFfmpeg(context, contract, {
+            fetcher: zipFetcher(archiveBytes).fetcher,
+            cacheDir: tempRoot(),
+        });
+
+        expect(statSync(destination).mode & 0o777).toBe(0o755);
+    });
+
+    it.each(['win32', 'linux'] as const)(
+        'does not overwrite a staged darwin dylib cache file during a %s pack',
+        async (platform) => {
+            const cacheDir = tempRoot();
+            const staged = join(cacheDir, 'libffmpeg.dylib');
+            writeFileSync(staged, 'darwin reference');
+            const { contract, archiveBytes } = pinnedContractFor(platform, 'x64', Buffer.from('patent-free ffmpeg'));
+
+            await replaceExtractedElectronFfmpeg(makeContext(tempRoot(), platform, 1), contract, {
+                fetcher: zipFetcher(archiveBytes).fetcher,
+                cacheDir,
+            });
+
+            expect(readFileSync(staged, 'utf8')).toBe('darwin reference');
+        }
+    );
 
     it('re-fetches once and atomically replaces a cache file whose archive digest drifted', async () => {
         const memberBytes = Buffer.from('patent-free libffmpeg');
@@ -227,6 +328,8 @@ describe('replaceExtractedElectronFfmpeg', () => {
         const context = makeContext(tempRoot(), 'linux', 1);
         const cacheDir = tempRoot();
         const archiveCachePath = join(cacheDir, target.ffmpegArchive);
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        seedTargetFile(destination, 'stock libffmpeg.so');
         writeFileSync(archiveCachePath, 'tampered cache bytes');
 
         const { fetcher, urls } = zipFetcher(archiveBytes);
@@ -234,7 +337,41 @@ describe('replaceExtractedElectronFfmpeg', () => {
 
         expect(urls).toHaveLength(1);
         expect(readFileSync(archiveCachePath).equals(Buffer.from(archiveBytes))).toBe(true);
-        expect(readFileSync(extractedElectronFfmpegPath(context)).equals(memberBytes)).toBe(true);
+        expect(readFileSync(destination).equals(memberBytes)).toBe(true);
+        expect(readdirSync(cacheDir).filter((name) => name.startsWith('.'))).toEqual([]);
+    });
+
+    it('rejects when the extracted target is missing without creating target dirs or staged cache', async () => {
+        const { contract, archiveBytes, target } = pinnedContractFor('darwin', 'arm64', Buffer.from('dylib'));
+        const context = makeContext(tempRoot(), 'darwin', 3);
+        const cacheDir = tempRoot();
+        const destination = literalLibraryPath(context.appOutDir, 'darwin');
+        const { fetcher, urls } = zipFetcher(archiveBytes);
+
+        await expect(replaceExtractedElectronFfmpeg(context, contract, { fetcher, cacheDir })).rejects.toThrow(
+            `Extracted Electron FFmpeg target is missing or not a regular file: ${destination}`
+        );
+
+        expect(existsSync(destination)).toBe(false);
+        expect(existsSync(context.appOutDir)).toBe(false);
+        expect(existsSync(join(cacheDir, 'libffmpeg.dylib'))).toBe(false);
+        expect(existsSync(ffmpegArchiveCachePath(cacheDir, target.ffmpegArchive))).toBe(false);
+        expect(urls).toEqual([]);
+    });
+
+    it('rejects when the extracted target path is a directory rather than a regular file', async () => {
+        const { contract, archiveBytes } = pinnedContractFor('linux', 'x64', Buffer.from('so'));
+        const context = makeContext(tempRoot(), 'linux', 1);
+        const cacheDir = tempRoot();
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        mkdirSync(destination, { recursive: true });
+
+        await expect(
+            replaceExtractedElectronFfmpeg(context, contract, { fetcher: zipFetcher(archiveBytes).fetcher, cacheDir })
+        ).rejects.toThrow('missing or not a regular file');
+
+        expect(statSync(destination).isDirectory()).toBe(true);
+        expect(existsSync(join(cacheDir, 'libffmpeg.dylib'))).toBe(false);
     });
 
     it('rejects an archive digest mismatch and never overwrites the pre-existing target or cache', async () => {
@@ -243,13 +380,11 @@ describe('replaceExtractedElectronFfmpeg', () => {
         const wrongArchive = zipSync({ 'libffmpeg.dylib': memberBytes, decoy: Buffer.from('extra') });
         const context = makeContext(tempRoot(), 'darwin', 3);
         const cacheDir = tempRoot();
-        const destination = seedExistingTarget(context, 'pre-existing stock dylib');
+        const destination = literalLibraryPath(context.appOutDir, 'darwin');
+        seedTargetFile(destination, 'pre-existing stock dylib');
 
         await expect(
-            replaceExtractedElectronFfmpeg(context, contract, {
-                fetcher: zipFetcher(wrongArchive).fetcher,
-                cacheDir,
-            })
+            replaceExtractedElectronFfmpeg(context, contract, { fetcher: zipFetcher(wrongArchive).fetcher, cacheDir })
         ).rejects.toThrow(`${target.ffmpegArchive} SHA-256 does not match pinned provenance`);
 
         expect(readFileSync(destination, 'utf8')).toBe('pre-existing stock dylib');
@@ -267,8 +402,9 @@ describe('replaceExtractedElectronFfmpeg', () => {
             ),
         };
         const context = makeContext(tempRoot(), 'win32', 1);
-        const destination = seedExistingTarget(context, 'pre-existing ffmpeg.dll');
+        const destination = literalLibraryPath(context.appOutDir, 'win32');
         const cacheDir = tempRoot();
+        seedTargetFile(destination, 'pre-existing ffmpeg.dll');
 
         await expect(
             replaceExtractedElectronFfmpeg(context, mismatchingContract, {
@@ -293,7 +429,8 @@ describe('replaceExtractedElectronFfmpeg', () => {
         );
         const { contract, archiveBytes, target } = pinnedContractFor('linux', 'x64', memberBytes, encoded);
         const context = makeContext(tempRoot(), 'linux', 1);
-        const destination = seedExistingTarget(context, 'stock libffmpeg.so');
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        seedTargetFile(destination, 'stock libffmpeg.so');
 
         await expect(
             replaceExtractedElectronFfmpeg(context, contract, {
@@ -302,19 +439,33 @@ describe('replaceExtractedElectronFfmpeg', () => {
             })
         ).rejects.toThrow(`${target.ffmpegArchive} must contain exactly one member named libffmpeg.so`);
         expect(() => extractVerifiedFfmpegMember(archiveBytes, target)).toThrow(
-            `must contain exactly one member named libffmpeg.so`
+            'must contain exactly one member named libffmpeg.so'
         );
         expect(readFileSync(destination, 'utf8')).toBe('stock libffmpeg.so');
     });
 
-    it('refuses an oversized archive declared by Content-Length before writing anything', async () => {
+    it('refuses an oversized Content-Length header, cancels its body, and writes nothing', async () => {
         const { contract, target } = pinnedContractFor('linux', 'x64', Buffer.from('member'));
         const context = makeContext(tempRoot(), 'linux', 1);
-        const destination = seedExistingTarget(context, 'stock libffmpeg.so');
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
         const cacheDir = tempRoot();
+        let enqueued = false;
+        let cancelled = false;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (!enqueued) {
+                    enqueued = true;
+                    controller.enqueue(new Uint8Array([1]));
+                }
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        seedTargetFile(destination, 'stock libffmpeg.so');
         const oversizedFetcher: typeof fetch = () =>
             Promise.resolve(
-                new Response('tiny body', {
+                new Response(body, {
                     status: 200,
                     headers: { 'content-length': String(MAX_FFMPEG_ARCHIVE_BYTES + 1) },
                 })
@@ -324,20 +475,143 @@ describe('replaceExtractedElectronFfmpeg', () => {
             replaceExtractedElectronFfmpeg(context, contract, { fetcher: oversizedFetcher, cacheDir })
         ).rejects.toThrow(`Electron FFmpeg archive exceeds ${String(MAX_FFMPEG_ARCHIVE_BYTES)} byte size limit`);
 
+        expect(cancelled).toBe(true);
         expect(readFileSync(destination, 'utf8')).toBe('stock libffmpeg.so');
         expect(existsSync(ffmpegArchiveCachePath(cacheDir, target.ffmpegArchive))).toBe(false);
     });
 
-    it('rejects an unsuccessful download response', async () => {
+    it('refuses a streamed archive exceeding 32 MiB without Content-Length and cancels the stream', async () => {
+        const { contract, target } = pinnedContractFor('linux', 'x64', Buffer.from('member'));
+        const context = makeContext(tempRoot(), 'linux', 1);
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        const cacheDir = tempRoot();
+        const chunk = new Uint8Array(16 * 1024 * 1024);
+        let enqueued = 0;
+        let cancelled = false;
+        const stream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (enqueued < 3) {
+                    enqueued += 1;
+                    controller.enqueue(chunk);
+                }
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        seedTargetFile(destination, 'stock libffmpeg.so');
+        const streamFetcher: typeof fetch = () => Promise.resolve(new Response(stream, { status: 200 }));
+
+        await expect(
+            replaceExtractedElectronFfmpeg(context, contract, { fetcher: streamFetcher, cacheDir })
+        ).rejects.toThrow(`Electron FFmpeg archive exceeds ${String(MAX_FFMPEG_ARCHIVE_BYTES)} byte size limit`);
+
+        expect(cancelled).toBe(true);
+        expect(readFileSync(destination, 'utf8')).toBe('stock libffmpeg.so');
+        expect(existsSync(ffmpegArchiveCachePath(cacheDir, target.ffmpegArchive))).toBe(false);
+    });
+
+    it('rejects an unsuccessful download response after cancelling its body', async () => {
         const { contract } = pinnedContractFor('linux', 'x64', Buffer.from('member'));
         const context = makeContext(tempRoot(), 'linux', 1);
-        const destination = seedExistingTarget(context, 'stock libffmpeg.so');
-        const failingFetcher: typeof fetch = () => Promise.resolve(new Response('not found', { status: 404 }));
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        let enqueued = false;
+        let cancelled = false;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (!enqueued) {
+                    enqueued = true;
+                    controller.enqueue(new Uint8Array([1]));
+                }
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        seedTargetFile(destination, 'stock libffmpeg.so');
+        const failingFetcher: typeof fetch = () => Promise.resolve(new Response(body, { status: 404 }));
 
         await expect(
             replaceExtractedElectronFfmpeg(context, contract, { fetcher: failingFetcher, cacheDir: tempRoot() })
         ).rejects.toThrow('Electron FFmpeg archive download failed (404)');
+        expect(cancelled).toBe(true);
         expect(readFileSync(destination, 'utf8')).toBe('stock libffmpeg.so');
+    });
+
+    it('aborts a stalled download on timeoutMs without touching the target or staged cache', async () => {
+        const { contract } = pinnedContractFor('linux', 'x64', Buffer.from('member'));
+        const context = makeContext(tempRoot(), 'linux', 1);
+        const destination = literalLibraryPath(context.appOutDir, 'linux');
+        const cacheDir = tempRoot();
+        seedTargetFile(destination, 'stock libffmpeg.so');
+        const stalledFetcher: typeof fetch = (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+                const signal = init?.signal;
+                if (signal == null) {
+                    throw new Error('expected an AbortSignal from download');
+                }
+                if (signal.aborted) {
+                    reject(new Error('request aborted'));
+                } else {
+                    signal.addEventListener('abort', () => reject(new Error('request aborted')), { once: true });
+                }
+            });
+
+        await expect(
+            replaceExtractedElectronFfmpeg(context, contract, { fetcher: stalledFetcher, timeoutMs: 25, cacheDir })
+        ).rejects.toThrow('request aborted');
+
+        expect(readFileSync(destination, 'utf8')).toBe('stock libffmpeg.so');
+        expect(existsSync(join(cacheDir, 'libffmpeg.dylib'))).toBe(false);
+    });
+});
+
+describe('ensureStagedElectronFfmpeg', () => {
+    it('fetches and stages verified darwin libffmpeg.dylib on a fresh checkout without a build', async () => {
+        const memberBytes = Buffer.from('fresh-checkout non-proprietary libffmpeg');
+        const { contract, archiveBytes, target } = pinnedContractFor('darwin', 'arm64', memberBytes);
+        const root = tempRoot();
+        const { fetcher, urls } = zipFetcher(archiveBytes);
+
+        const stagedPath = await ensureStagedElectronFfmpeg(contract, { fetcher }, root);
+
+        expect(stagedPath).toBe(stagedElectronFfmpegPath(root));
+        expect(stagedPath).toBe(join(root, STAGED_ELECTRON_FFMPEG_PATH));
+        expect(readFileSync(stagedPath).equals(memberBytes)).toBe(true);
+        expect(sha256(readFileSync(stagedPath))).toBe(target.ffmpegSha256);
+        expect(urls).toEqual([archiveUrl(contract, target)]);
+    });
+
+    it('reuses a verified staged libffmpeg.dylib on a second call with zero network', async () => {
+        const memberBytes = Buffer.from('cached staged libffmpeg');
+        const { contract, archiveBytes } = pinnedContractFor('darwin', 'arm64', memberBytes);
+        const cacheDir = tempRoot();
+        const { fetcher, urls } = zipFetcher(archiveBytes);
+        const firstPath = await ensureStagedElectronFfmpeg(contract, { fetcher, cacheDir });
+        const offlineFetcher: typeof fetch = () => {
+            throw new Error('network must not be used when staged dylib already matches pin');
+        };
+
+        const secondPath = await ensureStagedElectronFfmpeg(contract, { fetcher: offlineFetcher, cacheDir });
+
+        expect(secondPath).toBe(firstPath);
+        expect(readFileSync(secondPath).equals(memberBytes)).toBe(true);
+        expect(urls).toHaveLength(1);
+    });
+
+    it('rejects a bad download when staged cache drifted and never replaces staged bytes with bad data', async () => {
+        const memberBytes = Buffer.from('expected member bytes');
+        const { contract, target } = pinnedContractFor('darwin', 'arm64', memberBytes);
+        const wrongArchive = zipSync({ 'libffmpeg.dylib': memberBytes, extra: Buffer.from('tamper') });
+        const cacheDir = tempRoot();
+        const stagedPath = join(cacheDir, 'libffmpeg.dylib');
+        writeFileSync(stagedPath, 'prior unverified staged bytes');
+
+        await expect(
+            ensureStagedElectronFfmpeg(contract, { fetcher: zipFetcher(wrongArchive).fetcher, cacheDir })
+        ).rejects.toThrow(`${target.ffmpegArchive} SHA-256 does not match pinned provenance`);
+
+        expect(readFileSync(stagedPath, 'utf8')).toBe('prior unverified staged bytes');
     });
 });
 

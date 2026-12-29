@@ -42,7 +42,7 @@ import {
 } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
 import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
-import { STAGED_ELECTRON_FFMPEG_PATH } from './patentFreeElectronFfmpeg.ts';
+import { ensureStagedElectronFfmpeg, STAGED_ELECTRON_FFMPEG_PATH } from './patentFreeElectronFfmpeg.ts';
 import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -4431,9 +4431,13 @@ export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProo
 export async function runReleaseProofCli(
     args: readonly string[],
     root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    options: { fetcher?: typeof fetch; cacheDir?: string } = {}
 ): Promise<string> {
     const mode = args[0] ?? 'check';
+    if (mode === 'check' || mode === 'assemble') {
+        await ensureStagedElectronFfmpeg(runtimeContract, options, root);
+    }
     if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
         const expectedRevision = gitRevision(root);

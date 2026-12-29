@@ -998,13 +998,29 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
 
     it('admits the source-only candidate through check-source and refuses it through check', async () => {
         const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
+        const stagedBytes = Buffer.from('staged non-proprietary dylib fixture');
+        write(join(root, STAGED_ELECTRON_FFMPEG_PATH), stagedBytes);
+        const checkContract: ElectronRuntimeContract = {
+            ...runtimeContract,
+            targets: runtimeContract.targets.map((target) =>
+                target.platform === 'darwin' && target.arch === 'arm64'
+                    ? { ...target, ffmpegSha256: createHash('sha256').update(stagedBytes).digest('hex') }
+                    : target
+            ),
+        };
+        let networkCalls = 0;
+        const offlineFetcher: typeof fetch = () => {
+            networkCalls += 1;
+            throw new Error('unexpected FFmpeg network fetch during staged cache hit');
+        };
 
         await expect(
             runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
         ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
-        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
-            'release-proof.json: file is missing or unsafe'
-        );
+        await expect(
+            runReleaseProofCli(['check', '--candidate', candidate], root, checkContract, { fetcher: offlineFetcher })
+        ).rejects.toThrow('release-proof.json: file is missing or unsafe');
+        expect(networkCalls).toBe(0);
     });
 
     it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {

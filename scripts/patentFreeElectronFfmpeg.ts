@@ -134,6 +134,15 @@ export function extractVerifiedFfmpegMember(archiveBytes: Uint8Array, target: El
     return member;
 }
 
+async function cancelResponseBody(response: Response): Promise<void> {
+    try {
+        await response.body?.cancel();
+    } catch (error) {
+        // The request already failed; a failed stream cancellation must not mask that error.
+        void error;
+    }
+}
+
 async function downloadFfmpegArchive(url: string, fetcher: typeof fetch, timeoutMs: number): Promise<Buffer> {
     const response = await fetcher(url, {
         method: 'GET',
@@ -142,12 +151,14 @@ async function downloadFfmpegArchive(url: string, fetcher: typeof fetch, timeout
         headers: { Accept: 'application/zip, application/octet-stream' },
     });
     if (!response.ok) {
+        await cancelResponseBody(response);
         throw new Error(`Electron FFmpeg archive download failed (${String(response.status)}): ${url}`);
     }
     const contentLength = response.headers.get('content-length');
     if (contentLength !== null) {
         const declared = Number(contentLength);
         if (!Number.isFinite(declared) || declared < 0 || declared > MAX_FFMPEG_ARCHIVE_BYTES) {
+            await cancelResponseBody(response);
             throw new Error(`Electron FFmpeg archive exceeds ${String(MAX_FFMPEG_ARCHIVE_BYTES)} byte size limit`);
         }
     }
@@ -213,15 +224,17 @@ export async function replaceExtractedElectronFfmpeg(
             `Electron FFmpeg contract has no ${context.electronPlatformName}/${String(context.arch)} target`
         );
     }
+    const destination = extractedElectronFfmpegPath(context);
+    if (!existsSync(destination) || !statSync(destination).isFile()) {
+        throw new Error(`Extracted Electron FFmpeg target is missing or not a regular file: ${destination}`);
+    }
     const cacheDir = options.cacheDir ?? resolve(process.cwd(), PATENT_FREE_FFMPEG_CACHE_DIR);
     const fetcher = options.fetcher ?? fetch;
     const timeoutMs = options.timeoutMs ?? FFMPEG_DOWNLOAD_TIMEOUT_MS;
     const archiveBytes = await verifiedArchiveBytes(target, contract.version, cacheDir, fetcher, timeoutMs);
     const member = extractVerifiedFfmpegMember(archiveBytes, target);
 
-    const destination = extractedElectronFfmpegPath(context);
-    mkdirSync(dirname(destination), { recursive: true });
-    writeFileSync(destination, member);
+    writeFileAtomic(destination, member);
     if (process.platform !== 'win32') {
         chmodSync(destination, 0o755);
     }
@@ -231,4 +244,34 @@ export async function replaceExtractedElectronFfmpeg(
     if (target.platform === 'darwin') {
         writeFileAtomic(join(cacheDir, basename(STAGED_ELECTRON_FFMPEG_PATH)), member);
     }
+}
+
+/**
+ * Ensures the verified non-proprietary darwin/arm64 `libffmpeg.dylib` is staged at the cache path
+ * `releaseProof` reads as its upstream input (works without a prior `desktop:build`). Returns its
+ * absolute path. Shares `replaceExtractedElectronFfmpeg`'s archive cache and default cacheDir.
+ */
+export async function ensureStagedElectronFfmpeg(
+    contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    options: ReplaceElectronFfmpegOptions = {},
+    root: string = process.cwd()
+): Promise<string> {
+    const target = contract.targets.find((entry) => entry.platform === 'darwin' && entry.arch === 'arm64');
+    if (target === undefined) {
+        throw new Error('Electron runtime contract has no darwin/arm64 target for staged FFmpeg');
+    }
+    const cacheDir = options.cacheDir ?? resolve(root, PATENT_FREE_FFMPEG_CACHE_DIR);
+    const stagedPath = join(cacheDir, basename(STAGED_ELECTRON_FFMPEG_PATH));
+    if (existsSync(stagedPath) && statSync(stagedPath).isFile()) {
+        const cached = readFileSync(stagedPath);
+        if (sha256Hex(cached) === target.ffmpegSha256) {
+            return stagedPath;
+        }
+    }
+    const fetcher = options.fetcher ?? fetch;
+    const timeoutMs = options.timeoutMs ?? FFMPEG_DOWNLOAD_TIMEOUT_MS;
+    const archiveBytes = await verifiedArchiveBytes(target, contract.version, cacheDir, fetcher, timeoutMs);
+    const member = extractVerifiedFfmpegMember(archiveBytes, target);
+    writeFileAtomic(stagedPath, member);
+    return stagedPath;
 }

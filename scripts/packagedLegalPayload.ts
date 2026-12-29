@@ -57,7 +57,10 @@ export async function readPackagedRuntimeProvenance(
     );
 
     const inputs: { path: string; expected?: { sha256: string; origin: string } }[] = [
-        { path: PACKAGED_FFMPEG_PATHS[platform] },
+        {
+            path: PACKAGED_FFMPEG_PATHS[platform],
+            expected: { sha256: target.ffmpegSha256, origin: 'pinned Electron non-proprietary FFmpeg' },
+        },
         ...Object.entries(pinnedNotices).map(([name, expected]) => ({
             path: `${legal}/${name}`,
             expected: { sha256: expected, origin: 'pinned Electron runtime' },

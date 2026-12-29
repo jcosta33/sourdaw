@@ -49,19 +49,21 @@ function fixture(platform: 'win32' | 'linux') {
     writeFileSync(join(legal, 'notice.txt'), sourceBytes);
     writeFileSync(join(legal, 'electron-LICENSE.txt'), 'electron');
     writeFileSync(join(legal, 'electron-LICENSES.chromium.html'), notice);
-    writeFileSync(join(root, platform === 'win32' ? 'ffmpeg.dll' : 'libffmpeg.so'), 'ffmpeg');
+    const ffmpegBytes = 'fixture non-proprietary ffmpeg';
+    writeFileSync(join(root, platform === 'win32' ? 'ffmpeg.dll' : 'libffmpeg.so'), ffmpegBytes);
     const contract = {
         ...ELECTRON_RUNTIME_CONTRACT,
         licenseSha256: digest('electron'),
         targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
             ...target,
             noticesSha256: digest(`${target.platform} chromium notice`),
+            ffmpegSha256: digest(ffmpegBytes),
         })),
     };
     const target = { platform, arch: 'x64' as const };
     const binary = join(root, platform === 'win32' ? 'Sourdaw.exe' : 'AppRun');
     const provenance = () => readPackagedRuntimeProvenance(binary, target, contract, source);
-    return { scratch, root, legal, provenance, notice, sourceBytes };
+    return { scratch, root, legal, provenance, notice, sourceBytes, ffmpegBytes };
 }
 
 describe('packaged legal payload', () => {
@@ -155,6 +157,17 @@ syncBuiltinESMExports();
         expect(payload).toHaveLength(3);
         expect(payload.every((entry) => !entry.path.includes('ffmpeg'))).toBe(true);
     });
+    it.each(['win32', 'linux'] as const)(
+        'rejects %s libffmpeg that differs from the pinned non-proprietary digest',
+        async (platform) => {
+            const f = fixture(platform);
+            writeFileSync(
+                join(f.root, platform === 'win32' ? 'ffmpeg.dll' : 'libffmpeg.so'),
+                'stock Electron libffmpeg with proprietary decoders'
+            );
+            await expect(f.provenance()).rejects.toThrow('does not match the pinned Electron non-proprietary FFmpeg');
+        }
+    );
     it('rejects an unrelated root even with identical legal content', async () => {
         const f = fixture('linux');
         const { files } = await f.provenance();
@@ -208,6 +221,7 @@ syncBuiltinESMExports();
             targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
                 ...target,
                 noticesSha256: digest(f.notice),
+                ffmpegSha256: digest(f.ffmpegBytes),
             })),
         };
         const result = await readPackagedRuntimeProvenance(
