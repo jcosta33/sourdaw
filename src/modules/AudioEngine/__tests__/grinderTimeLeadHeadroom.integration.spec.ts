@@ -71,6 +71,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
             throw new Error('Time Lead preset missing');
         }
 
+        expect(preset.patch.engineMode).toBe('circuit');
         expect(preset.patch.limiterEnabled).toBe(true);
         const control = {
             ...preset,
