@@ -126,11 +126,16 @@ export function constructDevice(input: DeviceConstructionInput): ConstructedDevi
 }
 
 function createFactoryNode(input: DeviceConstructionInput): OfflineDeviceNode | null {
+    let factoryNode: OfflineDeviceNode | null;
     try {
-        return input.collaborators.createBuiltinDeviceNode({ context: input.context, deviceType: input.deviceType });
+        factoryNode = input.collaborators.createBuiltinDeviceNode({
+            context: input.context,
+            deviceType: input.deviceType,
+        });
     } catch (error) {
         failConstruction(input, error);
     }
+    return factoryNode;
 }
 
 function failConstruction(input: DeviceConstructionInput, error: unknown): never {
