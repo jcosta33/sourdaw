@@ -1,15 +1,16 @@
-//! Every selectable Bacteria distortion mode whose DSP is wired into the signal
-//! path must render differently, and the delay any of them imposes must be the
-//! delay the host is told about.
+//! These guards cover Smudge's rendered divergence and reported latency, and
+//! Breakdown's soft-clip fall-through and inert `breakdownDepth` slider. They
+//! do not cover the other wired distortion modes or `custom` (8).
 //!
 //! `BacteriaPanel` offers nine modes and `DISTORTION_MODE_INDEX` encodes all
 //! nine down to the engine. A mode that renders bit-identically to another one
 //! is a control that reaches no DSP. `smudge` (7) must not fall through to
 //! `soft_clip` in `DistortionProcessor::process_sample`. `breakdown` (6) and
-//! `custom` (8) still do: Breakdown's processor is a stub with no pitch shift,
-//! and Custom's waveshaper is not wired into the signal path. The `breakdown`
-//! and `custom` mode controls and the 0–4 octave `breakdownDepth` slider
-//! intentionally render as `soft-clip` rather than reaching DSP.
+//! `custom` (8) currently do: Breakdown's processor is a stub with no pitch
+//! shift, and Custom's waveshaper is not wired into the signal path. The
+//! `breakdown` and `custom` mode controls, and the 0–4 octave `breakdownDepth`
+//! slider for `breakdown`, currently render as `soft-clip` rather than
+//! reaching DSP.
 
 #![allow(
     clippy::unwrap_used,
