@@ -20,7 +20,6 @@ export { captureOfflineYeastProjections } from './captureOfflineYeastProjections
 export { findYeastDevice } from './findYeastDevice';
 export { getYeastCommandDeviceTypes } from './getYeastCommandDeviceTypes';
 export { copyYeastRack } from './copyYeastRack';
-export { pruneUnreachableYeastRacks } from './pruneUnreachableYeastRacks';
 export { readYeastDeviceScalarControls } from './readYeastDeviceScalarControls';
 
 export { readYeastDeviceGrounding } from './readYeastDeviceGrounding';

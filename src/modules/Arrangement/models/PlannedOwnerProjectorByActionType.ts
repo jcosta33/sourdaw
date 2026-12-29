@@ -167,6 +167,7 @@ export const plannedOwnerProjectorByActionType: {
     removeShortMidiOverlaps: projectEveryOwner,
     createDrumPreviewBranches: projectEveryOwner,
     deleteDrumPreviewBranches: projectEveryOwner,
+    pruneUnreachableYeastRacks: projectEveryOwner,
     copyMidiArticulations: projectEveryOwner,
     restoreMidiClipNotes: projectEveryOwner,
     quantizeNoteLengths: projectEveryOwner,

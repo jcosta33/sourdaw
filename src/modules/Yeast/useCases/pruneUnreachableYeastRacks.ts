@@ -1,6 +1,6 @@
-import { LEGACY_SHARED_RACK_DEVICE_ID, readAllYeastRackEntries, removeYeastRacks } from '../stores/yeastStore';
+import { removeYeastRacks } from '../stores/yeastStore';
 
-import { readReachableYeastDeviceIds } from './readReachableYeastDeviceIds';
+import { readUnreachableYeastDeviceIds } from './readUnreachableYeastDeviceIds';
 import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignments';
 
 /**
@@ -9,15 +9,15 @@ import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignmen
  * an undo or redo entry can restore the device, so undo and redo keep working; once the entry is
  * gone the rack and the assignments of its groove processors are dropped. The parked legacy rack
  * is kept for the first future Yeast device to adopt, as migration requires.
+ *
+ * Returns whether anything was pruned.
  */
-export function pruneUnreachableYeastRacks(): void {
-    const reachable = readReachableYeastDeviceIds();
-    const unreachableDeviceIds = readAllYeastRackEntries()
-        .map((entry) => entry.deviceId)
-        .filter((deviceId) => deviceId !== LEGACY_SHARED_RACK_DEVICE_ID && !reachable.has(deviceId));
+export function pruneUnreachableYeastRacks(): boolean {
+    const unreachableDeviceIds = readUnreachableYeastDeviceIds();
     if (unreachableDeviceIds.length === 0) {
-        return;
+        return false;
     }
     removeYeastRacks(unreachableDeviceIds);
     reconcileYeastGrooveAssignments();
+    return true;
 }

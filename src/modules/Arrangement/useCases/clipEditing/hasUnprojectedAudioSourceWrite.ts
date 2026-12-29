@@ -206,6 +206,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     removeShortMidiOverlaps: noUnprojectedWrite,
     createDrumPreviewBranches: noUnprojectedWrite,
     deleteDrumPreviewBranches: noUnprojectedWrite,
+    pruneUnreachableYeastRacks: noUnprojectedWrite,
     copyMidiArticulations: noUnprojectedWrite,
     restoreMidiClipNotes: noUnprojectedWrite,
     quantizeNoteLengths: noUnprojectedWrite,

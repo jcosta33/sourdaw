@@ -1,6 +1,7 @@
+import { logger } from '#/infra/logger/appLogger';
 import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
 import { waitForBranchTransitionSettlement } from '#/modules/CrdtDocument/useCases';
-import { pruneUnreachableYeastRacks } from '#/modules/Yeast/useCases';
 
 /**
  * Retire unreachable Yeast racks whenever the undo/redo history changes.
@@ -29,7 +30,11 @@ export function initYeastRackReachability(): () => void {
             scheduleSweep();
             return;
         }
-        pruneUnreachableYeastRacks();
+        try {
+            await executeAppAction({ type: 'pruneUnreachableYeastRacks' }, { skipMacroRecording: true });
+        } catch (error) {
+            logger.error(new Error('Yeast rack reachability sweep failed', { cause: error }));
+        }
     };
     const scheduleSweep = (): void => {
         if (sweepScheduled || !subscribed) {

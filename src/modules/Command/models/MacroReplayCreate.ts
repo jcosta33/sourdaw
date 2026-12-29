@@ -328,6 +328,7 @@ export const macroReplayCreateByActionType: {
     removeShortMidiOverlaps: notAGeneratedCreate,
     createDrumPreviewBranches: notAGeneratedCreate,
     deleteDrumPreviewBranches: notAGeneratedCreate,
+    pruneUnreachableYeastRacks: notAGeneratedCreate,
     copyMidiArticulations: notAGeneratedCreate,
     restoreMidiClipNotes: notAGeneratedCreate,
     quantizeNoteLengths: notAGeneratedCreate,

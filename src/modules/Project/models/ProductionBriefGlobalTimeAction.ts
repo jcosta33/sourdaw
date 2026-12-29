@@ -148,6 +148,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     copyMidiArticulations: false,
     restoreMidiClipNotes: false,
     quantizeNoteLengths: false,

@@ -361,6 +361,7 @@ const notesProjectionByActionType: {
     removeShortMidiOverlaps: projectRemoveShortMidiOverlaps,
     createDrumPreviewBranches: noNotesProjection,
     deleteDrumPreviewBranches: noNotesProjection,
+    pruneUnreachableYeastRacks: noNotesProjection,
     copyMidiArticulations: projectCopyMidiArticulations,
     restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: projectQuantizeNoteLengths,

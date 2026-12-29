@@ -170,6 +170,7 @@ const midiReplayProducerByActionType: {
     removeShortMidiOverlaps: producesNothing,
     createDrumPreviewBranches: producesNothing,
     deleteDrumPreviewBranches: producesNothing,
+    pruneUnreachableYeastRacks: producesNothing,
     copyMidiArticulations: producesNothing,
     restoreMidiClipNotes: producesNothing,
     quantizeNoteLengths: producesNothing,

@@ -170,6 +170,7 @@ export const semanticDiffClassificationByActionType: {
     removeShortMidiOverlaps: NONE,
     createDrumPreviewBranches: NONE,
     deleteDrumPreviewBranches: NONE,
+    pruneUnreachableYeastRacks: NONE,
     copyMidiArticulations: { overwrite: true },
     restoreMidiClipNotes: NONE,
     quantizeNoteLengths: NONE,

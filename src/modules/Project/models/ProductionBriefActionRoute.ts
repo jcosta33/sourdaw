@@ -153,6 +153,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     removeShortMidiOverlaps: 'content',
     createDrumPreviewBranches: 'content',
     deleteDrumPreviewBranches: 'content',
+    pruneUnreachableYeastRacks: 'content',
     copyMidiArticulations: 'content',
     restoreMidiClipNotes: 'content',
     quantizeNoteLengths: 'content',

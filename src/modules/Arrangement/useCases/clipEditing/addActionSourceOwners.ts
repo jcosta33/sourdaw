@@ -324,6 +324,7 @@ const addActionSourceOwnersByActionType: {
     removeShortMidiOverlaps: addNoOwners,
     createDrumPreviewBranches: addNoOwners,
     deleteDrumPreviewBranches: addNoOwners,
+    pruneUnreachableYeastRacks: addNoOwners,
     copyMidiArticulations: addNoOwners,
     restoreMidiClipNotes: addNoOwners,
     quantizeNoteLengths: addNoOwners,

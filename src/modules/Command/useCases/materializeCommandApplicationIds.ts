@@ -319,6 +319,7 @@ const applicationIdMaterializerByActionType: {
     removeShortMidiOverlaps: materializeByIdRule,
     createDrumPreviewBranches: materializeByIdRule,
     deleteDrumPreviewBranches: materializeByIdRule,
+    pruneUnreachableYeastRacks: materializeByIdRule,
     copyMidiArticulations: materializeByIdRule,
     restoreMidiClipNotes: materializeByIdRule,
     quantizeNoteLengths: materializeByIdRule,

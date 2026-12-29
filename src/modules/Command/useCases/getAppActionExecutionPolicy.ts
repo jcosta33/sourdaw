@@ -215,6 +215,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     removeShortMidiOverlaps: broadPolicy,
     createDrumPreviewBranches: defaultPolicy,
     deleteDrumPreviewBranches: defaultPolicy,
+    pruneUnreachableYeastRacks: defaultPolicy,
     copyMidiArticulations: broadPolicy,
     restoreMidiClipNotes: defaultPolicy,
     quantizeNoteLengths: boundedPolicy,
