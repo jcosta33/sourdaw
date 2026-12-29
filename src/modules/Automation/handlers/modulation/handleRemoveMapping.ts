@@ -4,6 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { removeMapping, type MappingTarget } from '../../useCases/modulation/removeMapping';
 
+import { isRemoveMappingSessionEntry } from './isModulationSessionEntries';
 import {
     cloneMappingSnapshot,
     cloneMappingTarget,
@@ -82,5 +83,6 @@ export const handleRemoveMapping = createHandler<'removeMapping'>({
             },
         };
     },
+    validateSessionEntry: isRemoveMappingSessionEntry,
     undoable: true,
 });

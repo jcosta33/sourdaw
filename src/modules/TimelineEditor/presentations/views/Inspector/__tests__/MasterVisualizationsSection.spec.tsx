@@ -124,7 +124,7 @@ describe('MasterVisualizationsSection', () => {
 
     it('offers every analyzer as a scope option', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        const select = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
+        const select = screen.getByLabelText<HTMLSelectElement>('Primary analyzer');
         expect([...select.options].map((option) => option.value)).toEqual([
             'lufs',
             'goniometer',
@@ -142,7 +142,7 @@ describe('MasterVisualizationsSection', () => {
     it('offers a second analyzer slot that starts Off and excludes the primary choice', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
 
-        const secondary = screen.getByLabelText('Secondary analyzer') as HTMLSelectElement;
+        const secondary = screen.getByLabelText<HTMLSelectElement>('Secondary analyzer');
         expect(secondary.value).toBe('off');
         expect([...secondary.options].map((option) => option.value)).toEqual([
             'off',
@@ -186,7 +186,7 @@ describe('MasterVisualizationsSection', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
         fireEvent.change(screen.getByLabelText('Secondary analyzer'), { target: { value: 'phase' } });
 
-        const primary = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
+        const primary = screen.getByLabelText<HTMLSelectElement>('Primary analyzer');
         expect([...primary.options].map((option) => option.value)).toContain('phase');
         fireEvent.change(primary, { target: { value: 'phase' } });
 

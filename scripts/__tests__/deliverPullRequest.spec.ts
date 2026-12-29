@@ -61,7 +61,7 @@ import {
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
-import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
+import { composeDeliveryReceipt, parseDeliveryReceipt } from '../deliveryReceipt.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -77,7 +77,6 @@ import {
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
-import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
 const MEASURED_MAIN = 'a'.repeat(40);
@@ -515,6 +514,9 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
             }
             if (command === 'git' && joined === 'rev-parse refs/remotes/origin/main') {
                 return 'base';
+            }
+            if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                return args[1] ?? 'base';
             }
             const lintLedgerRead = lintLedgerGitRead(command, args);
             if (lintLedgerRead !== undefined) {
@@ -1073,8 +1075,6 @@ type FakeInput = {
     gateProvenanceReads?: Array<GateProvenanceFacts | Error>;
     /** Successive crossing reads; once exhausted, every read finds none. */
     lintLedgerCrossings?: LintLedgerCrossing[];
-    /** Custom stale-base spec guard handler; defaults to `skipped-current-base`. */
-    verifyStaleBaseSpecs?: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
     /**
      * Successive snapshots of every measurement run GitHub holds, advanced by each live-run read;
      * once exhausted, the last one repeats. Each listing serves its own filter of the snapshot.
@@ -1115,18 +1115,6 @@ function deliveryReceiptBody(
     ].join('\n');
 }
 
-function manualReportFixture(head: string): ManualTestReport {
-    return {
-        head,
-        tested: [
-            { action: 'Replay a saved clip', observed: 'The clip played once at the loop seam', outcome: 'passed' },
-        ],
-        untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
-    };
-}
-
-const fixtureHeadForPort = new WeakMap<DeliveryPort, () => string>();
-
 function visibleDeliveryReceiptBody(
     pullRequestNumber: number,
     head: string,
@@ -1150,7 +1138,6 @@ function visibleDeliveryReceiptBody(
         closingIssue,
         ciAdmissionMode: 'advisory',
         observedCiState,
-        manualTestReport: manualReportFixture(head),
     });
 }
 
@@ -1166,7 +1153,6 @@ function requiredDeliveryReceiptBody(
         bodySha256: createHash('sha256').update(pullRequestBody).digest('hex'),
         closingIssue,
         ciAdmissionMode: 'required',
-        manualTestReport: manualReportFixture(head),
     });
 }
 
@@ -1274,13 +1260,6 @@ function fakePort(input: FakeInput = {}) {
         lintLedgerCrossing: (headRefOid) => {
             lintLedgerReads.push(headRefOid);
             return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
-        },
-        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
-            calls.push(`stale-base:${headRefOid}:${alreadyVerified?.size ?? 0}`);
-            if (input.verifyStaleBaseSpecs !== undefined) {
-                return input.verifyStaleBaseSpecs(headRefOid, alreadyVerified);
-            }
-            return { status: 'skipped-current-base', mainOid: MEASURED_MAIN, mergeBase: MEASURED_MAIN, specs: [] };
         },
         lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
             calls.push(`crossing-since:${measuredMain}:${main}:${headRefOid}`);
@@ -1531,12 +1510,6 @@ function fakePort(input: FakeInput = {}) {
             calls.push(`complete:${issueNumber}`);
         },
     };
-    fixtureHeadForPort.set(port, () => {
-        const open = primary.find(
-            (entry) => !(entry instanceof Error) && entry.state === 'OPEN' && entry.mergeable !== 'UNKNOWN'
-        );
-        return open === undefined || open instanceof Error ? 'head' : open.headRefOid;
-    });
     return {
         port,
         calls,
@@ -1557,8 +1530,7 @@ function deliverPullRequest(
     },
     markRemoteMutationKnownAbsent?: () => void
 ): void {
-    const report = manualReportFixture(fixtureHeadForPort.get(port)?.() ?? 'head');
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent, report);
+    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithRequiredCi(
@@ -1568,8 +1540,7 @@ function deliverPullRequestWithRequiredCi(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     }
 ): void {
-    const report = manualReportFixture(fixtureHeadForPort.get(port)?.() ?? 'head');
-    deliverPullRequestWithRequiredCiAndTracker(number, port, tracker, undefined, report);
+    deliverPullRequestWithRequiredCiAndTracker(number, port, tracker, undefined);
 }
 
 function initializeDeliveryLockRepository(root: string): void {
@@ -2215,128 +2186,6 @@ describe('pull-request delivery', () => {
             expect(() => deliverPullRequest(42, port, tracker)).toThrow(
                 'PR #42 ledger measurement listing repeats a run id'
             );
-        });
-    });
-
-    describe('stale-base spec guard', () => {
-        const HEAD = 'b'.repeat(40);
-        const NEWER_MAIN = 'c'.repeat(40);
-        const MERGE_BASE = 'd'.repeat(40);
-
-        it('blocks before posting a receipt or merging when stale-base specs fail', () => {
-            const { port, calls, tracker } = fakePort({
-                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
-                verifyStaleBaseSpecs: () => ({
-                    status: 'specs-failed',
-                    mainOid: MEASURED_MAIN,
-                    mergeBase: MERGE_BASE,
-                    specs: ['src/foo.spec.ts'],
-                    detail: 'expected 1 to be 2',
-                }),
-            });
-
-            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
-                /PR #42 stale-base spec guard failed Vitest spec verification/
-            );
-            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
-        });
-
-        it('blocks before posting a receipt or merging when merging onto current main conflicts', () => {
-            const { port, calls, tracker } = fakePort({
-                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
-                verifyStaleBaseSpecs: () => ({
-                    status: 'merge-conflict',
-                    mainOid: MEASURED_MAIN,
-                    mergeBase: MERGE_BASE,
-                    specs: ['src/foo.spec.ts'],
-                    detail: 'CONFLICT (content): Merge conflict in src/foo.ts',
-                }),
-            });
-
-            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
-                /PR #42 stale-base spec guard conflicted while merging onto current origin\/main/
-            );
-            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
-        });
-
-        it('reuses the verified pair across initial and final checks and proceeds to merge', () => {
-            const seenCachedKeys: string[][] = [];
-            let invocation = 0;
-            const { port, calls, tracker } = fakePort({
-                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
-                verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
-                    invocation += 1;
-                    seenCachedKeys.push(Array.from(alreadyVerified ?? []));
-                    if (alreadyVerified?.has(`${MEASURED_MAIN}:${headRefOid}`)) {
-                        return {
-                            status: 'skipped-already-verified',
-                            mainOid: MEASURED_MAIN,
-                            mergeBase: MERGE_BASE,
-                            specs: ['src/foo.spec.ts'],
-                        };
-                    }
-                    return {
-                        status: 'passed',
-                        mainOid: MEASURED_MAIN,
-                        mergeBase: MERGE_BASE,
-                        specs: ['src/foo.spec.ts'],
-                    };
-                },
-            });
-
-            deliverPullRequest(42, port, tracker);
-
-            expect(invocation).toBe(2);
-            expect(seenCachedKeys).toEqual([[], [`${MEASURED_MAIN}:${HEAD}`]]);
-            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
-        });
-
-        it('blocks at the final validation point when origin/main advances and fails the new check', () => {
-            let invocation = 0;
-            const { port, calls, tracker } = fakePort({
-                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
-                verifyStaleBaseSpecs: () => {
-                    invocation += 1;
-                    if (invocation === 1) {
-                        return {
-                            status: 'passed',
-                            mainOid: MEASURED_MAIN,
-                            mergeBase: MERGE_BASE,
-                            specs: ['src/foo.spec.ts'],
-                        };
-                    }
-                    return {
-                        status: 'specs-failed',
-                        mainOid: NEWER_MAIN,
-                        mergeBase: MERGE_BASE,
-                        specs: ['src/foo.spec.ts'],
-                        detail: 'contract signature changed on newer main',
-                    };
-                },
-            });
-
-            expect(() => deliverPullRequest(42, port, tracker)).toThrow(new RegExp(`origin/main ${NEWER_MAIN}`));
-            expect(invocation).toBe(2);
-            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(true);
-            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
-        });
-
-        it('proceeds to merge when stale-base spec guard skips with no runnable specs', () => {
-            const { port, calls, tracker } = fakePort({
-                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
-                verifyStaleBaseSpecs: () => ({
-                    status: 'skipped-no-specs',
-                    mainOid: MEASURED_MAIN,
-                    mergeBase: MERGE_BASE,
-                    specs: [],
-                }),
-            });
-
-            deliverPullRequest(42, port, tracker);
-
-            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
         });
     });
 
@@ -3379,12 +3228,10 @@ describe('pull-request delivery', () => {
             }
         };
         let staleMergedRecovery = false;
-        let receiptReadCount = 0;
         let staleMergedRecoveryReadCount = 0;
         const originalDeliveryReceipts = port.deliveryReceipts;
         port.deliveryReceipts = (number) => {
             calls.push(`receipts:${number}`);
-            receiptReadCount += 1;
             if (staleMergedRecovery) {
                 staleMergedRecoveryReadCount += 1;
             }
@@ -4802,7 +4649,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2372,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'body drift',
@@ -4810,7 +4657,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2373'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2373,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'CI drift',
@@ -4818,7 +4665,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'UNSTABLE',
             expectedIssue: 2372,
-            expectedReceiptCount: 1,
+            expectedCiState: 'unstable',
         },
     ] satisfies Array<{
         label: string;
@@ -4826,10 +4673,10 @@ describe('pull-request delivery', () => {
         retryBody: string;
         retryMergeStateStatus: 'CLEAN' | 'UNSTABLE';
         expectedIssue: number;
-        expectedReceiptCount: number;
+        expectedCiState: 'successful' | 'unstable';
     }>)(
         'restores the pre-final-fetch prepared authority when the final fetch throws before any snapshot, so a later $label retry can deliver',
-        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedReceiptCount }) => {
+        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const retryHeadCheckRuns =
                 retryMergeStateStatus === 'UNSTABLE'
@@ -4860,16 +4707,14 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(expectedReceiptCount);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls).toContain(`merge:42:${retryHead}`);
             expect(calls).toContain(`complete:${expectedIssue}`);
-            expect(receipts.map(({ id }) => id)).toEqual(
-                ['IC_delivery_42_1', 'IC_delivery_42_2'].slice(0, expectedReceiptCount)
-            );
+            expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_1', 'IC_delivery_42_2']);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: `IC_delivery_42_${expectedReceiptCount}`,
-                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, expectedCiState),
                 postMergeValidation: persistedPostMergeValidation(retryHead, retryBody, expectedIssue),
             });
         }
@@ -6850,7 +6695,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'complete:2372')).toHaveLength(1);
     });
 
-    it('reuses a stable current v3 receipt when proof shows the historical authority is complete and current', () => {
+    it('reuses a stable current receipt when proof shows the historical authority is complete and current', () => {
         const closes = relationshipBody('Closes #2372');
         const currentReceipt = {
             id: 'IC_current_visible_v2',
@@ -7122,7 +6967,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('appends a report-bearing receipt after legacy same-key receipts before open delivery', () => {
+    it('accepts adjacent legacy and visible receipts carrying the same immutable delivery identity', () => {
         const closes = relationshipBody('Closes #2372');
         const legacyReceipt = {
             id: 'IC_delivery_42_v1',
@@ -7147,7 +6992,7 @@ describe('pull-request delivery', () => {
             createdAt: '2026-08-21T00:00:01Z',
             updatedAt: '2026-08-21T00:00:01Z',
         };
-        const { port, calls, receipts, tracker } = fakePort({
+        const { port, calls, tracker } = fakePort({
             primary: [pullRequest({ body: closes }), pullRequest({ body: closes })],
             receipts: [legacyReceipt, visibleReceipt],
         });
@@ -7156,15 +7001,10 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(receipts.map(({ body }) => body)).toEqual([
-            legacyReceipt.body,
-            visibleReceipt.body,
-            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
-        ]);
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
     });
 
-    it('reuses the latest same-key report-bearing receipt when the advisory state changed', () => {
+    it('posts a fresh current receipt when the newest same-key receipt no longer matches the expected state', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (
             id: string,
@@ -7190,14 +7030,18 @@ describe('pull-request delivery', () => {
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_v3_success', 'IC_delivery_42_v3_failed']);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_v3_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(receipts.map(({ id }) => id)).toEqual([
+            'IC_delivery_42_v3_success',
+            'IC_delivery_42_v3_failed',
+            'IC_delivery_42_3',
+        ]);
+        expect(receipts[2]?.body).toBe(visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'));
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
     });
 
-    it('appends report-bearing authority after mixed failed v2 and trailing v1 lineage', () => {
+    it('appends current authority after mixed failed and trailing legacy lineage', () => {
         const closes = relationshipBody('Closes #2372');
         const failedVisibleReceipt = {
             id: 'IC_delivery_42_v2_failed',
@@ -7236,7 +7080,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('keeps the staged report after a failed advisory observation becomes successful', () => {
+    it('appends a successful advisory retry after a failed observation for the same immutable delivery key', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (id: string, observedCiState: 'successful' | 'failed'): DeliveryReceiptComment => ({
             id,
@@ -7256,8 +7100,7 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
     it('reuses a frozen successful advisory receipt across a later failed observation without posting a replacement', () => {
@@ -7430,7 +7273,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
     });
 
-    it('posts and persists a current-body v3 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
+    it('posts and persists a current-body receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
         const staleBody = relationshipBody('Closes #2372\nOld note.');
         const currentBody = relationshipBody('Closes #2372\nCurrent note.');
         const staleDigestReceipt = {
@@ -8495,9 +8338,15 @@ describe('pull-request delivery', () => {
         });
     });
 
-    it.each(['UNSTABLE', 'DIRTY'] as const)(
-        'keeps the staged manual report when the final same-head snapshot drifts to %s',
-        (finalMergeStateStatus) => {
+    it.each([
+        { finalMergeStateStatus: 'UNSTABLE', observedCiState: 'unstable' },
+        { finalMergeStateStatus: 'DIRTY', observedCiState: 'failed' },
+    ] satisfies Array<{
+        finalMergeStateStatus: 'UNSTABLE' | 'DIRTY';
+        observedCiState: 'unstable' | 'failed';
+    }>)(
+        'replaces the staged advisory receipt when the final same-head snapshot drifts to $finalMergeStateStatus',
+        ({ finalMergeStateStatus, observedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const finalHeadCheckRuns =
                 finalMergeStateStatus === 'UNSTABLE'
@@ -8514,21 +8363,22 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
             expect(receipts.map((receipt) => receipt.body)).toEqual([
                 visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
             ]);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_1',
-                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
                 postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
             });
         }
     );
 
-    it('recovers the original report receipt after advisory CI drift and a lost merge response', () => {
+    it('recovers the replacement advisory receipt after a final CI-drift restaging merge response is lost, without posting a third receipt', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, receipts, persistedReceiptAuthority, tracker } = fakePort({
             primary: [
@@ -8551,26 +8401,27 @@ describe('pull-request delivery', () => {
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge response lost/i);
         expect(receipts.map((receipt) => receipt.body)).toEqual([
             visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
         ]);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
         expect(calls).not.toContain('complete:2372');
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_1');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
+        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_2');
         expect(calls).toContain('complete:2372');
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'terminal',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
     });
@@ -10933,152 +10784,9 @@ describe('gating check names', () => {
     });
 });
 
-describe('manual delivery evidence', () => {
-    const head = 'b'.repeat(40);
-    const report = manualReportFixture(head);
-
-    it.each([
-        ['missing', undefined, /requires --manual-test-report/],
-        ['stale', manualReportFixture('c'.repeat(40)), /different head/],
-    ] as const)(
-        'refuses a %s report before releasing stale authority or admitting a lint measurement',
-        (_name, evidence, expectedMessage) => {
-            const closes = relationshipBody('Closes #2372');
-            const previousHead = 'd'.repeat(40);
-            const retainedAuthority = {
-                phase: 'prepared',
-                receiptId: 'IC_previous_head',
-                receiptBody: visibleDeliveryReceiptBody(42, previousHead, closes, 2372, 'successful'),
-                postMergeValidation: persistedPostMergeValidation(previousHead, closes, 2372),
-            } satisfies PersistedDeliveryReceiptAuthority;
-            const { port, calls, receipts, tracker, lintLedgerReads, persistedReceiptAuthority } = fakePort({
-                primary: [pullRequest({ headRefOid: head, body: closes })],
-                persistedReceiptAuthority: retainedAuthority,
-            });
-
-            let refusal: unknown;
-            try {
-                deliverPullRequestWithTracker(42, port, tracker, undefined, evidence);
-            } catch (error) {
-                refusal = error;
-            }
-
-            expect({
-                lintLedgerReads,
-                authorityMutations: calls.filter(
-                    (call) => call.startsWith('receipt-authority:write:') || call.startsWith('receipt-authority:clear:')
-                ),
-            }).toEqual({ lintLedgerReads: [], authorityMutations: [] });
-            expect(persistedReceiptAuthority()).toEqual(retainedAuthority);
-            expect(receipts).toEqual([]);
-            expect(calls).not.toContain(`merge:42:${head}`);
-            expect(refusal).toBeInstanceOf(Error);
-            expect(refusal).toMatchObject({ message: expect.stringMatching(expectedMessage) });
-        }
-    );
-
-    it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
-        const snapshot = pullRequest({ headRefOid: head });
-        const { port, calls, receipts, tracker } = fakePort({ primary: Array.from({ length: 5 }, () => snapshot) });
-        const merge = port.merge;
-        port.merge = () => {
-            throw new Error('merge transport unavailable');
-        };
-        const deliver = (evidence: ManualTestReport) =>
-            deliverPullRequestWithTracker(42, port, tracker, undefined, evidence);
-
-        expect(() => deliver(report)).toThrow('merge transport unavailable');
-        expect(receipts).toHaveLength(1);
-        const originalBody = receipts[0]?.body ?? '';
-        expect(originalBody).toContain('### Manual test report');
-        expect(originalBody).toContain('Tested Replay a saved clip — Observed The clip played once at the loop seam');
-        expect(originalBody).toContain('Untested Record physical input — This machine has no input device');
-        expect(parseDeliveryReceipt(originalBody)?.manualTestReport).toEqual(report);
-
-        const changed = {
-            ...report,
-            untested: [{ behavior: 'Record physical input', reason: 'The audio device was unavailable' }],
-        };
-        expect(() => deliver(changed)).toThrow(/receipt changed|report differs/);
-        expect(receipts).toHaveLength(1);
-
-        port.merge = (...args) => {
-            expect(receipts.map(({ body }) => body)).toEqual([originalBody]);
-            merge(...args);
-        };
-        deliver(report);
-        expect(calls).toContain(`merge:42:${head}`);
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-    });
-});
-
 describe('delivery CLI', () => {
     it('parses one pull-request number', () => {
         expect(parseCliArgs(['42'])).toEqual({ number: 42, help: false });
-    });
-
-    it('accepts a bounded exact-head manual report supplied as JSON', () => {
-        const report = {
-            head: 'a'.repeat(40),
-            tested: [
-                { action: 'Replay a saved clip', observed: 'The clip plays once at the loop seam', outcome: 'passed' },
-            ],
-            untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
-        };
-        expect(parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)])).toEqual({
-            number: 42,
-            help: false,
-            manualTestReport: report,
-        });
-    });
-
-    it.each([
-        [
-            'short head',
-            { ...manualReportFixture('a'.repeat(40)), head: 'a'.repeat(12) },
-            /full lowercase reviewed head SHA/,
-        ],
-        ['no evidence', { head: 'a'.repeat(40), tested: [], untested: [] }, /at least one/],
-        [
-            'failed check',
-            {
-                ...manualReportFixture('a'.repeat(40)),
-                tested: [{ action: 'Replay a saved clip', observed: 'The clip stayed silent', outcome: 'failed' }],
-            },
-            /failed or invalid outcome/,
-        ],
-        [
-            'blank reason',
-            { head: 'a'.repeat(40), tested: [], untested: [{ behavior: 'Record input', reason: ' ' }] },
-            /blank/,
-        ],
-        [
-            'credential in observed result',
-            {
-                ...manualReportFixture('a'.repeat(40)),
-                tested: [{ action: 'Print result', observed: ['gh', 'p_', 'synthetic'].join(''), outcome: 'passed' }],
-            },
-            /contains a GitHub token/,
-        ],
-    ] as const)('rejects a malformed manual report with %s', (_name, report, error) => {
-        expect(() => parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)])).toThrow(error);
-    });
-
-    it('refuses a repeated outcome that would hide a failed check', () => {
-        const report = JSON.stringify(manualReportFixture('a'.repeat(40))).replace(
-            '"outcome":"passed"',
-            '"outcome":"failed","outcome":"passed"'
-        );
-        expect(() => parseCliArgs(['42', '--manual-test-report', report])).toThrow(/unique keys/);
-    });
-
-    it('accepts a report that gives a concrete reason all checks were unavailable', () => {
-        const report = {
-            head: 'a'.repeat(40),
-            tested: [],
-            untested: [{ behavior: 'Record physical input', reason: 'This machine has no audio input device' }],
-        };
-        expect(parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)]).manualTestReport).toEqual(report);
     });
 
     it('parses the exact retained-lock recovery route', () => {
@@ -11098,7 +10806,7 @@ describe('delivery CLI', () => {
         expect(log).toHaveBeenCalledExactlyOnceWith(
             [
                 'Usage:',
-                '  pnpm deliver <pr-number> --manual-test-report <json>',
+                '  pnpm deliver <pr-number>',
                 '  pnpm deliver <pr-number> (already-merged recovery)',
                 '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
             ].join('\n')
@@ -11107,6 +10815,7 @@ describe('delivery CLI', () => {
 
     it.each([
         [['42', '--unknown'], /unknown delivery option/],
+        [['42', '--manual-test-report', '{}'], /unknown delivery option/],
         [['0'], /usage/i],
         [['--help', '--unknown'], /help takes no other arguments/],
     ])('rejects malformed arguments %#', (args, message) => {
@@ -11185,9 +10894,6 @@ describe('delivery author authentication', () => {
             },
             lintLedgerCrossing: () => {
                 throw new Error('classification never reads lint ledgers');
-            },
-            verifyStaleBaseSpecs: () => {
-                throw new Error('classification never verifies stale-base specs');
             },
             lintLedgerCrossingSince: () => {
                 throw new Error('classification never reads lint ledgers');
@@ -11335,47 +11041,6 @@ describe('delivery author authentication', () => {
         }
         return { baseSha, headSha: run(['rev-parse', 'HEAD']) };
     }
-
-    it('threads the CLI report through the coordinator to the author receipt before merging', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-manual-evidence-'));
-        try {
-            const { baseSha, headSha } = commitRange(root, 'scripts/deliverPullRequest.ts');
-            const report = manualReportFixture(headSha);
-            const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
-            const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
-            const { dependencies } = classificationDependencies({
-                root,
-                baseSha,
-                headSha,
-                events: [],
-                authorMints: [],
-            });
-            const classificationPort = dependencies.deliveryPort;
-            let classified = false;
-            dependencies.deliveryPort = (...args) => {
-                if (classified) {
-                    return port;
-                }
-                classified = true;
-                return classificationPort(...args);
-            };
-            dependencies.deliver = deliverPullRequestWithTracker;
-
-            await expect(
-                runDeliverCli(['42', '--manual-test-report', JSON.stringify(report)], dependencies)
-            ).resolves.toBe(0);
-
-            expect(receipts).toHaveLength(1);
-            expect(parseDeliveryReceipt(receipts[0]?.body ?? '')).toMatchObject({
-                head: headSha,
-                manualTestReport: report,
-            });
-            expect(calls).toContain(`merge:42:${headSha}`);
-            expect(calls.indexOf('add-receipt:42')).toBeLessThan(calls.indexOf(`merge:42:${headSha}`));
-        } finally {
-            rmSync(root, { recursive: true, force: true });
-        }
-    }, 30_000);
 
     /**
      * Records every mint request and answers like GitHub would: the installation token carries
@@ -11961,46 +11626,6 @@ describe('delivery shell boundary', () => {
         });
 
         expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
-    });
-
-    it('plans stale-base spec verification against refs/remotes/origin/main with untrimmed git output and forwards alreadyVerified', () => {
-        const captures: Array<{ command: string; args: string[]; trim: boolean | undefined }> = [];
-        const port = shellPort('jcosta33/sourdaw', {
-            capture: (command, args, options) => {
-                captures.push({ command, args, trim: options?.trim });
-                if (args[0] === 'rev-parse') {
-                    return 'main-oid\n';
-                }
-                if (args[0] === 'merge-base') {
-                    return 'base-oid\n';
-                }
-                if (args[0] === 'diff') {
-                    return options?.trim === false ? 'src/foo.spec.ts\0' : 'wrong';
-                }
-                throw new Error(`unexpected capture: ${command} ${args.join(' ')}`);
-            },
-            run: () => {
-                throw new Error('cached stale-base verification must not run a command');
-            },
-        });
-
-        const result = port.verifyStaleBaseSpecs('head-oid', new Set(['main-oid:head-oid']));
-
-        expect(result).toEqual({
-            status: 'skipped-already-verified',
-            mainOid: 'main-oid',
-            mergeBase: 'base-oid',
-            specs: ['src/foo.spec.ts'],
-        });
-        expect(captures).toEqual([
-            { command: 'git', args: ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], trim: false },
-            { command: 'git', args: ['merge-base', 'main-oid', 'head-oid'], trim: false },
-            {
-                command: 'git',
-                args: ['diff', '--name-only', '-z', '--diff-filter=ACMR', 'base-oid', 'head-oid'],
-                trim: false,
-            },
-        ]);
     });
 
     describe('ledger measurement branch shell port', () => {
@@ -13689,6 +13314,9 @@ describe('delivery shell boundary', () => {
                         const gateProvenance = shellGateProvenanceResponse(args);
                         if (gateProvenance !== undefined) {
                             return gateProvenance;
+                        }
+                        if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                            return args[1] ?? 'base';
                         }
                         const lintLedgerRead = lintLedgerGitRead(command, args);
                         if (lintLedgerRead !== undefined) {
@@ -15815,4 +15443,33 @@ describe('trusted child run', () => {
             /trusted-child-boom/
         );
     }, 30_000);
+});
+
+describe('historical delivery receipts', () => {
+    it('still parses a canonical v3 receipt that carries a manual test report', () => {
+        const head = 'a'.repeat(40);
+        const report = {
+            head,
+            tested: [{ action: 'Replay a saved clip', observed: 'The clip played once', outcome: 'passed' as const }],
+            untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        };
+        const body = composeDeliveryReceipt({
+            pullRequest: 42,
+            head,
+            bodySha256: '0'.repeat(64),
+            closingIssue: 2372,
+            ciAdmissionMode: 'advisory',
+            observedCiState: 'successful',
+            manualTestReport: report,
+        });
+
+        expect(parseDeliveryReceipt(body)).toMatchObject({
+            schemaVersion: 3,
+            head,
+            closingIssue: 2372,
+            ciAdmissionMode: 'advisory',
+            observedCiState: 'successful',
+            manualTestReport: report,
+        });
+    });
 });

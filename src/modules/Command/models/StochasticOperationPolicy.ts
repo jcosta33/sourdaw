@@ -237,6 +237,8 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     restoreClipLoopLength: false,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

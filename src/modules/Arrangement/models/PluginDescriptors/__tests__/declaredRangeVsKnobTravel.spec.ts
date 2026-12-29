@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -586,11 +587,21 @@ type PanelBinding = {
      * `panel.actions.setX`. Only an explicit literal resolves.
      */
     readonly actionSource?: string;
+    /**
+     * Model table whose `knob(...)` rows render through one generic element and
+     * carry their bounds only in data, naming per-processor parameters rather
+     * than device descriptor parameters, so they remain unbound.
+     */
+    readonly unboundKnobTableSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
         | { readonly kind: 'proof'; readonly source: string; readonly panel: string };
 };
+
+// Rows of this table are rendered per-processor knobs whose ids are not device
+// descriptor parameters.
+const YEAST_PROCESSOR_KNOB_TABLE = 'src/modules/Yeast/models/ProcessorScalarControls.ts';
 
 const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     'builtin-crumbs': {
@@ -647,6 +658,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     yeast: {
         presentationRoot: 'src/modules/Yeast/presentations',
+        unboundKnobTableSource: YEAST_PROCESSOR_KNOB_TABLE,
         translation: { kind: 'identity' },
     },
     crust: {
@@ -678,34 +690,183 @@ function readTranslationSwitch(source: string): Map<string, string> {
     return new Map([...text.matchAll(arm)].map((match) => [match[1]!, match[2]!]));
 }
 
-/** Follow the panel's dedicated ceiling branch to the action's imported parameter id. */
+function readProofCeilingDispatch(text: string): string | null {
+    const source = ts.createSourceFile('ProofPanel.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    function directArrow(statements: readonly ts.Statement[], name: string): ts.ArrowFunction | undefined {
+        for (const statement of statements) {
+            if (!ts.isVariableStatement(statement)) {
+                continue;
+            }
+            for (const declaration of statement.declarationList.declarations) {
+                if (
+                    ts.isIdentifier(declaration.name) &&
+                    declaration.name.text === name &&
+                    declaration.initializer &&
+                    ts.isArrowFunction(declaration.initializer)
+                ) {
+                    return declaration.initializer;
+                }
+            }
+        }
+        return undefined;
+    }
+
+    const panel = directArrow(source.statements, 'ProofPanel');
+    if (!panel || !ts.isBlock(panel.body)) {
+        return null;
+    }
+    const handler = directArrow(panel.body.statements, 'handlePatchChange');
+    if (!handler || !ts.isBlock(handler.body)) {
+        return null;
+    }
+    function hasConnection(node: ts.Node): boolean {
+        if (
+            ts.isJsxAttribute(node) &&
+            ts.isJsxAttributes(node.parent) &&
+            (ts.isJsxSelfClosingElement(node.parent.parent) || ts.isJsxOpeningElement(node.parent.parent)) &&
+            node.parent.parent.tagName.getText(source) === 'ProofSectionContent' &&
+            node.name.getText(source) === 'onPatchChange' &&
+            node.initializer &&
+            ts.isJsxExpression(node.initializer) &&
+            node.initializer.expression?.getText(source) === 'handlePatchChange'
+        ) {
+            return true;
+        }
+        return ts.forEachChild(node, hasConnection) ?? false;
+    }
+    if (
+        !panel.body.statements.some(
+            (statement) =>
+                ts.isReturnStatement(statement) && statement.expression && hasConnection(statement.expression)
+        )
+    ) {
+        return null;
+    }
+    const settlement = handler.body.statements.find(
+        (statement) =>
+            ts.isExpressionStatement(statement) &&
+            ts.isCallExpression(statement.expression) &&
+            ts.isIdentifier(statement.expression.expression) &&
+            statement.expression.expression.text === 'afterCeilingSettlement'
+    );
+    if (!settlement || !ts.isExpressionStatement(settlement) || !ts.isCallExpression(settlement.expression)) {
+        return null;
+    }
+    const callback = settlement.expression.arguments[0];
+    if (!callback || !ts.isArrowFunction(callback) || !ts.isBlock(callback.body)) {
+        return null;
+    }
+    const branch = callback.body.statements.find(
+        (statement) =>
+            ts.isIfStatement(statement) && statement.expression.getText(source) === "edit.key === 'limCeiling'"
+    );
+    if (!branch || !ts.isIfStatement(branch) || !ts.isBlock(branch.thenStatement)) {
+        return null;
+    }
+    for (const statement of branch.thenStatement.statements) {
+        if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) {
+            continue;
+        }
+        const call = statement.expression;
+        if (
+            ts.isPropertyAccessExpression(call.expression) &&
+            ts.isIdentifier(call.expression.expression) &&
+            call.expression.name.text === 'change' &&
+            call.arguments[0]?.getText(source) === 'deviceId' &&
+            call.arguments[1]?.getText(source) === 'edit.value'
+        ) {
+            return call.expression.expression.text;
+        }
+    }
+    return null;
+}
+
+/** Follow the panel's ceiling dispatch to its owning action. */
 function readProofCeilingTranslation(panel: string): { key: string; parameterId: string } | null {
     const panelFile = join(REPO_ROOT, panel);
     const text = stripComments(readFileSync(panelFile, 'utf8'));
-    const branch = /if\s*\(edit\.key\s*===\s*'([\w-]+)'\)\s*\{/.exec(text);
-    const key = branch?.[1];
-    if (!branch || !key) {
+    const name = readProofCeilingDispatch(text);
+    if (!name) {
         return null;
     }
-    const body = readBraced(text, branch.index + branch[0].length - 1);
-    if (!/\bproofLimiterCeiling\.change\s*\(/.test(body)) {
-        return null;
-    }
-    const gestureFile = readImportedReferences(panelFile).importedFilePath('proofLimiterCeiling');
+    const gestureFile = readImportedReferences(panelFile).importedFilePath(name);
     if (gestureFile === null) {
         return null;
     }
-    const gesture = stripComments(readFileSync(gestureFile, 'utf8')).replaceAll(/\s+/g, ' ');
-    const action = /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: (\w+),/.exec(
-        gesture
+    const gesture = stripComments(readFileSync(gestureFile, 'utf8'));
+    const flat = gesture.replaceAll(/\s+/g, ' ');
+    const binding = new RegExp(`export const ${name} = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),`).exec(
+        flat
     );
-    const parameter = action?.[1];
-    if (!parameter) {
+    const method = /private async commitParameter\s*\(/.exec(gesture);
+    if (!method) {
+        return null;
+    }
+    const commit = readBraced(gesture, gesture.indexOf('{', method.index)).replaceAll(/\s+/g, ' ');
+    const action =
+        /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: this\.parameterId,/.test(
+            commit
+        );
+    const parameter = binding?.[1];
+    if (!action || !parameter || !/private readonly parameterId: string/.test(flat)) {
         return null;
     }
     const parameterId = readImportedReferences(gestureFile).string(parameter);
-    return parameterId === null ? null : { key, parameterId };
+    return parameterId === null ? null : { key: 'limCeiling', parameterId };
 }
+
+const proofPanelText = () =>
+    stripComments(readFileSync(join(REPO_ROOT, 'src/modules/Proof/presentations/views/ProofPanel.tsx'), 'utf8'));
+
+it('reads the actual ceiling dispatch', () => {
+    expect(readProofCeilingDispatch(proofPanelText())).toBe('proofLimiterCeiling');
+});
+
+it.each([
+    [
+        'inner guard',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', "if (edit.key === 'limLookahead') proofLimiterCeiling.change("),
+    ],
+    [
+        'outer guard',
+        (text: string) =>
+            text
+                .replace(
+                    "if (edit.key === 'limCeiling') {",
+                    "if (edit.key === 'limLookahead') { if (edit.key === 'limCeiling') {"
+                )
+                .replace("} else if (edit.key === 'limLookahead')", "} } else if (edit.key === 'limLookahead')"),
+    ],
+    [
+        'disconnected helper',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', 'const disconnected = () => proofLimiterCeiling.change('),
+    ],
+])('rejects a ceiling dispatch behind a %s', (_name, mutate) => {
+    const panel = proofPanelText();
+    const changed = mutate(panel);
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a disconnected same-name handler outside ProofPanel', () => {
+    const panel = proofPanelText();
+    const disconnectedPanel = panel.replace('const handlePatchChange:', 'const disconnectedPatchChange:');
+    const changed = `${disconnectedPanel}
+const handlePatchChange = (edit) => { afterCeilingSettlement(() => { if (edit.key === 'limCeiling') { proofLimiterCeiling.change(deviceId, edit.value); } }); };`;
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a handler connected only to an unrelated element', () => {
+    const panel = proofPanelText();
+    const changed = panel
+        .replace('<ProofSectionContent', '<div onPatchChange={handlePatchChange} /><ProofSectionContent')
+        .replace('onPatchChange={handlePatchChange}\n', 'onPatchChange={disconnectedPatchChange}\n');
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
 
 // ── Leg 2: knob travel ─────────────────────────────────────────────────────
 
@@ -801,6 +962,16 @@ function buildPanelTranslator(binding: PanelBinding): (id: string) => string {
     return (id) => table.get(id) ?? id;
 }
 
+/**
+ * Counts the `knob(...)` rows of a model table whose bounds live only in data.
+ * They stay in the unbound census because a generic element renders them and
+ * their ids name per-processor parameters, not device descriptor parameters.
+ */
+function readUnboundKnobTableCount(source: string): number {
+    const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
+    return [...text.matchAll(/^[ \t]+knob\(\s*'/gm)].length;
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
@@ -821,6 +992,9 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
             }
             existing.push({ ...knob, paramId: id });
         }
+    }
+    if (binding.unboundKnobTableSource !== undefined) {
+        unbound += readUnboundKnobTableCount(binding.unboundKnobTableSource);
     }
     return { byParam, unbound };
 }
@@ -2790,15 +2964,20 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             bacteria: 3,
             grinder: 0,
             proof: 10,
-            // Yeast's `ProcessorParams.tsx` renders one control per MIDI
-            // processor kind from a switch, and none of them names a descriptor
-            // parameter — the rack's per-processor params are not device
-            // parameters and the descriptor declares none (#4650). This is the
-            // largest single blind spot in the file and it is 48 controls wide.
+            // Yeast has two blind shapes (#4650): six inline knobs — five
+            // arpeggiator knobs in YeastPanel plus the groove amount — and 42
+            // table-driven per-processor knobs in ProcessorScalarControls, which
+            // render through a generic element and carry bounds only in data.
+            // None names a descriptor parameter, so this remains 48 unbound.
             yeast: 48,
             crust: 2,
             'grand-boule': 9,
         });
+
+        // The table rows render through one generic `<K>` and are pinned
+        // separately so a move between inline and table-driven controls cannot
+        // cancel out the 48 total.
+        expect(readUnboundKnobTableCount(YEAST_PROCESSOR_KNOB_TABLE)).toBe(42);
     });
 
     it('states the third leg’s coverage rather than implying it', () => {

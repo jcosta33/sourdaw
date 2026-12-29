@@ -1,5 +1,4 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { keepLiveSaveWrittenFields } from '../../models/SaveWrittenDeviceFields';
@@ -13,15 +12,22 @@ import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { planTakeRetirement } from '../comping/planTakeRetirement';
 import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySources';
+import { projectReplayFacets } from '../comping/replayFacetProjection';
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
+import { countHeldClipsById } from './countHeldClipsById';
+import {
+    collectSelectedRangeTrackSatelliteOwners,
+    type SatelliteOwnerTrackContext,
+} from './deletedRangeSatelliteOwners';
 import { deletedRightSurvivorClip } from './deletedRightSurvivorClip';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
 import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
 import { prepareTakeLaneStateRestore } from './prepareTakeLaneStateRestore';
 import { reverseTakeLaneTransitionPlan } from './reverseTakeLaneTransitionPlan';
+import { rightSurvivorMatches } from './rightSurvivorMatches';
 import { type TakeLaneTransitionPlan } from './takeLaneTransitionPlan';
 import { timeOperationDependencies, type TimeOperationDependencies } from './timeOperationDependencies';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
@@ -258,44 +264,6 @@ function takeRetirementsMatchDeletedRange(
     );
 }
 
-/** Satellite writes follow erased clips and surviving re-keyed sources, never every shifted clip. */
-function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
-    if (!hasExactAudioSourceFields(original) || !hasExactAudioSourceFields(candidate)) {
-        return false;
-    }
-    if (original.type !== 'audio') {
-        return timeOperationStateCodec.valuesEqual(candidate, expected);
-    }
-    if (!Object.hasOwn(candidate, 'audioOffsetSeconds')) {
-        return (
-            !Object.hasOwn(original, 'audioOffsetSeconds') && timeOperationStateCodec.valuesEqual(candidate, expected)
-        );
-    }
-    const sourceFields = new Set([
-        'audioOffsetSeconds',
-        'audioUnwrappedOffsetSeconds',
-        'audioLoopStartSeconds',
-        'audioLoopPassEntrySeconds',
-        'audioLoopPassOriginBeat',
-    ]);
-    const ownerFacets = (clip: Clip) =>
-        Object.fromEntries(Object.entries(clip).filter(([key]) => !sourceFields.has(key)));
-    let expectedOwner = expected;
-    if (original.loopEnabled) {
-        expectedOwner = {
-            ...expected,
-            loopLength: projectClipLoopExpansion({
-                clipDurationBeats: original.endBeat - original.startBeat,
-                configuredLoopLengthBeats: original.loopLength,
-                loopEnabled: true,
-            }).loopLengthBeats,
-        };
-    }
-    // The saved clock may no longer exist. Source-cut production proves source
-    // seconds; satellite authority proves this exact range-derived owner.
-    return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
-}
-
 function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): ReadonlyMap<string, readonly Clip[]> {
     const nextClipsByClipId = new Map<string, readonly Clip[]>();
     for (const clip of track.clips) {
@@ -315,6 +283,7 @@ function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): Reado
 
 type DeletedSatelliteOwnerContext = {
     beforeIds: ReadonlySet<string>;
+    afterIds: ReadonlySet<string>;
     afterIdCounts: ReadonlyMap<string, number>;
     range: { startBeat: number; endBeat: number };
     duration: number;
@@ -333,57 +302,75 @@ function collectDeletedSatelliteRightSurvivorOwners(
             afterIdCounts.get(candidate.id) === 1 &&
             rightSurvivorMatches(candidate, clip, deletedRightSurvivorClip(clip, candidate.id, range, duration))
     );
-    if (survivors.length === 1) {
-        owners.add(clip.id);
-        owners.add(survivors[0]!.id);
+    const survivor = survivors[0];
+    if (survivor === undefined || survivors.length !== 1) {
+        return;
+    }
+    owners.add(clip.id);
+    owners.add(survivor.id);
+}
+
+function collectGlobalDeletedSatelliteOwners(
+    track: Track,
+    nextTrack: Track,
+    context: DeletedSatelliteOwnerContext
+): void {
+    const { afterIds, range, owners } = context;
+    const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
+    for (const clip of getHeldClips(track)) {
+        if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
+            continue;
+        }
+        if (!hasExactAudioSourceFields(clip)) {
+            continue;
+        }
+        if (clip.endBeat <= range.endBeat) {
+            owners.add(clip.id);
+            continue;
+        }
+        collectDeletedSatelliteRightSurvivorOwners({
+            ...context,
+            clip,
+            nextClips: nextClipsByClipId.get(clip.id) ?? [],
+        });
     }
 }
 
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
-    range: { startBeat: number; endBeat: number }
+    range: { startBeat: number; endBeat: number },
+    scope: CombinedStateRestorePlan['scope']
 ): ReadonlySet<string> {
     const owners = new Set<string>();
     const beforeIds = collectLiveClipIds(before.tracks);
     const afterIds = collectLiveClipIds(after.tracks);
-    const afterIdCounts = new Map<string, number>();
-    for (const track of after.tracks) {
-        for (const clip of getHeldClips(track)) {
-            afterIdCounts.set(clip.id, (afterIdCounts.get(clip.id) ?? 0) + 1);
-        }
-    }
+    const afterIdCounts = countHeldClipsById(after.tracks);
     const duration = range.endBeat - range.startBeat;
     const context: DeletedSatelliteOwnerContext = {
         beforeIds,
+        afterIds,
         afterIdCounts,
         range,
         duration,
         owners,
     };
+    const selectedRangeContext: SatelliteOwnerTrackContext = { beforeIds, afterIds, afterIdCounts, range };
     for (const track of before.tracks) {
         const nextTrack = after.tracks.find((candidate) => candidate.id === track.id);
         if (!nextTrack) {
             continue;
         }
-        const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
-        for (const clip of getHeldClips(track)) {
-            if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
-                continue;
-            }
-            if (!hasExactAudioSourceFields(clip)) {
-                continue;
-            }
-            if (clip.endBeat <= range.endBeat) {
-                owners.add(clip.id);
-                continue;
-            }
-            collectDeletedSatelliteRightSurvivorOwners({
-                ...context,
-                clip,
-                nextClips: nextClipsByClipId.get(clip.id) ?? [],
+        if (scope === 'selected-range') {
+            collectSelectedRangeTrackSatelliteOwners({
+                track,
+                nextTrack,
+                context: selectedRangeContext,
+                owners,
             });
+            continue;
         }
+        collectGlobalDeletedSatelliteOwners(track, nextTrack, context);
     }
     return owners;
 }
@@ -408,8 +395,8 @@ function satelliteWritesMatchDeletedRange(
     // justified by one complete captured deletion, rather than unioning ids
     // from contradictory interpretations of the two snapshots.
     return [
-        deletedSatelliteOwners(expected, replacement, range),
-        deletedSatelliteOwners(replacement, expected, range),
+        deletedSatelliteOwners(expected, replacement, range, plan.scope),
+        deletedSatelliteOwners(replacement, expected, range, plan.scope),
     ].some((owners) => writes.every((entry) => owners.has(entry.clipId)));
 }
 
@@ -900,45 +887,72 @@ function localStateIsStillPrepared(prepared: PreparedLocalState): boolean {
     );
 }
 
+function reservedTakesOwnedByLane(
+    lanes: NonNullable<typeof takeLaneStore.value>['lanes'],
+    owner: NonNullable<typeof takeLaneStore.value>['lanes'][number] | undefined,
+    reserved: ReadonlyMap<string, string>
+): boolean {
+    return lanes.every((lane) =>
+        lane.takes.every((take) => !reserved.has(take.id) || (lane === owner && take.clipId === reserved.get(take.id)))
+    );
+}
+
+function transitionTakesAreUnchanged(
+    from: NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number]['takesBefore'],
+    to: NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number]['takesBefore'],
+    owner: NonNullable<typeof takeLaneStore.value>['lanes'][number] | undefined
+): boolean {
+    const toById = new Map(to.map((take) => [take.id, take]));
+    return from.every((source) => {
+        const target = toById.get(source.id);
+        if (target && timeOperationStateCodec.valuesEqual(projectReplayFacets(source), projectReplayFacets(target))) {
+            return true;
+        }
+        const live = owner?.takes.find((take) => take.id === source.id);
+        return !live || timeOperationStateCodec.valuesEqual(projectReplayFacets(live), projectReplayFacets(source));
+    });
+}
+
+function transitionIsStillPrepared(
+    transition: NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number],
+    lanes: NonNullable<typeof takeLaneStore.value>['lanes'],
+    direction: 'apply' | 'restore'
+): boolean {
+    const owner = lanes.find((lane) => lane.id === transition.laneId || lane.trackId === transition.trackId);
+    const from = direction === 'restore' ? transition.takesAfter : transition.takesBefore;
+    const to = direction === 'restore' ? transition.takesBefore : transition.takesAfter;
+    const reserved = new Map(to.map((take) => [take.id, take.clipId]));
+    for (const take of from) {
+        reserved.set(take.id, take.clipId);
+    }
+    const baseLane = owner ?? { id: transition.laneId, trackId: transition.trackId, takes: [], activeCompRegions: [] };
+    return (
+        reconcileTransitionBaseGaps(baseLane, transition, direction) !== null &&
+        lanes.every((lane) => lane.id !== transition.laneId || lane.trackId === transition.trackId) &&
+        reservedTakesOwnedByLane(lanes, owner, reserved) &&
+        transitionTakesAreUnchanged(from, to, owner)
+    );
+}
+
+function retiredLanesMatchLiveTrackIds(
+    retiredLanes: TakeLaneTransitionPlan['retiredLanes'],
+    lanes: NonNullable<typeof takeLaneStore.value>['lanes']
+): boolean {
+    return retiredLanes.every((snapshot) =>
+        lanes.every((lane) => lane.id !== snapshot.lane.id || lane.trackId === snapshot.lane.trackId)
+    );
+}
+
 function takeLaneSourcesAndTakesAreStillPrepared(plan: TakeLaneTransitionPlan | null): boolean {
     if (!plan) {
         return true;
     }
     const lanes = takeLaneStore.value?.lanes ?? [];
+    if (!retiredLanesMatchLiveTrackIds(plan.retiredLanes, lanes)) {
+        return false;
+    }
     const direction = plan.appliedEffect === 'restore' ? 'restore' : 'apply';
-    const replayFacets = (take: NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number]['takesBefore'][number]) =>
-        Object.fromEntries(Object.entries(take).filter(([key, value]) => key !== 'selected' && value !== undefined));
-    return (plan.reKeyedLanes ?? []).every((transition) => {
-        const owner = lanes.find((lane) => lane.id === transition.laneId || lane.trackId === transition.trackId);
-        const from = direction === 'restore' ? transition.takesAfter : transition.takesBefore;
-        const to = direction === 'restore' ? transition.takesBefore : transition.takesAfter;
-        const toById = new Map(to.map((take) => [take.id, take]));
-        const reserved = new Map(to.map((take) => [take.id, take.clipId]));
-        for (const take of from) {
-            reserved.set(take.id, take.clipId);
-        }
-        return (
-            reconcileTransitionBaseGaps(
-                owner ?? { id: transition.laneId, trackId: transition.trackId, takes: [], activeCompRegions: [] },
-                transition,
-                direction
-            ) !== null &&
-            lanes.every((lane) => lane.id !== transition.laneId || lane.trackId === transition.trackId) &&
-            lanes.every((lane) =>
-                lane.takes.every(
-                    (take) => !reserved.has(take.id) || (lane === owner && take.clipId === reserved.get(take.id))
-                )
-            ) &&
-            from.every((source) => {
-                const target = toById.get(source.id);
-                if (target && timeOperationStateCodec.valuesEqual(replayFacets(source), replayFacets(target))) {
-                    return true;
-                }
-                const live = owner?.takes.find((take) => take.id === source.id);
-                return !live || timeOperationStateCodec.valuesEqual(replayFacets(live), replayFacets(source));
-            })
-        );
-    });
+    return (plan.reKeyedLanes ?? []).every((transition) => transitionIsStillPrepared(transition, lanes, direction));
 }
 
 function prepareDisappearingClipTakeRetirement(

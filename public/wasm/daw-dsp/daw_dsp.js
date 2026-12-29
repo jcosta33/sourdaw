@@ -1613,9 +1613,10 @@ export class LevainInstance {
      * @param {number} dynamic
      * @param {number} sample_id
      * @param {number} crossfade_out_ms
+     * @param {number | null} [mic]
      */
-    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms) {
-        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms);
+    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms, mic) {
+        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms, isLikeNone(mic) ? 0xFFFFFF : mic);
     }
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
@@ -2776,6 +2777,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

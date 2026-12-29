@@ -54,6 +54,8 @@ function stubTransport(applyGraphCommands: NativeGraphTransport['applyGraphComma
         commitLevainBank: unexpected('commit_levain_bank'),
         releaseLevainBank: unexpected('release_levain_bank'),
         renderGraphOffline: unexpected('render_graph_offline'),
+        beginGraphOffline: unexpected('begin_graph_offline'),
+        nextGraphOfflineSection: unexpected('next_graph_offline_section'),
         mapGraphBatch: unexpected('map_graph_batch'),
     });
 }
@@ -659,6 +661,8 @@ describe('createNativeLiveGraphBackend', () => {
                 releaseLevainBank: () => Promise.reject(new Error('unexpected release_levain_bank')),
                 registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
                 renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+                beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+                nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
                 mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
             });
         }
@@ -785,6 +789,8 @@ function claimTransport(calls: string[]): NativeGraphTransport {
         },
         registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
         renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+        beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+        nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
         mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
     });
 }
