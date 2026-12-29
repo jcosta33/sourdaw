@@ -683,6 +683,72 @@ describe('handleRestoreTrack', () => {
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 
+    it('validates a grouped undo when a later clip-state restore returns the MIDI destination kind', () => {
+        const removed = TrackDummy.create({
+            id: 'track-a',
+            name: 'MIDI Source',
+            kind: 'midi',
+            midiOutputTrackId: 'track-b',
+        });
+        const flattened = TrackDummy.create({
+            id: 'track-b',
+            name: 'Flattened Destination',
+            kind: 'audio',
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [flattened],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restore = createRestoreTrackAction({
+            trackId: removed.id,
+            trackSnapshot: removed,
+            trackName: removed.name,
+            trackKind: removed.kind,
+            trackGain: removed.gain,
+            trackParentId: removed.parentId,
+            trackIndex: 0,
+        });
+
+        function clipStateFor(kind: Track['kind']) {
+            return {
+                trackId: flattened.id,
+                clips: [],
+                trackFields: {
+                    kind,
+                    devices: flattened.devices,
+                    frozen: flattened.frozen,
+                    freezeState: flattened.freezeState,
+                    activeAlternativeId: flattened.activeAlternativeId,
+                    alternatives: flattened.alternatives.map((alternative) => ({
+                        id: alternative.id,
+                        name: alternative.name,
+                        clips: [],
+                    })),
+                },
+                midiNotesByClipId: {},
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                clipSatellites: [],
+                clipAutomationLanes: [],
+            } satisfies Extract<AppAction, { type: 'restoreTrackClipStates' }>['payload']['replacement'][number];
+        }
+        const restoreClipStates: Extract<AppAction, { type: 'restoreTrackClipStates' }> = {
+            type: 'restoreTrackClipStates',
+            payload: {
+                expected: [clipStateFor(flattened.kind)],
+                replacement: [clipStateFor('midi')],
+            },
+        };
+
+        // The removed source returns while the flattened destination is still audio;
+        // the later clip-state inverse restores its pre-flatten MIDI kind.
+        expect(handleRestoreTrack.validate?.(restore, { actions: [restore], actionIndex: 0 })).toBe(false);
+        expect(
+            handleRestoreTrack.validate?.(restore, { actions: [restore, restoreClipStates], actionIndex: 0 })
+        ).toBe(true);
+    });
+
     it('undoes a legacy routing patch while the survivor keeps its MIDI route', async () => {
         const removed = TrackDummy.create({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
         const survivor = TrackDummy.create({

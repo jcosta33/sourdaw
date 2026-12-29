@@ -6,6 +6,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type Clip, createTrack, type Track } from '../../models/Track';
 import { projectTrackAction, trackProjectionByActionType } from '../projectTrackAction';
 
+type RestoredTrackClipState = Extract<AppAction, { type: 'restoreTrackClipStates' }>['payload']['replacement'][number];
+
 const base: Track = {
     ...createTrack({ id: 't', kind: 'midi', name: 'T' }),
     sends: [{ busId: 'bus', level: 0.5, preFader: false }],
@@ -36,6 +38,26 @@ function project(actions: readonly AppAction[]): Track {
     return track;
 }
 
+function restoredClipState(trackId: string, kind: Track['kind']): RestoredTrackClipState {
+    return {
+        trackId,
+        clips: [],
+        trackFields: {
+            kind,
+            devices: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            activeAlternativeId: 'alt-1',
+            alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        },
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        clipSatellites: [],
+        clipAutomationLanes: [],
+    };
+}
+
 describe('projectTrackAction', () => {
     it('marks the projected track for exactly these actions', () => {
         const keep = trackProjectionByActionType.selectTrack;
@@ -54,6 +76,7 @@ describe('projectTrackAction', () => {
                 'renameClip',
                 'restoreClip',
                 'restoreTrack',
+                'restoreTrackClipStates',
                 'setClipColor',
                 'setClipFade',
                 'slipClipContent',
@@ -449,5 +472,19 @@ describe('projectTrackAction', () => {
             expect(routed.outputId).toBe('gone');
             expect(routed.midiOutputTrackId).toBe('preserved-destination');
         });
+    });
+
+    it('projects the kind carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'audio')],
+                },
+            },
+        ]);
+
+        expect(track.kind).toBe('audio');
     });
 });
