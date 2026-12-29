@@ -1,23 +1,13 @@
 //! Does moving a plate control change what the plate renders?
 //!
-//! The plate is the Dutch Oven's *default* algorithm, and three of the
-//! parameters it advertised were unreachable, inert, or both:
-//!
-//! * `early_late` — the panel sent it, `PARAM_MAP` translated it, it arrived
-//!   in Rust intact, and `ProofChamber::set_param` dropped it through `_ =>
-//!   {}`. The knob moved on the default engine and nothing happened.
-//! * `saturation_type` — three curves implemented, advertised in
-//!   `param_names`, absent from the descriptor and from `PARAM_MAP`. Every
-//!   project has heard curve 0 since the engine shipped.
-//! * `density` — implemented, advertised, declared in the descriptor and
-//!   automatable, with no entry in `PARAM_MAP` and no field in
-//!   `ProofChamberEngineState`, so nothing could write it.
-//!
-//! Per ADR 0015 the load-bearing assertion is an offline render **delta**: two
-//! parameter values, one stimulus, and a measured difference in the samples
-//! that come out. A test that only checked `set_param` was accepted would have
-//! passed against every one of the three defects, because `_ => {}` accepts
-//! everything.
+//! The plate is the Dutch Oven's *default* algorithm, and several parameters it
+//! advertises are easy to accept and then ignore: `set_param` can drop a name
+//! through `_ => {}`, or a declared control can have no route from the wire to
+//! the field that shapes the render. The load-bearing assertion is therefore an
+//! offline render **delta**: two parameter values, one stimulus, and a measured
+//! difference in the samples that come out. A test that only checked
+//! `set_param` was accepted would pass even when the control does nothing,
+//! because `_ => {}` accepts everything.
 //!
 //! Two blindness shapes are covered explicitly:
 //!
@@ -26,9 +16,9 @@
 //! * **The shipped default.** Every control is also rendered on an engine
 //!   nobody wrote to, and compared against the same control set explicitly to
 //!   its documented default. A default that drifts away from the constructor
-//!   changes what an untouched project sounds like without any test noticing,
-//!   which is the hole #1411's M8 found. The untouched Plate also keeps an
-//!   absolute cross-platform level, energy and start-shape guard below.
+//!   changes what an untouched project sounds like without any test noticing.
+//!   The untouched Plate also keeps an absolute cross-platform level, energy
+//!   and start-shape guard below.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -137,11 +127,11 @@ fn early_rms(output: &[f32]) -> f32 {
 /// Three cheap, cross-platform scalars of the untouched Plate render.
 ///
 /// They deliberately pin only level, total energy and start. Plate character
-/// has independent, named instruments: `plate_default_damping.rs` owns the
-/// spectral decay, and `wet_onset_follows_predelay.rs` owns wet onset and tail
-/// continuity. This file owns parameter response and constructor/default
-/// parity; it does not promise historical bit identity for a recirculating
-/// render whose fine structure varies with platform math.
+/// has independent instruments: the spectral-decay guard owns the damping tail,
+/// and the wet-onset guard owns onset and tail continuity. This file owns
+/// parameter response and constructor/default parity; it does not promise
+/// historical bit identity for a recirculating render whose fine structure
+/// varies with platform math.
 struct RenderShape {
     peak: f32,
     rms: f32,
@@ -166,11 +156,11 @@ fn shape(output: &[f32]) -> RenderShape {
 
 /// Level tolerance, in dB, for the two amplitude scalars.
 ///
-/// Sized to pass the measured retune and to fail
-/// anything a listener would call a level change. #1547's one-to-two-sample
-/// retune moved peak by 0.00000 dB and RMS by 0.00013 dB on this render; 0.1 dB
-/// is nearly three orders of magnitude above that and an order of magnitude
-/// below the smallest level move anyone would ship deliberately.
+/// Sized to pass the measured retune and to fail anything a listener would call
+/// a level change. A one-to-two-sample retune moved peak by 0.00000 dB and RMS
+/// by 0.00013 dB on this render; 0.1 dB is nearly three orders of magnitude
+/// above that and an order of magnitude below the smallest level move anyone
+/// would ship deliberately.
 const SHAPE_LEVEL_TOLERANCE_DB: f32 = 0.1;
 
 /// Onset tolerance, in samples. A retune of the input path may move the first
@@ -227,48 +217,37 @@ fn identical(a: &[f32], b: &[f32]) -> bool {
 /// What the Plate renders with nothing written to it but `algorithm` and `mix`.
 ///
 /// This is an absolute, cross-platform guard for the part of that render this
-/// parameter-surface spec owns: level, total energy and start. It is not a
+/// parameter-surface guard owns: level, total energy and start. It is not a
 /// whole-buffer historical oracle. The Plate's recirculating delay and filter
 /// math amplifies platform-level transcendental rounding into different sample
 /// bits while preserving these audible invariants.
 ///
-/// `plate_default_damping.rs` independently pins the untouched Plate's spectral
-/// decay, `wet_onset_follows_predelay.rs` pins its wet onset and continuous tail,
-/// and `algorithm_switch_parameter_retention.rs` pins constructor/cache/Plate
-/// selection parity. Those distinct instruments own Plate character and path
-/// identity; this file keeps its parameter/default contract narrow.
+/// Three other guards independently pin the untouched Plate's spectral decay,
+/// its wet onset and continuous tail, and constructor/cache/Plate selection
+/// parity. Those distinct instruments own Plate character and path identity;
+/// this file keeps its parameter/default contract narrow.
 ///
 /// `onset: 1` is measured, not a placeholder, and it is the weakest of the
-/// three. Both this render and the sibling's are at `mix = 1`, and both measure
-/// early anyway: `mix` is smoothed from its constructor 0.3 with a 30 ms one-pole,
-/// so the dry burst is still most of the opening samples and the first sample
-/// above 1e-6 is at the start. Neither can therefore reproduce #1547's
-/// shape — the dry path was never silent — and nothing here should be read as
-/// covering it. What this scalar does catch is a render that stops sounding or
-/// starts wholesale late. `wet_onset_follows_predelay.rs` is the file that
-/// carries the #1547 shape, on a stimulus with the ramp pre-rolled away.
+/// three. Both this render and the dedicated onset guard are at `mix = 1`, and
+/// both measure early anyway: `mix` is smoothed from its constructor 0.3 with a
+/// 30 ms one-pole, so the dry burst is still most of the opening samples and
+/// the first sample above 1e-6 is at the start. Neither can therefore reproduce
+/// a delay-length failure where the dry path was never silent — and nothing
+/// here should be read as covering it. What this scalar does catch is a render
+/// that stops sounding or starts wholesale late. The onset guard carries that
+/// delayed-start shape, on a stimulus with the ramp pre-rolled away.
 ///
-/// Updated for #2292: seeding `EarlyReflections` at 0.75 instead of 0.5 shifts
-/// early reflection tap arrivals to match the documented plate room size, moving
-/// the measured peak from 8.290293e-1 to 9.8297787e-1 and RMS from 1.0719928e-1
-/// to 1.2425283e-1 on this stimulus.
-///
-/// Updated again for #4430's render-preserving arm: the input diffusers are
-/// seeded at the `set_param` diffusion formula's output at the declared
-/// default 0.75 instead of the formula's raw coefficients, so the untouched
-/// render is the sound every app-created unit always rendered — `addDevice`
-/// has always replayed the descriptor's 0.75 into a new engine. Measured on
-/// this stimulus, the peak moved from 9.8297787e-1 to 9.9530500e-1 and RMS
-/// from 1.2425283e-1 to 1.2303977e-1.
+/// The early reflections are seeded at 0.75 to match the documented plate room
+/// size, and the input diffusers are seeded at the `set_param` diffusion
+/// formula's output at the declared default 0.75 instead of the formula's raw
+/// coefficients, so the untouched render is the sound every app-created unit
+/// has always rendered — `addDevice` has always replayed the descriptor's 0.75
+/// into a new engine.
 const UNTOUCHED_PLATE_SHAPE: RenderShape = RenderShape {
     peak: 9.953_05e-1,
     rms: 1.2303977e-1,
     onset: 1,
 };
-
-// ---------------------------------------------------------------------------
-// early_late
-// ---------------------------------------------------------------------------
 
 #[test]
 fn early_late_moves_energy_from_the_tank_into_the_reflections() {
@@ -330,10 +309,6 @@ fn early_late_defaults_to_the_documented_value() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// diffusion
-// ---------------------------------------------------------------------------
-
 #[test]
 fn out_of_range_diffusion_renders_as_the_clamped_endpoint() {
     // The input-diffuser gains are derived from the clamped value, not the raw
@@ -388,14 +363,13 @@ fn out_of_range_diffusion_renders_as_the_clamped_endpoint() {
 
 #[test]
 fn diffusion_seeds_at_the_constructor_gains() {
-    // #4430's render-preserving arm: the constructor and `reset` seed the
-    // diffusers at exactly the `set_param` formula's output at the declared
-    // default 0.75 (`d1 = 0.750 * 0.75`, `d2 = 0.625 * 0.75`), so the stored
-    // field, the descriptor default, the panel reset and the seeded gains all
-    // say the same thing. This test is the parity that makes the claim true
-    // and now guards it: the untouched render is bit-exactly the diffusion=0.75
-    // render, so any drift in the seeded gains fails here instead of silently
-    // re-voicing every untouched project.
+    // The constructor and `reset` seed the diffusers at exactly the `set_param`
+    // formula's output at the declared default 0.75 (`d1 = 0.750 * 0.75`,
+    // `d2 = 0.625 * 0.75`), so the stored field, the descriptor default, the
+    // panel reset and the seeded gains all say the same thing. This test is the
+    // parity that makes the claim true and now guards it: the untouched render
+    // is bit-exactly the diffusion=0.75 render, so any drift in the seeded
+    // gains fails here instead of silently re-voicing every untouched project.
     let untouched = render(&[]);
     let seeded = render(&[("diffusion", 0.75)]);
     assert!(
@@ -405,19 +379,15 @@ fn diffusion_seeds_at_the_constructor_gains() {
         max_delta(&untouched, &seeded)
     );
 
-    // And the seeding is not the full-open gains the constructor carried
-    // before: an explicit diffusion=1.0 write must differ, which also keeps
-    // the guard above from passing vacuously.
+    // And the seeding is not the full-open gains: an explicit diffusion=1.0
+    // write must differ, which also keeps the guard above from passing
+    // vacuously.
     let full_open = render(&[("diffusion", 1.0)]);
     assert!(
         !identical(&untouched, &full_open),
         "the seeded gains render identically to diffusion=1.0"
     );
 }
-
-// ---------------------------------------------------------------------------
-// saturation_type
-// ---------------------------------------------------------------------------
 
 /// Saturation on, and hard enough into the tank that the curves separate.
 const SATURATING: [Write; 2] = [("saturation", 1.0), ("decay", 0.9)];
@@ -485,10 +455,6 @@ fn saturation_curve_defaults_to_tanh() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// density
-// ---------------------------------------------------------------------------
-
 #[test]
 fn density_renders_differently_at_interior_settings() {
     // 0.25 / 0.5 / 0.75 rather than 0 and 1: the arm scales a gain linearly,
@@ -526,10 +492,6 @@ fn density_defaults_to_full_cross_coupling() {
         "the shipped default renders identically to density=0.0"
     );
 }
-
-// ---------------------------------------------------------------------------
-// size
-// ---------------------------------------------------------------------------
 
 #[test]
 fn size_renders_differently_at_interior_settings() {
@@ -607,19 +569,14 @@ fn size_reset_restores_the_documented_default() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// gravity
-// ---------------------------------------------------------------------------
-
 #[test]
 fn gravity_renders_differently_at_interior_settings() {
-    // The row that made this file's whole premise necessary. `gravity` had a
+    // The row that made this file's premise necessary. `gravity` had a
     // `set_param` arm, was clamped and stored in a field, was advertised by
     // `param_names`, was declared in the descriptor and was automatable — and
     // the field was never read, so `max_delta(-1, +1)` was exactly 0e0 across
-    // the entire declared range. Every acceptance-shaped check in the repo
-    // passed against it, including the descriptor/engine census, which defines
-    // a gap as a missing match arm and therefore could not see this one.
+    // the entire declared range. Acceptance-shaped checks pass against that:
+    // they see the name and the stored value, not the samples.
     //
     // Interior points rather than only the bounds, and points on both sides of
     // the 0.5 default, so a tilt that only reacted at the extremes or only in
@@ -644,9 +601,8 @@ fn gravity_renders_differently_at_interior_settings() {
 
 #[test]
 fn gravity_spans_the_whole_declared_range() {
-    // The measurement the reviewer of #1519 ran to prove the parameter was
-    // dead, kept as the regression: end to end across the descriptor's
-    // declared -1…+1, the two extremes must not render the same buffer.
+    // The end-to-end regression: across the descriptor's declared -1…+1, the two
+    // extremes must not render the same buffer.
     let bottom = render(&[("gravity", -1.0)]);
     let top = render(&[("gravity", 1.0)]);
     let delta = max_delta(&bottom, &top);
@@ -659,7 +615,7 @@ fn gravity_spans_the_whole_declared_range() {
 
 #[test]
 fn gravity_defaults_to_the_documented_value() {
-    // The constraint that keeps this fix from changing what every existing
+    // The constraint that keeps the tilt from changing what every existing
     // project sounds like. The tilt is exactly 1.0 at 0.5, so an engine nobody
     // wrote to must render bit-identically to one written to its default. This
     // is same-process constructor/default parity, not a historical buffer
@@ -684,8 +640,8 @@ fn the_untouched_plate_keeps_its_cross_platform_level_energy_and_start_shape() {
     // The absolute half of this file's default contract. The surrounding rows
     // compare each constructor value with its explicit documented default;
     // this row requires an untouched Plate to retain its level, total energy
-    // and start across platforms. The independent character specs cited above
-    // own spectral decay, wet onset and tail continuity.
+    // and start across platforms. The independent character guards own spectral
+    // decay, wet onset and tail continuity.
     let output = render(&[]);
 
     assert_shape(
@@ -732,10 +688,6 @@ fn gravity_leaves_the_tank_stable_at_both_extremes() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Advertised surface
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_plate_advertises_every_parameter_it_now_answers_to() {
     let mut instance = ProofChamberInstance::new(SAMPLE_RATE);
@@ -750,15 +702,11 @@ fn the_plate_advertises_every_parameter_it_now_answers_to() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shimmer / Freeze interaction (#2294)
-// ---------------------------------------------------------------------------
-
 #[test]
 fn freeze_clearing_restores_shimmer_without_resending_shimmer() {
-    // #2294: Enabling shimmer, then toggling freeze on and off, must not leave
-    // shimmer permanently silenced. Shimmer state is dynamically derived at process
-    // time (shimmer && !freeze), so when freeze returns to 0, shimmer resumes
+    // Enabling shimmer, then toggling freeze on and off, must not leave shimmer
+    // permanently silenced. Shimmer state is dynamically derived at process time
+    // (shimmer && !freeze), so when freeze returns to 0, shimmer resumes
     // sounding in the tail without requiring an explicit "shimmer" = 1 re-send.
     let shimmer_on = render(&[
         ("shimmer", 1.0),
