@@ -47,7 +47,9 @@ it(
         try {
             git('init', '-b', 'main');
             mkdirSync(join(root, 'src'));
-            for (let i = 0; i < 58; i++) writeFileSync(join(root, `src/file${i}.ts`), 'export {};\n');
+            for (let i = 0; i < 58; i++) {
+                writeFileSync(join(root, `src/file${i}.ts`), 'export {};\n');
+            }
             git('add', '.');
             git('commit', '-m', 'base');
             const base = git('rev-parse', 'HEAD');
@@ -114,15 +116,20 @@ it(
             for (const n of [0, 20, 21, 30, 31, 39, 40, 59, 60, 99, 100]) {
                 const dir = join(root, `src/d${n}`);
                 mkdirSync(dir, { recursive: true });
-                for (let i = 0; i < Math.max(0, n - 1); i++) writeFileSync(join(dir, `f${i}.ts`), 'export {};\n');
+                for (let i = 0; i < Math.max(0, n - 1); i++) {
+                    writeFileSync(join(dir, `f${i}.ts`), 'export {};\n');
+                }
             }
             mkdirSync(join(root, 'src/unchanged'), { recursive: true });
-            for (let i = 0; i < 100; i++) writeFileSync(join(root, `src/unchanged/f${i}.ts`), 'export {};\n');
+            for (let i = 0; i < 100; i++) {
+                writeFileSync(join(root, `src/unchanged/f${i}.ts`), 'export {};\n');
+            }
             git('add', '.');
             git('commit', '-m', 'base');
             const before = git('rev-parse', 'HEAD^{tree}');
-            for (const n of [0, 20, 21, 30, 31, 39, 40, 59, 60, 99, 100])
+            for (const n of [0, 20, 21, 30, 31, 39, 40, 59, 60, 99, 100]) {
                 writeFileSync(join(root, `src/d${n}/new.ts`), 'export {};\n');
+            }
             git('add', '.');
             git('commit', '-m', 'growth');
             const after = git('rev-parse', 'HEAD^{tree}');
@@ -290,13 +297,16 @@ it(
         const { root, git, run, cleanup } = fixture('folder-rename-');
         try {
             git('init', '-b', 'main');
-            for (const name of ['source', 'destination', 'neutral', 'reduced', 'same'])
+            for (const name of ['source', 'destination', 'neutral', 'reduced', 'same']) {
                 mkdirSync(join(root, 'src', name), { recursive: true });
+            }
             for (let i = 0; i < 100; i++) {
                 writeFileSync(join(root, `src/neutral/f${i}.ts`), 'export {};\n');
                 writeFileSync(join(root, `src/reduced/f${i}.ts`), 'export {};\n');
             }
-            for (let i = 0; i < 59; i++) writeFileSync(join(root, `src/destination/f${i}.ts`), 'export {};\n');
+            for (let i = 0; i < 59; i++) {
+                writeFileSync(join(root, `src/destination/f${i}.ts`), 'export {};\n');
+            }
             writeFileSync(join(root, 'src/source/move.ts'), 'export {};\n');
             writeFileSync(join(root, 'src/same/old.ts'), 'export {};\n');
             git('add', '.');
