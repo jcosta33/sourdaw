@@ -125,23 +125,58 @@ export const useGlobalKeyboardShortcuts = (): void => {
         // autofocus, or focus restoration, which all keep native activation.
         let pointerPressedButton: HTMLButtonElement | null = null;
         let pointerFocusedButton: Element | null = null;
+        let popupOwner: HTMLButtonElement | null = null;
+        let ownedPopupId: string | null = null;
+        let restoredPointerOwner: HTMLButtonElement | null = null;
         const pointerdownHandler = (event: PointerEvent) => {
             pointerPressedButton = closestButton(event.target);
+            if (pointerPressedButton === restoredPointerOwner) {
+                restoredPointerOwner = null;
+            }
         };
         const focusinHandler = (event: FocusEvent) => {
             const target = event.target;
-            pointerFocusedButton = target instanceof Element && target === pointerPressedButton ? target : null;
+            const pressedButton = pointerPressedButton ?? (pointerFocusedButton instanceof HTMLButtonElement ? pointerFocusedButton : null);
+            pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
             pointerPressedButton = null;
+
+            const controlledId = pressedButton?.getAttribute('aria-controls');
+            const controlledPopup = controlledId ? document.getElementById(controlledId) : null;
+            if (pressedButton?.getAttribute('aria-expanded') === 'true' && target instanceof Node && controlledPopup?.contains(target)) {
+                popupOwner = pressedButton;
+                ownedPopupId = controlledId;
+                restoredPointerOwner = null;
+                return;
+            }
+            if (popupOwner && target === popupOwner && popupOwner.getAttribute('aria-expanded') !== 'true') {
+                pointerFocusedButton = popupOwner;
+                restoredPointerOwner = popupOwner;
+                popupOwner = null;
+                ownedPopupId = null;
+                return;
+            }
+            if (ownedPopupId && target instanceof Node && document.getElementById(ownedPopupId)?.contains(target)) {
+                return;
+            }
+            popupOwner = null;
+            ownedPopupId = null;
+            restoredPointerOwner = null;
         };
         const focusoutHandler = (event: FocusEvent) => {
             if (event.target === pointerFocusedButton) {
                 pointerFocusedButton = null;
+            }
+            if (event.target === restoredPointerOwner) {
+                restoredPointerOwner = null;
             }
         };
         const handler = (event: KeyboardEvent) => {
             pointerPressedButton = null;
             if (event.key === 'Tab') {
                 pointerFocusedButton = null;
+                popupOwner = null;
+                ownedPopupId = null;
+                restoredPointerOwner = null;
             }
             if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerFocusedButton)) {
                 return;
@@ -204,6 +239,21 @@ export const useGlobalKeyboardShortcuts = (): void => {
             }
         };
 
+        const captureRestoredActivation = (event: KeyboardEvent) => {
+            if (
+                !restoredPointerOwner ||
+                event.target !== restoredPointerOwner ||
+                !isFocusedButton(event.target) ||
+                !isUnmodifiedActivationKey(event) ||
+                event.defaultPrevented ||
+                !shouldDispatchShortcutAppActions() ||
+                isShortcutTextEntryTarget(event.target)
+            ) {
+                return;
+            }
+            handler(event);
+        };
+
         const keyupHandler = (event: KeyboardEvent) => {
             handleKeyup(event.key);
         };
@@ -212,6 +262,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
         window.addEventListener('pointerdown', pointerdownHandler, true);
         window.addEventListener('focusin', focusinHandler, true);
         window.addEventListener('focusout', focusoutHandler, true);
+        window.addEventListener('keydown', captureRestoredActivation, true);
         window.addEventListener('keydown', handler);
         window.addEventListener('keyup', keyupHandler);
 
@@ -219,6 +270,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
             window.removeEventListener('pointerdown', pointerdownHandler, true);
             window.removeEventListener('focusin', focusinHandler, true);
             window.removeEventListener('focusout', focusoutHandler, true);
+            window.removeEventListener('keydown', captureRestoredActivation, true);
             window.removeEventListener('keydown', handler);
             window.removeEventListener('keyup', keyupHandler);
         };
