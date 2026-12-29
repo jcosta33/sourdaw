@@ -1847,6 +1847,14 @@ print('fixture passed')
             missing['affected-unit'] = { result: 'success' };
             expect(runGate(JSON.stringify(missing)).status).not.toBe(0);
 
+            const failedWithOutcome = structuredClone(base);
+            failedWithOutcome['affected-unit'] = { result: 'failure', outputs: { outcome: 'affected' } };
+            expect(runGate(JSON.stringify(failedWithOutcome)).status).not.toBe(0);
+
+            const skippedWithOutcome = structuredClone(base);
+            skippedWithOutcome['affected-unit'] = { result: 'skipped', outputs: { outcome: 'partial' } };
+            expect(runGate(JSON.stringify(skippedWithOutcome)).status).not.toBe(0);
+
             const webFalse = structuredClone(base);
             const webFalseDecide = toObject(webFalse.decide, 'web false decide result');
             const webFalseOutputs = toObject(webFalseDecide.outputs, 'web false decide outputs');
@@ -1862,17 +1870,23 @@ print('fixture passed')
                 const fullRun = runGate(withOutcome('full'), fullSummary);
                 expect(fullRun.status).toBe(0);
                 expect(fullRun.stdout).toContain('Nightly owns the complete unit suite');
+                expect(fullRun.stdout.toLowerCase()).not.toContain('passed');
+                expect(fullRun.stdout.toLowerCase()).not.toContain('success');
                 const fullText = readFileSync(fullSummary, 'utf8');
                 expect(fullText).toContain('Nightly owns the complete unit suite');
-                expect(fullText.toLowerCase()).not.toContain('affected tests passed');
+                expect(fullText.toLowerCase()).not.toContain('passed');
+                expect(fullText.toLowerCase()).not.toContain('success');
 
                 const notApplicableSummary = join(folder, 'not-applicable.md');
                 const notApplicableRun = runGate(withOutcome('not-applicable'), notApplicableSummary);
                 expect(notApplicableRun.status).toBe(0);
                 expect(notApplicableRun.stdout).toContain('not applicable');
+                expect(notApplicableRun.stdout.toLowerCase()).not.toContain('passed');
+                expect(notApplicableRun.stdout.toLowerCase()).not.toContain('success');
                 const notApplicableText = readFileSync(notApplicableSummary, 'utf8');
                 expect(notApplicableText).toContain('Not applicable');
-                expect(notApplicableText.toLowerCase()).not.toContain('affected tests passed');
+                expect(notApplicableText.toLowerCase()).not.toContain('passed');
+                expect(notApplicableText.toLowerCase()).not.toContain('success');
             } finally {
                 rmSync(folder, { recursive: true, force: true });
             }
