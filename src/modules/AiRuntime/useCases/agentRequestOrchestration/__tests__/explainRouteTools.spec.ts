@@ -492,6 +492,28 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
     });
 
+    it.each(['explain', 'plan'] as const)('grounds shortcut preferences navigation in %s', async (mode) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I change a keyboard shortcut?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        if (mode === 'explain') {
+            expect(systemPrompt).toContain('Preferences → Shortcuts');
+            expect(systemPrompt).toContain('A current binding may differ from its default.');
+        } else {
+            expect(systemPrompt).toContain('command.batch.propose');
+            expect(systemPrompt).not.toContain('Preferences → Shortcuts');
+        }
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
