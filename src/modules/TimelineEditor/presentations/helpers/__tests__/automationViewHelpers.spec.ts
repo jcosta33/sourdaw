@@ -73,9 +73,9 @@ describe('getAutomationParameterOptions', () => {
                 min: 0,
                 max: 1,
             });
-            expect(getAutomationParameterOptions(track.id, []).filter((option) => option.id.startsWith('send:'))).toHaveLength(
-                1
-            );
+            expect(
+                getAutomationParameterOptions(track.id, []).filter((option) => option.id.startsWith('send:'))
+            ).toHaveLength(1);
             expect(
                 getAutomationParameterOptions(track.id, [], [
                     { trackId: track.id, clipId: 'clip-1', parameterId: 'send:bus-1' },
