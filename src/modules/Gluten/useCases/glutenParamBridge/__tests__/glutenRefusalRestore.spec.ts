@@ -1,8 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { undoHistoryStore } from '#/modules/Command/stores';
+
 const mocks = vi.hoisted(() => {
-    const trackStoreValue: { value: unknown } = { value: null };
+    type StoredDevice = {
+        id: string;
+        type?: string;
+        parameterValues: Record<string, unknown>;
+    };
+    type StoredTrack = {
+        id: string;
+        devices: StoredDevice[];
+    };
+
+    const trackStoreValue: { value: { tracks: StoredTrack[] } | null } = { value: null };
     const engineValues = new Map<string, number>();
+
+    function storedDevice(deviceId: string): StoredDevice | undefined {
+        const state = trackStoreValue.value;
+        if (state === null) {
+            return undefined;
+        }
+        for (const track of state.tracks) {
+            const device = track.devices.find((candidate) => candidate.id === deviceId);
+            if (device !== undefined) {
+                return device;
+            }
+        }
+        return undefined;
+    }
 
     function derivedGlutenValues(paramId: string, value: number): Readonly<Record<string, number>> | undefined {
         if (paramId === 'amount') {
@@ -33,10 +59,23 @@ const mocks = vi.hoisted(() => {
         }
     });
 
-    function planStoredLinkedParameterWrites(_deviceId: string, paramId: string, value: number) {
+    function planStoredLinkedParameterWrites(deviceId: string, paramId: string, value: number) {
         const derived = derivedGlutenValues(paramId, value);
         if (derived === undefined) {
             return { writes: [], changesProject: false };
+        }
+        const device = storedDevice(deviceId);
+        if (Object.is(device?.parameterValues[paramId], value)) {
+            return {
+                writes: Object.entries(derived).map(([linkedId, derivedValue]) => {
+                    const saved = device?.parameterValues[linkedId];
+                    if (typeof saved === 'number') {
+                        return { paramId: linkedId, saved, engine: saved };
+                    }
+                    return { paramId: linkedId, saved: null, engine: derivedValue };
+                }),
+                changesProject: false,
+            };
         }
         return {
             writes: Object.entries(derived).map(([linkedId, engine]) => ({
@@ -91,11 +130,24 @@ function savedDevice(parameterValues: Record<string, unknown>): void {
     };
 }
 
+function historyEntry(id: string) {
+    return {
+        id,
+        label: id,
+        timestamp: 0,
+        source: 'manual' as const,
+        kind: 'callback' as const,
+        undo: () => undefined,
+        redo: () => undefined,
+    };
+}
+
 async function flushFrame(): Promise<void> {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 }
 
 beforeEach(() => {
+    undoHistoryStore.set({ past: [], future: [] });
     mocks.executeUserAppAction.mockReset();
     mocks.executeUserAppAction.mockResolvedValue(undefined);
     mocks.updateDeviceParam.mockClear();
@@ -270,6 +322,8 @@ describe('a Gluten change the project refused', () => {
 
     it('does not reapply a newer preview after an undo moves saved truth during a pending commit', async () => {
         savedDevice({ threshold: -24 });
+        const entry = historyEntry('earlier-threshold');
+        undoHistoryStore.set({ past: [entry], future: [] });
         const commit = Promise.withResolvers<void>();
         mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
 
@@ -278,6 +332,7 @@ describe('a Gluten change the project refused', () => {
         await flushFrame();
         expect(mocks.engineValues.get('threshold')).toBe(-30);
 
+        undoHistoryStore.set({ past: [], future: [entry] });
         savedDevice({ threshold: -12 });
         mocks.updateDeviceParam('t1', 'd1', 'threshold', -12);
 
@@ -285,6 +340,57 @@ describe('a Gluten change the project refused', () => {
         await commit.promise;
 
         expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'threshold', -12);
+    });
+
+    it('does not reapply a newer preview after undo restores the saved truth at move time', async () => {
+        savedDevice({ threshold: -24 });
+        const commit = Promise.withResolvers<void>();
+        let commitOptions: { onCommitted?: () => void } | undefined;
+        mocks.executeUserAppAction.mockImplementationOnce((_action, options) => {
+            commitOptions = options;
+            return commit.promise;
+        });
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+        setGlutenParamWithAudio('d1', 'threshold', -30, true);
+        await flushFrame();
+        expect(mocks.engineValues.get('threshold')).toBe(-30);
+
+        const entry = historyEntry('pending-threshold');
+        savedDevice({ threshold: -9 });
+        mocks.updateDeviceParam('t1', 'd1', 'threshold', -9);
+        commitOptions?.onCommitted?.();
+        undoHistoryStore.set({ past: [entry], future: [] });
+        undoHistoryStore.set({ past: [], future: [entry] });
+        savedDevice({ threshold: -24 });
+        mocks.updateDeviceParam('t1', 'd1', 'threshold', -24);
+
+        commit.resolve();
+        await commit.promise;
+
+        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'threshold', -24);
+    });
+
+    it('keeps derived truth after an undo changes a linked source while the target field is absent', async () => {
+        savedDevice({ amount: 80 });
+        const entry = historyEntry('amount-80');
+        undoHistoryStore.set({ past: [entry], future: [] });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+        setGlutenParamWithAudio('d1', 'threshold', -20, true);
+        await flushFrame();
+        expect(mocks.engineValues.get('threshold')).toBe(-20);
+
+        undoHistoryStore.set({ past: [], future: [entry] });
+        savedDevice({ amount: 50 });
+        mocks.updateDeviceParam('t1', 'd1', 'amount', 50);
+
+        commit.resolve();
+        await commit.promise;
+
+        expect(mocks.engineValues.get('threshold')).toBe(-22.5);
     });
 
     it('keeps a newer threshold preview when a refused Amount release re-derives it', async () => {
@@ -328,6 +434,48 @@ describe('a Gluten change the project refused', () => {
 
         await vi.waitFor(() => {
             expect(getGlutenState('d1').patch.amount).toBe(90);
+            expect(getGlutenState('d1').patch.threshold).toBe(-20);
+            expect(mocks.engineValues.get('threshold')).toBe(-20);
+        });
+    });
+
+    it('keeps a newer Threshold preview when overlapping Amount commits save old linked values', async () => {
+        savedDevice({ amount: 80, threshold: -12, ratio: 3 });
+        const firstCommit = Promise.withResolvers<void>();
+        const secondCommit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction
+            .mockImplementationOnce((_action, options) => {
+                void firstCommit.promise.then(() => {
+                    savedDevice({ amount: 90, threshold: -36.5, ratio: 7.4 });
+                    mocks.updateDeviceParam('t1', 'd1', 'amount', 90);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return firstCommit.promise;
+            })
+            .mockImplementationOnce((_action, options) => {
+                void secondCommit.promise.then(() => {
+                    savedDevice({ amount: 80, threshold: -33, ratio: 6.8 });
+                    mocks.updateDeviceParam('t1', 'd1', 'amount', 80);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return secondCommit.promise;
+            });
+
+        setGlutenParamWithAudio('d1', 'amount', 90);
+        setGlutenParamWithAudio('d1', 'amount', 80);
+        setGlutenParamWithAudio('d1', 'threshold', -20, true);
+        await flushFrame();
+
+        firstCommit.resolve();
+        await firstCommit.promise;
+        secondCommit.resolve();
+        await secondCommit.promise;
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.amount).toBe(80);
             expect(getGlutenState('d1').patch.threshold).toBe(-20);
             expect(mocks.engineValues.get('threshold')).toBe(-20);
         });

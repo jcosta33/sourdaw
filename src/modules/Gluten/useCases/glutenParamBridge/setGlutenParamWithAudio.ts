@@ -1,4 +1,5 @@
-import { clampDeviceParameterValue, planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
+import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
+import { undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -21,13 +22,34 @@ const latestParameterPreview = new Map<string, number>();
 /** Commits still referencing the newest move of each parameter. */
 const parameterMoveHolders = new Map<string, number>();
 
-type ProjectValue = number | null;
+/** The undo-navigation epoch when the newest move of each parameter was made. */
+const latestMoveUndoEpoch = new Map<string, number>();
 
-/** Project values in-flight commits may leave, counted per device and parameter. */
-const pendingProjectValues = new Map<string, Map<ProjectValue, number>>();
+let undoNavigationEpoch = 0;
+let previousUndoHistory = undoHistoryStore.value;
 
-/** Project truth when the newest move was made, so an undo can invalidate a reapply. */
-const latestMoveProjectValue = new Map<string, ProjectValue>();
+/** Undo or redo moves entries between the stacks; a forward edit only appends or clears future. */
+function historyNavigated(previous: UndoHistoryStoreState | null, next: UndoHistoryStoreState | null): boolean {
+    if (previous === null || next === null) {
+        return !Object.is(previous, next);
+    }
+
+    const previousPast = new Set(previous.past.map((entry) => entry.id));
+    const previousFuture = new Set(previous.future.map((entry) => entry.id));
+    const nextPast = new Set(next.past.map((entry) => entry.id));
+    const nextFuture = new Set(next.future.map((entry) => entry.id));
+    const undone = [...previousPast].some((id) => !nextPast.has(id) && nextFuture.has(id));
+    const redone = [...previousFuture].some((id) => nextPast.has(id) && !nextFuture.has(id));
+    return undone || redone;
+}
+
+undoHistoryStore.subscribe((next) => {
+    const previous = previousUndoHistory;
+    previousUndoHistory = next;
+    if (historyNavigated(previous, next)) {
+        undoNavigationEpoch += 1;
+    }
+});
 
 function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
@@ -37,16 +59,15 @@ type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes']
 
 type GlutenLinkedWrite = {
     paramId: GlutenLinkedParamId;
-    saved: ProjectValue;
     engine: number;
 };
 
 function glutenLinkedWrites(writes: LinkedWrites): GlutenLinkedWrite[] {
-    return writes.flatMap(({ paramId, saved, engine }) => {
+    return writes.flatMap(({ paramId, engine }) => {
         if (!isGlutenParamId(paramId)) {
             return [];
         }
-        return [{ paramId, saved, engine }];
+        return [{ paramId, engine }];
     });
 }
 
@@ -63,7 +84,7 @@ function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch, preview
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
     rememberParameterPreview(deviceId, paramId, preview);
-    latestMoveProjectValue.set(key, savedGlutenValue(deviceId, paramId) ?? null);
+    latestMoveUndoEpoch.set(key, undoNavigationEpoch);
 }
 
 function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: number): void {
@@ -102,42 +123,12 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     parameterMoveHolders.delete(key);
     latestParameterMove.delete(key);
     latestParameterPreview.delete(key);
-    latestMoveProjectValue.delete(key);
-}
-
-function holdProjectValue(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): void {
-    const key = parameterKey(deviceId, paramId);
-    const values = pendingProjectValues.get(key) ?? new Map<ProjectValue, number>();
-    values.set(value, (values.get(value) ?? 0) + 1);
-    pendingProjectValues.set(key, values);
-}
-
-function releaseProjectValue(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): void {
-    const key = parameterKey(deviceId, paramId);
-    const values = pendingProjectValues.get(key);
-    if (values === undefined) {
-        return;
-    }
-
-    const remaining = (values.get(value) ?? 1) - 1;
-    if (remaining > 0) {
-        values.set(value, remaining);
-        return;
-    }
-    values.delete(value);
-    if (values.size === 0) {
-        pendingProjectValues.delete(key);
-    }
-}
-
-function projectValueIsPending(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): boolean {
-    return pendingProjectValues.get(parameterKey(deviceId, paramId))?.has(value) ?? false;
+    latestMoveUndoEpoch.delete(key);
 }
 
 type SettledParameterMove = {
     paramId: keyof GlutenPatch;
     value: number;
-    saved: ProjectValue;
     sequence: number;
 };
 
@@ -151,13 +142,11 @@ function movesForCommit(
         {
             paramId: key,
             value: encodedValue,
-            saved: clampDeviceParameterValue({ deviceType: 'gluten', paramId: key, value: encodedValue }),
             sequence: latestMoveOf(deviceId, key),
         },
-        ...linkedWrites.map(({ paramId, saved, engine }) => ({
+        ...linkedWrites.map(({ paramId, engine }) => ({
             paramId,
             value: engine,
-            saved,
             sequence: latestMoveOf(deviceId, paramId),
         })),
     ];
@@ -180,17 +169,8 @@ function settleLatestMove(
     previewParameter(deviceId, move.paramId, resting.encoded);
 }
 
-/** A newer preview stays fresh unless saved truth moved to an unrelated value, such as an undo. */
-function savedTruthAllowsPreview(deviceId: string, paramId: keyof GlutenPatch, preview: number): boolean {
-    const key = parameterKey(deviceId, paramId);
-    const saved = savedGlutenValue(deviceId, paramId) ?? null;
-    if (Object.is(saved, preview)) {
-        return true;
-    }
-    if (Object.is(saved, latestMoveProjectValue.get(key))) {
-        return true;
-    }
-    return projectValueIsPending(deviceId, paramId, saved);
+function newestMoveSurvivedUndo(deviceId: string, paramId: keyof GlutenPatch): boolean {
+    return Object.is(latestMoveUndoEpoch.get(parameterKey(deviceId, paramId)), undoNavigationEpoch);
 }
 
 function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameterMove[]): void {
@@ -202,7 +182,7 @@ function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameter
         if (preview === undefined) {
             continue;
         }
-        if (!savedTruthAllowsPreview(deviceId, move.paramId, preview)) {
+        if (!newestMoveSurvivedUndo(deviceId, move.paramId)) {
             continue;
         }
         previewParameter(deviceId, move.paramId, preview);
@@ -291,8 +271,12 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     if (isTransient) {
         // An undo before the frame restores the saved value and the engine; this preview is then stale.
         const savedAtGesture = savedGlutenValue(deviceId, key);
+        const undoEpochAtGesture = undoNavigationEpoch;
         paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
-            if (Object.is(savedGlutenValue(deviceId, key), savedAtGesture)) {
+            if (
+                Object.is(savedGlutenValue(deviceId, key), savedAtGesture) &&
+                Object.is(undoEpochAtGesture, undoNavigationEpoch)
+            ) {
                 previewParam(scheduledKey, scheduled);
             }
         });
@@ -325,17 +309,15 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     );
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
-        holdProjectValue(deviceId, move.paramId, move.saved);
     }
     function settleMove(): void {
         try {
             restoreSettledMove(deviceId, moves, receipt.committed);
         } finally {
             for (const move of moves) {
-                releaseProjectValue(deviceId, move.paramId, move.saved);
                 releaseParameterMove(deviceId, move.paramId);
             }
         }
     }
-    void commit.then(settleMove, settleMove);
+    void commit.finally(settleMove);
 }
