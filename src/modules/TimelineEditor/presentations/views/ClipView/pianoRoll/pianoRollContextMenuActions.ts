@@ -317,8 +317,10 @@ function humanizeSelection(
         );
         return;
     }
-    let payload: { clipId: string; amount: number; velocityAmount?: number; noteIds?: string[] } =
-        withSelectionPayload({ clipId: model.clipId, amount }, model.selectedNoteIds);
+    let payload: { clipId: string; amount: number; velocityAmount?: number; noteIds?: string[] } = withSelectionPayload(
+        { clipId: model.clipId, amount },
+        model.selectedNoteIds
+    );
     if (selected) {
         payload = { ...payload, velocityAmount };
     }

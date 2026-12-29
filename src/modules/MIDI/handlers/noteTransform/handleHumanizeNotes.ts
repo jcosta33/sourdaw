@@ -76,14 +76,9 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
         // mints it earlier in the same dispatch), so undo→redo is a no-op on
         // the randomness: the notes land exactly where they did the first time
         // (inventory item #2).
-        const usedSeed = humanizeNotes(
-            action.payload.clipId,
-            action.payload.amount,
-            action.payload.velocityAmount,
-            action.payload.noteIds === undefined
-                ? action.payload.seed
-                : { seed: action.payload.seed, noteIds: action.payload.noteIds }
-        );
+        const { clipId, amount, velocityAmount, seed, noteIds } = action.payload;
+        const seedOrSelection = noteIds === undefined ? seed : { seed, noteIds };
+        const usedSeed = humanizeNotes(clipId, amount, velocityAmount, seedOrSelection);
         action.payload.seed = usedSeed;
         return { status: 'written' };
     },
