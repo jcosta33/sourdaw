@@ -177,27 +177,6 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
     });
 }
 
-async function applyInitializationProjection(
-    node: YeastWorkerResult,
-    generation: number,
-    initializationProjection: ProjectionRecord | undefined
-): Promise<boolean> {
-    try {
-        const projectionToApply = initializationProjection ?? {
-            projection: session.projection,
-            revision: session.projectionRevision,
-        };
-        await node.setProjection(projectionToApply.projection);
-        markProjectionApplied(projectionToApply);
-        return true;
-    } catch (error: unknown) {
-        if (session.node === node && session.generation === generation) {
-            failCurrentRuntime(node, error);
-        }
-        return false;
-    }
-}
-
 function replayPendingAllNotesOff(
     node: YeastWorkerResult,
     input: YeastRuntimeNodeInput,
@@ -228,8 +207,17 @@ async function initializeRuntimeNode(
         return null;
     }
     installRuntimeEventHandlers(node, generation);
-    const projectionApplied = await applyInitializationProjection(node, generation, initializationProjection);
-    if (!projectionApplied) {
+    try {
+        const projectionToApply = initializationProjection ?? {
+            projection: session.projection,
+            revision: session.projectionRevision,
+        };
+        await node.setProjection(projectionToApply.projection);
+        markProjectionApplied(projectionToApply);
+    } catch (error: unknown) {
+        if (session.node === node && session.generation === generation) {
+            failCurrentRuntime(node, error);
+        }
         return null;
     }
     if (!isInitializationCurrent(input, generation) || session.node !== node) {
