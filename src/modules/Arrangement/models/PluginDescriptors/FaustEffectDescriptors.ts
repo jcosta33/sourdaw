@@ -188,7 +188,11 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             // Both of these compile in the DSP and neither was declared, so
             // neither reached the inspector — `hasCustomUI` is false, so the
             // declared list IS the UI.
-            fp('invert_phase', 'faust-gain-utility', 'Invert Phase', 0, 1, 0, 1),
+            {
+                ...fp('invert_phase', 'faust-gain-utility', 'Invert Phase', 0, 1, 0, 1),
+                type: 'bool',
+                quantisation: 'floor',
+            },
             fp('width', 'faust-gain-utility', 'Width', 0, 2, 1, 0.01),
         ],
     },
@@ -238,7 +242,11 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             fp('bandwidth', 'faust-de-esser', 'Bandwidth', 0.5, 6, 2, 0.1),
             fp('ratio', 'faust-de-esser', 'Ratio', 1, 20, 4, 0.5),
             fp('reduction', 'faust-de-esser', 'Reduction', 0, 20, 6, 0.5, 'dB'),
-            fp('listen', 'faust-de-esser', 'Listen', 0, 1, 0, 1),
+            {
+                ...fp('listen', 'faust-de-esser', 'Listen', 0, 1, 0, 1),
+                type: 'bool',
+                quantisation: 'floor',
+            },
         ],
     },
 ];
