@@ -46,27 +46,14 @@ function crumbsFailureNode(state: CrumbsLoadState): BuiltinDeviceNode | null {
     return state.publishedNode;
 }
 
-async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPublishContext): Promise<void> {
-    const { state, deviceId, deviceType, signal, onLoaded, onContentLoadSettled } = context;
-    if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
-        context.telemetry.release();
-        return;
-    }
-    if (state.runtimeFailureMessage !== null) {
-        context.telemetry.release();
-        result.destroy();
-        return;
-    }
-    for (const [name, value] of state.pendingParams) {
-        result.setParam(name, value);
-    }
-    const preparation = createCrumbsPreparation(deviceId, deviceType, result.workletNode.port, signal);
-    const destroy = (): void => {
-        state.stopTelemetry();
-        preparation.dispose();
-        result.destroy();
-    };
-    const loadedNode: BuiltinDeviceNode = {
+function createLoadedCrumbsNode(
+    result: CrumbsNodeResult,
+    deviceId: string,
+    deviceType: string,
+    preparation: ReturnType<typeof createCrumbsPreparation>,
+    destroy: () => void
+): BuiltinDeviceNode {
+    return {
         deviceId,
         type: deviceType,
         nodes: [result.workletNode],
@@ -95,6 +82,29 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
             destroy,
         },
     };
+}
+
+async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPublishContext): Promise<void> {
+    const { state, deviceId, deviceType, signal, onLoaded, onContentLoadSettled } = context;
+    if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
+        context.telemetry.release();
+        return;
+    }
+    if (state.runtimeFailureMessage !== null) {
+        context.telemetry.release();
+        result.destroy();
+        return;
+    }
+    for (const [name, value] of state.pendingParams) {
+        result.setParam(name, value);
+    }
+    const preparation = createCrumbsPreparation(deviceId, deviceType, result.workletNode.port, signal);
+    const destroy = (): void => {
+        state.stopTelemetry();
+        preparation.dispose();
+        result.destroy();
+    };
+    const loadedNode = createLoadedCrumbsNode(result, deviceId, deviceType, preparation, destroy);
     if (!context.telemetry.isPending()) {
         destroy();
         onContentLoadSettled?.('cancelled');
@@ -130,6 +140,22 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
         throw error;
     }
     return;
+}
+
+function configureCrumbsPlaceholder(placeholder: BuiltinDeviceNode, state: CrumbsLoadState): void {
+    placeholder.crumbsControls = {
+        ready: false,
+        startPadAudition: () => undefined,
+        noteOn: () => {},
+        noteOff: () => {},
+        allNotesOff: () => {},
+        setParam: (name, value) => {
+            state.pendingParams.push([name, value]);
+        },
+        setMode: () => {},
+        setBypass: () => {},
+        destroy: () => {},
+    };
 }
 
 export const crumbsDescriptor: WasmDeviceDescriptor = {
@@ -185,19 +211,7 @@ export const crumbsDescriptor: WasmDeviceDescriptor = {
             logger.warn(`[WebAudioEngine] ${deviceType} runtime failure: ${message}`);
             applyRuntimeFailure();
         };
-        placeholder.crumbsControls = {
-            ready: false,
-            startPadAudition: () => undefined,
-            noteOn: () => {},
-            noteOff: () => {},
-            allNotesOff: () => {},
-            setParam: (name, value) => {
-                state.pendingParams.push([name, value]);
-            },
-            setMode: () => {},
-            setBypass: () => {},
-            destroy: () => {},
-        };
+        configureCrumbsPlaceholder(placeholder, state);
         const telemetry = getAudioDeviceRuntimeSink().acquireCrumbsTelemetry(deviceId);
         state.stopTelemetry = telemetry.release;
         signal?.addEventListener('abort', () => state.stopTelemetry(), { once: true });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { acquireCrumbsTelemetry, retireCrumbsTelemetry } from '../../useCases/acquireCrumbsTelemetry';
+import { acquireCrumbsTelemetry } from '../../useCases/acquireCrumbsTelemetry';
+import { retireCrumbsTelemetry } from '../../useCases/retireCrumbsTelemetry';
 import { crumbsStore, defaultCrumbsState } from '../crumbsStore';
 
 const reading = { activeVoices: 2 };
@@ -23,7 +24,7 @@ describe('Crumbs telemetry ownership', () => {
         expect(crumbsStore.value?.a?.activeVoices).toBe(2);
         b.release();
         expect(b.promote()).toBe(false);
-        a.publish({ ...reading, activeVoices: 1 });
+        a.publish({ activeVoices: 1 });
         expect(crumbsStore.value?.a).toMatchObject({ activeVoices: 1, peakLeft: 0.7, peakRight: 0.8 });
     });
 
@@ -34,14 +35,14 @@ describe('Crumbs telemetry ownership', () => {
         a.promote();
         other.promote();
         a.publish(reading);
-        other.publish({ ...reading, activeVoices: 1 });
+        other.publish({ activeVoices: 1 });
 
         const replacement = acquireCrumbsTelemetry('a');
         expect(replacement.promote()).toBe(true);
         expect(crumbsStore.value?.a?.activeVoices).toBe(0);
         a.publish(reading);
         a.release();
-        replacement.publish({ ...reading, activeVoices: 3 });
+        replacement.publish({ activeVoices: 3 });
         expect(crumbsStore.value?.a?.activeVoices).toBe(3);
         expect(crumbsStore.value?.b?.activeVoices).toBe(1);
     });

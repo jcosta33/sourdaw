@@ -1,7 +1,5 @@
 import { crumbsStore, setMetering } from '../stores/crumbsStore';
-
-const owners = new Map<string, object>();
-const reservations = new Map<string, object>();
+import { telemetryOwners as owners, telemetryReservations as reservations } from '../stores/crumbsTelemetryOwners';
 
 export function acquireCrumbsTelemetry(deviceId: string) {
     const owner = {};
@@ -51,9 +49,4 @@ export function acquireCrumbsTelemetry(deviceId: string) {
             owners.delete(deviceId);
         },
     };
-}
-
-export function retireCrumbsTelemetry(): void {
-    reservations.clear();
-    owners.clear();
 }

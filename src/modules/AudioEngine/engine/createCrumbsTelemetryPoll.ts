@@ -3,6 +3,17 @@ import { createWideTelemetrySlot, CRUMBS_IDX, TELEMETRY_SEQ_IDX } from './teleme
 
 type TelemetryLease = ReturnType<ReturnType<typeof getAudioDeviceRuntimeSink>['acquireCrumbsTelemetry']>;
 
+function readVoices(slot: NonNullable<ReturnType<typeof createWideTelemetrySlot>>, generation: number): number | null {
+    if ((generation & 1) !== 0 || generation === 0) {
+        return null;
+    }
+    const voices = slot.view[CRUMBS_IDX.activeVoices] ?? 0;
+    if (Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX) !== generation || voices === 0) {
+        return null;
+    }
+    return voices - 1;
+}
+
 export function createCrumbsTelemetryPoll(port: MessagePort, lease: TelemetryLease): () => void {
     const slot = createWideTelemetrySlot({ floats: 32, deviceName: 'Crumbs' });
     if (!slot) {
@@ -33,11 +44,10 @@ export function createCrumbsTelemetryPoll(port: MessagePort, lease: TelemetryLea
             native = false;
             generation = before;
         } else if ((before & 1) === 0 && before !== 0 && before !== generation) {
-            const voices = slot.view[CRUMBS_IDX.activeVoices] ?? 0;
-            const after = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
-            if (before === after && voices > 0) {
+            const voices = readVoices(slot, before);
+            if (voices !== null) {
                 generation = before;
-                lease.publish({ activeVoices: voices - 1 });
+                lease.publish({ activeVoices: voices });
             }
         }
         if (!stopped) {

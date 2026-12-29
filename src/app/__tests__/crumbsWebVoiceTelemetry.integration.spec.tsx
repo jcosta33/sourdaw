@@ -11,9 +11,9 @@ import { createCrumbsNode } from '#/modules/AudioEngine/engine/CrumbsNode';
 import { crumbsDescriptor } from '#/modules/AudioEngine/engine/wasmDeviceDescriptors/crumbs';
 import { installWorkletGlobals, makeChannels } from '#/modules/AudioEngine/testing/wasmViewGrowthHarness';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
+import { ensureInstance } from '#/modules/Crumbs/stores/crumbsStore';
 import { acquireCrumbsTelemetry } from '#/modules/Crumbs/useCases/acquireCrumbsTelemetry';
 import { retireCrumbsProjectSessions } from '#/modules/Crumbs/useCases/retireCrumbsProjectSessions';
-import { ensureInstance } from '#/modules/Crumbs/stores/crumbsStore';
 
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
@@ -31,7 +31,9 @@ vi.mock('#/modules/Crumbs/useCases/positionTracking', () => ({
     subscribeToPosition: () => () => {},
 }));
 
-const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
+const wasmModule = new WebAssembly.Module(
+    readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'))
+);
 const FRAMES = 128;
 
 type Processor = {
@@ -41,7 +43,11 @@ type Processor = {
 
 type Host = {
     processor: Processor;
-    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (message: unknown) => void; close: () => void };
+    port: {
+        onmessage: ((event: { data: unknown }) => void) | null;
+        postMessage: (message: unknown) => void;
+        close: () => void;
+    };
     releaseReady: () => void;
     messages: unknown[];
 };
@@ -106,7 +112,11 @@ describe('live Crumbs voice telemetry', () => {
         function poll(): void {
             const pending = [...callbacks.values()];
             callbacks.clear();
-            act(() => pending.forEach((callback) => callback(0)));
+            act(() => {
+                for (const callback of pending) {
+                    callback(0);
+                }
+            });
         }
         let frame = 0;
         function renderBlock(host: Host): number {
@@ -143,7 +153,12 @@ describe('live Crumbs voice telemetry', () => {
         const context = createMockAudioContext() as ReturnType<typeof createMockAudioContext> & AudioContext;
         ensureInstance('a');
         ensureInstance('b');
-        render(<><CrumbsPanel deviceId="a" /><CrumbsPanel deviceId="b" /></>);
+        render(
+            <>
+                <CrumbsPanel deviceId="a" />
+                <CrumbsPanel deviceId="b" />
+            </>
+        );
         function create(id: string, accept = true) {
             return crumbsDescriptor.create({
                 context,
