@@ -5,9 +5,7 @@ import { writePodcastId3 } from '../repositories/audioEncoders/writePodcastId3';
 
 /**
  * Encode an `AudioBuffer` to an MP3 byte stream at the given bitrate.
- *
- * Public boundary over the MP3 encoder repository — consumers depend on this
- * use case rather than reaching into `repositories/audioEncoders/`.
+ * This is the public boundary over the MP3 encoder repository.
  */
 export function audioBufferToMp3(
     buffer: ExportAudioSource,
