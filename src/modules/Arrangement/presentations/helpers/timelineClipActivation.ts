@@ -1,4 +1,4 @@
-import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceMode, showBottomDockEditor } from '#/modules/WorkspaceShell/useCases';
 
 import { trackStore } from '../../stores/trackStore';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
@@ -17,7 +17,10 @@ export function activateTimelineClipAt(x: number, y: number): void {
 
     if (clip?.type === 'midi') {
         // R-A11: Toggle inline editing on double click
+        selectTrack(hit.trackId);
+        selectClip(hit.clipId);
         toggleInlineEditing(hit.clipId);
+        showBottomDockEditor();
     } else {
         // Fallback for audio: open full editor
         selectTrack(hit.trackId);

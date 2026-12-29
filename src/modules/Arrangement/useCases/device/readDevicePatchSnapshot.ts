@@ -1,6 +1,15 @@
 import { isRecord } from '#/utils/structuralEquality';
 
-type Input = { trackId: string; deviceId: string; parameterIds: readonly string[] };
+import { readCapturedDeviceStateFields } from '../../models/CapturedDevicePatchProjection';
+import { type DevicePatchStateFieldScope } from '../../models/DevicePatchState';
+
+type Input = {
+    trackId: string;
+    deviceId: string;
+    parameterIds: readonly string[];
+    /** Only these `deviceState.data` keys participate in the captured expectation. */
+    deviceStateDataKeys?: DevicePatchStateFieldScope;
+};
 type Located = { trackId: string; device: Record<string, unknown> };
 type TrackCapture = { present: false } | { present: true; deviceIds: unknown[]; frozen: unknown };
 type Snapshot = {
@@ -38,7 +47,11 @@ function captureDeviceOwners(snapshot: Snapshot, trackId: string, rows: readonly
             parameters[key] = entry(device.parameterValues, key);
         }
         snapshot.owners.push({ trackId, device });
-        snapshot.value.owners.push({ trackId, type: device.type, state: entry(device, 'deviceState'), parameters });
+        let state: unknown = entry(device, 'deviceState');
+        if (input.deviceStateDataKeys) {
+            state = { fields: readCapturedDeviceStateFields(device.deviceState, input.deviceStateDataKeys) };
+        }
+        snapshot.value.owners.push({ trackId, type: device.type, state, parameters });
     }
     return true;
 }

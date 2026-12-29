@@ -1,4 +1,3 @@
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { type Clip, type Track } from '../../models/Track';
@@ -8,9 +7,15 @@ import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
 import { type CombinedStateRestorePlan } from './combinedStateRestorePlan';
+import { countHeldClipsById } from './countHeldClipsById';
+import {
+    collectSelectedRangeTrackSatelliteOwners,
+    type SatelliteOwnerTrackContext,
+} from './deletedRangeSatelliteOwners';
 import { deletedRightSurvivorClip } from './deletedRightSurvivorClip';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
 import { readTimeOperationRestorePlan } from './readTimeOperationRestorePlan';
+import { rightSurvivorMatches } from './rightSurvivorMatches';
 import { timeOperationDependencies } from './timeOperationDependencies';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
 
@@ -48,45 +53,6 @@ function takeRetirementsMatchDeletedRange(
     );
 }
 
-/** Satellite writes follow erased clips and surviving re-keyed sources, never every shifted clip. */
-function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
-    if (!hasExactAudioSourceFields(original) || !hasExactAudioSourceFields(candidate)) {
-        return false;
-    }
-    if (original.type !== 'audio') {
-        return timeOperationStateCodec.valuesEqual(candidate, expected);
-    }
-    if (!Object.hasOwn(candidate, 'audioOffsetSeconds')) {
-        return (
-            !Object.hasOwn(original, 'audioOffsetSeconds') && timeOperationStateCodec.valuesEqual(candidate, expected)
-        );
-    }
-    const sourceFields = new Set([
-        'audioOffsetSeconds',
-        'audioUnwrappedOffsetSeconds',
-        'audioLoopStartSeconds',
-        'audioLoopPassEntrySeconds',
-        'audioLoopPassOriginBeat',
-    ]);
-    function ownerFacets(clip: Clip) {
-        return Object.fromEntries(Object.entries(clip).filter(([key]) => !sourceFields.has(key)));
-    }
-    let expectedOwner = expected;
-    if (original.loopEnabled) {
-        expectedOwner = {
-            ...expected,
-            loopLength: projectClipLoopExpansion({
-                clipDurationBeats: original.endBeat - original.startBeat,
-                configuredLoopLengthBeats: original.loopLength,
-                loopEnabled: true,
-            }).loopLengthBeats,
-        };
-    }
-    // The saved clock may no longer exist. Source-cut production proves source
-    // seconds; satellite authority proves this exact range-derived owner.
-    return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
-}
-
 function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): ReadonlyMap<string, readonly Clip[]> {
     const nextClipsByClipId = new Map<string, readonly Clip[]>();
     for (const clip of track.clips) {
@@ -106,6 +72,7 @@ function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): Reado
 
 type DeletedSatelliteOwnerContext = {
     beforeIds: ReadonlySet<string>;
+    afterIds: ReadonlySet<string>;
     afterIdCounts: ReadonlyMap<string, number>;
     range: { startBeat: number; endBeat: number };
     duration: number;
@@ -131,37 +98,22 @@ function collectDeletedSatelliteRightSurvivorOwners(
     }
 }
 
-function countHeldClipIds(tracks: readonly Track[]): Map<string, number> {
-    const counts = new Map<string, number>();
-    for (const track of tracks) {
-        for (const clip of getHeldClips(track)) {
-            counts.set(clip.id, (counts.get(clip.id) ?? 0) + 1);
-        }
-    }
-    return counts;
-}
-
-function collectDeletedSatelliteOwnersForTrack(input: {
-    track: Track;
-    nextTrack: Track;
-    afterIds: ReadonlySet<string>;
-    context: DeletedSatelliteOwnerContext;
-}): void {
-    const { track, nextTrack, afterIds, context } = input;
+function collectGlobalDeletedSatelliteOwners(
+    track: Track,
+    nextTrack: Track,
+    context: DeletedSatelliteOwnerContext
+): void {
+    const { afterIds, range, owners } = context;
     const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
     for (const clip of getHeldClips(track)) {
-        if (
-            afterIds.has(clip.id) ||
-            clip.startBeat < context.range.startBeat ||
-            clip.startBeat >= context.range.endBeat
-        ) {
+        if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
             continue;
         }
         if (!hasExactAudioSourceFields(clip)) {
             continue;
         }
-        if (clip.endBeat <= context.range.endBeat) {
-            context.owners.add(clip.id);
+        if (clip.endBeat <= range.endBeat) {
+            owners.add(clip.id);
             continue;
         }
         collectDeletedSatelliteRightSurvivorOwners({
@@ -175,26 +127,38 @@ function collectDeletedSatelliteOwnersForTrack(input: {
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
-    range: { startBeat: number; endBeat: number }
+    range: { startBeat: number; endBeat: number },
+    scope: CombinedStateRestorePlan['scope']
 ): ReadonlySet<string> {
     const owners = new Set<string>();
     const beforeIds = collectLiveClipIds(before.tracks);
     const afterIds = collectLiveClipIds(after.tracks);
-    const afterIdCounts = countHeldClipIds(after.tracks);
+    const afterIdCounts = countHeldClipsById(after.tracks);
     const duration = range.endBeat - range.startBeat;
     const context: DeletedSatelliteOwnerContext = {
         beforeIds,
+        afterIds,
         afterIdCounts,
         range,
         duration,
         owners,
     };
+    const selectedRangeContext: SatelliteOwnerTrackContext = { beforeIds, afterIds, afterIdCounts, range };
     for (const track of before.tracks) {
         const nextTrack = after.tracks.find((candidate) => candidate.id === track.id);
         if (!nextTrack) {
             continue;
         }
-        collectDeletedSatelliteOwnersForTrack({ track, nextTrack, afterIds, context });
+        if (scope === 'selected-range') {
+            collectSelectedRangeTrackSatelliteOwners({
+                track,
+                nextTrack,
+                context: selectedRangeContext,
+                owners,
+            });
+            continue;
+        }
+        collectGlobalDeletedSatelliteOwners(track, nextTrack, context);
     }
     return owners;
 }
@@ -219,8 +183,8 @@ function satelliteWritesMatchDeletedRange(
     // justified by one complete captured deletion, rather than unioning ids
     // from contradictory interpretations of the two snapshots.
     return [
-        deletedSatelliteOwners(expected, replacement, range),
-        deletedSatelliteOwners(replacement, expected, range),
+        deletedSatelliteOwners(expected, replacement, range, plan.scope),
+        deletedSatelliteOwners(replacement, expected, range, plan.scope),
     ].some((owners) => writes.every((entry) => owners.has(entry.clipId)));
 }
 /** Validate a persisted replay plan without consulting or writing live project state. */

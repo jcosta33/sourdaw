@@ -431,6 +431,25 @@ const TEMPO_MAP_CASES: readonly {
     },
 ];
 
+/** A printed-head export's sectioned render, answering the same zero PCM as the one-shot stub. */
+function sectionedZeroTransport(): Pick<NativeGraphTransport, 'beginGraphOffline' | 'nextGraphOfflineSection'> {
+    let frames = 0;
+    let delivered = 0;
+    const sectionFrames = 4_096;
+    return {
+        beginGraphOffline: (input) => {
+            frames = input.frames;
+            delivered = 0;
+            return Promise.resolve({ frames });
+        },
+        nextGraphOfflineSection: () => {
+            const count = Math.min(sectionFrames, frames - delivered);
+            delivered += count;
+            return Promise.resolve(new Uint8Array(count * 8));
+        },
+    };
+}
+
 describe('renderOffline — graph construction and lifecycle', () => {
     beforeEach(() => {
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -874,6 +893,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);
@@ -985,6 +1005,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);
@@ -1095,6 +1116,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 commitLevainBank: unexpected,
                 releaseLevainBank: unexpected,
                 applyGraphCommands: unexpected,
+                ...sectionedZeroTransport(),
                 renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
                 mapGraphBatch: ({ batch }) => {
                     commands.push(...batch.commands);
@@ -1146,6 +1168,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);

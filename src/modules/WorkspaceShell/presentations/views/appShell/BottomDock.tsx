@@ -21,6 +21,7 @@ import { AutomationBottomPanel, ClipView } from '#/modules/TimelineEditor/presen
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { onShowBottomDockEditor } from '../../../useCases/panels/bottomDock/onShowBottomDockEditor';
 import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
 import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
 import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMixer';
@@ -200,6 +201,17 @@ export const useBottomDockTabs = ({
                 return;
             }
             setBottomTabState({ value: 'automation', selectedClipId });
+            if (!mixerOpen) {
+                openMixer();
+            }
+        });
+    }, [mixerOpen, selectedClipId]);
+
+    // An explicit editor request (clip double-click) reopens the Editor even
+    // when the selected clip did not change, so a closed dock responds to it.
+    useEffect(() => {
+        return onShowBottomDockEditor(() => {
+            setBottomTabState({ value: 'editor', selectedClipId });
             if (!mixerOpen) {
                 openMixer();
             }
