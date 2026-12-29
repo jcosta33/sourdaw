@@ -115,6 +115,19 @@ describe('TakeLanesView keyboard focus', () => {
         expect(initialize).toHaveFocus();
     });
 
+    it('does not transfer focus after a pointer focuses and activates Initialize', () => {
+        renderView();
+        const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
+        fireEvent.mouseDown(initialize, { button: 0 });
+        initialize.focus();
+        expect(initialize).toHaveFocus();
+        fireEvent.mouseUp(initialize, { button: 0 });
+        fireEvent.click(initialize, { detail: 1 });
+
+        expect(takeLaneStore.value?.lanes.map((lane) => lane.trackId)).toEqual(['focus-track']);
+        expect(screen.getByRole('button', { name: 'Add take' })).not.toHaveFocus();
+    });
+
     it('does not focus Add take when a pointer initializes an unfocused lane', () => {
         renderView();
         const outside = document.createElement('button');

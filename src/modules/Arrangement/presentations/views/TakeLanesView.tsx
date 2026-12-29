@@ -357,7 +357,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
 
         addTakeLane(trackId);
 
-        if (existingLane || !hadFocus || document.activeElement !== initializeButton) {
+        if (event.detail !== 0 || existingLane || !hadFocus || document.activeElement !== initializeButton) {
             return;
         }
 
