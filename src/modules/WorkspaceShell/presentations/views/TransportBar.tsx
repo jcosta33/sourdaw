@@ -1,52 +1,34 @@
 import { type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Ellipsis, List } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { voiceInputAvailabilityStore, voiceModelSetupStore, voiceStatusStore } from '#/modules/AiRuntime/stores';
 import { downloadWhisperModel, toggleVoiceInput } from '#/modules/AiRuntime/useCases';
-import { TimelineClipNavigator } from '#/modules/Arrangement/presentations/views';
-import {
-    defaultSoloModeState,
-    defaultTimelineEditingState,
-    soloModeStore,
-    timelineEditingStore,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { defaultTimelineEditingState, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { RecentProjectsMenu, ArrangementSelector, MissingMediaPanel } from '#/modules/Project/presentations/views';
-import { PunchRecordingControls } from '#/modules/PunchRecording/presentations/views';
-import { TempoEditor } from '#/modules/TimelineEditor/presentations/views';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { cn } from '#/utils/Styles/cn';
 
-import { toggleRippleEditing } from '../../useCases/rippleEditing';
 import { windowChromeControls } from '../../useCases/windowChrome';
 import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
-import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { PromptBar } from './PromptBar';
-import { ToolSelector } from './ToolSelector';
-import { AutoScrollToggle } from './Transport/AutoScrollToggle';
 import { PanelToggles } from './Transport/PanelToggles';
-import { PlayheadDisplay } from './Transport/PlayheadDisplay';
 import { ProjectName } from './Transport/ProjectName';
-import { SoloModeSelector } from './Transport/SoloModeSelector';
 import { TitlebarStrip } from './Transport/TitlebarStrip';
-import { TransportControls } from './Transport/TransportControls';
-import { TransportOutputMeter } from './Transport/TransportOutputMeter';
-import { TransportReadoutWell } from './Transport/TransportReadoutWell';
+import { TransportActionRow } from './Transport/TransportActionRow';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
 
@@ -58,11 +40,11 @@ const findOpenNestedTrigger = (surface: HTMLElement): HTMLElement | null => {
     return trigger instanceof HTMLElement ? trigger : null;
 };
 
-/** Focus that fell with a control of the old layout stays in open transport settings; otherwise Stop takes it. */
+/** Focus that fell with a control of the old layout stays in open playback options; otherwise Stop takes it. */
 const restoreTransportFocus = (bar: HTMLElement | null): void => {
-    const settings = document.querySelector('[role="dialog"][aria-label="Transport settings"]');
-    if (settings !== null) {
-        settings.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    const options = document.querySelector('[role="dialog"][aria-label="Playback options"]');
+    if (options !== null) {
+        options.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
         return;
     }
     bar?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
@@ -73,15 +55,12 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
     const moreSurfaceRef = useRef<HTMLDivElement>(null);
     const moreOpenRef = useRef(false);
-    const browseButtonRef = useRef<HTMLButtonElement>(null);
-    const clipNavigatorOpenRef = useRef(false);
     const restoreFocusAfterModeChangeRef = useRef(false);
     const [moreOpen, setMoreOpen] = useState(false);
-    const [isClipNavigatorOpen, setIsClipNavigatorOpen] = useState(false);
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
-    const compactMode = layout !== 'wide';
-    const hasTransportMeter = useHasTransportMeter();
+    const compactTitle = layout !== 'wide';
+    const narrowRow = layout === 'narrow';
     const {
         mode,
         sidebarOpen,
@@ -93,7 +72,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         virtualKeyboardOpen,
         dualViewOpen,
     } = useWorkspaceState();
-    const { soloMode } = useStore(soloModeStore, defaultSoloModeState);
     const { rippleEditing } = useStore(timelineEditingStore, defaultTimelineEditingState);
     const transport = useTransportState();
     const audioState = useAudioRecordingState();
@@ -110,13 +88,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const anyMidiTrackArmed = useStoreSelector(trackStore, (state) =>
         (state?.tracks ?? []).some((track) => track.armed && track.kind === 'midi')
     );
-
-    useEffect(() => {
-        if (!hasTimelineSurface) {
-            clipNavigatorOpenRef.current = false;
-            setIsClipNavigatorOpen(false);
-        }
-    }, [hasTimelineSurface]);
 
     const voice = useStore(voiceStatusStore, { isListening: false, transcribing: false });
     const voiceInputAvailable = useStore(voiceInputAvailabilityStore, {
@@ -159,7 +130,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             if (nextLayout === layoutRef.current) {
                 return;
             }
-            const compactChanged = (nextLayout === 'wide') !== (layoutRef.current === 'wide');
             const activeElement = document.activeElement;
             const transportOwnsFocus =
                 activeElement instanceof Node &&
@@ -167,10 +137,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Playback options"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Editing tools"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
-            if (compactChanged && moreOpenRef.current) {
+            // More exists in the narrow row alone.
+            if (nextLayout !== 'narrow' && moreOpenRef.current) {
                 moreOpenRef.current = false;
                 setMoreOpen(false);
             }
@@ -196,28 +167,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     }, [layout]);
 
     const setMorePopoverOpen = (open: boolean): void => {
-        if (open) {
-            clipNavigatorOpenRef.current = false;
-            setIsClipNavigatorOpen(false);
-        }
         moreOpenRef.current = open;
         setMoreOpen(open);
     };
-
-    const setClipNavigatorOpen = (open: boolean): void => {
-        if (open) {
-            setMorePopoverOpen(false);
-        }
-        clipNavigatorOpenRef.current = open;
-        setIsClipNavigatorOpen(open);
-    };
-
-    const closeClipNavigator = (): void => {
-        setClipNavigatorOpen(false);
-        browseButtonRef.current?.focus();
-    };
-
-    const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     useEffect(() => {
         if (!moreOpen) {
@@ -268,7 +220,8 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             shrink={false}
             className={cn(
                 'transport-bar h-(--spacing-transport-height) gap-1.5 relative z-50',
-                compactMode && 'transport-bar--compact'
+                compactTitle && 'transport-bar--compact',
+                narrowRow && 'transport-bar--narrow'
             )}
             role="toolbar"
             aria-label="Transport controls"
@@ -293,7 +246,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                         <Row gap={0} className="transport-bar__project-menu-control" data-testid="project-menu-control">
                             <ProjectName name={project.name} dirty={project.dirty} />
                             <RecentProjectsMenu />
-                            {compactMode ? (
+                            {compactTitle ? (
                                 <Popover>
                                     <PopoverTrigger asChild>
                                         <Button variant="ghost" size="icon-sm" aria-label="Project controls">
@@ -309,13 +262,16 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                                 </Popover>
                             ) : null}
                         </Row>
-                        {!compactMode ? (
+                        {!compactTitle ? (
                             <>
                                 <Sep />
                                 <ArrangementSelector />
                                 <MissingMediaPanel />
-                                <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                             </>
+                        ) : null}
+                        {/* The narrow layout keeps them behind More. */}
+                        {!narrowRow ? (
+                            <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                         ) : null}
                     </Row>
 
@@ -340,7 +296,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             trackListOpen={trackListOpen}
                             virtualKeyboardOpen={virtualKeyboardOpen}
                             dualViewOpen={dualViewOpen}
-                            compact={compactMode}
+                            compact={compactTitle}
                         />
                         {framelessChrome ? (
                             <>
@@ -352,137 +308,24 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                 </div>
             </div>
 
-            <div className="transport-bar__action-row daw-panel-surface rounded-lg">
-                <Row className="transport-bar__action-left min-w-0">
-                    {compactMode ? (
-                        <div className="transport-bar__playhead">
-                            <TransportReadoutWell>{playheadDisplay}</TransportReadoutWell>
-                        </div>
-                    ) : (
-                        <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} />
-                    )}
-                </Row>
-
-                <TransportControls
-                    isPlaying={transport.isPlaying}
-                    isRecording={transport.isRecording}
-                    isAudioRecording={audioState.isRecording}
-                    isLooping={transport.isLooping}
-                    overdubEnabled={transport.overdubEnabled}
-                    showOverdub={anyMidiTrackArmed}
-                    anyTrackArmed={anyTrackArmed}
-                    metronomeEnabled={transport.metronomeEnabled}
-                    metronomeVolume={transport.metronomeVolume}
-                    punchInEnabled={transport.punchInEnabled}
-                    countInEnabled={transport.countInEnabled}
-                    countInBars={transport.countInBars}
-                    loopOnly={layout === 'narrow'}
-                    readouts={
-                        compactMode ? null : (
-                            <TransportReadoutWell>
-                                {playheadDisplay}
-                                <TempoEditor />
-                            </TransportReadoutWell>
-                        )
-                    }
-                    settingsExtras={
-                        compactMode ? null : (
-                            <>
-                                <PunchRecordingControls compact />
-                                <SoloModeSelector soloMode={soloMode} />
-                            </>
-                        )
-                    }
-                />
-
-                <Row justify="end" gap={3} className="transport-bar__action-right">
-                    {hasTimelineSurface ? (
-                        <Popover open={isClipNavigatorOpen} onOpenChange={setClipNavigatorOpen}>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            ref={browseButtonRef}
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            aria-label="Browse timeline clips"
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter' || event.key === ' ') {
-                                                    event.stopPropagation();
-                                                }
-                                            }}
-                                        >
-                                            <List className="size-3.5" aria-hidden="true" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                </TooltipTrigger>
-                                <TooltipContent>Browse timeline clips</TooltipContent>
-                            </Tooltip>
-                            <PopoverContent
-                                align="end"
-                                aria-label="Timeline clip browser"
-                                onCloseAutoFocus={(event) => {
-                                    if (moreOpenRef.current) {
-                                        event.preventDefault();
-                                    }
-                                }}
-                            >
-                                <TimelineClipNavigator onClose={closeClipNavigator} />
-                            </PopoverContent>
-                        </Popover>
-                    ) : null}
-                    {!compactMode ? (
-                        <AutoScrollToggle />
-                    ) : (
-                        <div className="transport-bar__action-more">
-                            <Popover open={moreOpen} onOpenChange={setMorePopoverOpen}>
-                                <PopoverTrigger asChild>
-                                    <Button
-                                        ref={moreTriggerRef}
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="More transport controls"
-                                    >
-                                        <Ellipsis className="size-3.5" aria-hidden="true" />
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent
-                                    ref={moreSurfaceRef}
-                                    align="end"
-                                    aria-label="More transport controls"
-                                    className="daw-sheet-focus"
-                                    // The first control's tooltip would open with focus and take the first Escape.
-                                    onOpenAutoFocus={(event) => {
-                                        event.preventDefault();
-                                        moreSurfaceRef.current?.focus();
-                                    }}
-                                    onCloseAutoFocus={(event) => {
-                                        if (clipNavigatorOpenRef.current) {
-                                            event.preventDefault();
-                                        }
-                                    }}
-                                >
-                                    <div className="space-y-2">
-                                        <TempoEditor />
-                                        <PunchRecordingControls compact />
-                                        <div className="flex items-center gap-1 border-t border-border-soft pt-2">
-                                            <AutoScrollToggle />
-                                            <ToolSelector
-                                                rippleEditing={rippleEditing}
-                                                onToggleRipple={toggleRippleEditing}
-                                                compact
-                                            />
-                                            <SoloModeSelector soloMode={soloMode} compact />
-                                            <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
-                                        </div>
-                                    </div>
-                                </PopoverContent>
-                            </Popover>
-                        </div>
-                    )}
-                    {hasTransportMeter ? <TransportOutputMeter /> : null}
-                </Row>
-            </div>
+            <TransportActionRow
+                layout={layout}
+                transport={transport}
+                timeDisplayMode={timeDisplayMode}
+                isAudioRecording={audioState.isRecording}
+                anyTrackArmed={anyTrackArmed}
+                anyMidiTrackArmed={anyMidiTrackArmed}
+                hasTimelineSurface={hasTimelineSurface}
+                rippleEditing={rippleEditing}
+                more={{
+                    open: moreOpen,
+                    onOpenChange: setMorePopoverOpen,
+                    triggerRef: moreTriggerRef,
+                    surfaceRef: moreSurfaceRef,
+                    canUndo: undoState.canUndo,
+                    canRedo: undoState.canRedo,
+                }}
+            />
         </Stack>
     );
 };
