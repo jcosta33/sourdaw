@@ -710,10 +710,14 @@ describe('LibraryBrowser', () => {
         state.currentFolder = null;
         render(<LibraryBrowser preview={mocks.preview} />);
 
-        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const samplesHeader = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
+        expect(samplesHeader).toHaveTextContent('Samples');
+        expect(samplesHeader).toHaveTextContent('0');
         const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
+        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
         const afterFolderListBack = libraryStore.value;
         if (!afterFolderListBack) {
             throw new Error('library store is empty after folder list back navigation');

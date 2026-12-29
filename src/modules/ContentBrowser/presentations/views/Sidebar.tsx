@@ -106,8 +106,8 @@ type LibrarySubTab = 'mine' | 'find' | 'folders';
 
 /**
  * The empty library state and the Imported list fill the panel's height: the list scrolls in its own
- * region and the drop hint sits at the bottom. The scroll viewport's inner wrapper has no definite
- * height, so those cases render outside it.
+ * region and the drop hint sits at the bottom. Those states give the scroll viewport's implicit
+ * content wrapper a definite height so the tabpanel keeps the same wrapper while it fills the panel.
  */
 function libraryPanelFillsHeight({
     activeTab,
@@ -127,6 +127,19 @@ function libraryPanelFillsHeight({
         return true;
     }
     return libSubTab === 'folders' && rootCount === 0;
+}
+
+function describeScrollAreaClassName({
+    fillsHeight,
+    usesInsetLayout,
+}: {
+    fillsHeight: boolean;
+    usesInsetLayout: boolean;
+}): string {
+    if (fillsHeight) {
+        return '-mx-2.5 flex-1 [&>[data-slot=scroll-area-viewport]>div]:h-full';
+    }
+    return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1';
 }
 
 const SidebarRouteContent = ({
@@ -316,7 +329,15 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="flex min-h-0 flex-1 flex-col px-2" data-testid="browser-imported-content">
+                <div
+                    className="flex min-h-0 flex-1 flex-col px-2"
+                    data-testid="browser-imported-content"
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                        event.preventDefault();
+                        void handleFileImport(event.dataTransfer.files);
+                    }}
+                >
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -358,7 +379,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 pb-2"
+                    className="shrink-0 px-2 pb-2"
                     scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
@@ -375,7 +396,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
             id={browserPanelId}
             aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
             className={
-                libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col -mx-2.5 pl-1 pr-0.5' : nonFillTabPanelClassName
+                libraryFillsPanel ? 'flex h-full min-h-0 flex-col pl-1 pr-0.5' : nonFillTabPanelClassName
             }
         >
             {renderLibraryTab()}
@@ -395,6 +416,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
             />
         </div>
     );
+    const scrollAreaClassName = describeScrollAreaClassName({ fillsHeight: libraryFillsPanel, usesInsetLayout });
 
     return (
         <Stack
@@ -443,13 +465,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            {libraryFillsPanel ? (
-                browserPanel
-            ) : (
-                <ScrollArea className={usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1'}>
-                    {browserPanel}
-                </ScrollArea>
-            )}
+            <ScrollArea className={scrollAreaClassName}>{browserPanel}</ScrollArea>
         </Stack>
     );
 };

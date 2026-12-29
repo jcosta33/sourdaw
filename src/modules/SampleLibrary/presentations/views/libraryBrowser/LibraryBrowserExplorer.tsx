@@ -357,7 +357,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     }}
                 />
             ) : null}
-            {roots.length > 0 && currentFolder === null ? (
+            {roots.length > 0 && activeRoot === undefined ? (
                 <LibraryRootsSection roots={roots} activeRootId={activeRootId} />
             ) : null}
             {activeRoot ? (
@@ -369,7 +369,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     listCursor={listCursor}
                     auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
-                    folderView={currentFolder !== null && !searchQuery.trim()}
+                    folderView={activeRoot !== undefined && !searchQuery.trim()}
                     showMap={showMap}
                     showBrowserDecodeWarnings={!nativeRuntimeAvailable}
                     preview={preview}

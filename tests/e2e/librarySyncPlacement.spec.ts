@@ -144,7 +144,12 @@ test('keeps each Source BPM draft across Browser tabs until the Browser closes',
         },
         { name: FIXTURE_NAME, wav: FIXTURE_WAV.toString('base64') }
     );
-    await panel.getByRole('button', { name: 'Rescan Sync placement samples' }).click();
+    await panel.getByRole('button', { name: 'Back to Folders', exact: true }).click();
+    const rootRow = panel.getByRole('button', { name: /^Library folder Sync placement samples,/ });
+    await rootRow.hover();
+    await panel.getByRole('button', { name: 'Options for Sync placement samples', exact: true }).click();
+    await panel.getByRole('menuitem', { name: 'Rescan', exact: true }).click();
+    await rootRow.click();
     await row.focus();
     await expect(bpm).toHaveValue('');
     await other.focus();

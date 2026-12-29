@@ -1,13 +1,12 @@
 /**
  * LibraryRootCard — a connected folder root: its name and status on two lines, a chevron at rest and an
- * options menu with Rescan and Disconnect that shows on hover, focus within, while open, and always on
- * touch. A restore-access key sits on its own line when access lapsed.
+ * options menu with Rescan, Restore access while access lapsed, and Disconnect that shows on hover,
+ * focus within, while open, and always on touch.
  */
 import { type ReactElement } from 'react';
 
 import { ChevronRight, Ellipsis, Folder } from 'lucide-react';
 
-import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import {
@@ -71,6 +70,7 @@ export const LibraryRootCard = ({
 }: LibraryRootCardProps): ReactElement => {
     const { statusText, isOffline } = describeRootStatus(root);
     const nameClass = describeNameClass({ isActive, isOffline });
+    const restoreAccess = root.status === 'permission_required' ? onRequestPermission : undefined;
 
     // Disconnecting deletes the folder's favorites, tags and analysis; the files on disk stay.
     const handleDisconnect = (): void => {
@@ -115,7 +115,7 @@ export const LibraryRootCard = ({
 
             <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-1.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
+                className="pointer-events-none absolute right-1.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0 [@media(hover:none)]:hidden"
             >
                 <ChevronRight className="size-3" aria-hidden="true" />
             </span>
@@ -134,21 +134,12 @@ export const LibraryRootCard = ({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
+                    {restoreAccess ? (
+                        <DropdownMenuItem onSelect={restoreAccess}>Restore access</DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem onSelect={handleDisconnect}>Disconnect…</DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
-
-            {root.status === 'permission_required' && onRequestPermission ? (
-                <LatchButton
-                    size="sm"
-                    aria-label={`Restore access to ${root.name}`}
-                    title="Restore access"
-                    className="ml-[26px] h-6 w-fit px-3.5 text-[11px]"
-                    onClick={() => onRequestPermission()}
-                >
-                    Restore access
-                </LatchButton>
-            ) : null}
         </div>
     );
 };

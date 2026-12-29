@@ -136,8 +136,12 @@ describe('LibraryRootCard — aria-pressed', () => {
     });
 });
 
-function chooseOption(name: string) {
+function openOptionsMenu() {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Options for My Drive' }), { key: 'Enter' });
+}
+
+function chooseOption(name: string) {
+    openOptionsMenu();
     fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 
@@ -186,10 +190,39 @@ describe('LibraryRootCard — options menu', () => {
         expect(onRemove).toHaveBeenCalledTimes(1);
         expect(onSelect).not.toHaveBeenCalled();
     });
+
+    it('hides the resting chevron on touch while the options trigger stays reachable', () => {
+        const { container } = render(
+            <LibraryRootCard
+                root={makeRoot()}
+                isActive={false}
+                onSelect={vi.fn()}
+                onRescan={vi.fn()}
+                onRemove={vi.fn()}
+            />
+        );
+        const chevron = container.querySelector('svg.lucide-chevron-right');
+        if (!chevron) {
+            throw new Error('Expected the resting chevron to render');
+        }
+        expect(chevron.parentElement).toHaveClass(
+            'group-hover/root:opacity-0',
+            'group-focus-within/root:opacity-0',
+            '[@media(hover:none)]:hidden'
+        );
+        expect(screen.getByRole('button', { name: 'Options for My Drive' })).toHaveClass(
+            'group-hover/root:pointer-events-auto',
+            'group-hover/root:opacity-100',
+            'group-focus-within/root:pointer-events-auto',
+            'group-focus-within/root:opacity-100',
+            '[@media(hover:none)]:pointer-events-auto',
+            '[@media(hover:none)]:opacity-100'
+        );
+    });
 });
 
-describe('LibraryRootCard — permission restore button', () => {
-    it('renders restore button when status is permission_required AND onRequestPermission provided', () => {
+describe('LibraryRootCard — permission restore menu item', () => {
+    it('offers Restore access when status is permission_required and a handler is provided', () => {
         const onRequestPermission = vi.fn();
         render(
             <LibraryRootCard
@@ -201,10 +234,11 @@ describe('LibraryRootCard — permission restore button', () => {
                 onRequestPermission={onRequestPermission}
             />
         );
-        expect(screen.getByRole('button', { name: /Restore access to My Drive/i })).toBeInTheDocument();
+        openOptionsMenu();
+        expect(screen.getByRole('menuitem', { name: 'Restore access' })).toBeInTheDocument();
     });
 
-    it('does NOT render restore button when status is not permission_required', () => {
+    it('omits Restore access when status is not permission_required', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'ready' })}
@@ -215,10 +249,12 @@ describe('LibraryRootCard — permission restore button', () => {
                 onRequestPermission={vi.fn()}
             />
         );
-        expect(screen.queryByRole('button', { name: /Restore access to My Drive/i })).toBeNull();
+        openOptionsMenu();
+        expect(screen.getByRole('menuitem', { name: 'Rescan' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Restore access' })).toBeNull();
     });
 
-    it('does NOT render restore button when onRequestPermission is not provided', () => {
+    it('omits Restore access when onRequestPermission is not provided', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'permission_required' })}
@@ -228,10 +264,12 @@ describe('LibraryRootCard — permission restore button', () => {
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.queryByRole('button', { name: /Restore access to My Drive/i })).toBeNull();
+        openOptionsMenu();
+        expect(screen.getByRole('menuitem', { name: 'Rescan' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Restore access' })).toBeNull();
     });
 
-    it('calls onRequestPermission when restore button clicked', () => {
+    it('calls onRequestPermission and not onSelect when Restore access is chosen', () => {
         const onRequestPermission = vi.fn();
         const onSelect = vi.fn();
         render(
@@ -244,7 +282,7 @@ describe('LibraryRootCard — permission restore button', () => {
                 onRequestPermission={onRequestPermission}
             />
         );
-        fireEvent.click(screen.getByRole('button', { name: /Restore access to My Drive/i }));
+        chooseOption('Restore access');
         expect(onRequestPermission).toHaveBeenCalledTimes(1);
         expect(onSelect).not.toHaveBeenCalled();
     });
