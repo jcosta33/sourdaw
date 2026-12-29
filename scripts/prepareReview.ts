@@ -78,7 +78,7 @@ export type PrepareReviewPort = {
     listDecisionFiles: (sha: string) => string[];
     reviews?: (number: number) => PublicReview[];
     reviewComments?: (number: number) => PublicReviewComment[];
-    installBundle: (destination: string, files: Record<string, string | Buffer>) => void;
+    installBundle: (destination: string, files: Record<string, string | Buffer>) => 'recovered' | void;
     log: (message: string) => void;
 };
 
@@ -429,7 +429,12 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
         baseSha,
         headSha: pullRequest.headRefOid,
     });
-    port.installBundle(destination, files);
+    const installation = port.installBundle(destination, files);
+    if (installation === 'recovered') {
+        port.log(
+            'Restored the original review bundle intact. Rerun review:prepare to refresh generated PR details if needed.'
+        );
+    }
     // The escalation warning is advisory at both prepare and publish time. An unreadable public
     // history is logged, never a refusal. Reaching the threshold warns the agent to ask the user;
     // it does not block a later publication.
@@ -601,9 +606,9 @@ export function installBundleAtomically(
     destination: string,
     files: Record<string, string | Buffer>,
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
-): void {
+): 'recovered' | void {
     if (recoverInterruptedBundle(destination, files, checkProcessAlive)) {
-        return;
+        return 'recovered';
     }
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     const previous = `${destination}.previous-${process.pid}-${Date.now()}`;

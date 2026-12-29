@@ -885,6 +885,8 @@ describe('interrupted review bundle preparation', () => {
     it('recovers original review evidence without changing another destination’s siblings', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
         const port = recoveryPort(root);
+        const logs: string[] = [];
+        port.log = (message) => logs.push(message);
         const headSha = 'a'.repeat(40);
         try {
             const destination = prepareReview(42, port);
@@ -928,6 +930,13 @@ describe('interrupted review bundle preparation', () => {
             mkdirSync(otherStaging);
             writeFileSync(join(otherPrevious, 'review.json'), 'Other review evidence\n');
             writeFileSync(join(otherStaging, 'diff.patch'), 'Other staged patch\n');
+            const currentPullRequest = port.pullRequest(42);
+            port.pullRequest = () => ({
+                ...currentPullRequest,
+                title: 'fix(delivery): updated live title',
+                body: 'Updated live PR details.',
+            });
+            logs.length = 0;
 
             expect(prepareReview(42, port)).toBe(destination);
 
@@ -938,6 +947,25 @@ describe('interrupted review bundle preparation', () => {
             expect(readFileSync(join(otherPrevious, 'review.json'), 'utf8')).toBe('Other review evidence\n');
             expect(readFileSync(join(otherStaging, 'diff.patch'), 'utf8')).toBe('Other staged patch\n');
             expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('{"freshPreparation":true}\n');
+            const advisory =
+                'Restored the original review bundle intact. Rerun review:prepare to refresh generated PR details if needed.';
+            expect(logs).toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
+
+            logs.length = 0;
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(readFileSync(join(destination, 'pr.md'), 'utf8')).toBe(
+                '# fix(delivery): updated live title\n\nUpdated live PR details.\n'
+            );
+            const callerFiles = originalFiles.filter(({ path }) =>
+                ['review.json', 'discarded.json', 'evidence/caller.bin'].includes(path)
+            );
+            for (const { path, bytes } of callerFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(logs).not.toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
         } finally {
             removeTemporaryDirectory(root);
         }
