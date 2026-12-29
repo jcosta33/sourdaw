@@ -629,7 +629,7 @@ jobs:
         run: pnpm test:run scripts/__tests__/cleanupLanesRetryQueuedCli.spec.ts
 
       - name: Queued lane cleanup retry
-        run: pnpm test:run scripts/__tests__/cleanupLanes.spec.ts -t "retries only an existing queued lane after activity clears|keeps protected checks on cadence and a successful delivery wakes the exact head without bypassing API backoff"
+        run: pnpm test:run scripts/__tests__/cleanupLanes.spec.ts -t "retries only an existing queued lane after activity clears|retires interrupted bookkeeping when a registered replacement cannot be identified|keeps protected checks on cadence and a successful delivery wakes the exact head without bypassing API backoff"
 
       # Spawns multiple repository fixtures and subprocesses; isolated from the unit
       # shards to keep worker process memory bounded (#3459).

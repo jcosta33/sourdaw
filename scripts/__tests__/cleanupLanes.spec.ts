@@ -894,6 +894,51 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         }
     });
 
+    it('retires interrupted bookkeeping when a registered replacement cannot be identified', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            const registered = f.port.removal.worktrees().find((lane) => lane.path === f.lane);
+            if (registered === undefined) {
+                throw new Error('fixture lane missing');
+            }
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+
+            const replacement = join(f.root, 'replacement');
+            mkdirSync(replacement);
+            symlinkSync(replacement, f.lane, 'dir');
+            const port = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    worktrees: () => [...f.port.removal.worktrees(), registered],
+                },
+            };
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+
+            rmSync(f.lane);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
     it('reconciles older absent records without inventing authority to clear guard state', () => {
         const f = fixture();
         try {
