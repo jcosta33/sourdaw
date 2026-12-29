@@ -88,7 +88,7 @@ function baseVersion(port: ProposeReleasePort, previousTag: string | undefined):
  * second proposal in the same lane converges rather than stacking a second entry or a second bump.
  *
  * The payload is the version and the changelog only. The dependency-license proofs and the release
- * inventory pin `package.json` by the licence fields the proof generator reads, never its version,
+ * inventory pin the manifest by the licence fields the proof generator reads, never its version,
  * so a bump moves no pinned digest.
  */
 export function proposeRelease(port: ProposeReleasePort): ReleaseProposal | undefined {

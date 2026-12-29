@@ -73,7 +73,7 @@ function parseNumstat(numstat: Buffer): NumstatEntry[] {
         // A rename or copy record carries its empty path slot, then the old and new paths as the
         // next two NUL fields. Both name one changed file, so both must reach the consumers that
         // classify paths; keeping only the destination hid a product-tree source from the scope
-        // gates (#4743).
+        // gates.
         let previousPath: string | undefined;
         let path: string;
         if (pathText === '') {
@@ -325,9 +325,9 @@ function numstatRecord(file: PatchFile): string {
 }
 
 /**
- * Re-derives the NUL-delimited `git diff --numstat -z` records `review:prepare` feeds the risk
- * planner from a bundle's own `diff.patch`, so publication can recompute the plan from the diff it
- * is about to review instead of trusting `risk-plan.json`.
+ * Re-derives the NUL-delimited `git diff --numstat -z` records the risk planner reads from a
+ * bundle's own diff, so publication can recompute the plan from the diff it is about to review
+ * instead of trusting a stored plan.
  */
 export function numstatFromPatch(diff: string): Buffer {
     return Buffer.from(parsePatchFiles(diff).map(numstatRecord).join(''), 'utf8');
