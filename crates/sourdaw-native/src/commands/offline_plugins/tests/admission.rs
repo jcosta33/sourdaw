@@ -10,7 +10,7 @@ use super::*;
 fn the_export_sample_rate_is_bounded_before_anything_is_built() {
     let fx = InstalledFx::create("rate-bound");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = |_, _, _| {
         Err(PluginCommandError::Control(
@@ -28,7 +28,7 @@ fn the_export_sample_rate_is_bounded_before_anything_is_built() {
                 head: OfflineRenderHead::EngineFrameZero,
             },
             None,
-            &ui,
+            Arc::clone(&ui) as Arc<dyn UiThread>,
             &state,
             &seams,
         ))
@@ -61,7 +61,7 @@ fn an_unload_of_every_plugin_does_not_wait_out_an_exports_build() {
     let _serial = crate::commands::plugins::serialize_against_exclusive_gate_holds();
     let fx = InstalledFx::create("gate-scope");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let restore_released = Mutex::new(restore_released);
@@ -120,7 +120,7 @@ fn an_unload_of_every_plugin_does_not_wait_out_an_exports_build() {
 fn a_live_instance_with_parameter_writes_pending_refuses_the_render_by_that_reason() {
     let fx = InstalledFx::create("pending-writes");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     live.enqueue_parameter(GAIN_PARAM_ID, 0.7)
         .expect("the write is queued for the live engine");
     assert!(live.has_pending_parameter_writes());
@@ -180,7 +180,7 @@ fn holding_its_slot(
 fn a_render_past_the_in_flight_limit_is_refused_by_name_until_a_slot_is_released() {
     let fx = InstalledFx::create("admission-limit");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (admitted, admissions) = mpsc::channel();
     let (release_unnamed, unnamed_released) = mpsc::channel();
     let (release_named, named_released) = mpsc::channel();

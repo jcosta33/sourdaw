@@ -15,8 +15,9 @@ use super::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::{
-    apply_graph_commands, render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest,
-    MAX_OFFLINE_RENDER_FRAMES,
+    apply_graph_commands, begin_graph_offline_with, next_graph_offline_section,
+    render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest, MAX_OFFLINE_RENDER_FRAMES,
+    OFFLINE_SECTION_FRAMES,
 };
 use crate::commands::plugins::{
     create_hosted_runtime, read_plugin_state_chunk, VettedRegistryEntry,
@@ -70,6 +71,10 @@ mod plugin_folder_grants;
 mod programme_ports;
 mod restore_re_read;
 mod rolling_rack;
+mod sectioned_cancel;
+mod sectioned_lifecycle;
+mod sectioned_output;
+mod sectioned_replacement;
 mod support;
 mod ui_thread;
 mod vst3_detector;

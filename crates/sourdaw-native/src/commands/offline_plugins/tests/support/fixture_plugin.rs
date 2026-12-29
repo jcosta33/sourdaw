@@ -354,6 +354,7 @@ impl InstalledFx {
             before_restore: None,
             before_re_read: None,
             before_runtime_gate: None,
+            after_settle: None,
         }
     }
 }

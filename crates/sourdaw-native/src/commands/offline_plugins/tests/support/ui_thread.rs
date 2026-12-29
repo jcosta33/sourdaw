@@ -141,3 +141,38 @@ impl Drop for SpinLoad {
         }
     }
 }
+
+/// A shell that, once `stalled` is set, does not start the next call that
+/// carries a deadline: the call is withdrawn unrun and stays in `queued` for
+/// the queue's next turn.
+pub(crate) struct StallingUiThread {
+    pub(crate) ui: Arc<RecordingUiThread>,
+    pub(crate) stalled: Arc<AtomicBool>,
+    pub(crate) queued: Arc<Mutex<Vec<Arc<UiThreadTask>>>>,
+}
+
+impl UiThread for StallingUiThread {
+    fn is_ui_thread(&self) -> bool {
+        self.ui.is_ui_thread()
+    }
+
+    fn run_on_ui_thread(
+        &self,
+        task: &Arc<UiThreadTask>,
+    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
+        self.ui.run_on_ui_thread(task)
+    }
+
+    fn run_on_ui_thread_within(
+        &self,
+        task: &Arc<UiThreadTask>,
+        _deadline: Duration,
+    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
+        if !self.stalled.swap(false, Ordering::SeqCst) {
+            return self.run_on_ui_thread(task);
+        }
+        self.queued.lock().expect("queued").push(Arc::clone(task));
+        assert!(task.withdraw(), "nothing has started the call");
+        Err(crate::host::ui_thread::UiThreadError::NotRunInTime)
+    }
+}

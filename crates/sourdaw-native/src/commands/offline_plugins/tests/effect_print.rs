@@ -9,7 +9,7 @@ use super::*;
 fn the_print_is_the_dry_render_through_the_live_instances_settings(format: Format) {
     let fx = InstalledFx::create(&format!("print-{format:?}"));
     let (state, live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(Some(record_offline_state)));
@@ -96,7 +96,7 @@ fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
     for format in [Format::Clap, Format::Vst3] {
         let fx = InstalledFx::create(&format!("stock-eq-{format:?}"));
         let (state, _live) = state_with_live_fx(&fx, format);
-        let ui = RecordingUiThread::start();
+        let ui = Arc::new(RecordingUiThread::start());
         let seams = fx.seams();
         // The narrow boosted band changes the impulse and keeps its tail in
         // the normal float range for the duration of this comparison.
@@ -124,7 +124,7 @@ fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
 fn a_dry_track_lands_aligned_with_the_offline_instances_latency_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dry_track = vec![
         strip("t2", json!([])),
@@ -168,7 +168,7 @@ fn a_dry_track_lands_aligned_with_the_offline_instances_latency_in(format: Forma
 fn a_trimmed_print_starts_on_the_masters_timeline_frame_zero_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-head-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dry_track = vec![
         strip("t2", json!([])),
@@ -221,7 +221,7 @@ fn a_trimmed_vst3_print_starts_on_the_masters_timeline_frame_zero() {
 fn a_trimmed_print_whose_head_passes_the_ceiling_is_refused_as_such_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-head-ceiling-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let frames = u32::try_from(MAX_OFFLINE_RENDER_FRAMES).expect("the ceiling fits a u32");
 
@@ -277,7 +277,7 @@ fn a_hosted_parameter_write_mid_render_moves_the_offline_instance_in(format: For
     const SECOND_WRITE: usize = BLOCK_HEAD + 200;
     let fx = InstalledFx::create(&format!("automation-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dc_track = |devices: Value| vec![strip("t1", devices), clip("t1", "dc", 0, FRAMES)];
     let write = |value: f64, frame: usize| {

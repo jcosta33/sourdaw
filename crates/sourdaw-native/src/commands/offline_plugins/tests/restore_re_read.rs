@@ -64,9 +64,9 @@ fn modulated_at(share: f64) -> Vec<PluginParameterEvent> {
 fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
     let fx = InstalledFx::create("restore-remap");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
-    live.with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+    live.with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
         plugin.apply_component_restart().map(|_| ())
     })
     .expect("the live instance answers")
@@ -97,7 +97,7 @@ fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
 fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivation() {
     let fx = InstalledFx::create("restore-io-changed");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, IO_CHANGED_ON_RESTORE_PARAM_ID);
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
 
@@ -141,14 +141,14 @@ fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivatio
 fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
     let fx = InstalledFx::create("cancel-before-re-read");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
     let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
-    let shell = StallingUiThread {
-        ui: &ui,
+    let shell = Arc::new(StallingUiThread {
+        ui: Arc::clone(&ui),
         stalled: Arc::new(AtomicBool::new(true)),
         queued: Arc::clone(&queued),
-    };
+    });
     let (reading, re_read_reached) = mpsc::channel::<()>();
     let (release_re_read, re_read_released) = mpsc::channel::<()>();
     let re_read_handshake = Mutex::new((reading, re_read_released));
@@ -188,54 +188,19 @@ fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
     );
 }
 
-/// A shell that, once `stalled` is set, does not start the next call that
-/// carries a deadline: the call is withdrawn unrun and stays in `queued` for
-/// the queue's next turn.
-struct StallingUiThread<'a> {
-    ui: &'a RecordingUiThread,
-    stalled: Arc<AtomicBool>,
-    queued: Arc<Mutex<Vec<Arc<UiThreadTask>>>>,
-}
-
-impl UiThread for StallingUiThread<'_> {
-    fn is_ui_thread(&self) -> bool {
-        self.ui.is_ui_thread()
-    }
-
-    fn run_on_ui_thread(
-        &self,
-        task: &Arc<UiThreadTask>,
-    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
-        self.ui.run_on_ui_thread(task)
-    }
-
-    fn run_on_ui_thread_within(
-        &self,
-        task: &Arc<UiThreadTask>,
-        _deadline: Duration,
-    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
-        if !self.stalled.swap(false, Ordering::SeqCst) {
-            return self.run_on_ui_thread(task);
-        }
-        self.queued.lock().expect("queued").push(Arc::clone(task));
-        assert!(task.withdraw(), "nothing has started the call");
-        Err(crate::host::ui_thread::UiThreadError::NotRunInTime)
-    }
-}
-
 #[test]
 fn a_re_read_the_ui_thread_does_not_start_in_time_leaves_the_export_its_map() {
     let fx = InstalledFx::create("restore-stalled");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
     let stalled = Arc::new(AtomicBool::new(false));
     let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
-    let shell = StallingUiThread {
-        ui: &ui,
+    let shell = Arc::new(StallingUiThread {
+        ui: Arc::clone(&ui),
         stalled: Arc::clone(&stalled),
         queued: Arc::clone(&queued),
-    };
+    });
 
     let mut seams = fx.seams();
     seams.before_restore = Some(Box::new(move || stalled.store(true, Ordering::SeqCst)));

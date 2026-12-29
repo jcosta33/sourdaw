@@ -10,7 +10,7 @@ use super::*;
 fn a_cancel_after_the_mapping_constructs_no_instance() {
     let fx = InstalledFx::create("cancel-before-construct");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.after_mapping = Some(Box::new(|state: &AppState| {
         cancel_graph_offline("render-mapped".to_string(), state).expect("the cancel lands");
@@ -37,7 +37,7 @@ fn a_cancel_while_building_constructs_no_further_instance() {
     let fx = InstalledFx::create("cancel-while-building");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let second_fx_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let first_restore = Mutex::new(Some((restoring, restore_released)));
@@ -93,7 +93,7 @@ fn a_cancel_while_building_constructs_no_further_instance() {
 fn a_cancel_while_the_build_waits_on_the_runtime_gate_constructs_no_instance() {
     let fx = InstalledFx::create("cancel-at-gate");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let gate_hold = crate::commands::plugins::hold_plugin_runtime_gate_exclusively();
     let (waiting, wait_reached) = mpsc::channel::<()>();
     let waiting = Mutex::new(waiting);
@@ -179,10 +179,10 @@ fn a_construction_posted_before_quit_and_run_after_it_opens_no_plugin() {
     let fx = InstalledFx::create("cancel-posted-construction");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let (announce_post, post_announced) = mpsc::channel();
-    let ui = PumpedUiThread {
+    let ui = Arc::new(PumpedUiThread {
         posted: crate::host::ui_thread::PostedUiThread::new(Duration::from_secs(10)),
         announce_post: Mutex::new(announce_post),
-    };
+    });
     COUNTED_CONSTRUCTIONS.store(0, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.construct = count_then_construct;
@@ -221,7 +221,7 @@ fn a_construction_posted_before_quit_and_run_after_it_opens_no_plugin() {
 fn a_cancel_between_the_capture_and_the_first_construction_runs_no_ui_task() {
     let fx = InstalledFx::create("cancel-before-first-construction");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = capture_then_cancel_the_render;
     let gate_hold = crate::commands::plugins::hold_plugin_runtime_gate_exclusively();
@@ -313,7 +313,7 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
         ENGINE_PLUGIN_ID,
     );
     register_material(&state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     GATE_WAIT_READ_NO_CANCEL.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = watch_gate_wait_then_read_live_state;
@@ -404,7 +404,7 @@ fn hold_control_gate<'scope>(
 fn an_uncancelled_capture_waits_out_a_gate_held_past_the_offline_control_timeout() {
     let fx = InstalledFx::create("held-gate-print");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     let printed = thread::scope(|scope| {
@@ -442,7 +442,7 @@ fn a_capture_behind_a_gate_held_past_its_deadline_marks_the_live_instance_unresp
         DeviceKind::Effect,
         ENGINE_PLUGIN_ID,
     );
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     thread::scope(|scope| {

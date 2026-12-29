@@ -52,7 +52,7 @@ fn a_reload_under_the_same_id_never_pairs_one_loads_state_with_anothers_file() {
     let fx = InstalledFx::create("reload-first");
     let reloaded_fx = InstalledFx::create("reload-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     RELOAD.with(|reload| {
         *reload.borrow_mut() = Some((
@@ -99,7 +99,7 @@ fn a_live_runtime_reloaded_away_during_its_state_read_is_retired_not_dropped_by_
     let fx = InstalledFx::create("retired-first");
     let reloaded_fx = InstalledFx::create("retired-second");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let teardown_threads = Arc::new(Mutex::new(Vec::new()));
     live.witness_teardown(Arc::clone(&teardown_threads));
     let reloaded_away = Arc::downgrade(&live);
@@ -142,7 +142,7 @@ fn a_live_runtime_reloaded_away_during_its_state_read_is_retired_not_dropped_by_
         );
     }
 
-    state.sweep_retired_engine_plugins(&ui);
+    state.sweep_retired_engine_plugins(ui.as_ref());
     assert_eq!(
         *teardown_threads.lock().expect("teardown"),
         vec![ui.thread_id],
@@ -159,7 +159,7 @@ fn a_reload_between_the_mapping_and_the_build_refuses_the_render_by_name() {
     let fx = InstalledFx::create("replaced-first");
     let reloaded_fx = InstalledFx::create("replaced-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let reloaded = Arc::new(SharedHostedPlugin::new(live_runtime(
         &reloaded_fx,
@@ -212,7 +212,7 @@ fn a_same_named_replacement_under_the_mapped_engine_id_refuses_the_render_by_nam
     let fx = InstalledFx::create("same-name-first");
     let replacement_fx = InstalledFx::create("same-name-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let replacement = Arc::new(SharedHostedPlugin::new(live_runtime(
         &replacement_fx,
@@ -264,7 +264,7 @@ fn a_same_named_replacement_under_the_mapped_engine_id_refuses_the_render_by_nam
 fn an_unchanged_instance_re_attached_under_a_new_engine_id_still_prints() {
     let fx = InstalledFx::create("re-attached");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let unchanged = render(
         batch(impulse_track(json!([fx_device()]))),

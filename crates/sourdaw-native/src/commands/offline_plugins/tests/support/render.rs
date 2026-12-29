@@ -51,21 +51,21 @@ pub(crate) fn impulse_track(devices: Value) -> Vec<Value> {
     ]
 }
 
-pub(crate) fn render(
+pub(crate) fn render<Ui: UiThread + 'static>(
     batch: Value,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
     render_frames(batch, FRAMES as u32, state, ui, seams, render_id)
 }
 
-pub(crate) fn render_frames(
+pub(crate) fn render_frames<Ui: UiThread + 'static>(
     batch: Value,
     frames: u32,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
@@ -80,15 +80,39 @@ pub(crate) fn render_frames(
     )
 }
 
-pub(crate) fn render_frames_from(
+pub(crate) fn decode_stereo_frames(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
+    let frames = bytes.len() / 8;
+    let mut left = Vec::with_capacity(frames);
+    let mut right = Vec::with_capacity(frames);
+    for frame in bytes.as_chunks::<8>().0 {
+        left.push(f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]));
+        right.push(f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]));
+    }
+    (left, right)
+}
+
+pub(crate) fn render_frames_from<Ui: UiThread + 'static>(
     batch: Value,
     frames: u32,
     head: OfflineRenderHead,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
+    render_frames_stereo_from(batch, frames, head, state, ui, seams, render_id)
+        .map(|(left, _)| left)
+}
+
+pub(crate) fn render_frames_stereo_from<Ui: UiThread + 'static>(
+    batch: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: Option<&str>,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     block_on_test(render_graph_offline_with(
         batch,
         OfflineRenderRequest {
@@ -97,18 +121,12 @@ pub(crate) fn render_frames_from(
             head,
         },
         render_id.map(str::to_string),
-        ui,
+        Arc::clone(ui) as Arc<dyn UiThread>,
         state,
         seams,
     ))
     .map_err(|refusal| refusal.to_string())
-    .map(|bytes| {
-        let (frames, _) = bytes.as_chunks::<8>();
-        frames
-            .iter()
-            .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
-            .collect()
-    })
+    .map(|bytes| decode_stereo_frames(&bytes))
 }
 
 /// `g * (D[n - L] + 0.5 * D[n - L - E])`, with `g` read per frame.

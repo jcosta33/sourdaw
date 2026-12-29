@@ -166,7 +166,7 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &RecordingUiThread::start(),
+        Arc::new(RecordingUiThread::start()),
         &state,
         &fx.seams(),
     ))

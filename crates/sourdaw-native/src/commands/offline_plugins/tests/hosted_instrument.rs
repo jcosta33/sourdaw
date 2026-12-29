@@ -7,7 +7,7 @@ use super::*;
 fn a_hosted_instrument_prints_the_notes_scheduled_on_it(format: Format) {
     let fx = InstalledFx::create(&format!("instrument-{format:?}"));
     let (state, _live) = state_with_live_instrument(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(Some(record_offline_state)));
@@ -57,7 +57,7 @@ fn mixed_midi_print_preserves_both_instruments_and_rack_timing(format: Format) {
     let fx = InstalledFx::create(&format!("mixed-midi-{format:?}"));
     let (state, _live_instrument) = state_with_live_instrument(&fx, format);
     let effect_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     let fermenter = vec![
@@ -150,7 +150,7 @@ fn mixed_midi_prints_keep_fermenter_and_vst3_notes_aligned_through_the_rack() {
 fn a_hosted_instrument_with_no_notes_prints_silence() {
     let fx = InstalledFx::create("instrument-idle");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let print = render(
         batch(vec![strip("t1", json!([fx_device()]))]),
@@ -188,7 +188,7 @@ fn the_probe_admits_the_attached_instrument_the_render_prints() {
 fn a_hosted_instrument_on_a_silent_strip_builds_no_instance() {
     let fx = InstalledFx::create("instrument-silent");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut silent = strip("t1", json!([fx_device()]));
     silent["contributesAudio"] = json!(false);
 
@@ -223,7 +223,7 @@ fn a_hosted_instrument_prints_a_part_longer_than_the_live_store_holds(format: Fo
     }
     let fx = InstalledFx::create(&format!("instrument-long-{format:?}"));
     let (state, _live) = state_with_live_instrument(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let notes = (0..LONG_PART_NOTES)
         .flat_map(|index| {
             let velocity = long_part_velocity(index);
@@ -279,7 +279,7 @@ fn notes_past_the_offline_ceiling_across_batches_refuse_the_render_by_name() {
     const CEILING: usize = super::OFFLINE_NOTE_EVENT_CEILING;
     let fx = InstalledFx::create("instrument-ceiling");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let half = (0..CEILING / 2 + 1)
         .map(|index| note(index, 60, 100, true))
         .collect::<Vec<_>>();

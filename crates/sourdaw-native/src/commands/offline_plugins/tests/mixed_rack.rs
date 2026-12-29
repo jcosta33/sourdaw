@@ -80,7 +80,7 @@ fn mixed_rack_device_output_matches_export(format: Format) {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &RecordingUiThread::start(),
+        Arc::new(RecordingUiThread::start()),
         &state,
         &fx.seams(),
     ))

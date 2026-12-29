@@ -9,7 +9,7 @@ use super::*;
 fn a_cancel_mid_render_stops_the_render_of(format: Format) {
     let fx = InstalledFx::create(&format!("cancel-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -22,7 +22,7 @@ fn a_cancel_mid_render_stops_the_render_of(format: Format) {
                 head: OfflineRenderHead::EngineFrameZero,
             },
             Some("render-1".to_string()),
-            &ui,
+            Arc::clone(&ui) as Arc<dyn UiThread>,
             state,
             &seams,
         ))
@@ -112,7 +112,7 @@ fn a_cancel_during_construction_wins_over_the_activation_refusal() {
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let state = Arc::new(state);
     *CANCELLING_CONSTRUCTION.lock().expect("state") = Some(Arc::clone(&state));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.construct = cancel_then_construct_an_unactivated_runtime;
 
@@ -136,7 +136,7 @@ fn a_cancel_during_the_live_state_capture_reads_no_further_state_and_returns_eve
     let fx = InstalledFx::create("cancel-while-capturing");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
     let second_fx_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     CANCELLING_CAPTURES.store(0, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = capture_then_cancel_the_render;
@@ -183,7 +183,7 @@ fn a_cancel_during_the_live_state_capture_reads_no_further_state_and_returns_eve
 fn a_cancel_before_the_final_instances_restore_refuses_the_build_without_restoring_it() {
     let fx = InstalledFx::create("cancel-before-final-restore");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let restore_handshake = Mutex::new((restoring, restore_released));
@@ -238,7 +238,7 @@ fn a_cancel_before_the_final_instances_restore_refuses_the_build_without_restori
 fn a_cancel_that_arrives_before_its_render_still_cancels_it_and_builds_nothing() {
     let fx = InstalledFx::create("cancel-early");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     cancel_graph_offline("render-early".to_string(), &state).expect("an early cancel is kept");
     let refusal = render(
@@ -295,7 +295,7 @@ fn the_pending_cancel_record_is_bounded_and_forgets_the_oldest() {
 fn a_cancel_after_its_render_finished_does_not_cancel_the_next_render_under_its_id() {
     let fx = InstalledFx::create("cancel-late");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let print = || {
         render(
@@ -358,7 +358,7 @@ fn a_cancel_for_a_finished_id_still_cancels_once_a_render_begins_under_it_again(
 fn a_render_id_is_bounded_on_the_render_and_the_cancel_alike() {
     let fx = InstalledFx::create("render-id-bound");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let at_the_limit = "r".repeat(RENDER_ID_MAX_BYTES);
     let one_over = "r".repeat(RENDER_ID_MAX_BYTES + 1);
@@ -406,7 +406,7 @@ fn a_render_id_is_bounded_on_the_render_and_the_cancel_alike() {
 fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budget() {
     let fx = InstalledFx::create("quit-cancel");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -421,7 +421,7 @@ fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budg
                     head: OfflineRenderHead::EngineFrameZero,
                 },
                 Some("export-at-quit".to_string()),
-                &ui,
+                Arc::clone(&ui) as Arc<dyn UiThread>,
                 &state,
                 &seams,
             ))
@@ -445,11 +445,12 @@ fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budg
         }
         let mut charged = Duration::ZERO;
         let started = std::time::Instant::now();
-        let left_running = crate::shutdown::stop_offline_renders(&state, &ui, &mut |poll| {
-            thread::sleep(poll);
-            charged += poll;
-            poll
-        });
+        let left_running =
+            crate::shutdown::stop_offline_renders(&state, ui.as_ref(), &mut |poll| {
+                thread::sleep(poll);
+                charged += poll;
+                poll
+            });
         let stopped_in = started.elapsed();
         let outcome = rendering.join().expect("the render thread returns");
         (outcome, left_running, stopped_in, charged)

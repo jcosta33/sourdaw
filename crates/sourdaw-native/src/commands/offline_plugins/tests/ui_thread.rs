@@ -17,7 +17,7 @@ fn a_ui_thread_task_is_counted_before_its_caller_is_answered() {
     const LOAD_BOUND: std::time::Duration = std::time::Duration::from_millis(500);
     let cores = thread::available_parallelism().map_or(2, usize::from);
     let _load = SpinLoad::start((cores / 2).max(1));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let started = std::time::Instant::now();
 
     for expected in 1..=ROUND_TRIPS {

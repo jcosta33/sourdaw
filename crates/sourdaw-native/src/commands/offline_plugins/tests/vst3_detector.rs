@@ -20,14 +20,16 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
 
     const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
     const FRAMES: usize = 3 * BLOCK;
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let fx = InstalledFx::create("vst3-detector-route");
     let descriptor = format_class_id(&VST3_DETECTOR_CLASS_ID);
     let bundle = fx.vst3_bundle.clone();
     let class = descriptor.clone();
-    let wrapper = call_on_ui_thread(&ui, move || Vst3Wrapper::new(&bundle, &class, LIVE_RATE))
-        .expect("construct the effect on its UI thread")
-        .expect("instantiate the stereo VST3 detector fixture");
+    let wrapper = call_on_ui_thread(ui.as_ref(), move || {
+        Vst3Wrapper::new(&bundle, &class, LIVE_RATE)
+    })
+    .expect("construct the effect on its UI thread")
+    .expect("instantiate the stereo VST3 detector fixture");
     let (mut engine, mut output) =
         daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
     let state = AppState::default();
@@ -118,7 +120,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
             with_lease(commands),
             &state,
             &crumbs,
-            Some(&ui),
+            Some(ui.as_ref()),
         ))
         .expect("submit the graph batch")
     };
@@ -164,21 +166,23 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
     let stop = || json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
     let write_controller = |param, value| {
         hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, move |plugin| {
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), move |plugin| {
                 plugin.apply_host_parameter_write_to_editor(param, value);
             })
             .expect("write the probe controller on the UI thread");
     };
     let service_restart = || {
         hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
                 plugin.apply_component_restart()
             })
             .expect("run the plugin-requested restart on the fixture UI thread")
     };
     let trace = || {
         let chunk = hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| plugin.get_state())
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
+                plugin.get_state()
+            })
             .expect("read the lifecycle state on the UI thread")
             .expect("VST3 state");
         decode_vst3_container(&chunk)
@@ -263,7 +267,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &ui,
+        Arc::clone(&ui) as Arc<dyn UiThread>,
         &state,
         &fx.seams(),
     ))
@@ -386,7 +390,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
     drop(output);
     assert_eq!(Arc::strong_count(&hosted), 1);
     let ui_thread = ui.thread_id;
-    call_on_ui_thread(&ui, move || {
+    call_on_ui_thread(ui.as_ref(), move || {
         assert_eq!(thread::current().id(), ui_thread);
         drop(hosted);
     })

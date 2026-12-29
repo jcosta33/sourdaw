@@ -17,7 +17,7 @@ fn a_clap_class_that_requires_real_time_refuses_the_render_by_name() {
         DeviceKind::Effect,
     );
     register_material(&state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -42,7 +42,7 @@ fn a_clap_class_that_requires_real_time_refuses_the_render_by_name() {
 fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
     let fx = InstalledFx::create("unserved");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     // Closing the lifecycle is what an unload does; the slot then passes
     // every block through dry.
@@ -80,7 +80,7 @@ fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
 fn an_offline_instance_that_fails_a_block_refuses_the_render_by_name(format: Format) {
     let fx = InstalledFx::create(&format!("process-error-{format:?}"));
     let (state, _live) = state_with_live_class(&fx, format, &failing_class(format));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -138,7 +138,7 @@ fn an_offline_vst3_instance_that_fails_a_block_refuses_the_render_by_name() {
 fn an_offline_instance_that_refuses_to_start_processing_refuses_the_render(format: Format) {
     let fx = InstalledFx::create(&format!("start-refused-{format:?}"));
     let (state, _live) = state_with_live_class(&fx, format, &start_refusing_class(format));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),

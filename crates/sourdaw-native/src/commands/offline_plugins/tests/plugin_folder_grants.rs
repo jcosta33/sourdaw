@@ -21,7 +21,7 @@ fn forbidden_in(tree: &TempTree) -> ForbiddenRoots {
 fn export_through_production_seams(name: &str, granted: bool) -> Result<Vec<f32>, String> {
     let fx = InstalledFx::create(name);
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let tree = TempTree::create(name);
     let forbidden = forbidden_in(&tree);
     if granted {
@@ -74,7 +74,7 @@ fn a_plugin_quarantined_after_its_live_load_refuses_the_render_by_name() {
         "Plugin scan helper timed out".to_string(),
         1,
     );
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -97,7 +97,7 @@ fn a_plugin_quarantined_after_its_live_load_refuses_the_render_by_name() {
 fn an_unreadable_live_state_refuses_the_render_by_name_and_builds_nothing() {
     let fx = InstalledFx::create("unreadable-state");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = |_, _, _| {
         Err(PluginCommandError::Control(
