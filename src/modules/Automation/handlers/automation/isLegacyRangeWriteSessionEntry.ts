@@ -428,6 +428,10 @@ export const legacyRangeRemovalByActionType: {
     discardRecording: notLegacyRangeWrite,
     restoreRecording: notLegacyRangeWrite,
     appendOverdubControllers: notLegacyRangeWrite,
+    addMidiFx: notLegacyRangeWrite,
+    removeMidiFx: notLegacyRangeWrite,
+    bypassMidiFx: notLegacyRangeWrite,
+    updateMidiFxParam: notLegacyRangeWrite,
     removeOverdubControllers: notLegacyRangeWrite,
 };
 

@@ -4,12 +4,12 @@ import { type GrinderNeuralModel } from '../models/GrinderPatch';
 import { isRecord, type UnknownRecord } from './namConfigReaders';
 
 /**
- * The WaveNet half of the admission plan native admission shares with the
- * WASM parser (`crates/daw-dsp/src/grinder/nam/admission_plan.rs`), which runs
- * it before building anything: the size caps, the bounded scan of the runtime
- * text, and the state, resident, prewarm and transient memory envelope. The
- * per-sample work ceilings stay native-only (they feed the desktop instance
- * ledger), so captures that only exceed those still load in the browser.
+ * The WaveNet half of the admission plan native admission shares with the WASM
+ * parser, which runs it before building anything: the size caps, the bounded
+ * scan of the runtime text, and the state, resident, prewarm and transient
+ * memory envelope. The per-sample work ceilings stay native-only (they feed the
+ * desktop instance ledger), so captures that only exceed those still load in the
+ * browser.
  *
  * Runs after `waveNetWeightCount`, so every value it reads is already a
  * well-typed positive integer of the shape the runtime accepts.

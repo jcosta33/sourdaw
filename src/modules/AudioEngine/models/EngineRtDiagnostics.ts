@@ -1,6 +1,5 @@
 /**
- * Mirror of the `engine_rt_diagnostics` native command payload
- * (`crates/sourdaw-native/src/commands/engine_diagnostics.rs`).
+ * Mirror of the `engine_rt_diagnostics` native command payload.
  *
  * Hand-maintained on both sides — no binding generator runs, so a change to the
  * Rust payload must land here in the same change. The Rust wire-shape test pins
@@ -45,8 +44,7 @@ export type EngineRtDiagnostics = {
      * Frames of latency the capture path is currently adding, or zero while
      * capture is not serving. Zero means no figure, not no delay: it reads
      * zero when capture was refused, when no input device is open, and while
-     * the ring has not yet settled on a cadence — see
-     * `audio_thread::new_input_latency_slot` (`crates/daw-engine`).
+     * the ring has not yet settled on a cadence.
      */
     inputLatencyFrames: number;
     /**
@@ -62,9 +60,7 @@ export type EngineRtDiagnostics = {
     outputBufferFrames: number;
     /**
      * The backend's whole output-path figure, as of the most recent pair of
-     * agreeing callbacks. Zero means no figure, not no delay — see
-     * `daw_engine::EngineHandle::output_path_frames` (`crates/daw-engine`)
-     * for the same rule on the Rust side.
+     * agreeing callbacks. Zero means no figure, not no delay.
      */
     outputPathFrames: number;
     /**

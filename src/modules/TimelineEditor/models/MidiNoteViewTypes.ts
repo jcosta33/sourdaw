@@ -1,6 +1,5 @@
 /**
- * Workspace-local view shape of MIDI's note/CC/pitch-bend models
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * TimelineEditor-local view shape of MIDI's note/CC/pitch-bend models.
  * Not re-exports.
  */
 

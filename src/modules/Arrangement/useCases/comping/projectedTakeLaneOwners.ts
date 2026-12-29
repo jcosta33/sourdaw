@@ -532,6 +532,10 @@ const projectTakeLaneOwnersByActionType: {
     discardRecording: keepOwners,
     restoreRecording: keepOwners,
     appendOverdubControllers: keepOwners,
+    addMidiFx: keepOwners,
+    removeMidiFx: keepOwners,
+    bypassMidiFx: keepOwners,
+    updateMidiFxParam: keepOwners,
     removeOverdubControllers: keepOwners,
 };
 

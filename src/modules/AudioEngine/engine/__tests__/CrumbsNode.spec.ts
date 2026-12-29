@@ -75,19 +75,15 @@ describe('createCrumbsNode', () => {
     /**
      * The slot order this node reads its arguments in.
      *
-     * This is the assertion that holds the live path. `scheduleMidiNotes` calls
-     * `crumbsControls.noteOn(pitch, velocity, sampleFrame, channel)` straight
-     * through to this function — no adapter in between, unlike the offline
-     * chain, which goes through `bindMelodicNotes` and is covered by
-     * `nativeDspNoteBinding.spec.ts`.
+     * `scheduleMidiNotes` calls `crumbsControls.noteOn(pitch, velocity,
+     * sampleFrame, channel)` straight through to this function — no adapter in
+     * between, unlike the offline chain, which goes through `bindMelodicNotes`.
      *
-     * Crumbs was first written against Toaster's pad order
-     * (`pad, velocity, midiNote?, sampleFrame?`), which reads slot 4 as the
-     * frame. Nothing else catches that: all four parameters are `number`, so
-     * the two signatures are mutually assignable and `tsc` is silent, and the
-     * offline binding spec substitutes a stub for this whole function. The
-     * effect was that every scheduled note arrived carrying the MPE channel as
-     * its frame — 0 for a non-MPE note — and voiced at the top of the block.
+     * Toaster's pad order (`pad, velocity, midiNote?, sampleFrame?`) is not
+     * this order: it reads slot 4 as the frame. All four parameters are
+     * `number`, so the two signatures are mutually assignable and type checking
+     * is silent, and offline binding substitutes a stub for this whole
+     * function; nothing else catches the difference.
      */
     it('reads the sample frame from slot 3, not the pad-ordered slot 4', async () => {
         const node = await createCrumbsNode(makeCtx());

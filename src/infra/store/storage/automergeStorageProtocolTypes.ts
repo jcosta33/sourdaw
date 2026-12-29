@@ -153,6 +153,12 @@ export type PendingAutomergeStorageWrite = {
     readonly didDefer: () => void;
     readonly docId: AutomergeStorageDocId;
     /**
+     * Fingerprint of the durable value this pending write would carry, or
+     * `null` when its durable projection still equals its base. A transient
+     * store field can be set without scheduling a durable change.
+     */
+    readonly readDurableWitness: () => string | null;
+    /**
      * The storage backend was swapped underneath this write. The presence
      * snapshot described the outgoing backend's document, so it is dropped —
      * no stale snapshot may vouch for a document that no longer exists — and
@@ -169,7 +175,7 @@ export type PendingAutomergeStorageWrite = {
     readonly claim: () => ClaimedAutomergeStorageWrite | null;
 };
 
-export type ClaimedAutomergeStorageWrite = Omit<PendingAutomergeStorageWrite, 'claim'> & {
+export type ClaimedAutomergeStorageWrite = Omit<PendingAutomergeStorageWrite, 'claim' | 'readDurableWitness'> & {
     readonly didCommit: () => void;
     readonly didCommitSameHeads?: () => boolean;
     readonly didConflict: () => void;

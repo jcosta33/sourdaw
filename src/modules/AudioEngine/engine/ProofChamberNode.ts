@@ -15,11 +15,10 @@ import { requestLatencyReport } from './requestLatencyReport';
 const DEFAULT_WASM_URL = '/wasm/proof-chamber/proof_chamber_bg.wasm';
 
 /**
- * Re-exported from `models/ProofChamberAutomationParams` so this node stays the
- * single import site for consumers, while the table itself lives where the
- * AudioWorklet processor may also read it — `services/` cannot import `engine/`,
- * and the worklet's ordinal guard has to be *derived* from this table rather
- * than restate its bound. See that file for the ordinal contract.
+ * Re-exported so this node stays the single import site for consumers, while
+ * the table lives where the AudioWorklet processor may also read it — the
+ * worklet cannot import the engine layer, and its ordinal guard has to be
+ * *derived* from this table rather than restate its bound.
  */
 export { PROOF_CHAMBER_AUTOMATION_PARAM_IDS };
 
