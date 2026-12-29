@@ -38,8 +38,8 @@ fn link_directory(target: &Path, link: &Path) {
     }
 }
 
-/// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
-/// root, `outside/Planted.clap`.
+/// A canonical temp tree holding one plugin under the scan root and another
+/// beside the root.
 fn kept_and_planted_tree(test_name: &str) -> PathBuf {
     let temp_root = created_temp_scan_root(test_name);
     std::fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
