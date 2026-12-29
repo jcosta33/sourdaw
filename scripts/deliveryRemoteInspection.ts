@@ -3,15 +3,17 @@ import {
     type RecoveryIncident,
     type RejectedMergeIncident,
 } from './deliveryLockLegacyIncidents.ts';
+import { isRecord } from './deliverGithubRest.ts';
 import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import {
     isHistoricalMergerActor,
     isAuthorBotNodeId,
     parseJson,
+    REQUIRED_BASE_BRANCH,
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { fail } from './prContract.ts';
+import { fail, PR_STATE } from './prContract.ts';
 
 export type RejectedMergeRecoveryRemoteState = {
     state: string;
@@ -279,4 +281,52 @@ export function sameJournaledRemoteState(
         left.receipts.length === right.receipts.length &&
         left.receipts.every((receipt, index) => sameIssueCommentObservation(receipt, right.receipts[index]))
     );
+}
+
+export function readLiveDeliveryTarget(
+    number: number,
+    { owner, name }: { owner: string; name: string },
+    capture: (command: string, args: string[]) => string
+) {
+    const query =
+        'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft headRefOid baseRefName baseRef{name target{oid}}}}}';
+    const response = parseJson<unknown>(
+        capture('gh', [
+            'api',
+            'graphql',
+            '-f',
+            `query=${query}`,
+            '-f',
+            `owner=${owner}`,
+            '-f',
+            `name=${name}`,
+            '-F',
+            `number=${number}`,
+        ]),
+        'live delivery target'
+    );
+    if (!isRecord(response) || !isRecord(response.data) || !isRecord(response.data.repository)) {
+        fail('live delivery target is unreadable');
+    }
+    const pr = response.data.repository.pullRequest;
+    if (
+        !isRecord(pr) ||
+        !isRecord(pr.baseRef) ||
+        !isRecord(pr.baseRef.target) ||
+        typeof pr.headRefOid !== 'string' ||
+        typeof pr.baseRef.target.oid !== 'string' ||
+        !/^[0-9a-f]{40}$/u.test(pr.headRefOid)
+    ) {
+        fail('live delivery target is unreadable');
+    }
+    if (
+        pr.state !== PR_STATE.OPEN ||
+        pr.isDraft !== false ||
+        pr.baseRefName !== REQUIRED_BASE_BRANCH ||
+        pr.baseRef.name !== REQUIRED_BASE_BRANCH ||
+        !/^[0-9a-f]{40}$/u.test(pr.baseRef.target.oid)
+    ) {
+        fail(`PR #${number} live delivery target does not match the approved head and base`);
+    }
+    return { head: pr.headRefOid, main: pr.baseRef.target.oid };
 }

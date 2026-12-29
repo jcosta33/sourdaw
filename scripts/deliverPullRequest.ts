@@ -32,6 +32,7 @@ import {
     sameExactDeliveryReceipt,
     type DeliveryReceiptPayload,
 } from './deliveryReceipt.ts';
+import { readLiveDeliveryTarget } from './deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
@@ -168,7 +169,7 @@ export type GateProvenanceFacts = {
     }>;
 };
 
-type DeliveryPair = { main: string; head: string };
+type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
@@ -3951,50 +3952,6 @@ export function shellPort(
             number
         );
 
-    const liveDeliveryTarget = (number: number): DeliveryPair => {
-        const query =
-            'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft headRefOid baseRefName baseRef{name target{oid}}}}}';
-        const response = parseJson<unknown>(
-            shell.capture('gh', [
-                'api',
-                'graphql',
-                '-f',
-                `query=${query}`,
-                '-f',
-                `owner=${owner}`,
-                '-f',
-                `name=${name}`,
-                '-F',
-                `number=${number}`,
-            ]),
-            'live delivery target'
-        );
-        if (!isRecord(response) || !isRecord(response.data) || !isRecord(response.data.repository)) {
-            fail('live delivery target is unreadable');
-        }
-        const pr = response.data.repository.pullRequest;
-        if (
-            !isRecord(pr) ||
-            !isRecord(pr.baseRef) ||
-            !isRecord(pr.baseRef.target) ||
-            typeof pr.headRefOid !== 'string' ||
-            typeof pr.baseRef.target.oid !== 'string' ||
-            !/^[0-9a-f]{40}$/u.test(pr.headRefOid)
-        ) {
-            fail('live delivery target is unreadable');
-        }
-        if (
-            pr.state !== PR_STATE.OPEN ||
-            pr.isDraft !== false ||
-            pr.baseRefName !== REQUIRED_BASE_BRANCH ||
-            pr.baseRef.name !== REQUIRED_BASE_BRANCH ||
-            !/^[0-9a-f]{40}$/u.test(pr.baseRef.target.oid)
-        ) {
-            fail(`PR #${number} live delivery target does not match the approved head and base`);
-        }
-        return { head: pr.headRefOid, main: pr.baseRef.target.oid };
-    };
-
     return {
         fetch: () => {
             const fetchArgs = [
@@ -4018,7 +3975,7 @@ export function shellPort(
                 shell.run('git', fetchArgs);
             }
         },
-        liveDeliveryTarget,
+        liveDeliveryTarget: (number) => readLiveDeliveryTarget(number, { owner, name }, shell.capture),
         lintLedgerCrossing: (pair) =>
             readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),
         ...ledgerMeasurementReadShellPort(repository, shell),
