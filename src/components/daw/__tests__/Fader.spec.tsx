@@ -280,7 +280,7 @@ describe('Fader', () => {
         expect(onChange).not.toHaveBeenCalled();
     });
 
-    // audit M-083 — the root was a bare div: no role, no value, no name, no focus.
+    // The root was a bare div: no role, no value, no name, no focus.
     describe('assistive-technology contract (audit M-083)', () => {
         it('should expose the slider role carrying its value and bounds', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} />);
@@ -362,7 +362,7 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-083 — APG slider keys: arrows step, Home/End bound, PageUp/PageDown coarse.
+    // APG slider keys: arrows step, Home/End bound, PageUp/PageDown coarse.
     describe('keyboard control (audit M-083)', () => {
         const renderFader = (value: number): ReturnType<typeof vi.fn> => {
             const onChange = vi.fn();
@@ -440,8 +440,8 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-082 — a drag that ends by anything other than pointerup left draggingRef
-    // stuck true, so plain hover afterwards kept writing the value.
+    // A drag that ends by anything other than pointerup left draggingRef stuck
+    // true, so plain hover afterwards kept writing the value.
     describe('drag finalization (audit M-082)', () => {
         const startDrag = (): { slider: HTMLElement; onChange: ReturnType<typeof vi.fn> } => {
             const onChange = vi.fn();
@@ -497,7 +497,7 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-082 follow-up — a panel switch (e.g. a keyboard shortcut) can
+    // A panel switch (e.g. a keyboard shortcut) can
     // unmount the fader mid-drag without ever firing blur, visibilitychange,
     // or pointerup, and the blur/visibility effect's own cleanup only removed
     // its listeners. Without finalizing there too, the gesture never settles:
@@ -533,9 +533,9 @@ describe('Fader', () => {
     });
 
     /**
-     * The settle-then-commit half of the `onChange` contract, mirroring
-     * `RotaryKnob`. Without it a caller that persists on every sample turns one
-     * drag into one project write per pointer move — and one undo entry each.
+     * The settle-then-commit half of the `onChange` contract. Without it a caller
+     * that persists on every sample turns one drag into one project write per
+     * pointer move — and one undo entry each.
      */
     describe('gesture settling', () => {
         type ChangeSpy = ReturnType<typeof vi.fn<(value: number, isTransient?: boolean) => void>>;
@@ -792,12 +792,12 @@ describe('Fader', () => {
     });
 
     /**
-     * ADR 0012 — the capture calls used to sit behind `typeof … === 'function'`
-     * probes. Every engine this app ships on implements `setPointerCapture`, so
-     * the false branch was unreachable; all it could ever do was turn a missing
+     * The capture calls used to sit behind `typeof … === 'function'` probes.
+     * Every engine this app ships on implements `setPointerCapture`, so the
+     * false branch was unreachable; all it could ever do was turn a missing
      * capture into a drag that silently breaks at the element edge.
      *
-     * These assert the *call sites*, not the effect. `src/setupTests.ts` stubs
+     * These assert the *call sites*, not the effect. The test environment stubs
      * both methods as no-ops for jsdom, and jsdom has no capture implementation
      * of its own, so no test in this repo can prove capture actually retargets
      * events to the fader. What is provable, and what regressed without these,
