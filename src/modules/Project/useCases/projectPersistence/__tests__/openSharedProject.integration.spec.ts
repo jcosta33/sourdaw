@@ -247,7 +247,12 @@ async function boot() {
     crdt.registerCrdtStorageRuntime();
     // As the app wires it, so that a join which dirtied its own saved project would stop here.
     const stopDirtyTracking = project.initProjectDirtyTracking();
-    crdt.branchSwitchTransport.configure({ isIdle: transport.isTransportIdle, stop: transport.stopPlayback });
+    crdt.branchSwitchTransport.configure({
+        isIdle: transport.isTransportIdle,
+        stop: transport.stopPlayback,
+        hasActiveRecording: transport.hasActiveRecording,
+        stopRecording: transport.stopActiveRecording,
+    });
     const { registerProjectSlotProjections } = await import('#/app/registerProjectSlotProjections');
     registerProjectSlotProjections();
     const { registerProjectLifecycle } = await import('#/app/registerProjectLifecycle');
