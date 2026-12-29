@@ -425,7 +425,10 @@ describe('clip protection on the route the clip menu and palette dispatch throug
                                 targetClipId: 'recorded-copy',
                             },
                         },
-                        { type: 'reverseClip', payload: { clipId: 'recorded-copy', reversedBufferId: 'recorded-buffer' } },
+                        {
+                            type: 'reverseClip',
+                            payload: { clipId: 'recorded-copy', reversedBufferId: 'recorded-buffer' },
+                        },
                     ],
                 },
             ],
