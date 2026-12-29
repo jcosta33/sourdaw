@@ -191,8 +191,12 @@ mod wire;
 pub(crate) use device::hosted::BoundHostedInstance;
 pub use live::apply::apply_graph_commands;
 pub use offline::render_graph_offline;
+#[allow(unused_imports)]
+// Preserved crate-visible API; current consumers are tests.
 pub(crate) use offline::session::begin_graph_offline_with;
 pub use offline::session::{begin_graph_offline, next_graph_offline_section};
+#[allow(unused_imports)]
+// Preserved crate-visible API; current consumers are tests.
 pub(crate) use offline::{render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest};
 pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
@@ -222,6 +226,8 @@ pub use wire::strips::{
 };
 
 pub(crate) use offline::OFFLINE_RENDER_SAMPLE_RATES;
+#[allow(unused_imports)]
+// Preserved crate-visible API; current consumers are tests.
 pub(crate) use offline::OFFLINE_SECTION_FRAMES;
 pub(crate) use registry::reports::live_strip_reports;
 pub(crate) use samples::pcm_frame_count;
