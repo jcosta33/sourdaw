@@ -1,10 +1,6 @@
 import { holdsLoopAnchorBeat } from '#/utils/clipLoopOrigin';
 
-import {
-    STRETCH_LOOP_STATE_KEYS,
-    type StretchLoopFields,
-    type StretchSnapshotFields,
-} from './planStretchLoopFields';
+import { STRETCH_LOOP_STATE_KEYS, type StretchLoopFields, type StretchSnapshotFields } from './planStretchLoopFields';
 
 /**
  * Whether the clip holds every recorded stretch field: a length exactly, a

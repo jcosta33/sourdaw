@@ -2,7 +2,7 @@ import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppAc
 import { type Clip } from '../../models/Track';
 import { updateClip } from '../../repositories/track/updateClip';
 
-import { STRETCH_LOOP_STATE_KEYS, type StretchSnapshotFields } from './planStretchLoopFields';
+import { STRETCH_LOOP_STATE_KEYS } from './planStretchLoopFields';
 import { stretchLoopFieldsForRestore } from './stretchLoopFieldsForRestore';
 
 type RestoreClipStretchStateInput = {

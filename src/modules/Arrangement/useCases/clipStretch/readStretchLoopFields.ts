@@ -1,7 +1,6 @@
-import { type StretchLoopFields, type StretchSnapshotFields } from './planStretchLoopFields';
+import { STRETCH_SOURCE_KEYS, type StretchLoopFields, type StretchSnapshotFields } from './planStretchLoopFields';
 
-/** The clip's own values of the fields `changed` names, for the snapshot that puts them back. */
-export function readStretchLoopFields(clip: StretchLoopFields, changed: StretchLoopFields): StretchSnapshotFields {
+function readLoopAnchorFields(clip: StretchLoopFields, changed: StretchLoopFields): StretchSnapshotFields {
     const fields: StretchSnapshotFields = {};
     if (changed.loopLength !== undefined && clip.loopLength !== undefined) {
         fields.loopLength = clip.loopLength;
@@ -12,17 +11,23 @@ export function readStretchLoopFields(clip: StretchLoopFields, changed: StretchL
     if (changed.audioLoopPassOriginBeat !== undefined) {
         fields.audioLoopPassOriginBeat = clip.audioLoopPassOriginBeat ?? null;
     }
-    if (changed.audioOffsetSeconds !== undefined) {
-        fields.audioOffsetSeconds = clip.audioOffsetSeconds ?? null;
-    }
-    if (changed.audioUnwrappedOffsetSeconds !== undefined) {
-        fields.audioUnwrappedOffsetSeconds = clip.audioUnwrappedOffsetSeconds ?? null;
-    }
-    if (changed.audioLoopStartSeconds !== undefined) {
-        fields.audioLoopStartSeconds = clip.audioLoopStartSeconds ?? null;
-    }
-    if (changed.audioLoopPassEntrySeconds !== undefined) {
-        fields.audioLoopPassEntrySeconds = clip.audioLoopPassEntrySeconds ?? null;
+    return fields;
+}
+
+function readCanonicalSourceFields(clip: StretchLoopFields, changed: StretchLoopFields): StretchSnapshotFields {
+    const fields: StretchSnapshotFields = {};
+    for (const key of STRETCH_SOURCE_KEYS) {
+        if (changed[key] !== undefined) {
+            fields[key] = clip[key] ?? null;
+        }
     }
     return fields;
+}
+
+/** The clip's own values of the fields `changed` names, for the snapshot that puts them back. */
+export function readStretchLoopFields(clip: StretchLoopFields, changed: StretchLoopFields): StretchSnapshotFields {
+    return {
+        ...readLoopAnchorFields(clip, changed),
+        ...readCanonicalSourceFields(clip, changed),
+    };
 }

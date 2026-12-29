@@ -86,8 +86,7 @@ function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | u
     if (!revealsBeforeContent) {
         return undefined;
     }
-    const defaultAnchor = context.startBeat - midiOffsetBeats;
-    return anchorCoveringRevealedRows(context, startBeat, defaultAnchor, loopLengthBeats, midiOffsetBeats);
+    return anchorCoveringRevealedRows(context, startBeat, loopLengthBeats);
 }
 
 /**
@@ -98,13 +97,9 @@ function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | u
  * sounded before the trim when the whole kept span still fits one loop; a
  * span wider than the loop cannot be covered by an anchor alone.
  */
-function anchorCoveringRevealedRows(
-    context: Clip,
-    startBeat: number,
-    defaultAnchor: number,
-    loopLengthBeats: number,
-    midiOffsetBeats: number
-): number {
+function anchorCoveringRevealedRows(context: Clip, startBeat: number, loopLengthBeats: number): number {
+    const midiOffsetBeats = context.midiOffsetBeats ?? 0;
+    const defaultAnchor = context.startBeat - midiOffsetBeats;
     const delta = startBeat - context.startBeat;
     let earliest = Number.POSITIVE_INFINITY;
     let latest = Number.NEGATIVE_INFINITY;
