@@ -1,14 +1,12 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-// The Add Mapping picker has three cascade selects: Target track (already
-// driven by modulatorRoutingTestId.spec.ts), plus Target device and Target
-// parameter, which that spec leaves at their defaults (first device, first
-// automatable param). This spec explicitly drives the device and parameter
+// The Add Mapping picker has three cascade selects: Target track, Target device
+// and Target parameter. This spec explicitly drives the device and parameter
 // comboboxes and asserts the committed MappingRow names the selected
 // destination — proving the cascade resets and the explicit selections carry
 // through addMapping. It also drives the New Modulator form's LFO waveform
-// select, which no spec had touched.
+// select.
 async function open_dock_tab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     if (!/true/i.test((await toggle.getAttribute('aria-pressed')) ?? '')) {
@@ -32,13 +30,11 @@ test.describe('Modulation picker — explicit target device/parameter and LFO wa
     test('explicit Target device and Target parameter selections carry into the mapping row', async ({ page }) => {
         const matrix = page.getByRole('region', { name: 'Modulation matrix' });
 
-        // Create an LFO modulator (track scope defaults to the first track).
         await matrix.getByRole('button', { name: 'New Modulator', exact: true }).click();
         await matrix.getByRole('textbox', { name: 'Modulator name' }).fill('Deep Route');
         await matrix.getByRole('button', { name: 'Add', exact: true }).click();
         await expect(matrix.getByText('No modulators')).toHaveCount(0);
 
-        // Open the Add Mapping picker and pick the Bass track explicitly.
         await matrix
             .getByRole('button', { name: /Add Mapping/i })
             .first()
@@ -66,13 +62,10 @@ test.describe('Modulation picker — explicit target device/parameter and LFO wa
         const paramAfter = await targetParam.inputValue();
         expect(paramAfter).not.toBe(paramBefore);
 
-        // Commit the mapping with the explicit selections.
         const pickerAdd = matrix.getByRole('button', { name: 'Add', exact: true }).first();
         await expect(pickerAdd).toBeEnabled({ timeout: 5000 });
         await pickerAdd.click();
 
-        // The MappingRow's destination must name the explicitly selected
-        // track · device · parameter, not the first-of-each defaults.
         const destination = matrix.getByText('Bass · Bass EQ · Mid Freq');
         await expect(destination).toBeVisible({ timeout: 5000 });
         await expect(

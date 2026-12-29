@@ -9,9 +9,9 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: a built shard run should not pay for a 301 s project render, however fast it is.
-// exportAudioEvidence.spec.ts proves the same quality bounds on a 30 s loop region there; this file
-// keeps the full-length proof, and the real-time-factor record below, on the nightly and local runs,
+// A built shard run should not pay for a 301 s project render, however fast it is.
+// A 30 s loop-region proof covers the quality bounds on built shards; this file keeps
+// the full-length proof, and the real-time-factor record below, on the nightly and local runs,
 // which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
@@ -94,8 +94,8 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         findings.expectClean();
 
         // Rendered seconds of audio per wall second, from the click that starts the export to the
-        // completion this test waits on. Recorded only: no floor is asserted until #8680 sets one
-        // from factors observed on the nightly runner.
+        // completion this test waits on. Recorded only: no floor is asserted until factors observed
+        // on the nightly runner set one.
         const realTimeFactor = wav.durationSeconds / exportWallSeconds;
         testInfo.annotations.push(
             { type: 'export-wall-seconds', description: exportWallSeconds.toFixed(1) },

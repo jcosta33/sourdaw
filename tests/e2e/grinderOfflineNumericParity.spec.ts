@@ -242,9 +242,9 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 }
 
                 // Rig capture bypasses the circuit/cabinet path. After the 40 ms
-                // warmup crossfade, the 15 Hz output DC blocker (crates/daw-dsp/src/grinder/engine.rs
-                // output_dc_block) still carries the crossfade's untrimmed dry term, so
-                // output_trim proportionality holds only once it settles.
+                // warmup crossfade, the 15 Hz output DC blocker still carries the
+                // crossfade's untrimmed dry term, so output_trim proportionality
+                // holds only once it settles.
                 // No model asset or modelJson is installed by this fixture.
                 const parameters = {
                     neuralEnabled: 1,
@@ -505,10 +505,10 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                 // it from frame 0, while stored contrast 3 would render differently.
                 const staticTarget = 5;
                 const storedContrast = 3;
-                // The issue lane at 120 BPM spans 256 beats; this is the same
-                // shape scaled by 1/32 into a bounded 8-beat export region. The
-                // source stays low enough that gain moves the amp's RMS
-                // monotonically, so each window's direction is an observable.
+                // An automation lane at 120 BPM spanning 256 beats is scaled by
+                // 1/32 into a bounded 8-beat export region. The source stays
+                // low enough that gain moves the amp's RMS monotonically, so
+                // each window's direction is an observable.
                 const movingPoints = [
                     { beat: 0, value: 2.8, curve: 'linear' as const, tension: 0 },
                     { beat: 1, value: 3.4, curve: 'linear' as const, tension: 0 },

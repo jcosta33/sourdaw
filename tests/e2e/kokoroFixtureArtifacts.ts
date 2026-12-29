@@ -1,7 +1,7 @@
 export const KOKORO_BASE =
     'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231';
 
-// The one pinned list: the real-model spec verifies it and scripts/prefetchKokoroFixtures.ts
+// The one pinned list: the real-model spec verifies it and the prefetch step
 // downloads it, so CI never fetches the model inside a test timeout.
 export const KOKORO_ARTIFACTS = [
     {

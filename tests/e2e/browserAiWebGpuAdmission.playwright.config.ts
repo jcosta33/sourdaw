@@ -5,7 +5,6 @@ import { defineConfig, devices } from '@playwright/test';
 import { COLD_FIRST_PAINT_TIMEOUT_MS } from './coldFirstPaintBudget';
 
 const WEBGPU_ADMISSION_PORT = 5188;
-// The admission specs run four tests serially, each bounded at 180 seconds.
 const ADMISSION_TESTS_MS = 4 * 180_000;
 // Dev-server start (Playwright's 60-second webServer default), the headless
 // warmup and headed test browser launches, and teardown.
@@ -24,7 +23,7 @@ export default defineConfig({
     // executes its admitted assertions.
     testMatch: ['browserAiWebGpuAdmission.spec.ts', 'browserAiAdmittedPresentation.spec.ts'],
     // Warm this config's own isolated server before the admission specs start
-    // observing their first-paint bounds. See ./firstPaintWarmup.ts.
+    // observing their first-paint bounds.
     globalSetup: './firstPaintWarmup.ts',
     // Bound the cold warmup, the four tests, and teardown before the CI step's
     // 20-minute limit so a stalled phase can still leave a diagnostic artifact.

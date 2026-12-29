@@ -5,16 +5,14 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 /**
  * The 12 pitch-class names the toolbar's scale-root `<select>` lists as option
- * text (mirrors `KEY_NAMES` in `src/utils/Music/MusicalScale.ts`). Duplicated
- * locally so the e2e test does not cross into app source.
+ * text. Duplicated locally so the e2e test does not import app source.
  */
 const KEY_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
 /**
- * Open the piano roll deterministically: add a MIDI track from the empty-state,
+ * Open the piano roll deterministically: add a MIDI track from the empty state,
  * right-click its timeline lane → "Add Clip Here", then double-click the clip.
- * This is the proven open path from `pianoRollScaleTestId.spec.ts`. Asserts the
- * editor mounts (no vacuous early-return) so a missed open fails the test.
+ * Fails loudly if the editor does not mount.
  */
 async function openPianoRoll(page: Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -36,8 +34,6 @@ async function openPianoRoll(page: Page): Promise<void> {
 /** Read the human-visible readout of the scale-root select (the selected option's label text). */
 async function rootReadout(page: Page): Promise<string> {
     const select = page.getByTestId('toolbar-scale-root');
-    // The visible readout is the selected option's label text. Resolve the
-    // selected option via the select's value (the root index), then read it.
     const selectedIndex = Number(await select.inputValue());
     const text = await select.locator('option').nth(selectedIndex).textContent();
     return text ?? '';
@@ -90,12 +86,10 @@ test.describe('MIDI scale ROOT selector — depth', () => {
         await select.selectOption({ index: targetIndex });
         await page.waitForTimeout(200);
 
-        // Readout: the visible selected label reflects the new root.
         const afterReadout = await rootReadout(page);
         expect(afterReadout).toBe(KEY_NAMES[targetIndex]);
         expect(afterReadout).not.toBe(beforeReadout);
 
-        // Active-option state: the option at the target index is now the selected one.
         expect(await rootOptionIsActive(page, targetIndex)).toBe(true);
         expect(await rootOptionIsActive(page, beforeIndex)).toBe(false);
     });
@@ -111,7 +105,6 @@ test.describe('MIDI scale ROOT selector — depth', () => {
         await typeSelect.selectOption('major');
         await page.waitForTimeout(200);
 
-        // Enable fold-to-scale so the keyboard only shows in-scale degrees.
         const fold = page.getByTestId('toolbar-fold-to-scale');
         await fold.click();
         await expect(fold).toHaveAttribute('aria-pressed', 'true');
@@ -126,7 +119,6 @@ test.describe('MIDI scale ROOT selector — depth', () => {
 
         const afterNames = await visibleKeyNoteNames(page);
 
-        // The root propagated through getVisiblePitches: the in-scale note set changed.
         expect(Array.from(afterNames).sort()).not.toEqual(Array.from(beforeNames).sort());
         // The new root is itself a scale degree, so it must appear in the folded rows.
         expect(afterNames.has(KEY_NAMES[targetIndex])).toBe(true);

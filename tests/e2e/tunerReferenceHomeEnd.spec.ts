@@ -2,9 +2,7 @@ import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 /**
- * Opens the Scoring (Tuner) device panel on a fresh Audio track. Mirrors the
- * device-expansion flow in tuner.spec.ts (Add audio -> Add device -> Scoring ->
- * double-click card -> panel opens).
+ * Opens the Scoring (Tuner) device panel on a fresh Audio track.
  */
 async function open_scoring_panel(page: import('@playwright/test').Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
@@ -47,11 +45,9 @@ test.describe('Tuner (Scoring A4 reference knob keyboard bounds)', () => {
 
         await referenceKnob.focus();
 
-        // End commits the upper bound: aria-valuenow must equal aria-valuemax.
         await page.keyboard.press('End');
         await expect(referenceKnob).toHaveAttribute('aria-valuenow', maxBound as string);
 
-        // Home commits the lower bound: aria-valuenow must equal aria-valuemin.
         await page.keyboard.press('Home');
         await expect(referenceKnob).toHaveAttribute('aria-valuenow', minBound as string);
     });
