@@ -51,6 +51,7 @@ function rejectLoopStationRuntime(): never {
 vi.mock('#/modules/Transport/useCases', () => ({
     beatAtSecondsFromAnchor: vi.fn(rejectLoopStationRuntime),
     countSettledTakes: () => 0,
+    createMusicalPositionProjector: vi.fn(rejectLoopStationRuntime),
     secondsBetweenBeats: vi.fn(rejectLoopStationRuntime),
 }));
 vi.mock('#/modules/Routing/useCases', () => ({
