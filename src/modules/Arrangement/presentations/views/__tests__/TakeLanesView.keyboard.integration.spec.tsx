@@ -7,7 +7,6 @@ import { undoStore, undoTreeStore } from '#/modules/Command/stores';
 import { normalizeTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
-import { addTakeLane } from '../../../useCases/comping/addTakeLane';
 import { TakeLanesView } from '../TakeLanesView';
 
 describe('TakeLanesView keyboard focus', () => {
@@ -92,7 +91,8 @@ describe('TakeLanesView keyboard focus', () => {
         act(() => takeLaneStore.set(null));
         const history = undoStore.value;
 
-        act(() => addTakeLane('focus-track'));
+        expect(screen.getByRole('button', { name: 'Initialize take lane' })).toBe(initialize);
+        fireEvent.click(initialize);
         expect(takeLaneStore.value).toBeNull();
         expect(undoStore.value).toBe(history);
         expect(initialize).toHaveFocus();
