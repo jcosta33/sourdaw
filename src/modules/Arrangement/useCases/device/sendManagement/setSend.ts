@@ -64,7 +64,7 @@ export function setSend(
             sourceId: trackId,
             targetId: busId,
             tracks: getAllTracks(),
-            sidechainRoutes: getAllSidechainRoutes(),
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         logger.warn(

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../repositories/track/getTrackState', () => ({ getTrackState: mocks.getTrackState }));
 vi.mock('../../../repositories/track/mapAllTracks', () => ({ mapAllTracks: mocks.mapAllTracks }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     restorePluginState: mocks.restorePluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
     clearExternalPluginRestoreFailure: mocks.clearExternalPluginRestoreFailure,
