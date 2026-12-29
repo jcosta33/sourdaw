@@ -176,8 +176,8 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
 
 // Spread `importOriginal` first: an exhaustive factory resolves any export added
 // to the barrel later to `undefined`, and the transport bar renders these, so the
-// whole file reds. That is exactly what #1392 did to this spec when Project
-// gained `MissingMediaPanel` — a WorkspaceShell red for a Project-only diff.
+// whole file reds. That is exactly how a Project-only diff once reddened this
+// file when Project gained `MissingMediaPanel`.
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
     RecentProjectsMenu: ({ name }: { name: string }) => (
@@ -209,7 +209,7 @@ let voiceStatus = { isListening: false, transcribing: false };
 let voiceInputAvailable = false;
 
 /*
- * Taken from `main.css` rather than written out here: the modifier class the row
+ * Taken from the shipped stylesheet rather than written out here: the modifier class the row
  * renders is inert in jsdom, so only the shipped selector can say whether the
  * window still hands that row to the drag region and insets it past the
  * platform's own controls.

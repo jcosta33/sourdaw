@@ -42,7 +42,7 @@ export const KnobCol = ({
     min: number;
     max: number;
     /** Quantization step. Integer-domain params (octave count, velocity) must pass 1 — the
-     *  worker rounds them (Arpeggiator.ts setParam), so a fractional commit here would store
+     *  worker's `setParam` rounds them, so a fractional commit here would store
      *  a value the audio thread silently disagrees with. */
     step: number;
     unit: string;

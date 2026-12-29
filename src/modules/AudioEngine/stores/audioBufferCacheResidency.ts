@@ -179,11 +179,11 @@ function waveformCacheSet(key: string, peaks: Float32Array): void {
     waveformCache.set(key, peaks);
 }
 
-/** Coalesce access-time refreshes (audit M-045). Holding one connection stops
+/** Coalesce access-time refreshes. Holding one connection stops
  * the read path opening connections, but each read still ran its own readwrite
- * get+put transaction on the object store buffer persistence uses — measured in
- * `audioBufferCacheConnectionChurn.spec.ts`: one persist plus ten reads opened
- * eleven readwrite transactions, and now opens one, because `set()` seeds the
+ * get+put transaction on the object store buffer persistence uses — measured:
+ * one persist plus ten reads opened eleven readwrite transactions, and now
+ * opens one, because `set()` seeds the
  * stamp from the record it writes and every read inside the window is free.
  *
  * The stamp only has to be accurate enough for the consumer that reads it, and
@@ -388,7 +388,7 @@ export function readWaveformPeaks(
 
     // Runs before the waveform-cache hit on purpose: a fully cached peak
     // read is still a use of the buffer, and the age-based collector must
-    // see it. Coalescing (audit M-045) makes this at most one committed
+    // see it. Coalescing makes this at most one committed
     // stamp per window per id, not one readwrite transaction per paint.
     refreshAccessTime(id);
     const totalSamples = buffer.length;
@@ -427,7 +427,7 @@ export function readWaveformPeaks(
 /** Drop every in-memory trace of one buffer id: the decoded buffer, its
  * waveform and mipmap caches, and its access-refresh stamp.
  *
- * The stamp has to go with the rest (audit M-045). It is keyed by id and
+ * The stamp has to go with the rest. It is keyed by id and
  * nothing else prunes it, so leaving it behind retains an entry per buffer the
  * cache no longer holds, and — because the window is fixed rather than sliding
  * — it also suppresses the first refresh for up to a window if the same id

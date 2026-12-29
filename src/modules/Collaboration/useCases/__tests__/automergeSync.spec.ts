@@ -92,7 +92,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     hasCrdtDoc: vi.fn(),
     getCrdtDocIds: vi.fn().mockReturnValue([]),
     // Every exchange here is between copies of one document.
-    // automergeSync.unrelatedProject.integration.spec.ts covers the refusal.
+    // Refusing a sync between unrelated projects is covered elsewhere.
     readDocumentOrigins: () => [],
     persistCrdtProject: crdt_mocks.persist_project,
     runCrdtPersistenceBarrier: vi.fn(
@@ -1810,7 +1810,7 @@ describe('AutomergeSync', () => {
     });
 
     /**
-     * CC-3 — replay-authority invalidation is scoped to what the sync touched.
+     * Replay-authority invalidation is scoped to what the sync touched.
      *
      * Installs a mutable stand-in repository so a multi-round Automerge
      * handshake (the first message carries no changes) reaches `receiveSync`

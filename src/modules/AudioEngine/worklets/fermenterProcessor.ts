@@ -1,8 +1,8 @@
 /**
  * AudioWorkletProcessor for the Fermenter synthesizer.
  *
- * Uses the generated wasm-bindgen JS bindings (daw_dsp.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
  * Messages from main thread:
  *   { type: 'init' }
@@ -13,7 +13,7 @@
  *   { type: 'param', name, value }
  *
  * Telemetry (peaks + oscilloscope waveform) is published into the SAB slot under
- * the shared seqlock (audit RT-3). It used to be a `postMessage` carrying a
+ * the shared seqlock. It used to be a `postMessage` carrying a
  * freshly-allocated `Float32Array(128)` with a transfer list, issued from inside
  * `process()` — an allocation *and* a MessagePort send on the render thread.
  * Neither remains: steady-state `process()` now performs plain stores into an
@@ -49,17 +49,16 @@ import { WasmView } from './wasmView';
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 
 // Exclusive upper bound of the offline automation ordinal space. **Derived, not
-// restated**: the ordinal table is dense 0..n-1 (pinned by
-// `wasm/__tests__/dawDspFermenterAutomationOrdinals.spec.ts`), so its key count
-// is exactly one past the highest ordinal Rust's `AUTOMATION_PARAM_NAMES` can
-// index. This used to be a literal `15`, a fourth unpinned expression of a count
-// three other places already carried; adding `oscWaveform` at ordinal 15 left it
-// one short and the guard below silently dropped every offline waveform
-// automation message. Reading the table means the next ordinal cannot repeat it.
+// restated**: the ordinal table is dense 0..n-1, so its key count is exactly one
+// past the highest ordinal Rust's `AUTOMATION_PARAM_NAMES` can index. This used
+// to be a literal `15`, a fourth unpinned expression of a count three other
+// places already carried; adding `oscWaveform` at ordinal 15 left it one short
+// and the guard below silently dropped every offline waveform automation
+// message. Reading the table means the next ordinal cannot repeat it.
 //
-// `models/` is the one layer both this worklet and `engine/FermenterNode` may
-// import — `services-must-stay-pure` forbids the reverse direction — and the
-// table is inert data, so nothing app-side follows it into the worklet bundle.
+// `models/` is the one layer both this worklet and the engine node may import —
+// the reverse direction is forbidden — and the table is inert data, so nothing
+// app-side follows it into the worklet bundle.
 const AUTOMATION_PARAM_COUNT = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).length;
 
 // The live transport schedules 100 ms ahead. At Web Audio's maximum valid
@@ -195,12 +194,12 @@ class FermenterProcessor extends AudioWorkletProcessor {
     _paramAutomation: ParamAutomationSchedule[] = [];
     /** Telemetry slot floats (peaks + scope waveform); null until `init-sab`. */
     _telemetryView: Float32Array | null = null;
-    /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2/RT-3). */
+    /** Int32 view over the same slot bytes — carries the seqlock counter. */
     _telemetrySeqView: Int32Array | null = null;
     _lastPublishedLifecycleState: number | null = null;
     // Cached WASM linear-memory views — reused across render quanta so process()
-    // performs no per-block Float32Array allocation (audit RT-1); each revalidates
-    // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
+    // performs no per-block Float32Array allocation; each revalidates on a
+    // memory.grow() buffer-identity change.
     _outLeftView = new WasmView();
     _outRightView = new WasmView();
 
@@ -288,9 +287,9 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._ready = false;
         const message = error instanceof Error ? error.message : String(error);
         console.error('FermenterProcessor error:', error);
-        // ADR 0052: never call `free()` on an engine that may be trapped —
-        // `daw-dsp` aborts on panic over one shared singleton allocator heap,
-        // and freeing inside a faulting render quantum is not RT-safe.
+        // Never call `free()` on an engine that may be trapped — the DSP engine
+        // aborts on panic over one shared singleton allocator heap, and freeing
+        // inside a faulting render quantum is not RT-safe.
         this._clearRuntimeState();
         this.port.postMessage({ type: 'error', message });
         this.port.close();
@@ -442,7 +441,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 }
                 break;
             case 'noteExpression':
-                // MPE per-note expression (audit MD-2). Scheduled expression
+                // MPE per-note expression. Scheduled expression
                 // carries the note's own start frame and is enqueued behind the
                 // noteOn at that frame, so the voice exists before it is bent.
                 inst.note_expression(msg.note, msg.channel, msg.bendSemitones, msg.pressure, msg.slide);
@@ -669,7 +668,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the previous buffer, so the
             // output views (also read below for peak/scope telemetry) must map the
-            // post-grow buffer (audit RT-7). Steady state reuses the cached view.
+            // post-grow buffer. Steady state reuses the cached view.
             const outMem = this._memory?.buffer ?? mem;
 
             const outL = this._outLeftView.get(outMem, leftPtr, frames);
@@ -682,7 +681,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
             }
 
             // Publish telemetry (peaks + scope waveform) every 2048 frames
-            // (~46 ms at 44.1 kHz) into the SAB slot (audit RT-3). Every store
+            // (~46 ms at 44.1 kHz) into the SAB slot. Every store
             // below targets the already-mapped `telemetryView`, so this branch
             // allocates nothing and sends no port message; the two Atomics bumps
             // bracketing it are the shared seqlock, so a main-thread poll landing
