@@ -949,6 +949,13 @@ describe('mix prompt workflow', () => {
         expect(getTrack('track-room-mic')).toEqual(otherBefore);
         expect(truth()).toEqual(before);
 
+        const rawBefore = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+        const rawProtected = rawBefore?.tracks.tracks.find((track) => track.id === 'track-drum-bus');
+        if (!rawProtected) {
+            throw new Error('Expected the authoritative protected Drum Bus track.');
+        }
+        const protectedSnapshot = structuredClone(rawProtected);
+
         setProviderPlan([{ name: 'setTrackGain', arguments: { trackId: 'track-room-mic', gain: 0.5 } }]);
         await sendChatMessage('Set Room Mic gain to 50%, leaving the Drum Bus unchanged.');
 
@@ -957,6 +964,7 @@ describe('mix prompt workflow', () => {
         const after = truth();
         const root = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
         expect(root?.tracks.tracks.find((track) => track.id === 'track-room-mic')?.gain).toBe(0.5);
+        expect(root?.tracks.tracks.find((track) => track.id === 'track-drum-bus')).toEqual(protectedSnapshot);
         expect(after.document).not.toBe(before.document);
         expect(after.revision).not.toBe(before.revision);
         expect(after.history).not.toBe(before.history);
