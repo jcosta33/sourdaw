@@ -175,7 +175,11 @@ impl TimelineTrack {
 
     /// Build a fresh track with its mute and solo gates at their requested levels.
     pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
-        let InitialStripGates { muted, solo_gated, solo_gate_authoritative } = gates;
+        let InitialStripGates {
+            muted,
+            solo_gated,
+            solo_gate_authoritative,
+        } = gates;
         Box::new(Self {
             id,
             monitors_input: false,
@@ -355,7 +359,11 @@ impl TimelineBus {
 
     /// Build a fresh bus with its mute and solo gates at their requested levels.
     pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
-        let InitialStripGates { muted, solo_gated, solo_gate_authoritative } = gates;
+        let InitialStripGates {
+            muted,
+            solo_gated,
+            solo_gate_authoritative,
+        } = gates;
         Box::new(Self {
             id,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
