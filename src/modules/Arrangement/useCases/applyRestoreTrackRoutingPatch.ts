@@ -12,10 +12,7 @@ type RestoredRoutingPatch = Pick<Track, 'outputId' | 'sends'> & {
  * onto `track`, returning the patched fields or `null` if no patch applies. A
  * legacy patch that omits the MIDI output field leaves that route untouched.
  */
-export function applyRestoreTrackRoutingPatch(
-    track: Track,
-    payload: RestoreTrackPayload
-): RestoredRoutingPatch | null {
+export function applyRestoreTrackRoutingPatch(track: Track, payload: RestoreTrackPayload): RestoredRoutingPatch | null {
     const batchRestoreTrackIds = new Set((payload.batchRestoreTracks ?? []).map((entry) => entry.trackId));
     if (batchRestoreTrackIds.has(track.id)) {
         return null;
