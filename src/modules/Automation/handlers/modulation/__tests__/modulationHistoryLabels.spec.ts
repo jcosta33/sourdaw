@@ -40,7 +40,13 @@ beforeEach(() => {
                 ...track,
                 id: 'track-1',
                 devices: [
-                    { id: 'device-1', name: 'Warm filter', type: 'builtin-filter', bypassed: false, parameterValues: {} },
+                    {
+                        id: 'device-1',
+                        name: 'Warm filter',
+                        type: 'builtin-filter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
                 ],
             },
         ],
@@ -126,7 +132,9 @@ describe('modulation mapping history labels', () => {
             ...otherPlugin,
             payload: { ...otherPlugin.payload, trackId: 'track-1' },
         } as const;
-        expect(labelAfter(affectedPlugin)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
+        expect(labelAfter(affectedPlugin)).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
     });
 
     it('names a device restored by an earlier preset-chain action', () => {
