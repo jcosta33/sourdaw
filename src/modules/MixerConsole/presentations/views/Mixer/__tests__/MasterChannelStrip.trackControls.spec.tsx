@@ -72,7 +72,7 @@ function createMasterTrack(overrides: Partial<Track> = {}): Track {
 const renderStrip = (props: { track?: Track; isSelected?: boolean }) =>
     render(
         <TooltipProvider>
-            <MasterChannelStrip widthClass="w-28" {...props} />
+            <MasterChannelStrip {...props} />
         </TooltipProvider>
     );
 
@@ -89,13 +89,13 @@ describe('MasterChannelStrip track controls', () => {
         );
     });
 
-    it('draws the selection ring only while the master is the selected track', () => {
+    it('marks the strip as selected only while the master is the selected track', () => {
         const { unmount } = renderStrip({ track: createMasterTrack(), isSelected: true });
-        expect(screen.getByRole('row', { name: 'Master channel' })).toHaveClass('ring-1');
+        expect(screen.getByRole('row', { name: 'Master channel' })).toHaveAttribute('data-selected');
         unmount();
 
         renderStrip({ track: createMasterTrack(), isSelected: false });
-        expect(screen.getByRole('row', { name: 'Master channel' })).not.toHaveClass('ring-1');
+        expect(screen.getByRole('row', { name: 'Master channel' })).not.toHaveAttribute('data-selected');
     });
 
     it('selects the master when the strip is clicked', () => {

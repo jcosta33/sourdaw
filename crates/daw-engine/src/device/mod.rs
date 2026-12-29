@@ -2,15 +2,15 @@
 //! callback and whatever platform API carries it to a device.
 //!
 //! cpal remains the host abstraction wherever it suffices — macOS and
-//! Linux route through [`cpal_backend`] unchanged. Windows routes around
+//! Linux route through the cpal backend unchanged. Windows routes around
 //! cpal's WASAPI host because that host can negotiate neither
 //! IAudioClient3 small engine periods nor an Exclusive-mode claim, the
-//! two modes ADR 0027 commits the Windows device layer to. Per that ADR
-//! the seam is extended rather than a second device abstraction grown
-//! beside it: every backend answers the same five obligations — open the
-//! default output, negotiate period and format, start the stream around
-//! the engine's render callback, stop on drop, and report device
-//! invalidation through the engine's stream-error vocabulary.
+//! two modes the Windows device layer commits to. The seam is extended
+//! rather than a second device abstraction grown beside it: every backend
+//! answers the same five obligations — open the default output, negotiate
+//! period and format, start the stream around the engine's render
+//! callback, stop on drop, and report device invalidation through the
+//! engine's stream-error vocabulary.
 //!
 //! The seam has an input half in the same shape, and a backend answers
 //! five obligations there too — open the default input, report the rate
@@ -55,9 +55,9 @@ pub(crate) struct DeviceOpenRequest {
     /// period may have been the sole reason a build failed.
     pub force_default_period: bool,
     /// Claim the endpoint exclusively (WASAPI Exclusive). An explicit
-    /// user opt-in per ADR 0027, never a default: a refused claim
-    /// degrades observably to the shared path, and a backend without an
-    /// exclusive mode opens shared and says so rather than failing.
+    /// user opt-in, never a default: a refused claim degrades observably
+    /// to the shared path, and a backend without an exclusive mode opens
+    /// shared and says so rather than failing.
     pub exclusive: bool,
 }
 
@@ -333,10 +333,9 @@ pub type OutputDeviceError = wasapi::backend::WasapiOutputError;
 #[cfg(not(windows))]
 pub type OutputDeviceError = cpal_backend::CpalOutputError;
 
-/// The capture counterpart. Windows capture is out of scope (ADR 0027 covers
-/// the output path only, and jcosta33/sourdaw#2230 owns the input one), so
-/// that build answers by name instead of opening a stream it has no
-/// negotiation for.
+/// The capture counterpart. Windows capture is out of scope (the Windows device
+/// layer covers the output path only), so that build answers by name instead
+/// of opening a stream it has no negotiation for.
 #[cfg(windows)]
 pub(crate) type PlatformInputBackend = wasapi::policy::WasapiInputBackend;
 #[cfg(not(windows))]

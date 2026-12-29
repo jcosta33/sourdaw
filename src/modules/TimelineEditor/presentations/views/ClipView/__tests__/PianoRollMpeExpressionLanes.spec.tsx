@@ -1,16 +1,14 @@
 /**
  * The expression-lane selector offers MPE per-note expression lanes as
- * per-track truth (issue #4679). PianoRoll reads the edited track's device
- * types and passes `getMpeExpressionLanesForDeviceTypes` through the
- * toolbar's documented `mpeExpressionLanes` contract (audit MD-2), so on a
- * Fermenter track the selector lists Velocity plus Pressure, Slide and
- * Pitch Bend, while a track whose instrument sounds none of them lists
- * a Velocity availability readout.
+ * per-track truth. PianoRoll reads the edited track's device types and passes
+ * `getMpeExpressionLanesForDeviceTypes` through the toolbar's documented
+ * `mpeExpressionLanes` contract, so on a Fermenter track the selector lists
+ * Velocity plus Pressure, Slide and Pitch Bend, while a track whose instrument
+ * sounds none of them lists a Velocity availability readout.
  *
- * This file renders the real PianoRollToolbar (unlike PianoRoll.spec.tsx,
- * which stubs it) so the assertion covers the whole chain — trackStore
- * devices, PianoRoll's derivation, and the rendered selector options —
- * not just the props handed across the boundary.
+ * This file renders the real PianoRollToolbar so the assertion covers the whole
+ * chain — trackStore devices, PianoRoll's derivation, and the rendered selector
+ * options — not just the props handed across the boundary.
  */
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -70,7 +68,7 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
 }));
 
 // The selector's MPE lanes follow the edited track's own instrument, so the
-// spec drives the device types the way AutomationLane.spec.tsx does.
+// spec drives the device types directly.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
@@ -135,9 +133,8 @@ vi.mock('../../AutomationLane/NotePropertyLane', () => ({
     NotePropertyLane: () => <div data-testid="note-property-lane" />,
 }));
 
-// Whole-module mock: the same fake constants PianoRoll.spec.tsx uses for the
-// roll's own geometry, plus the toolbar's scale tables (this file renders the
-// real toolbar, which PianoRoll.spec.tsx stubs out and therefore never needed).
+// Whole-module mock: the same fake constants the roll's geometry specs use,
+// plus the toolbar's scale tables, since this file renders the real toolbar.
 vi.mock('../../../helpers/pianoRollConstants', () => ({
     NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
     GRID_BEATS: 256,
@@ -166,7 +163,7 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 }));
 
 // The real toolbar's leaf controls, stubbed to native elements so jsdom can
-// render them — the same substitution PianoRollToolbar.spec.tsx uses.
+// render them.
 vi.mock('#/components/daw/DawCompactSelect', () => ({
     DawCompactSelect: ({
         value,

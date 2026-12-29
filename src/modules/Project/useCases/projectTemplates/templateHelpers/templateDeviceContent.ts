@@ -28,9 +28,8 @@ function contentDiffers(current: TemplateDeviceContent, next: TemplateDeviceCont
 }
 
 /**
- * Project may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can create a template or demo project.
+ * Project may not import a device module, so the composition root fills this
+ * once at boot, before anything can create a template or demo project.
  */
 export const templateDeviceContent = {
     /**

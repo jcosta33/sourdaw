@@ -125,7 +125,7 @@ describe('resolveToken', () => {
     it('returns the new palette value after a stylesheet is rewritten in place', async () => {
         // Vite's CSS HMR swaps the injected <style> element's contents and
         // touches no attribute on documentElement, so the root-attribute target
-        // alone never sees an edit to tokens.css under `pnpm dev`.
+        // alone would miss the edit.
         const sheet = withSheet(':root { --repro-hmr: #303030; }');
         expect(resolveToken('--repro-hmr', '#000000')).toBe('#303030');
 

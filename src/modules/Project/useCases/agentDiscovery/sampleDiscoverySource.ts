@@ -28,8 +28,7 @@ let registeredSource: SampleDiscoverySource | null = null;
 
 /**
  * Project may not import SampleLibrary, which orbits it, so the composition
- * root (`#/app/registerSupportingServicePorts`) fills this once at boot,
- * before an agent can query the sample domain.
+ * root fills this once at boot, before an agent can query the sample domain.
  */
 export const sampleDiscoverySource = {
     /**

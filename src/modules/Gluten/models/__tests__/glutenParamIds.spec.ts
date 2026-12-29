@@ -12,15 +12,14 @@ const TABLE_SOURCE = 'src/modules/AudioEngine/models/GlutenDspParamNames.ts';
 /**
  * The weld between Gluten's authoring ids and the engine's translation table.
  *
- * `GLUTEN_PARAM_IDS` (this module) and `GLUTEN_DSP_PARAM_NAMES` (AudioEngine)
- * each own one half of one fact: which camelCase project id maps to the
- * snake_case name the Rust engine matches. Models constants never cross module
- * boundaries, so the two tables cannot import each other and this spec reads
- * the AudioEngine table from its source, the same read
- * `glutenTopologyGating.spec.ts` performs. A key added to either table without
- * the other reds here — which is the whole point: a parameter the panel can
- * author but the table cannot translate is a knob the engine silently ignores,
- * and a table entry nothing authors is dead vocabulary.
+ * `GLUTEN_PARAM_IDS` and the engine's parameter-name table each own one half of
+ * one fact: which camelCase project id maps to the snake_case name the Rust
+ * engine matches. Models constants never cross module boundaries, so the two
+ * tables cannot import each other and this test reads the engine table from its
+ * source. A key added to either table without the other fails here — which is
+ * the whole point: a parameter the panel can author but the table cannot
+ * translate is a knob the engine silently ignores, and a table entry nothing
+ * authors is dead vocabulary.
  */
 describe('GlutenParamIds is the camelCase half of the DSP name weld', () => {
     const source = readFileSync(join(REPO_ROOT, TABLE_SOURCE), 'utf8');

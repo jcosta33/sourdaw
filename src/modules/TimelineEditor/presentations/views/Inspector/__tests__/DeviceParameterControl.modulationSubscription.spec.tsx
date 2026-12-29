@@ -42,16 +42,15 @@ import { DeviceParameterControl } from '../DeviceParameterControl';
 import type { DeviceParameterView } from '../../../../models/PluginDescriptorViewTypes';
 import type { Device } from '../../../../models/TrackViewTypes';
 
-// This file deliberately does NOT mock `#/infra/store/useStore`,
-// `#/infra/store/useStoreSelector`, or `#/modules/Automation/stores` — the
-// point is to exercise the real subscription wiring so a render-count probe
-// on `modulationRuntimeStore` updates is meaningful (audit M5).
+// This file deliberately does NOT mock `useStore`, `useStoreSelector`, or the
+// Automation stores — the point is to exercise the real subscription wiring so a
+// render-count probe on `modulationRuntimeStore` updates is meaningful.
 //
 // The probe is a `<Profiler onRender>` around the control, not a call count
 // on a mocked child: React (and, in the shipped build, the React Compiler)
 // can memoize a child's *props* into an unchanged element and skip calling
 // it even when the parent's function body re-ran — which would hide the
-// exact cost this fix removes. `useSyncExternalStore`'s equality check runs
+// exact cost this guards against. `useSyncExternalStore`'s equality check runs
 // *before* React schedules any work on the fiber, so `onRender` firing is
 // the only reliable signal that `DeviceParameterControl` itself re-executed.
 

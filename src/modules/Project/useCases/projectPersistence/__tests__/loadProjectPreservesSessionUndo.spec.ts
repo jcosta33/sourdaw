@@ -1,11 +1,11 @@
 /**
- * Issue #3331: `loadProject` used to call `clearUndoHistory()` unconditionally
- * inside its hydration batch. The undo store's own flush-to-sessionStorage
- * subscriber then overwrote the boot-restored session mirror with the emptied
- * stacks on the very next microtask, so Ctrl+Z undid nothing after any reload
- * of a stored project. `reconcileSessionUndoForProject` replaces that
- * unconditional clear with an identity check against the project
- * `projectCrdtToStores` just hydrated.
+ * `loadProject` must not call `clearUndoHistory()` unconditionally inside its
+ * hydration batch: the undo store's flush-to-sessionStorage subscriber would then
+ * overwrite the boot-restored session mirror with the emptied stacks on the
+ * very next microtask, so Ctrl+Z would undo nothing after any reload of a
+ * stored project. `reconcileSessionUndoForProject` replaces that unconditional
+ * clear with an identity check against the project `projectCrdtToStores` just
+ * hydrated.
  *
  * A matching project id alone is not proof the restored document is the one
  * the stacks invert: the mirror flushes a microtask after every push, while
@@ -15,21 +15,18 @@
  * `captureDurableDocumentWitness`), injected here as `captureWitness` because
  * Command must not import CrdtDocument.
  *
- * `#/modules/Command/useCases` is deliberately left unmocked here (unlike the
- * sibling `loadProject.spec.ts`): the behaviour under test is the real
- * identity comparison living in Command's own undo store, and a hand-rolled
- * mock could only assert that `loadProject` calls the reconciliation, not
- * that the reconciliation itself keeps or clears correctly. Boot's own
- * `hydrateUndoStoreFromSession` is Command-private and unreachable across the
- * module boundary even from a test, so "as bootstrap hydration would" is
- * reproduced through the same public seam `loadProject` itself uses:
+ * The Command use-case barrel is deliberately left unmocked here: the behaviour
+ * under test is the real identity comparison living in Command's own undo
+ * store, and a hand-rolled mock could only assert that `loadProject` calls the
+ * reconciliation, not that the reconciliation itself keeps or clears correctly.
+ * Boot's own `hydrateUndoStoreFromSession` is Command-private and unreachable
+ * across the module boundary even from a test, so "as bootstrap hydration
+ * would" is reproduced through the same public seam `loadProject` itself uses:
  * `reconcileSessionUndoForProject({ projectId, captureWitness })` first tags
  * the live stacks to project X and witness W exactly as a boot hydration
  * reading a mirror written for X/W would, then `pushUndoEntry` deposits the
  * entry that hydration would have restored. What matters for this spec is the
- * state that results, not the mechanism that produced it — the sessionStorage
- * wire format and the hydrate-time identity parsing are covered directly in
- * `Command/stores/__tests__/undoStore.spec.ts`.
+ * state that results, not the mechanism that produced it.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -203,9 +200,8 @@ const HYDRATED_WITNESS = 'witness-hydrated';
 const DIVERGED_WITNESS = 'witness-diverged';
 
 function seedHydratedUndoEntryFor(projectId: string, witness: string): void {
-    // See the file header: this reaches the same live state a boot hydration
-    // for `projectId`/`witness` would, through the same public seam
-    // `loadProject` calls.
+    // Reaches the same live state a boot hydration for `projectId`/`witness`
+    // would, through the same public seam `loadProject` calls.
     reconcileSessionUndoForProject({ projectId, captureWitness: () => witness });
     pushUndoEntry(
         SEEDED_ENTRY_LABEL,
@@ -234,12 +230,11 @@ describe('loadProject preserves session undo history for the same project (#3331
         vi.clearAllMocks();
         projectLifecycleRegistry.configure([moduleHydrateParticipant]);
         mocks.documentIdentity.epoch = 0;
-        // `#/modules/Command/useCases` is intentionally unmocked (see file
-        // header), so its undo store is a real singleton that otherwise
-        // carries state across `it()` blocks in this file. `undefined` never
-        // matches a real project id, so this both empties the stacks and
-        // resets the tracked owner to unknown; the witness function is never
-        // invoked in that path.
+        // The Command use-case barrel is intentionally unmocked, so its undo
+        // store is a real singleton that otherwise carries state across `it()`
+        // blocks in this file. `undefined` never matches a real project id, so
+        // this both empties the stacks and resets the tracked owner to unknown;
+        // the witness function is never invoked in that path.
         reconcileSessionUndoForProject({ projectId: undefined, captureWitness: () => '' });
         mocks.captureDurableDocumentWitness.mockReturnValue(HYDRATED_WITNESS);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });

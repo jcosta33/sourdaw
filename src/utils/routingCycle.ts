@@ -1,5 +1,5 @@
 /**
- * Routing-graph cycle detection (FX-2).
+ * Routing-graph cycle detection.
  *
  * A Web Audio graph that contains a cycle with no `DelayNode` in it is muted
  * outright by the spec's rendering algorithm, so a mis-routed send does not
@@ -7,11 +7,11 @@
  * boundary therefore has to reject the edge before it is written, rather than
  * relying on the UI to grey a control out.
  *
- * Lives in `src/utils/` (module-agnostic, zero imports) because both the
- * Arrangement mutators (`setSend`, `setTrackOutput`) and the Routing sidechain
- * mutator (`addSidechainRoute`) must enforce the *same* relation. Routing may
- * not reach into `Arrangement/services/`, and duplicating the traversal is how
- * the sidechain guard ended up seeing only a third of the graph.
+ * Lives in utils (module-agnostic, zero imports) because both the Arrangement
+ * mutators (`setSend`, `setTrackOutput`) and the Routing sidechain mutator
+ * (`addSidechainRoute`) must enforce the *same* relation. Routing may not
+ * reach into Arrangement's services, and a duplicated traversal can silently
+ * cover only part of the graph.
  *
  * The edge relation matches the one the render/latency traversals already use
  * (`getUpstreamSubgraph`, `getTrackLatency`): a track feeds its `outputId`, it

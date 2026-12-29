@@ -2,18 +2,17 @@
  * Neutral cross-module handler contract. Houses the open `AppActionRegistry`, the
  * `AppAction` discriminated union derived from it, and the `ActionHandler` /
  * `HandlerDescribeResult` / `ExecuteOptions` types that `createHandler` and every
- * `get<Module>Handlers` factory build against. Lives in `src/utils/` (not a domain
- * module) so handler code across modules depends on this neutral surface rather than
- * on a type-only entry point in `Command/useCases`. It imports no module: each owning
- * module declares its action payloads and the snapshot shapes they carry in its own
- * `events/` folder and adds them to the registry by augmentation.
+ * `get<Module>Handlers` factory build against. Kept in shared utils, not a domain
+ * module, so handler code across modules depends on this neutral surface rather
+ * than on a type-only entry point in the Command module. It imports no module:
+ * each owning module declares its action payloads and the snapshot shapes they
+ * carry in its own events and adds them to the registry by augmentation.
  */
 
 import { type AgentRenderReceipt, type AgentWorkOwnerIdentity } from './agentRenderReceipt';
 
 /**
- * Open registry of app-action variants. Each owning module adds a key from its `events/`
- * folder.
+ * Open registry of app-action variants. Each owning module adds a key from its own events.
  */
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions, @typescript-eslint/no-empty-object-type -- declaration-merging target: a type alias cannot merge, and owners add every key by augmentation
 export interface AppActionRegistry {}
@@ -216,10 +215,10 @@ type ActionHandlerCommon<Action extends AppAction> = {
      * `executeAppAction` never calls `validate` at dispatch, so conflict capability is only
      * knowable from the handler that will actually run: many undoable handlers route through
      * `toHandlerExecutionResult` (`no-write | written`) and can never refuse. Undo step-over
-     * (#2881) may advance onto an entry only when its inverse resolves to a flagged handler;
+     * may advance onto an entry only when its inverse resolves to a flagged handler;
      * stepping onto an unflagged one risks silently overwriting the edit that caused the
-     * conflict. A declared capability, not a derived one — see the registry honesty spec in
-     * `Command/useCases/__tests__/` for the proof each flag owes. Distinct from
+     * conflict. A declared capability, not a derived one: each declared flag must be
+     * proved to genuinely refuse writes. Distinct from
      * `canReapplyAfterDivergence`, which certifies reapplication inside an atomic batch.
      */
     canReportConflict?: boolean;

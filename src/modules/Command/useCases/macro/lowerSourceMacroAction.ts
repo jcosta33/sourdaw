@@ -341,6 +341,7 @@ const lowerByActionType: {
     thinAutomation: cloneForReplay,
     quantizeAutomation: cloneForReplay,
     restoreAutomationLanePoints: cloneForReplay,
+    recordHostedParameterTouch: cloneForReplay,
     restoreAutomationPointPresence: cloneForReplay,
     loadPreset: cloneForReplay,
     restorePresetDeviceChain: cloneForReplay,

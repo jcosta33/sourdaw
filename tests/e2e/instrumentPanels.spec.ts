@@ -15,7 +15,7 @@ test.describe('Instrument Panels — Synths & Samplers', () => {
 
     test('Play Dough exposes the exact House Specials instrument-card census', async ({ page }) => {
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
-        const playDoughCards = browser.getByText('Play Dough', { exact: true }).locator('..').locator('..');
+        const playDoughCards = browser.getByRole('group', { name: 'Play Dough', exact: true });
         await expect(playDoughCards.getByRole('button')).toHaveCount(EXPECTED_BROWSER_INSTRUMENT_CARDS.length);
         for (const label of EXPECTED_BROWSER_INSTRUMENT_CARDS) {
             const card = playDoughCards.getByRole('button', { name: new RegExp(`^${label}\\b`, 'i') });

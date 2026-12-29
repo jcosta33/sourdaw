@@ -20,8 +20,8 @@ const canonical = (selector: string): string =>
 describe('titlebar drag region', () => {
     it('opts the same elements out of the drag region as the shipped stylesheet', () => {
         // The stylesheet and the double-click guard both decide what the row
-        // hands its clicks back to. `main.css` cannot import the constant, so
-        // this is what stops the two copies drifting apart.
+        // hands its clicks back to. The stylesheet cannot import the constant,
+        // so this guards against the two copies drifting apart.
         expect(canonical(selectorDeclaring('app-region', 'no-drag'))).toBe(canonical(TITLEBAR_NO_DRAG_SELECTOR));
     });
 });

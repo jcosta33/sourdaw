@@ -168,7 +168,6 @@ describe('NotePropertyLane', () => {
 
             render(<NotePropertyLane {...defaultProps} setValue={liveSetValue} />);
 
-            // barW = 1 beat * 40px - 2, barH = (127/127) * (131 - 4), barY = 131 - 127 - 2
             expect(roundRect).toHaveBeenCalledWith(1, 2, 38, 127, [2, 2, 0, 0]);
         });
 
@@ -198,8 +197,6 @@ describe('NotePropertyLane', () => {
                 />
             );
 
-            // y = 131 - (value / 127) * 127 - 2; x = beat * 40. The line starts
-            // at the bar's value, steps at beats 1 and 3, and ends at beat 4.
             expect(moveTo).toHaveBeenCalledWith(0, 119);
             expect(lineTo.mock.calls).toEqual([
                 [40, 119],
@@ -243,7 +240,6 @@ describe('NotePropertyLane', () => {
             render(<NotePropertyLane {...defaultProps} setValue={liveSetValue} />);
             const canvas = getCanvas();
 
-            // clientY = 2 → top of the usable range → value 127
             fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 127);
 
@@ -396,7 +392,6 @@ describe('NotePropertyLane', () => {
 
             fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2, shiftKey: true });
 
-            // anchor 100 → end 127 over 4 beats: n1 = 100, n2 = 114, n3 = 127
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n2', 114);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n3', 127);
@@ -494,7 +489,6 @@ describe('NotePropertyLane', () => {
             fireEvent.pointerDown(handles[1]!, { pointerId: 3 });
             fireEvent.pointerMove(handles[1]!, { pointerId: 3, clientY: 2 });
 
-            // left anchor stays at 100, right end pulls to 127
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n3', 127);
 
@@ -648,8 +642,8 @@ describe('NotePropertyLane', () => {
                 pressEscape();
                 expect(setFrozenValue).not.toHaveBeenCalled();
 
-                // The next gesture, on another note, commits only its own value, never the abandoned one.
-                // clientY 66 → (1 - 64/127) * 127 = 63
+                // The next gesture, on another note, commits only its own value,
+                // never the abandoned one.
                 fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 10, clientY: 66 });
                 fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 10, clientY: 66 });
                 expect(liveSetValue).toHaveBeenLastCalledWith('clip-1', 'plain', 63);
@@ -662,7 +656,6 @@ describe('NotePropertyLane', () => {
             // must draw and edit the notes of every clip that selection
             // reaches, addressing each through its own clip — the same
             // ownership rule the digit-key velocity presets follow.
-            // Geometry comes from the enclosing describe's rect spy.
 
             /** Primary clip holds n1 (beat 0); opened clip-2 holds n2/n3. */
             const seedTwoClips = (): Record<string, LaneNote[]> => {
@@ -685,8 +678,6 @@ describe('NotePropertyLane', () => {
                     />
                 );
 
-                // n2: x = 2*40+1, height (80/127)*127, y = 131-80-2.
-                // n3: x = 4*40+1, height (60/127)*127, y = 131-60-2.
                 expect(roundRect).toHaveBeenCalledWith(81, 49, 38, 80, [2, 2, 0, 0]);
                 expect(roundRect).toHaveBeenCalledWith(161, 69, 38, 60, [2, 2, 0, 0]);
             });
@@ -764,7 +755,6 @@ describe('NotePropertyLane', () => {
                     />
                 );
 
-                // anchor n1 (100) → end 127 over beats 0–4: n2 = 114, n3 = 127.
                 fireEvent.pointerDown(getCanvas(), { pointerId: 1, clientX: 10, clientY: 2, shiftKey: true });
 
                 expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
@@ -802,8 +792,6 @@ describe('NotePropertyLane', () => {
                 );
 
                 const leftHandle = container.querySelectorAll('div.cursor-ns-resize')[0]!;
-                // Left anchor lifts to 127 while the right holds 60: n1 → 127,
-                // n2 → round(127 + (60-127)/2) = 94, n3 stays 60 (excluded).
                 fireEvent.pointerDown(leftHandle, { pointerId: 3, clientY: 66 });
                 fireEvent.pointerMove(leftHandle, { pointerId: 3, clientY: 2 });
 
@@ -1011,7 +999,6 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
-                // clientY 66 → (1 - 64/127) * 127 = 63
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 66 });
                 expect(readVelocity('n1')).toBe(63);
 
@@ -1149,9 +1136,9 @@ describe('NotePropertyLane', () => {
                 expect(readVelocity('n1')).toBe(63);
             });
 
-            // jsdom's setPointerCapture is a no-op stub (src/setupTests.ts:163), so these two
-            // establish only that the call is made with the gesture's pointer id — no test in
-            // this repo can prove the browser actually retargets events.
+            // jsdom's setPointerCapture is a no-op stub, so these two establish
+            // only that the call is made with the gesture's pointer id — no test
+            // in this repo can prove the browser actually retargets events.
             it('calls setPointerCapture on the canvas with the pressing pointer id', () => {
                 seedNotes([makeNote('n1', 0, 100)]);
                 const capture = vi.spyOn(HTMLElement.prototype, 'setPointerCapture');

@@ -453,10 +453,13 @@ pub(crate) async fn load_plugin_under_runtime_gate(
         }
     };
 
-    let engine_plugin_id = match outcome {
+    let (engine_plugin_id, parameter_event_generation) = match outcome {
         EngineHandover::Registered(registration) => {
             install_host_request_wake(&instance_id.0, &registration.runtime);
-            Some(registration.engine_plugin_id)
+            (
+                Some(registration.engine_plugin_id),
+                registration.runtime.parameter_event_generation(),
+            )
         }
         EngineHandover::Refused(refusal) => {
             // The engine lock left scope with the block above; `refuse_load`
@@ -493,6 +496,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
             // so a poisoned `plugins` refuses through the same helper: until the
             // insert below lands, this wrapper is still the load's to tear down.
             let plugin = wrap_hosted_runtime(wrapper, reload_receipt);
+            let parameter_event_generation = plugin.parameter_event_generation();
             // Recovery and restore also take document scope before the map.
             // Navigation may be waiting for an earlier reader to let go.
             let current_document =
@@ -536,7 +540,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
                     load_resolution: vetted,
                 },
             );
-            None
+            (None, parameter_event_generation)
         }
     };
 
@@ -551,6 +555,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
         tail_samples,
         tail_sequence,
         engine_plugin_id,
+        parameter_event_generation,
     };
 
     Ok(PluginActivationReply {

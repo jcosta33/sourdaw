@@ -173,10 +173,8 @@ class SampleBankHandshakeProtocol implements SampleBankHandshake {
         }
         if (this.awaitingWorkletAfterAbort) {
             // This load's own abort matched a still-pending token on the
-            // worklet (levainProcessor.ts `abortSampleBank` case,
-            // ~:513-517 — `_rejectBankLoad`, ~:365-376) and lost the race
-            // to a commit; report the abort itself rather than the
-            // worklet's generic wording.
+            // worklet and lost the race to a commit; report the abort itself
+            // rather than the worklet's generic wording.
             this.reject(this.resolveAbortReason());
             return;
         }
@@ -230,10 +228,9 @@ class SampleBankHandshakeProtocol implements SampleBankHandshake {
         }
         if (this.commitPosted) {
             // Once `commitSampleBank` is posted the worklet may already be
-            // committing: `_commitSampleBank`/`_completeSampleBankLoad`
-            // (levainProcessor.ts) clear `_bankLoadToken` and reply before
-            // this `abortSampleBank` is even dispatched, and a matched abort
-            // that lands after commit is already a no-op there too. Settling this promise
+            // committing: it clears its pending token and replies before this
+            // `abortSampleBank` is even dispatched, and a matched abort that
+            // lands after commit is already a no-op. Settling this promise
             // locally now could report a rejection for a bank the engine goes
             // on to commit, so only the worklet's own terminal answer —
             // `sampleBankLoaded` (resolve), or `sampleBankError`/`error`/

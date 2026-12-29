@@ -189,6 +189,7 @@ impl AudioScheduler {
         if prior == placement {
             return;
         }
+        self.hosted_touches.retire_effect(effect_id);
         if prior == EffectPlacement::MasterChain {
             self.master_work.remove(slot);
         }

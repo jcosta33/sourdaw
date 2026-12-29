@@ -126,6 +126,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             // The input bus addresses effects the table already holds; it
             // takes no slot of its own.
             | Self::RegisterCaptureConsumer(..)
@@ -233,6 +234,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             | Self::RegisterCaptureConsumer(..)
             | Self::UnregisterCaptureConsumer(..) => false,
         }

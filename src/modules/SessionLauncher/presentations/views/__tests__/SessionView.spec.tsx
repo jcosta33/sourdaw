@@ -6,9 +6,9 @@ import { SessionView } from '../SessionView';
 
 import type { Clip, Track } from '../../../models/TrackViewTypes';
 
-// Mock hooks. Track.clips is a Clip[] array (TrackViewTypes.ts:104) — the
-// mock must use the real array shape, not an object map, so the view's
-// array-indexed slot mapping is exercised the way it runs in production.
+// Mock hooks. Track.clips is a Clip[] array — the mock must use the real array
+// shape, not an object map, so the view's array-indexed slot mapping is
+// exercised the way it runs in production.
 vi.mock('../../hooks/useTracks', () => ({
     useTracks: vi.fn(() => ({
         tracks: [
@@ -165,9 +165,6 @@ describe('SessionView', () => {
         });
 
         it('exposes a loaded clip slot as a real button reachable by keyboard/screen reader', () => {
-            // Regression for F8: the cell was a <div role="gridcell" onClick>
-            // with no tabIndex or key handler, so it never surfaced as a
-            // "button" in the accessibility tree and was unreachable by Tab.
             render(<SessionView />);
             expect(screen.getByRole('button', { name: 'Audio 1 scene 1 - clip loaded' })).toBeInTheDocument();
         });
@@ -188,11 +185,6 @@ describe('SessionView', () => {
     });
 
     it('maps each clip to its scene slot by array position from a Clip[] array', async () => {
-        // Regression for the Object.values(track.clips) no-op cast: clips is a
-        // Clip[] array, so clip[0] occupies scene 1 and clip[1] occupies scene
-        // 2. The previous code spread the array through Object.values + a fake
-        // {id:string} cast; here we assert the array is read positionally so a
-        // multi-clip track lights the correct, contiguous slots.
         const { useTracks } = await import('../../hooks/useTracks');
         vi.mocked(useTracks).mockReturnValue({
             tracks: [
@@ -207,10 +199,8 @@ describe('SessionView', () => {
         });
 
         render(<SessionView />);
-        // Scenes 1 and 2 hold the two clips...
         expect(screen.getByLabelText('Audio 1 scene 1 - clip loaded')).toBeInTheDocument();
         expect(screen.getByLabelText('Audio 1 scene 2 - clip loaded')).toBeInTheDocument();
-        // ...and the remaining scenes are empty.
         expect(screen.getByLabelText('Audio 1 scene 3 - empty')).toBeInTheDocument();
     });
 

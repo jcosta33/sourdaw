@@ -346,6 +346,7 @@ const projectClipActionByActionType: {
     thinAutomation: keepState,
     quantizeAutomation: keepState,
     restoreAutomationLanePoints: keepState,
+    recordHostedParameterTouch: keepState,
     restoreAutomationPointPresence: keepState,
     loadPreset: keepState,
     restorePresetDeviceChain: keepState,
