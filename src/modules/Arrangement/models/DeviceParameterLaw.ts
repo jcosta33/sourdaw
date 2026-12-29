@@ -161,7 +161,7 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * MIDI-FX parameters are not covered either; see `applyAutomation`'s MIDI-FX
  * branch for why that is structural rather than a gap.
  *
- * **Why `Math.round` and not a step grid.** `step` is declared on
+ * **Why integer quantisation and not a step grid.** `step` is declared on
  * `PluginParamDef` and is consumed by the descriptor builders to *derive* the
  * type (`step === 1 ? 'int' : 'float'`); it is never copied onto
  * `DeviceParameter`, so no non-unit step survives into the write contract. The
@@ -213,7 +213,7 @@ export function quantiseDeviceParameterValue({ deviceType, paramId, value }: Cla
         return value;
     }
 
-    const rounded = Math.round(value);
+    const rounded = descriptor.quantisation === 'floor' ? Math.floor(value) : Math.round(value);
     if (descriptor.legalSet) {
         // The `-0` canonicalisation below is not repeated here:
         // `snapToDeclaredLegalValue` answers with a member of the declared set

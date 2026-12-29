@@ -87,6 +87,8 @@ export type DeviceParameter = {
      * asserts.
      */
     legalSet?: LegalValueSet;
+    /** How a stepped delivery resolves a fractional value. Defaults to nearest. */
+    quantisation?: 'floor';
     unit: string;
     scaling?: 'log' | 'linear';
     choices?: string[];

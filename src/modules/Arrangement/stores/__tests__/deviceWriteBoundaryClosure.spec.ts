@@ -818,9 +818,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // still commits through Command; the remaining macro/mapping preview
         // calls, including the single paired XY macro write, and their shared
         // import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 5,
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
+        'src/modules/Gluten/presentations/views/useGlutenPanel.ts': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
@@ -830,7 +830,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // models onto newly loaded Grinder nodes; neither writes project truth.
         'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
-        'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
@@ -1324,9 +1324,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the

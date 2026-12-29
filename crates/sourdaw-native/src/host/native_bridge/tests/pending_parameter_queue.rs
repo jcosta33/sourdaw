@@ -2,6 +2,7 @@
 
 use super::support::*;
 use super::*;
+use std::collections::HashSet;
 
 /// Coalescing keeps the later sequence, not the later arrival. The two
 /// producers take their sequence numbers before they reach a slot, so a
@@ -53,12 +54,12 @@ fn clear_leaves_a_slot_mid_write_to_its_owner() {
         .state
         .compare_exchange(
             PENDING_PARAMETER_EMPTY,
-            PENDING_PARAMETER_WRITING,
+            PENDING_PARAMETER_INITIALIZING,
             Ordering::Acquire,
             Ordering::Relaxed,
         )
         .is_ok());
-    queue.slots[0].param_id.store(7, Ordering::Relaxed);
+    queue.slots[0].param_id.store(7, Ordering::Release);
 
     queue.clear();
     assert!(queue.enqueue(9, 0.1, 0).is_ok());
@@ -427,6 +428,94 @@ fn pending_parameter_queue_clear_invalidates_accepted_updates() {
     let mut drained = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
     assert_eq!(queue.drain(&mut drained), 0);
     assert!(!queue.has_pending());
+}
+
+#[test]
+fn the_pending_id_snapshot_ignores_a_reused_slot_until_its_new_id_is_published() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(7, 0.25, 0).is_ok());
+    let mut drained = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    assert_eq!(queue.drain(&mut drained), 1);
+    assert!(queue.slots[0]
+        .state
+        .compare_exchange(
+            PENDING_PARAMETER_EMPTY,
+            PENDING_PARAMETER_INITIALIZING,
+            Ordering::Acquire,
+            Ordering::Relaxed,
+        )
+        .is_ok());
+
+    assert!(queue.has_pending());
+    assert_eq!(queue.published_parameter_ids().next(), None);
+    queue.slots[0].param_id.store(9, Ordering::Release);
+    assert_eq!(queue.published_parameter_ids().next(), None);
+    queue.slots[0]
+        .state
+        .store(PENDING_PARAMETER_READY, Ordering::Release);
+    assert_eq!(
+        queue.published_parameter_ids().collect::<HashSet<_>>(),
+        [9].into_iter().collect()
+    );
+}
+
+#[test]
+fn the_pending_id_snapshot_includes_a_claimed_published_slot() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(7, 0.75, 0).is_ok());
+    assert!(queue.slots[0]
+        .state
+        .compare_exchange(
+            PENDING_PARAMETER_READY,
+            PENDING_PARAMETER_WRITING,
+            Ordering::Acquire,
+            Ordering::Relaxed,
+        )
+        .is_ok());
+    assert!(queue.enqueue(9, 0.25, 0).is_ok());
+
+    assert_eq!(
+        queue.published_parameter_ids().collect::<HashSet<_>>(),
+        [7, 9].into_iter().collect()
+    );
+}
+
+#[test]
+fn the_pending_id_traversal_keeps_a_write_that_moves_to_an_earlier_slot() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(99, 0.0, 0).is_ok());
+    assert!(queue.enqueue(7, 0.25, 10).is_ok());
+    assert!(queue.enqueue(9, 0.5, 0).is_ok());
+    let mut placeholder = [PendingParameterUpdate::default(); 1];
+    assert_eq!(queue.drain(&mut placeholder), 1);
+    assert_eq!(placeholder[0].param_id, 99);
+
+    let mut ids = queue.published_parameter_ids();
+    assert_eq!(ids.next(), Some(9));
+    assert!(queue.enqueue(7, 0.75, 20).is_ok());
+    queue.mark_pending_late();
+
+    assert_eq!(
+        queue.slots[1].state.load(Ordering::Acquire),
+        PENDING_PARAMETER_EMPTY
+    );
+    assert_eq!(
+        queue.slots[0].value_bits.load(Ordering::Relaxed),
+        0.75f64.to_bits()
+    );
+    assert_eq!(ids.next(), Some(7));
+    assert_eq!(ids.next(), None);
+
+    let mut drained = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    assert_eq!(queue.drain(&mut drained), 2);
+    assert_eq!(
+        drained[1],
+        PendingParameterUpdate {
+            param_id: 7,
+            value: 0.75,
+            sample_offset: 0,
+        }
+    );
 }
 
 #[test]
