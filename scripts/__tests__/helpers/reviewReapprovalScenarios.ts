@@ -492,8 +492,7 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(f.state.posts).toBe(0);
                 expect(f.state.healthReads).toBe(1);
                 expect(deliveryAuthorization(readDossier(f.bundle))).toBeUndefined();
-            })
-        );
+            }));
 
         it.each(['pending', 'failed-attempt', 'contradictory-latest', 'ambiguous-time', 'late-prior'])(
             'refuses %s without changing the original record',
@@ -552,8 +551,7 @@ export function registerReviewReapprovalScenarios(): void {
                 });
                 await expect(f.publish()).rejects.toThrow(/strictly precede/);
                 expect(f.state.posts).toBe(0);
-            })
-        );
+            }));
 
         it('posts one fresh approval and replays without changing root records', () =>
             withFixture(async (f) => {
@@ -573,8 +571,7 @@ export function registerReviewReapprovalScenarios(): void {
                 await expect(runPublishReviewCli(['42', '--after-approval', '99'], f.dependencies)).rejects.toThrow(
                     /requires REQUEST_CHANGES/
                 );
-            })
-        );
+            }));
 
         it.each(['head', 'base', 'base-ref'])(
             'refuses %s movement before the fence writes',
@@ -605,8 +602,7 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(f.state.healthReads).toBe(1);
                 expect(f.state.posts).toBe(0);
                 expect(deliveryAuthorization(readDossier(f.round))).toBeUndefined();
-            })
-        );
+            }));
 
         it('refuses forged old-ID authority, changed evidence and an incomplete correction', () =>
             withFixture(async (f) => {
@@ -622,8 +618,7 @@ export function registerReviewReapprovalScenarios(): void {
                 f.writeJson(join(f.round, 'review.json'), f.correction);
                 rmSync(join(f.round, 'dossier.json'));
                 expect(f.binding).toThrow();
-            })
-        );
+            }));
 
         it.each(['stable', 'base-moved', 'head-moved'])(
             'recovers an interrupted POST once with %s context',
@@ -795,8 +790,7 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(historical.events.filter((event) => event.kind === 'review-published')).toHaveLength(1);
                 expect(JSON.stringify(f.remote[0])).toBe(originalReview);
                 expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(root);
-            })
-        );
+            }));
 
         it.each(['unavailable', 'inconsistent'])(
             'retains native recovery on a final %s context without authority',
