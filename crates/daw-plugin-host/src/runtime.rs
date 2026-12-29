@@ -52,6 +52,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Class ID declared by the loaded CLAP instance, when verifiable.
+    pub fn clap_descriptor_id(&self) -> Option<&str> {
+        match self {
+            Self::Clap(plugin) => plugin.descriptor_id(),
+            Self::Vst3(_) => None,
+        }
+    }
+
     /// Whether a successful state restore can establish a hosted reload receipt.
     pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {

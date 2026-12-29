@@ -109,3 +109,5 @@ export { buildAgentDomainPreviews } from './agentDomainPreview/buildAgentDomainP
 export { startMeasuredPreviewAudition } from './startMeasuredPreviewAudition';
 export { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 export { getMeasuredPreviewAuditionView } from './getMeasuredPreviewAuditionView';
+
+export { getPendingMidiClipPreviewSource } from './getPendingMidiClipPreviewSource';
