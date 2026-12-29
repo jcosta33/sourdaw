@@ -74,6 +74,16 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
         <div data-testid="menu-section-label">{children}</div>
     ),
     DawMenuSeparator: () => <hr data-testid="menu-separator" />,
+    DawMenuButton: ({
+        children,
+        leadingContent,
+        ...props
+    }: React.ComponentProps<'button'> & { leadingContent?: React.ReactNode }) => (
+        <button type="button" {...props}>
+            {leadingContent}
+            {children}
+        </button>
+    ),
 }));
 
 vi.mock('#/components/daw/DawPickerRow', () => ({

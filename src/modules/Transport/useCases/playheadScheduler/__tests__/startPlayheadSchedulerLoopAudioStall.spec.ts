@@ -381,7 +381,11 @@ vi.mock('#/modules/Yeast/useCases', () => ({
 
 const settleGeneratedNotes = async () => {};
 const readRackProcessors = () => [];
-liveMidiProcessor.configure({ processBlock: processYeastMidi, readRackProcessors });
+liveMidiProcessor.configure({
+    processBlock: processYeastMidi,
+    readRackProcessors,
+    acceptPreparedOutputNotes: () => {},
+});
 const SAMPLE_RATE = 48_000;
 const ANCHOR_FRAME = 480_000;
 const STALL_FRAMES = 9_600;

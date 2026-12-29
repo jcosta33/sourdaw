@@ -569,6 +569,10 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     discardRecording: unaffected,
     restoreRecording: unaffected,
     appendOverdubControllers: unaffected,
+    addMidiFx: unaffected,
+    removeMidiFx: unaffected,
+    bypassMidiFx: unaffected,
+    updateMidiFxParam: unaffected,
     removeOverdubControllers: unaffected,
 };
 

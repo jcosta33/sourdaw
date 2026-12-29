@@ -1,12 +1,12 @@
 /**
- * The two-pass session programme (#4153).
+ * The two-pass session programme.
  *
  * The first read is what the carrier law is decided from, and the second is
- * what corrects the figures once the carriers are known. What this file owns is
+ * what corrects the figures once the carriers are known. What this test owns is
  * that relationship: how many reads a session takes, and which strips the
  * second one is told the engine hosts. The figures themselves belong to
- * `getCompensationDelay.spec.ts`, so the reader and the carrier law are both
- * mocked here and only their arguments are observed.
+ * `getCompensationDelay`, so the reader and the carrier law are both mocked
+ * here and only their arguments are observed.
  */
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';

@@ -1,12 +1,11 @@
 /**
  * Single AudioContext invariant census.
  *
- * `src/infra/AGENTS.md`'s "AudioContext Singleton" invariant and this module's
- * own "Single AudioContext" trap both require exactly one live production
- * `AudioContext` app-wide. This walks `src/` from its own location, the same
- * shape `offlineContextPreparation.spec.ts` uses, so a second live
- * construction anywhere in the tree reds this rather than waiting for a
- * runtime collision.
+ * The app-wide "AudioContext Singleton" invariant and this module's own
+ * "Single AudioContext" trap both require exactly one live production
+ * `AudioContext` app-wide. This walks the source tree from its own location,
+ * so a second live construction anywhere in the tree reds this rather than
+ * waiting for a runtime collision.
  */
 
 import { type Dirent, readdirSync, statSync } from 'node:fs';
@@ -25,9 +24,9 @@ function isExcludedDirectory(entryName: string): boolean {
 }
 
 /**
- * `setupTests.ts` is the jsdom harness that stubs both `AudioContext` and
- * `OfflineAudioContext` globally for every other test; it names both in a
- * stub and a comment and is not a production caller.
+ * The jsdom test harness stubs both `AudioContext` and `OfflineAudioContext`
+ * globally for every other test; it names both in a stub and a comment and is
+ * not a production caller.
  */
 function isCensusSourceFile(entryName: string): boolean {
     if (entryName === 'setupTests.ts') {
@@ -89,8 +88,8 @@ function countMatches(source: string, pattern: RegExp): number {
 }
 
 // The opening parenthesis is required so a prose mention — e.g.
-// `workletInitShared.ts`'s "create a new AudioContext before loading" error
-// text — is not a match. The qualifier group covers `window.`, `globalThis.`
+// an error message telling the caller to create a new AudioContext before
+// loading — is not a match. The qualifier group covers `window.`, `globalThis.`
 // and `self.` — the three global-object spellings a direct construction can
 // carry — and the optional `webkit` prefix covers the vendor-prefixed
 // constructor name, unqualified or qualified. A constructor reached through a
@@ -152,10 +151,9 @@ describe('single AudioContext invariant census', () => {
     });
 
     it('visits enough of src/ and finds enough OfflineAudioContext sites to trust its own walk', () => {
-        // Guards every assertion below: a broken walker that visits nothing, or a
-        // pattern that matches nothing, would pass every assertion in this file
-        // vacuously — exactly the failure mode a census like this exists to rule
-        // out (see `undoableHandlersAudit.spec.ts`'s registry guard).
+        // Guards every assertion here: a broken walker that visits nothing, or a
+        // pattern that matches nothing, would pass every assertion here vacuously
+        // — exactly the failure mode a census like this exists to rule out.
         const { files, offlineByFile } = census;
         const totalOfflineCount = [...offlineByFile.values()].reduce((sum, count) => sum + count, 0);
 
@@ -166,11 +164,10 @@ describe('single AudioContext invariant census', () => {
     it('constructs the one live production AudioContext only in createWebAudioEngine.ts', () => {
         const { liveByFile } = census;
 
-        // createWebAudioEngine.ts is the sole production owner of the live
-        // AudioContext: every other module reaches it through
-        // getAudioContext()/audioEngine instead of constructing its own, per
-        // this module's "Single AudioContext" trap and src/infra/AGENTS.md's
-        // "AudioContext Singleton" invariant.
+        // The sole production owner of the live AudioContext: every other module
+        // reaches it through getAudioContext()/audioEngine instead of
+        // constructing its own, per this module's "Single AudioContext" trap
+        // and the app-wide "AudioContext Singleton" invariant.
         const expectedLiveContextOwners = [{ path: LIVE_CONTEXT_OWNER, count: 1 }];
         const actualLiveContextOwners = Array.from(liveByFile.entries(), ([path, count]) => ({ path, count })).sort(
             (a, b) => a.path.localeCompare(b.path)
@@ -186,13 +183,12 @@ describe('single AudioContext invariant census', () => {
     it('keeps every OfflineAudioContext construction out of repositories/, except the named capability probe', () => {
         const { offlineByFile } = census;
 
-        // `webAudioEngine/createNoopAudioContext.ts` builds a throwaway 1-frame
-        // OfflineAudioContext as a structurally-checked AudioContext shim for
-        // createWebAudioEngine.ts's fallback mode; it never carries live
-        // playback and does not compete with the one live context asserted
-        // above. The permitted count bounds the exemption to that one shim: the
-        // same file constructing a second, unrelated OfflineAudioContext is
-        // still an offender.
+        // The capability probe builds a throwaway 1-frame OfflineAudioContext
+        // as a structurally-checked AudioContext shim for the live engine's
+        // fallback mode; it never carries live playback and does not compete
+        // with the one live context asserted here. The permitted count bounds
+        // the exemption to that one shim: a second, unrelated OfflineAudioContext
+        // construction in repositories is still an offender.
         const permittedRepositoryOffenders = [
             {
                 path: 'modules/AudioEngine/repositories/webAudioEngine/createNoopAudioContext.ts',

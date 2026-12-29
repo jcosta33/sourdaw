@@ -1,8 +1,6 @@
 /**
  * Per-device bookkeeping that guards the Crumbs sample door and its document
- * mirror. Session-lifecycle state, not project truth — the same pattern as the
- * Levain bridge's per-device load sequences and the preview bookkeeping in
- * `crumbsStore.ts`.
+ * mirror. Session-lifecycle state, not project truth.
  *
  * Two guards, one failure shape each:
  *
@@ -18,7 +16,7 @@
  *   `activeSample`; committing that state — a mid-pair edit's, or a refused
  *   edit's delivered when the project unlocks — would mirror the stale sample
  *   over the peer's document reference, and a failed or slow decode then
- *   erases the reference cross-session (#4764, #6778).
+ *   erases the reference cross-session.
  *
  * Concurrent paired reconciles for one device nest: the hold is a per-device
  * count and releases only when the LAST of them settles, so the first settle

@@ -1,24 +1,16 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- *  Offline render device teardown — SPEC-offline-live-collapse AC-2
- * ═══════════════════════════════════════════════════════════════════════════
+ * An offline render destroys every device strategy it constructed, on the
+ * success path, the failure path and the cancellation path.
  *
- * **What this asserts.** An offline render destroys every device strategy it
- * constructed, on the success path, the failure path and the cancellation path.
- *
- * **Why the paths are enumerated separately.** They are three different exits
+ * The paths are enumerated separately because they are three different exits
  * from the same function and only the first one is reachable by a test that
  * renders happily. A teardown placed after the returned buffer satisfies the
- * success case and leaks on the other two, which is the shape the leak took
- * before it was a `finally` at all — and a render that times out or is
+ * success case and leaks on the other two, and a render that times out or is
  * cancelled has built exactly as many devices as one that finished.
  *
- * **Limit.** These are stubbed strategies, so this proves the teardown *runs*,
- * not that a real wasm node returns its telemetry slot. Sixty-five real
- * allocations need real wasm nodes, which no Vitest spec can build; the pool
- * arithmetic itself is pinned directly against `TelemetryAllocator` in
- * `engine/__tests__/telemetryAllocator.spec.ts`, and the end-to-end occupancy
- * sweep belongs to AC-0's browser harness, which this phase did not land.
+ * These are stubbed strategies, so this proves the teardown *runs*, not that a
+ * real wasm node returns its telemetry slot; the pool arithmetic itself is
+ * pinned directly against `TelemetryAllocator`.
  */
 
 import { describe, expect, it, vi } from 'vitest';

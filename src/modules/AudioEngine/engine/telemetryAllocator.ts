@@ -149,6 +149,10 @@ export const PROOF_IDX = Object.freeze({
     latency: 24,
 });
 
+export const CRUMBS_IDX = Object.freeze({
+    activeVoices: 0,
+});
+
 export const TOASTER_IDX = Object.freeze({
     lifecycle: 0,
 });
