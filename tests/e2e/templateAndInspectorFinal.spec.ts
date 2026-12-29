@@ -192,7 +192,7 @@ test.describe('Status Bar Deep', () => {
         await launch_new_project(page);
 
         const status = page.getByRole('contentinfo', { name: 'Application status' });
-        const out = status.getByText(/Out/i).locator('..');
+        const out = status.getByTestId('status-level');
         await expect(out).toContainText('dB');
         const text = await out.textContent();
         expect(text).toMatch(/dB|inf|-|∞/i);

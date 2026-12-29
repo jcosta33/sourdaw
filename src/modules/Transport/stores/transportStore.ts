@@ -4,6 +4,7 @@ import {
     createAutomergeStorage,
     hasForeignPendingAutomergeStorageWrites,
     hasOwnedPendingAutomergeStorageWrites,
+    isAutomergeStorageMutationOwned,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -409,7 +410,7 @@ export const transportStore = createStore<TransportState>({
             currentValue.overdubEnabled === nextValue.overdubEnabled &&
             currentValue.scheduleGrainMs === nextValue.scheduleGrainMs &&
             DURABLE_TRANSPORT_KEYS.every((key) => currentValue[key] === nextValue[key]) &&
-            !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT) &&
+            (!isAutomergeStorageMutationOwned() || !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT)) &&
             !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),
         fromCrdt: sanitize_transport_state,
         // Audit CC-2 — projection default for a document without this slot, so
@@ -429,13 +430,29 @@ export const transportStore = createStore<TransportState>({
                 throw new AutomergeStorageWriteConflictError('Tempo edit conflicts with current source or base tempo');
             }
         },
-        projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+        projectLocalRuntimeUpdatesAcrossOwners: true,
+        projectCommittedLocalState: ({ authorityValue, localValue, previousLocalValue }) => ({
             ...authorityValue,
-            isPlaying: localValue.isPlaying,
-            isRecording: localValue.isRecording,
-            overdubEnabled: localValue.overdubEnabled,
-            playheadPosition: localValue.playheadPosition,
-            scheduleGrainMs: localValue.scheduleGrainMs,
+            isPlaying:
+                !previousLocalValue || previousLocalValue.isPlaying !== localValue.isPlaying
+                    ? localValue.isPlaying
+                    : authorityValue.isPlaying,
+            isRecording:
+                !previousLocalValue || previousLocalValue.isRecording !== localValue.isRecording
+                    ? localValue.isRecording
+                    : authorityValue.isRecording,
+            overdubEnabled:
+                !previousLocalValue || previousLocalValue.overdubEnabled !== localValue.overdubEnabled
+                    ? localValue.overdubEnabled
+                    : authorityValue.overdubEnabled,
+            playheadPosition:
+                !previousLocalValue || previousLocalValue.playheadPosition !== localValue.playheadPosition
+                    ? localValue.playheadPosition
+                    : authorityValue.playheadPosition,
+            scheduleGrainMs:
+                !previousLocalValue || previousLocalValue.scheduleGrainMs !== localValue.scheduleGrainMs
+                    ? localValue.scheduleGrainMs
+                    : authorityValue.scheduleGrainMs,
         }),
         toCrdt: ({
             tempo,

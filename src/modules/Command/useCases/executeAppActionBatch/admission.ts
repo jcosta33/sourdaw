@@ -11,7 +11,7 @@ import { traceAppAction } from '../traceAppAction';
 import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
 
-import type { ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
+import type { ExecuteOptions, HandlerExecutionResult, HandlerValidationContext } from '#/utils/handlerContract';
 import type { ExecuteAppActionBatchOptions, ExecuteAppActionBatchResult, PreparedBatchAction } from './contract';
 
 function failureReason(error: unknown): string {
@@ -74,13 +74,16 @@ function validatedBatchRejection(input: {
 }): ExecuteAppActionBatchResult | null {
     const validationActions = input.preparedActions.map((prepared) => prepared.action);
     for (const [actionIndex, prepared] of input.preparedActions.entries()) {
-        const validationContext = {
+        let validationContext: HandlerValidationContext = {
             actions: validationActions,
             actionIndex,
             signal: input.options?.signal,
             // Only the undo and redo replays pass the history identities of the steps they replay.
             replaysRecordedHistory: input.options?.undoEntryIds !== undefined,
         };
+        if (prepared.recordedRedo !== undefined) {
+            validationContext = { ...validationContext, recordedRedo: prepared.recordedRedo };
+        }
         if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
             return {
                 status: 'conflicted',

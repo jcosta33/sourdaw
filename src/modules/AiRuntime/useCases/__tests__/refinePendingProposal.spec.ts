@@ -38,6 +38,7 @@ import {
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
 import { pendingActionResourceSettlement } from '../agentRequestOrchestration/pendingActionResourceSettlement';
+import { refinedProposalSupersession } from '../agentRequestOrchestration/supersedeRefinedProposal';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
@@ -1049,6 +1050,49 @@ describe('refining the pending proposal', () => {
                 error: expect.stringContaining(NO_LONGER_PENDING) as string,
             });
             expectMixUntouched();
+        });
+
+        it('leaves one applicable card when a re-preview is queued while the refined card is admitted', async () => {
+            let pendingId = '';
+            let queuedRePreview: ReturnType<typeof reproposePendingChatActions> | undefined;
+            scriptProvider([
+                { calls: MIX_PLAN },
+                {
+                    calls: REFINED_PLAN,
+                    refines: () => pendingId,
+                },
+            ]);
+            pendingId = await proposeTheMix();
+            const admit = refinedProposalSupersession.admit;
+            const queuedAdmission = vi
+                .spyOn(refinedProposalSupersession, 'admit')
+                .mockImplementation((confirmationId) => {
+                    const admission = admit(confirmationId);
+                    queueMicrotask(() => {
+                        queuedRePreview = reproposePendingChatActions({ confirmationId: pendingId });
+                    });
+                    return admission;
+                });
+
+            try {
+                await sendChatMessage(REFINEMENT_PROMPT);
+                if (queuedRePreview === undefined) {
+                    throw new Error('Expected the queued re-preview to start.');
+                }
+                const rePreviewOutcome = await queuedRePreview;
+                const [replacementId] = proposedIds();
+
+                expect(proposedIds()).toHaveLength(1);
+                expect(rePreviewOutcome).toMatchObject({ status: 'not_pending' });
+                expect(getPendingActionConfirmation(replacementId ?? '')).toMatchObject({
+                    status: 'proposed',
+                    supersedes: pendingId,
+                });
+                expect(getPendingActionConfirmation(pendingId)?.supersededBy).toBe(replacementId);
+                expectMixUntouched();
+            } finally {
+                queuedAdmission.mockRestore();
+            }
         });
 
         it('refuses a confirmation while the chat plans, so the card stays and is replaced', async () => {

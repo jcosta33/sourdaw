@@ -43,7 +43,30 @@ test.describe('Yeast MIDI FX rack — deep', () => {
             'aria-pressed',
             'true'
         );
-        await expect(panel.getByRole('region', { name: 'Arpeggiator controls' })).toBeVisible();
+        await expect(panel.getByRole('button', { name: 'Add Arpeggiator' })).toBeVisible();
+        const dialog = page.getByRole('dialog', { name: 'Yeast', exact: true });
+        await dialog.getByLabel('Resize Yeast width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Yeast height', { exact: true }).press('Home');
+        await expect
+            .poll(async () => {
+                const box = await dialog.boundingBox();
+                return box && [Math.round(box.width), Math.round(box.height)];
+            })
+            .toEqual([320, 160]);
+        const add = panel.getByRole('button', { name: 'Add Arpeggiator' });
+        const toolbarArp = panel.getByRole('button', { name: 'Arp Off' });
+        await toolbarArp.focus();
+        await page.keyboard.press('Tab');
+        await expect(panel.getByRole('region', { name: 'Rack controls' })).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(add).toBeFocused();
+        await page.keyboard.press('Space');
+        await expect(panel.getByRole('combobox', { name: 'Mode' })).toBeFocused();
+        const remove = panel.getByRole('button', { name: 'Arp On' });
+        await remove.focus();
+        await page.keyboard.press('Space');
+        await expect(panel.getByRole('button', { name: 'Arp Off' })).toBeFocused();
+        await expect(add).toBeVisible();
 
         const notes = panel.getByRole('button', { name: 'Notes', exact: true });
         await notes.press('Space');

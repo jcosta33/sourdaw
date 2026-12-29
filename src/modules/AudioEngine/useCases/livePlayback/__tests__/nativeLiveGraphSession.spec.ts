@@ -32,7 +32,7 @@ import {
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { toggleRecording } from '#/modules/Transport/useCases';
 
-import { type AudioEngine } from '../../../models/AudioEngineState';
+import { type AudioEngine, type TrackChannelStrip } from '../../../models/AudioEngineState';
 import {
     type AudioGraphBackend,
     type AudioGraphCommand,
@@ -367,6 +367,13 @@ vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: (message: string, level: string) => mocks.notifyUser(message, level),
 }));
+type NoticeWebStrip = Pick<
+    TrackChannelStrip,
+    'outputId' | 'muted' | 'soloGated' | 'directOutputMuted' | 'nativeCarried'
+>;
+const webStrip = vi.hoisted(() => vi.fn<(id: string) => NoticeWebStrip | undefined>());
+vi.mock('../../engineAccess/getTrackStrip', () => ({ getTrackStrip: webStrip }));
+
 // The write door's Web Audio twin is the other module's concern; what this
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
@@ -520,6 +527,8 @@ const transport: NativeGraphTransport = withNativeTimelineMaterialTransport({
     commitLevainBank: () => Promise.reject(new Error('the live session stages no levain bank here')),
     releaseLevainBank: () => Promise.reject(new Error('the live session stages no levain bank here')),
     renderGraphOffline: () => Promise.reject(new Error('the live session must not render offline')),
+    beginGraphOffline: () => Promise.reject(new Error('the live session must not render offline')),
+    nextGraphOfflineSection: () => Promise.reject(new Error('the live session must not render offline')),
     mapGraphBatch: () => Promise.reject(new Error('the live session must not map batches')),
 });
 
@@ -787,6 +796,7 @@ beforeEach(async () => {
     mocks.attachmentWatchAppliesBefore = [];
     mocks.carriedClaims = [];
     mocks.notifyUser.mockClear();
+    webStrip.mockReset();
     mocks.setNativeCarriedTracks.mockReset();
     mocks.setNativeCarriedTracks.mockImplementation((trackIds) => {
         mocks.carriedClaims.push({
@@ -821,6 +831,7 @@ beforeEach(async () => {
     // text would assert silence the product does not actually produce.
     nativeLiveGraphSession.lastDeclineNotice = null;
     nativeLiveGraphSession.lastSilentPluginNotice = null;
+    nativeLiveGraphSession.lastPartialHostedBusNotice = null;
     nativeLiveGraphSession.lastDeferredChainNotice = null;
     // The chain record is module state too, and a case inheriting the previous
     // one's would read a strip as built that this session never built.
@@ -6058,5 +6069,196 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
                 batch.commands.some((command) => command.kind === 'set-transport' && command.playing)
             )
         ).toBe(false);
+    });
+});
+
+describe('hosted bus contributions at session start', () => {
+    async function startWithBusFeeders(
+        webOnly: boolean,
+        options: {
+            muted?: boolean;
+            directOutputMuted?: boolean;
+            noPlayback?: boolean;
+            bypassed?: boolean;
+            unreported?: boolean;
+            unattached?: boolean;
+            separateSilentPlugin?: boolean;
+            busName?: string;
+            busMuted?: boolean;
+            sourceZero?: boolean;
+            busZero?: boolean;
+            sourceVcaZero?: boolean;
+        } = {}
+    ): Promise<void> {
+        attachReportedInstancesInStore();
+        webStrip.mockImplementation((id) => {
+            if (id !== 'audio-1' && id !== 'bus-1') {
+                return undefined;
+            }
+            return {
+                outputId: id === 'bus-1' ? 'hw_out' : 'bus-1',
+                muted: id === 'bus-1' ? (options.busMuted ?? false) : (options.muted ?? false),
+                soloGated: false,
+                directOutputMuted: options.directOutputMuted ?? false,
+                nativeCarried: false,
+            };
+        });
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
+        if (!playback) {
+            throw new Error('Expected a playing source');
+        }
+        mocks.programmeOverride = {
+            ...PLAYING_PROGRAMME,
+            playbacksByStripId: new Map([
+                ['audio-1', options.noPlayback ? [] : [playback]],
+                ['audio-2', [{ ...playback, trackId: 'audio-2' }]],
+            ]),
+        };
+        const webDevices: Device[] = [];
+        if (webOnly) {
+            webDevices.push({
+                id: 'flanger',
+                name: 'Flanger',
+                type: 'builtin-flanger',
+                bypassed: false,
+                parameterValues: {},
+            });
+        }
+        if (options.separateSilentPlugin) {
+            webDevices.push(externalPluginDevice('unattached-track'));
+        }
+        const tracks: Track[] = [
+            createTrack({
+                id: 'audio-1',
+                name: 'Web source',
+                outputId: 'bus-1',
+                devices: webDevices,
+                vcaGroupId: options.sourceVcaZero ? 'vca-1' : null,
+                gain: options.sourceZero ? 0 : 0.8,
+            }),
+            createTrack({ id: 'audio-2', name: 'Native source', outputId: 'bus-1' }),
+        ];
+        if (options.sourceVcaZero) {
+            tracks.push(createTrack({ id: 'vca-1', kind: 'vca', gain: 0 }));
+        }
+        tracks.push(
+            createTrack({
+                id: 'bus-1',
+                name: options.busName ?? 'Hosted Return',
+                kind: 'bus',
+                muted: options.busMuted ?? false,
+                gain: options.busZero ? 0 : 0.8,
+                devices: [{ ...externalPluginDevice('i1'), bypassed: options.bypassed ?? false }],
+            })
+        );
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                attachedPlugins: options.unattached ? [] : [{ instanceId: 'i1' }],
+                reports: options.unreported ? [] : [{ kind: 'bus', id: 'bus-1', deviceIds: ['device-i1'] }],
+            })
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                runtimeRevision: 2,
+                reports: options.unreported ? [] : [{ kind: 'bus', id: 'bus-1', deviceIds: ['device-i1'] }],
+            });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result.outcome).toBe('started');
+    }
+
+    function expectInstalledBusRoutes(): void {
+        const commands = topologyBatches().at(-1)?.commands;
+        expect(commands?.filter((command) => command.kind === 'set-track-output')).toEqual([
+            { kind: 'set-track-output', trackId: 'audio-1', target: { kind: 'bus', busId: 'bus-1' } },
+            { kind: 'set-track-output', trackId: 'audio-2', target: { kind: 'bus', busId: 'bus-1' } },
+            { kind: 'set-track-output', trackId: 'bus-1', target: { kind: 'master' } },
+        ]);
+        expect(commands).toContainEqual(
+            expect.objectContaining({
+                kind: 'create-bus-strip',
+                busId: 'bus-1',
+                contributesAudio: false,
+                devices: [expect.objectContaining({ id: 'device-i1', externalInstanceId: 'i1' })],
+            })
+        );
+        expect(mocks.markExternalPluginEngineAttached).toHaveBeenCalledWith({ instanceId: 'i1' });
+    }
+
+    it('keeps both native feeders without a missing contribution notice', async () => {
+        await startWithBusFeeders(false);
+
+        expectInstalledBusRoutes();
+        expect(topologyBatches().at(-1)?.commands).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ kind: 'create-track-strip', trackId: 'audio-1', contributesAudio: true }),
+                expect.objectContaining({ kind: 'create-track-strip', trackId: 'audio-2', contributesAudio: true }),
+            ])
+        );
+        expect(mocks.carriedClaims.at(-1)?.ids).toEqual(['audio-1', 'audio-2']);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('warns when a Web source misses hosted bus processing', async () => {
+        await startWithBusFeeders(true);
+
+        expectInstalledBusRoutes();
+        expect(topologyBatches().at(-1)?.commands).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ kind: 'create-track-strip', trackId: 'audio-1', contributesAudio: false }),
+                expect.objectContaining({ kind: 'create-track-strip', trackId: 'audio-2', contributesAudio: true }),
+            ])
+        );
+        expect(mocks.carriedClaims.at(-1)?.ids).toEqual(['audio-2']);
+        expect(mocks.notifyUser.mock.calls).toContainEqual([
+            'When clips on "Web source" play through Web Audio, they will miss "device-i1" on "Hosted Return".',
+            'warning',
+        ]);
+    });
+    it('suppresses the same warning on a repeated session', async () => {
+        await startWithBusFeeders(true);
+        await startWithBusFeeders(true);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a changed bus separately from an unchanged silent track plugin', async () => {
+        await startWithBusFeeders(true, { separateSilentPlugin: true });
+        await startWithBusFeeders(true, { separateSilentPlugin: true, busName: 'Changed Return' });
+        const messages = mocks.notifyUser.mock.calls.map(([message]) => message);
+        expect(messages.filter((message) => message.includes('Plugins silent until'))).toHaveLength(1);
+        expect(messages.filter((message) => message.includes('play through Web Audio'))).toHaveLength(2);
+        expect(messages.at(-1)).toContain('Changed Return');
+    });
+
+    it('suppresses the warning when the source VCA is zero despite a unity native strip multiplier', async () => {
+        await startWithBusFeeders(true, { sourceVcaZero: true });
+        expect(topologyBatches().at(-1)?.commands).toContainEqual(
+            expect.objectContaining({
+                kind: 'create-track-strip',
+                trackId: 'audio-1',
+                state: expect.objectContaining({ vcaId: 'vca-1', vcaMultiplier: 1 }),
+            })
+        );
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['muted Web source', { muted: true }],
+        ['muted bus', { busMuted: true }],
+        ['zero source level', { sourceZero: true }],
+        ['zero bus level', { busZero: true }],
+        ['muted direct output', { directOutputMuted: true }],
+        ['no scheduled Web material', { noPlayback: true }],
+        ['bypassed plugin', { bypassed: true }],
+        ['unreported native chain', { unreported: true }],
+        ['unattached plugin', { unattached: true }],
+    ])('does not warn for %s', async (_name, options) => {
+        await startWithBusFeeders(true, options);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 });

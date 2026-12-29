@@ -2149,6 +2149,129 @@ print('fixture passed')
         const SECRET_SCAN_FETCH_RETRY_STEP_NAME = 'Retry stalled immutable base fetch';
         const SECRET_SCAN_FETCH_RETRY_CONDITION = `steps.${SECRET_SCAN_FETCH_ID}.outcome == 'failure'`;
         const SECRET_SCAN_INSTALL_STEP_NAME = 'Install trusted Gitleaks';
+        const SECRET_SCAN_FETCH_TIMEOUT_MINUTES = 4;
+        const SECRET_SCAN_FETCH_TIMEOUT_SECONDS = 220;
+        const SECRET_SCAN_FETCH_KILL_AFTER_SECONDS = 10;
+        const SECRET_SCAN_FETCH_LOCK_CLEANUP = "find .git -name '*.lock' -type f -delete";
+        const SECRET_SCAN_FETCH_VERIFICATION_ERROR =
+            'Fetch immutable base SHA run must keep complete-history, pinned-commit and common-ancestor verification';
+
+        const assertSecretScanFetchScript = (script: string): void => {
+            const lines = script
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '' && !line.startsWith('#'));
+            if (lines[0] !== 'set -euo pipefail') {
+                throw new Error('Fetch immutable base SHA run must start with set -euo pipefail');
+            }
+            const fetchLines = lines.filter((line) => line.includes('fetch "${fetch_args[@]}"'));
+            if (fetchLines.length !== 1) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchLine = fetchLines[0];
+            if (fetchLine === undefined) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchIndex = lines.indexOf(fetchLine);
+            if (!lines.slice(0, fetchIndex).includes(SECRET_SCAN_FETCH_LOCK_CLEANUP)) {
+                throw new Error('Fetch immutable base SHA run must clear stale git lock files before fetching');
+            }
+            if (!fetchLine.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch')) {
+                throw new Error('Fetch immutable base SHA run must keep the low-speed fetch settings');
+            }
+            const timeoutMatch =
+                /^if timeout --kill-after=(\d+)s (\d+)s git -c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch "\$\{fetch_args\[@\]\}"; then$/.exec(
+                    fetchLine
+                );
+            if (timeoutMatch === null) {
+                throw new Error('Fetch immutable base SHA run must wrap each fetch in timeout');
+            }
+            const killAfterSeconds = Number(timeoutMatch[1]);
+            const timeoutSeconds = Number(timeoutMatch[2]);
+            if (timeoutSeconds + killAfterSeconds >= SECRET_SCAN_FETCH_TIMEOUT_MINUTES * 60) {
+                throw new Error(
+                    `Fetch immutable base SHA run fetch timeout (${String(timeoutSeconds)}s + ${String(killAfterSeconds)}s kill-after) must stay below the ${String(SECRET_SCAN_FETCH_TIMEOUT_MINUTES)}-minute step cap`
+                );
+            }
+            if (
+                timeoutSeconds !== SECRET_SCAN_FETCH_TIMEOUT_SECONDS ||
+                killAfterSeconds !== SECRET_SCAN_FETCH_KILL_AFTER_SECONDS
+            ) {
+                throw new Error(
+                    `Fetch immutable base SHA run must keep timeout --kill-after=${String(SECRET_SCAN_FETCH_KILL_AFTER_SECONDS)}s ${String(SECRET_SCAN_FETCH_TIMEOUT_SECONDS)}s`
+                );
+            }
+            const afterFetch = lines.slice(fetchIndex + 1);
+            const failureElse = afterFetch.indexOf('else');
+            const capturedStatus = afterFetch.indexOf('status=$?');
+            const failureCleanup = afterFetch.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP);
+            const propagatedStatus = afterFetch.indexOf('exit "$status"');
+            const failureBranchOrdered =
+                failureElse >= 0 &&
+                capturedStatus > failureElse &&
+                failureCleanup > capturedStatus &&
+                propagatedStatus > failureCleanup;
+            if (!failureBranchOrdered) {
+                throw new Error(
+                    'Fetch immutable base SHA run must clear stale git lock files and exit with the failed fetch status after a failed fetch'
+                );
+            }
+            const findContiguousLines = (block: readonly string[], start: number): number => {
+                for (let index = start; index + block.length <= lines.length; index += 1) {
+                    if (block.every((line, offset) => lines[index + offset] === line)) {
+                        return index;
+                    }
+                }
+                return -1;
+            };
+
+            const linesBeforeFetch = lines.slice(0, fetchIndex);
+            const shallowProbe = 'is_shallow=$(git rev-parse --is-shallow-repository)';
+            const earlyFetchCondition =
+                'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then';
+            if (!linesBeforeFetch.includes(shallowProbe) || !linesBeforeFetch.includes(earlyFetchCondition)) {
+                throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+            }
+            let preFetchCursor = 0;
+            for (const line of [
+                'fetch_args=(--no-tags --no-recurse-submodules)',
+                'if [ "$is_shallow" = true ]; then',
+                'fetch_args+=(--unshallow)',
+                'fi',
+                'fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")',
+            ]) {
+                const lineIndex = linesBeforeFetch.indexOf(line, preFetchCursor);
+                if (lineIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                preFetchCursor = lineIndex + 1;
+            }
+
+            const verificationBlocks = [
+                [
+                    'if [ "$(git rev-parse --is-shallow-repository)" != false ]; then',
+                    "printf 'PR secret scan requires complete pinned histories\\n' >&2",
+                    'exit 1',
+                    'fi',
+                ],
+                ['git cat-file -e "$BASE_SHA^{commit}"'],
+                ['git cat-file -e "$HEAD_SHA^{commit}"'],
+                [
+                    'if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then',
+                    'printf \'PR secret scan requires a common ancestor between %s and %s\\n\' "$BASE_SHA" "$HEAD_SHA" >&2',
+                    'exit 1',
+                    'fi',
+                ],
+            ];
+            let afterFetchCursor = fetchIndex + 1;
+            for (const block of verificationBlocks) {
+                const blockIndex = findContiguousLines(block, afterFetchCursor);
+                if (blockIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                afterFetchCursor = blockIndex + block.length;
+            }
+        };
 
         const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
             assertSecretScanCheckoutBounds(targetWorkflows);
@@ -2266,6 +2389,7 @@ print('fixture passed')
             if (typeof fetch.run !== 'string' || fetch.run.trim() === '') {
                 throw new Error('Fetch immutable base SHA must define a non-empty run script');
             }
+            const fetchScript = fetch.run;
 
             const fetchRetry = steps[fetchRetryIndex];
             if (fetchRetry === undefined) {
@@ -2292,6 +2416,7 @@ print('fixture passed')
             if (fetchRetry['continue-on-error'] !== undefined) {
                 throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must not set continue-on-error`);
             }
+            assertSecretScanFetchScript(fetchScript);
 
             const softStepNames = steps
                 .filter((step) => step['continue-on-error'] === true)
@@ -2369,6 +2494,63 @@ print('fixture passed')
             mutateSecretScanSteps((steps) => {
                 mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_RETRY_STEP_NAME));
             });
+
+        const mutateSecretScanFetchScripts = (mutate: (script: string) => string): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                for (const name of [SECRET_SCAN_FETCH_STEP_NAME, SECRET_SCAN_FETCH_RETRY_STEP_NAME]) {
+                    const step = secretScanStepNamed(steps, name);
+                    if (typeof step.run !== 'string') {
+                        throw new TypeError(`missing ${name} run`);
+                    }
+                    step.run = mutate(step.run);
+                }
+            });
+
+        const removeSecretScanFetchCleanup = (script: string, occurrence: 'before' | 'after'): string => {
+            const fetchIndex = script.indexOf('fetch "${fetch_args[@]}"');
+            let cleanupIndex: number;
+            if (occurrence === 'before') {
+                cleanupIndex = script.lastIndexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            } else {
+                cleanupIndex = script.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            }
+            if (fetchIndex < 0 || cleanupIndex < 0) {
+                throw new Error(`missing ${occurrence} fetch cleanup`);
+            }
+            return `${script.slice(0, cleanupIndex)}${script.slice(cleanupIndex + SECRET_SCAN_FETCH_LOCK_CLEANUP.length)}`;
+        };
+
+        const removeSecretScanShallowFailureExit = (script: string): string => {
+            const lines = script.split('\n');
+            const messageIndex = lines.findIndex(
+                (line) => line.trim() === "printf 'PR secret scan requires complete pinned histories\\n' >&2"
+            );
+            if (messageIndex < 0) {
+                throw new Error('missing shallow-history failure message');
+            }
+            const exitIndex = lines.findIndex((line, index) => index > messageIndex && line.trim() === 'exit 1');
+            if (exitIndex < 0) {
+                throw new Error('missing shallow-history failure exit');
+            }
+            lines.splice(exitIndex, 1);
+            return lines.join('\n');
+        };
+
+        const weakenSecretScanPinnedCommitChecks = (script: string): string => {
+            const standaloneChecks = ['git cat-file -e "$BASE_SHA^{commit}"', 'git cat-file -e "$HEAD_SHA^{commit}"'];
+            let weakened = 0;
+            const lines = script.split('\n').map((line) => {
+                if (!standaloneChecks.includes(line.trim())) {
+                    return line;
+                }
+                weakened += 1;
+                return `${line} || true`;
+            });
+            if (weakened !== standaloneChecks.length) {
+                throw new Error('missing standalone pinned-commit checks');
+            }
+            return lines.join('\n');
+        };
 
         const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
@@ -2676,6 +2858,73 @@ print('fixture passed')
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
             });
             expect(() => assertSecretScanCheckoutRetry(oversizedStep)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a base fetch not internally bounded below its 4-minute step cap', () => {
+            const unbounded = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(unbounded)).toThrow('wrap each fetch in timeout');
+
+            const widened = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', 'timeout --kill-after=10s 300s ')
+            );
+            expect(() => assertSecretScanCheckoutRetry(widened)).toThrow('below the 4-minute step cap');
+
+            const delayedKill = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s', '--kill-after=30s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(delayedKill)).toThrow('below the 4-minute step cap');
+
+            const shortened = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s 220s', '--kill-after=10s 219s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(shortened)).toThrow('must keep timeout --kill-after=10s 220s');
+        });
+
+        it('rejects a base fetch that drops stale-lock cleanup or the low-speed settings', () => {
+            const missingInitialCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'before')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingInitialCleanup)).toThrow(
+                'clear stale git lock files before fetching'
+            );
+
+            const missingFailureCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'after')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingFailureCleanup)).toThrow('after a failed fetch');
+
+            const changedLowSpeed = mutateSecretScanFetchScripts((script) =>
+                script.replace('http.lowSpeedLimit=1000', 'http.lowSpeedLimit=0')
+            );
+            expect(() => assertSecretScanCheckoutRetry(changedLowSpeed)).toThrow('low-speed fetch settings');
+        });
+
+        it('rejects a base fetch that drops complete-history or pinned-commit verification', () => {
+            const droppedUnshallow = mutateSecretScanFetchScripts((script) =>
+                script.replace('fetch_args+=(--unshallow)', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedUnshallow)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const droppedMergeBase = mutateSecretScanFetchScripts((script) =>
+                script.replace('git merge-base "$BASE_SHA" "$HEAD_SHA"', 'git rev-parse "$BASE_SHA"')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedMergeBase)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const removedShallowExit = mutateSecretScanFetchScripts(removeSecretScanShallowFailureExit);
+            expect(() => assertSecretScanCheckoutRetry(removedShallowExit)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
+
+            const weakenedPinnedCommits = mutateSecretScanFetchScripts(weakenSecretScanPinnedCommitChecks);
+            expect(() => assertSecretScanCheckoutRetry(weakenedPinnedCommits)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
         });
     });
 
