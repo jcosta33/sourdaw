@@ -188,8 +188,8 @@ describe('ModulationMatrix', () => {
             },
         ];
         render(<ModulationMatrix />);
-        expect(screen.getByLabelText('Rename modulator mod-1')).toBeInTheDocument();
-        expect(screen.getByLabelText('Rename modulator mod-2')).toBeInTheDocument();
+        expect(screen.getByLabelText('Rename modulator LFO 1')).toBeInTheDocument();
+        expect(screen.getByLabelText('Rename modulator Env 1')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Drag modulator LFO 1 to a parameter' })).toHaveAttribute(
             'draggable',
             'true'
@@ -392,7 +392,7 @@ describe('ModulationMatrix', () => {
         render(<ModulationMatrix />);
 
         // Rename edits the name field.
-        fireEvent.change(screen.getByLabelText('Rename modulator mod-1'), { target: { value: 'Wobble' } });
+        fireEvent.change(screen.getByLabelText('Rename modulator LFO 1'), { target: { value: 'Wobble' } });
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateModulator',
             payload: { modulatorId: 'mod-1', patch: { name: 'Wobble' } },

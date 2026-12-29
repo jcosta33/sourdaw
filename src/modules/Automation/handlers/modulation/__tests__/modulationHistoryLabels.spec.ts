@@ -1,0 +1,106 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+
+import { type Modulator } from '../../../models/Modulator';
+import { modulationStore } from '../../../stores/modulationStore';
+import { handleAddMapping } from '../handleAddMapping';
+import { handleRemoveMapping } from '../handleRemoveMapping';
+
+const mapping = {
+    targetTrackId: 'track-1',
+    targetDeviceId: 'device-1',
+    targetParamId: 'filter-cutoff',
+    amount: 0.4,
+};
+
+const modulator: Modulator = {
+    id: 'mod-1',
+    name: 'Filter wobble',
+    trackId: 'track-1',
+    kind: 'lfo',
+    config: { kind: 'lfo', waveform: 'sine', rate: 1, sync: true, phase: 0, depth: 1 },
+    mappings: [],
+    enabled: true,
+};
+
+beforeEach(() => {
+    const track = createTrack({ name: 'Bass', kind: 'audio' });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                id: 'track-1',
+                devices: [
+                    { id: 'device-1', name: 'Warm filter', type: 'builtin-filter', bypassed: false, parameterValues: {} },
+                ],
+            },
+        ],
+        selectedTrackId: null,
+    });
+    modulationStore.set({ modulators: [modulator] });
+});
+
+afterEach(() => {
+    trackStore.set({ tracks: [], selectedTrackId: null });
+    modulationStore.set({ modulators: [] });
+});
+
+describe('modulation mapping history labels', () => {
+    it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
+        const added = handleAddMapping.describe({ type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } });
+        expect(added.label).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
+        expect(added.inverseAction).toEqual({
+            type: 'removeMapping',
+            payload: {
+                modulatorId: 'mod-1',
+                target: {
+                    targetTrackId: mapping.targetTrackId,
+                    targetDeviceId: mapping.targetDeviceId,
+                    targetParamId: mapping.targetParamId,
+                },
+                expectedMapping: mapping,
+            },
+        });
+
+        modulationStore.set({ modulators: [{ ...modulator, mappings: [mapping] }] });
+        const target = {
+            targetTrackId: mapping.targetTrackId,
+            targetDeviceId: mapping.targetDeviceId,
+            targetParamId: mapping.targetParamId,
+        };
+        const removed = handleRemoveMapping.describe({
+            type: 'removeMapping',
+            payload: { modulatorId: 'mod-1', target },
+        });
+        expect(removed.label).toBe('Remove Filter wobble mapping to Bass · Warm filter · Cutoff');
+        expect(removed.inverseAction).toEqual({
+            type: 'addMapping',
+            payload: { modulatorId: 'mod-1', mapping, expectedAbsent: true },
+        });
+    });
+
+    it('identifies an unresolved destination without losing the original mapping', () => {
+        const unresolved = { ...mapping, targetDeviceId: 'missing-device' };
+        const described = handleAddMapping.describe({
+            type: 'addMapping',
+            payload: { modulatorId: 'mod-1', mapping: unresolved },
+        });
+        expect(described.label).toBe('Map Filter wobble to track-1 · missing-device · filter-cutoff (unresolved)');
+        expect(described.redoAction).toEqual({
+            type: 'addMapping',
+            payload: { modulatorId: 'mod-1', mapping: unresolved, expectedAbsent: true },
+        });
+        modulationStore.set({ modulators: [{ ...modulator, mappings: [unresolved] }] });
+        const removed = handleRemoveMapping.describe({
+            type: 'removeMapping',
+            payload: { modulatorId: 'mod-1', target: unresolved },
+        });
+        expect(removed.label).toBe('Remove Filter wobble mapping to track-1 · missing-device · filter-cutoff (unresolved)');
+        expect(removed.inverseAction).toEqual({
+            type: 'addMapping',
+            payload: { modulatorId: 'mod-1', mapping: unresolved, expectedAbsent: true },
+        });
+    });
+});
