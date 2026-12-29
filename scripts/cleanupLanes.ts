@@ -122,7 +122,7 @@ export function cleanupDirectory(primaryRoot: string): string {
     return join(root, CLEANUP_DIRECTORY);
 }
 
-export function existingCleanupDirectory(primaryRoot: string): string | undefined {
+function existingCleanupDirectory(primaryRoot: string): string | undefined {
     const root = realpathSync(primaryRoot);
     for (const part of ['.agents', CLEANUP_DIRECTORY]) {
         const path = join(root, part);
@@ -137,7 +137,7 @@ export function existingCleanupDirectory(primaryRoot: string): string | undefine
     return join(root, CLEANUP_DIRECTORY);
 }
 
-export function readCleanupBackoff(directory: string): number {
+function readCleanupBackoff(directory: string): number {
     const file = readCleanupFile(join(directory, CIRCUIT_FILE));
     if (file === undefined) {
         return 0;
@@ -179,7 +179,7 @@ export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
     return readCleanupRecordsInDirectory(primaryRoot, directory);
 }
 
-export function readCleanupRecordsInDirectory(primaryRoot: string, directory: string): CleanupRecord[] {
+function readCleanupRecordsInDirectory(primaryRoot: string, directory: string): CleanupRecord[] {
     return readdirSync(directory)
         .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
         .map((name) => {
@@ -206,6 +206,17 @@ export function readCleanupRecordsInDirectory(primaryRoot: string, directory: st
             }
             return record;
         });
+}
+
+export function readCleanupStatusState(primaryRoot: string): { records: CleanupRecord[]; backoffUntil: number } {
+    const directory = existingCleanupDirectory(primaryRoot);
+    if (directory === undefined) {
+        return { records: [], backoffUntil: 0 };
+    }
+    return {
+        records: readCleanupRecordsInDirectory(primaryRoot, directory),
+        backoffUntil: readCleanupBackoff(directory),
+    };
 }
 
 function validRemovalCheckpoint(removal: CleanupRecord['removal']): boolean {
