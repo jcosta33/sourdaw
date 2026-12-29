@@ -429,9 +429,7 @@ const SidebarContent = ({
             role="tabpanel"
             id={browserPanelId}
             aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-            className={
-                libraryFillsPanel ? 'flex h-full min-h-0 flex-col pl-1 pr-0.5' : nonFillTabPanelClassName
-            }
+            className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pl-1 pr-0.5' : nonFillTabPanelClassName}
         >
             {renderLibraryTab()}
             <SidebarRouteContent
