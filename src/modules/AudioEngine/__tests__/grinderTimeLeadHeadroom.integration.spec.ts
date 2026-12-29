@@ -62,7 +62,7 @@ function peak(samples: Float32Array): number {
     let result = 0;
     for (const sample of samples) {
         if (!Number.isFinite(sample)) {
-            throw new Error('Non-finite Grinder sample');
+            throw new TypeError('Non-finite Grinder sample');
         }
         result = Math.max(result, Math.abs(sample));
     }
