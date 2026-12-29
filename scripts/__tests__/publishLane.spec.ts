@@ -791,6 +791,7 @@ describe('lane publish', () => {
             const hostileLane = join(fixtureRoot, 'hostile-lane');
             const bin = join(fixtureRoot, 'bin');
             const pushLog = join(fixtureRoot, 'push.json');
+            const labelLog = join(fixtureRoot, 'labels.log');
             const mintLog = join(fixtureRoot, 'mint.json');
             const eventLog = join(fixtureRoot, 'events.log');
             const pullRequestLog = join(fixtureRoot, 'pull-requests.json');
@@ -799,6 +800,7 @@ describe('lane publish', () => {
             const snapshotLogs = () => ({
                 mint: readLog(mintLog),
                 events: readLog(eventLog),
+                label: readLog(labelLog),
                 push: readLog(pushLog),
                 pullRequest: readLog(pullRequestLog),
             });
@@ -964,6 +966,7 @@ describe('lane publish', () => {
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "list" ]; then',
                         '    printf \'[{"name":"glm-5.3","description":"Authored by glm-5.3"}]\\n\'',
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "create" ]; then',
+                        '    echo label-create >> "$TEST_LABEL_LOG"',
                         '    exit 0',
                         'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "list" ]; then',
                         "    printf '[]\\n'",
@@ -989,6 +992,7 @@ describe('lane publish', () => {
                     PATH: `${bin}:${process.env.PATH ?? ''}`,
                     GIT_DIR: join(hostilePrimary, '.git'),
                     GIT_WORK_TREE: hostileLane,
+                    TEST_LABEL_LOG: labelLog,
                     TEST_PUSH_LOG: pushLog,
                     TEST_MINT_LOG: mintLog,
                     TEST_EVENT_LOG: eventLog,
@@ -1034,6 +1038,7 @@ describe('lane publish', () => {
                     launcherEnv
                 );
 
+                expect(logLines(labelLog)).toEqual(['label-create']);
                 const createdPullRequest = JSON.parse(logLines(pullRequestLog)[0]!) as string[];
                 expect(createdPullRequest.slice(0, 2)).toEqual(['pr', 'create']);
                 expect(createdPullRequest[createdPullRequest.indexOf('--title') + 1]).toBe(explicitTitle);
@@ -1111,9 +1116,11 @@ describe('lane publish', () => {
                     )
                 );
                 const afterPrePushRace = snapshotLogs();
+                expect(afterPrePushRace.label).toBe(beforePrePushRace.label);
                 expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
                 expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
 
+                const labelsBeforePostPushRace = readLog(labelLog);
                 const pushesBeforePostPushRace = logLines(pushLog).length;
                 const pullRequestsBeforePostPushRace = readLog(pullRequestLog);
                 expect(() =>
@@ -1134,6 +1141,7 @@ describe('lane publish', () => {
                             'stop on ambiguity'
                     )
                 );
+                expect(readLog(labelLog)).toBe(labelsBeforePostPushRace);
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
                 expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
 
