@@ -1,6 +1,6 @@
 //! The per-sample Voice render path.
 
-use super::super::filter::{fast_tanh, FilterMode};
+use super::super::filter::{fast_tanh, formant_morph_from_cutoff, FilterMode};
 use super::super::lfo::LfoShape;
 use super::super::modulation::ModSourceValues;
 use super::{note_frequency, Voice, VoiceParams, MIN_BALANCE_SUM};
@@ -355,8 +355,7 @@ impl Voice {
                 1 => self.moog_filter.process(mono, cutoff, res, p.sample_rate),
                 2 => self.diode_filter.process(mono, cutoff, res, p.sample_rate),
                 3 => {
-                    // Map cutoff knob (20–20000 Hz) to vowel morph (0–4)
-                    let morph = cutoff / 5000.0 * 4.0;
+                    let morph = formant_morph_from_cutoff(cutoff);
                     self.formant_filter.process(mono, morph, res, p.sample_rate)
                 }
                 4 => self.ms20_filter.process(mono, cutoff, res, p.sample_rate),

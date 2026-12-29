@@ -35,10 +35,10 @@ import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/st
 import { type TransportState } from '#/modules/Transport/stores';
 
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../../renderOffline';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../constants';
 import { nativeOfflineDeviceEntries } from '../nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
 import { readScannedPluginKind } from '../readScannedPluginKind';
@@ -79,6 +79,8 @@ const stubTransport: NativeGraphTransport = {
     commitLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     releaseLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     renderGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    beginGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    nextGraphOfflineSection: () => Promise.reject(new Error('the selection spec issues no command')),
     mapGraphBatch: () => Promise.reject(new Error('the selection spec issues no command')),
     applyGraphCommands: () => Promise.reject(new Error('the selection spec issues no command')),
 };
@@ -141,7 +143,7 @@ function createClip(
     };
 }
 
-/** Ten minutes at 44.1 kHz: inside the native render's frame ceiling. */
+/** Ten minutes at 44.1 kHz: inside the native one-shot reply bound. */
 const FITTING_FRAME_COUNT = 44_100 * 600;
 
 /** A project the native engine can hold: no gate applies. */
@@ -382,25 +384,36 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
     });
 
     /**
-     * #6782 — the native render refuses a frame count past its ceiling from
-     * inside the render phase, which does not fall back, so the selection
-     * keeps such an export on Web Audio.
+     * The one-shot reply has an allocation bound, not a programme-length
+     * ceiling: a longer export streams through the sectioned render session.
+     * The u32 wire frame count is the native selection gate's remaining limit.
      */
-    describe('the native frame ceiling', () => {
-        it('degrades an export one frame past the ceiling, naming both figures', async () => {
+    describe('the native frame limits', () => {
+        it('hands a programme past the one-shot bound to the native sectioned render', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const frameCount = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
 
             const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
 
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('refuses a frame count past the wire u32, naming that real limit', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const frameCount = 0x1_0000_0000;
+
+            const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
+
             expect(selection).toEqual({
                 engine: 'web-audio/offline',
-                reason: `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`,
+                reason:
+                    `the export is ${frameCount} frames long, past the native renderer's u32 frame-count ` +
+                    `limit of ${0xffff_ffff} frames`,
                 degraded: true,
             });
         });
 
-        it('hands an export exactly at the ceiling to the native engine', async () => {
+        it('hands an export exactly at the one-shot bound to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
 
             const selection = await selectOfflineRenderEngine({
