@@ -137,9 +137,9 @@ export function setTimeOperationDependencies(deps: TimeOperationDependencies): v
 
 export const timeOperationDependencies = {
     /**
- * Reading before registration throws rather than skipping: an unfilled
- * reader would reject every saved restore plan or edit time without those
- * owning layers.
+     * Reading before registration throws rather than skipping: an unfilled
+     * reader would reject every saved restore plan or edit time without those
+     * owning layers.
      */
     read(caller: string): TimeOperationDependencies {
         if (registeredDependencies === null) {
