@@ -133,17 +133,19 @@ describe('assertReviewerModelAdmission', () => {
     });
 
     it('admits a reviewer model that matches any fenced authoring model', () => {
+        const authorLabels = [
+            { name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' },
+            { name: 'bug', description: 'Something is broken' },
+            { name: 'gpt-5.6-terra', description: 'Authored by gpt-5.6-terra' },
+        ];
         expect(() =>
             assertReviewerModelAdmission({
                 actorNodeId: REVIEWER_BOT_NODE_ID,
-                authorLabels: [
-                    { name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' },
-                    { name: 'bug', description: 'Something is broken' },
-                    { name: 'gpt-5.6-terra', description: 'Authored by gpt-5.6-terra' },
-                ],
+                authorLabels,
                 document: { reviewerModel: 'gpt-5.6-terra' },
             })
         ).not.toThrow();
+        expect(reviewerModelAdvisory({ reviewerModel: 'gpt-5.6-terra' }, authorLabels)).toContain('gpt-5.6-terra');
     });
 
     it.each(['GPT-6-Luna', 'ｇｐｔ-6-luna'])('admits the same-model spelling %s', (reviewerModel) => {
@@ -154,6 +156,7 @@ describe('assertReviewerModelAdmission', () => {
                 document: { reviewerModel },
             })
         ).not.toThrow();
+        expect(reviewerModelAdvisory({ reviewerModel }, [authorLabel])).toContain('gpt-6-luna');
     });
 
     it.each([
@@ -317,6 +320,24 @@ describe('same-model blind-session controls', () => {
                     },
                     { stance: 'test-validity', reviewerModel: 'gpt-6-luna', tier: 'standard' },
                 ],
+            })
+        ).toThrow(/same-model review requires distinct private sessions bound to the reviewed head/u);
+    });
+
+    it('requires receipts when only a non-first authoring fence matches', () => {
+        expect(() =>
+            assertReviewerModelAdmission({
+                actorNodeId: REVIEWER_BOT_NODE_ID,
+                authorLabels: [
+                    { name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' },
+                    { name: 'bug', description: 'Something is broken' },
+                    { name: 'gpt-5.6-terra', description: 'Authored by gpt-5.6-terra' },
+                ],
+                document: {
+                    reviewerModel: 'gpt-5.6-terra',
+                    draws: [{ stance: 'correctness', reviewerModel: 'gpt-5.6-terra', tier: 'standard' }],
+                },
+                blindSessions: () => ({ head }),
             })
         ).toThrow(/same-model review requires distinct private sessions bound to the reviewed head/u);
     });

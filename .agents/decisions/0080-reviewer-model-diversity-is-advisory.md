@@ -42,22 +42,27 @@ stance, and checks the review against an explicit list of requirements.
 2. `reviewerModel` remains required on fresh reviewer publications as the recorded identity of the
    model that performed the review. Model spelling, draw-tier ceilings and the stance floor remain
    checked.
-3. `modelExhaustion` is an optional historical reason. It remains parsed, validated, persisted on
-   author-matched draws or as a round limitation when supplied, and replayed; a replay still
-   refuses a changed reason. A same-model build with no supplied reason records neither exhaustion
-   nor the fallback limitation.
+3. `modelExhaustion` is an optional historical reason. It remains parsed and validated when
+   supplied. It is persisted on author-matched draws or as a round limitation only where the
+   existing derivation records it (a non-opted-in base with an author-matched reviewer model); on
+   an opted-in blind-session base even a supplied reason is not recorded. Records that carry a
+   reason still replay, and a replay with a changed reason still fails. A same-model build with no
+   supplied reason records neither exhaustion nor the fallback limitation.
 4. Every other review control stands: a fresh independent review at the exact head, author and
    earlier-reviewer independence, blind review, the reviewer's explicit requirements checklist and
    adversarial stance, draw tiers, stance floors, opted-in head-bound blind-session receipts, and
    the publication and delivery controls. Nothing here weakens or removes them.
 5. This record supersedes only the reviewer-model diversity, exhaustion, and public-attribution
    clauses of ADRs 0054 and 0057, including their 2026-12-05 addenda. The other decisions in those
-   records stand.
+   records stand. Same-model advisory admission applies to every fresh reviewer publication; only
+   the blind-session opt-in remains selected at the verified governing merge base.
 
 ## Consequences
 
 A harness that can offer only the author's model can still publish an admitted fresh review; the
 operator sees the advisory and keeps the remaining controls. Historical records that store an
-exhaustion reason stay readable and replayable, while new same-model records carry no exhaustion
-field or fallback limitation unless a reason is supplied. Reviewer-model variety remains a
-preference expressed in the advisory, not a condition of publication.
+exhaustion reason stay readable and replayable, and a changed replay reason still fails. New
+same-model records carry no exhaustion field or fallback limitation unless the existing derivation
+records a supplied reason; on an opted-in blind-session base even a supplied reason is not
+recorded. Reviewer-model variety remains a preference expressed in the advisory, not a condition
+of publication.

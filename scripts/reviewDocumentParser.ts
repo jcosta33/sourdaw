@@ -75,7 +75,7 @@ export type ReviewDocument = {
     /**
      * An optional historical reason recorded when no other harness model was
      * available: one non-empty line naming what was unavailable. Parsed and
-     * persisted when supplied; no longer required.
+     * validated when supplied; no longer required.
      */
     modelExhaustion?: string;
     /**
