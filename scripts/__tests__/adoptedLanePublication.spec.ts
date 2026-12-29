@@ -429,9 +429,7 @@ describe('one successor of the exact adopted PR', () => {
             reads += 1;
             return reads === 1 ? BASE : NEXT_BASE;
         };
-        expect(() => publishLane(12, f.port)).toThrow(
-            'GitHub main moved before the branch push'
-        );
+        expect(() => publishLane(12, f.port)).toThrow('GitHub main moved before the branch push');
         expect(f.effects).toEqual([]);
     });
     it('refuses main movement after confirming an adopted successor without writes', () => {
