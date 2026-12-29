@@ -347,11 +347,6 @@
       "count": 1
     }
   },
-  "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
-    "no-void": {
-      "count": 2
-    }
-  },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
