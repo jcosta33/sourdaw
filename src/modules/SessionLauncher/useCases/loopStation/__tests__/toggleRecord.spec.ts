@@ -220,6 +220,19 @@ function residentBuffer(slotId: string): AudioBuffer {
     return buffer;
 }
 
+async function playBaseAndCommitOverdub(): Promise<void> {
+    playBase();
+    const input = capture();
+    injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+    const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+    toggleRecord('slot-a');
+    input.firstFrame.resolve(frame);
+    await input.handle.firstFrame;
+    toggleRecord('slot-a');
+    input.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
+    await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+}
+
 function nativeReading(overrides: { admission?: { serial: number }; forwardAuthorized?: boolean } = {}) {
     return {
         carrier: 'native',
@@ -790,6 +803,73 @@ describe('Loop Station first-pass Record', () => {
             expect(loopSlotAudio.has('slot-a')).toBe(false);
         }
     );
+
+    it('drops overdub history when Clear empties an overdubbed pad', async () => {
+        await playBaseAndCommitOverdub();
+        expect(readSlot('slot-a')).toMatchObject({ overdubHistory: 'undo' });
+
+        await clearSlot('slot-a');
+
+        expect(readSlot('slot-a')).toMatchObject({
+            state: 'empty',
+            lengthBeats: 0,
+            layers: [],
+            loopCount: 0,
+            volume: 1,
+            quantize: true,
+            fadeBeats: 0.125,
+        });
+        expect(readSlot('slot-a')).not.toHaveProperty('audioBufferId');
+        expect(readSlot('slot-a')).not.toHaveProperty('overdubHistory');
+    });
+
+    it('drops redo history when Clear follows Undo Last Layer', async () => {
+        await playBaseAndCommitOverdub();
+        await changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')).toMatchObject({ overdubHistory: 'redo' });
+
+        await clearSlot('slot-a');
+
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [], loopCount: 0 });
+        expect(readSlot('slot-a')).not.toHaveProperty('overdubHistory');
+    });
+
+    it('lets Undo Last Layer remove a new first pass after Clear erased an overdub', async () => {
+        await playBaseAndCommitOverdub();
+        expect(readSlot('slot-a')).toMatchObject({ overdubHistory: 'undo' });
+        await clearSlot('slot-a');
+        expect(readSlot('slot-a')).not.toHaveProperty('overdubHistory');
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: false });
+        const input = capture();
+        injectDependencies(beginLoopStationFirstPass, { startCapture: vi.fn(() => input.handle) });
+
+        toggleRecord('slot-a');
+        input.firstFrame.resolve(FIRST_FRAME);
+        await input.handle.firstFrame;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+        toggleRecord('slot-a');
+        input.complete(createBuffer(2, 40, SAMPLE_RATE));
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(1));
+
+        const firstPassBufferId = readSlot('slot-a')?.audioBufferId;
+        if (!firstPassBufferId) {
+            throw new Error('The new first pass did not own resident audio');
+        }
+        expect(readSlot('slot-a')).not.toHaveProperty('overdubHistory');
+        command.execute.mockClear();
+
+        await undoLastLayer('slot-a');
+
+        expect(command.execute).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'editLoopStationSlot',
+                payload: { kind: 'clear', slotId: 'slot-a', expectedBufferId: firstPassBufferId },
+            },
+            expect.objectContaining({ skipUndo: true })
+        );
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+    });
 
     it('retains history across an aborted later Dub and permits retry after a failed swap', async () => {
         const { live } = playBase();
