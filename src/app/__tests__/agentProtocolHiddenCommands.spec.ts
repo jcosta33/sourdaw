@@ -22,7 +22,10 @@ describe('agent protocol publication of hidden commands', () => {
     it('leaves hidden and withheld commands out of the command contract and keeps every visible one available', () => {
         const { hidden, visible, withheld } = partitionByDiscoverability();
         expect(hidden.length).toBeGreaterThan(0);
-        expect(withheld.length).toBeGreaterThan(0);
+        // #9976 grounded the six Yeast MIDI-effect commands, so no command is
+        // withheld today (executableCommandRegistry.spec.ts pins that state);
+        // the hidden commands still exercise the non-visible filter below.
+        expect(withheld).toEqual([]);
         expect(visible.length).toBeGreaterThan(0);
 
         const operations = getCommandProtocolContracts().command.operations;
@@ -35,7 +38,7 @@ describe('agent protocol publication of hidden commands', () => {
     it('advertises no hidden or withheld command in the capability catalog the external adapter serves', () => {
         const { hidden, visible, withheld } = partitionByDiscoverability();
         expect(hidden.length).toBeGreaterThan(0);
-        expect(withheld.length).toBeGreaterThan(0);
+        expect(withheld).toEqual([]);
 
         const entries = getAgentCapabilityCatalog(getAgentProtocolManifest()).entries;
         const commandEntries = entries.filter(({ id }) => id.startsWith('command:'));
