@@ -101,6 +101,7 @@ describe('file growth advisory CLI', () => {
             'workspaceManifestFingerprint.ts',
         ];
         const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
+        const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
         const write = (path: string, text: string) => {
             const destination = join(dir, path);
             mkdirSync(dirname(destination), { recursive: true });
@@ -108,7 +109,7 @@ describe('file growth advisory CLI', () => {
         };
         const commit = (message: string) => {
             git('add', '-A');
-            git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message);
+            git(...identity, 'commit', '-qm', message);
         };
         const run = (...args: string[]) => {
             const result = spawnSync(process.execPath, ['scripts/checkSizeBaselineShrinks.ts', ...args], {
@@ -202,13 +203,15 @@ describe('file growth advisory CLI', () => {
             );
 
             const candidateTree = git('rev-parse', 'HEAD^{tree}').trim();
-            const syntheticBase = git(
-                '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
-                'commit-tree', candidateTree, '-p', base, '-m', 'synthetic base'
-            ).trim();
+            const syntheticBase = git(...identity, 'commit-tree', candidateTree, '-p', base, '-m', 'synthetic base').trim();
             const replacement = git(
-                '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
-                'commit-tree', candidateTree, '-p', syntheticBase, '-m', 'replacement candidate'
+                ...identity,
+                'commit-tree',
+                candidateTree,
+                '-p',
+                syntheticBase,
+                '-m',
+                'replacement candidate'
             ).trim();
             git('update-ref', 'refs/remotes/origin/main', syntheticBase);
             git('replace', candidate, replacement);
