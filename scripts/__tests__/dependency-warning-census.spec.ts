@@ -326,33 +326,30 @@ describe('collectWarningReferences', () => {
         );
     });
 
-    it(
-        'treats a mixed default and type-only named import as runtime while whole type-only forms stay type-only',
-        () => {
-            const references = scanSources({
-                'src/mixed.ts': "import Legacy, { type T } from './legacy.ts';",
-                'src/type-default.ts': "import type Legacy from './legacy.ts';",
-                'src/type-named.ts': "import { type T } from './legacy.ts';",
-            });
-            const mixed = references.filter((entry) => entry.from === 'src/mixed.ts');
-            const typeOnly = references.filter((entry) => entry.from !== 'src/mixed.ts');
+    it('treats a mixed default and type-only named import as runtime while whole type-only forms stay type-only', () => {
+        const references = scanSources({
+            'src/mixed.ts': "import Legacy, { type T } from './legacy.ts';",
+            'src/type-default.ts': "import type Legacy from './legacy.ts';",
+            'src/type-named.ts': "import { type T } from './legacy.ts';",
+        });
+        const mixed = references.filter((entry) => entry.from === 'src/mixed.ts');
+        const typeOnly = references.filter((entry) => entry.from !== 'src/mixed.ts');
 
-            expect(mixed).toEqual([
-                expect.objectContaining({
-                    from: 'src/mixed.ts',
-                    to: legacyPath,
-                    form: 'import',
-                    sourceKind: 'production',
-                }),
-            ]);
-            const [row] = classifyWarningRows({ warnings: [orphanRow()], references: mixed });
-            expect(row?.classification).toBe('runtime');
-            expect(typeOnly).toEqual([
-                expect.objectContaining({ from: 'src/type-default.ts', form: 'type-import' }),
-                expect.objectContaining({ from: 'src/type-named.ts', form: 'type-import' }),
-            ]);
-        }
-    );
+        expect(mixed).toEqual([
+            expect.objectContaining({
+                from: 'src/mixed.ts',
+                to: legacyPath,
+                form: 'import',
+                sourceKind: 'production',
+            }),
+        ]);
+        const [row] = classifyWarningRows({ warnings: [orphanRow()], references: mixed });
+        expect(row?.classification).toBe('runtime');
+        expect(typeOnly).toEqual([
+            expect.objectContaining({ from: 'src/type-default.ts', form: 'type-import' }),
+            expect.objectContaining({ from: 'src/type-named.ts', form: 'type-import' }),
+        ]);
+    });
 
     it('derives reference origin from test paths and generated markers', () => {
         const references = scanSources({
