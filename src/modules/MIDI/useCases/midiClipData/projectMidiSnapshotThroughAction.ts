@@ -412,6 +412,8 @@ const midiSnapshotByActionType: {
     restoreClipLoopLength: unchangedSnapshot,
     createGrooveTemplate: unchangedSnapshot,
     renameGrooveTemplate: unchangedSnapshot,
+    editMixerSnapshot: unchangedSnapshot,
+    applyMixerSnapshot: unchangedSnapshot,
     restoreGrooveTemplateName: unchangedSnapshot,
     deleteGrooveTemplate: unchangedSnapshot,
     restoreDeletedGrooveTemplate: unchangedSnapshot,

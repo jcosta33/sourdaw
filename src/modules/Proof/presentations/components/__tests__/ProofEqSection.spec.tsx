@@ -77,6 +77,26 @@ describe('ProofEqSection', () => {
             DEFAULT_PATCH.eqBands.map((band) => String(band.enabled))
         );
     });
+
+    it('keeps enabled and disabled band dots visible with forced-colour system styling', () => {
+        render(<ProofEqSection patch={DEFAULT_PATCH} gestureOwner={0} onPatchChange={vi.fn()} />);
+
+        const bandButtons = screen.getAllByRole('button', { name: /EQ .* band$/ });
+        const enabledDot = bandButtons.find((button) => button.getAttribute('aria-pressed') === 'true')
+            ?.firstElementChild?.firstElementChild;
+        const disabledDot = bandButtons.find((button) => button.getAttribute('aria-pressed') === 'false')
+            ?.firstElementChild?.firstElementChild;
+
+        expect(enabledDot).toHaveClass('forced-colors:!bg-[Highlight]', 'forced-colors:opacity-100');
+        expect(disabledDot).toHaveClass('forced-colors:!bg-transparent', 'forced-colors:opacity-100');
+        expect(enabledDot).toHaveClass(
+            'forced-color-adjust-none',
+            'forced-colors:outline-1',
+            'forced-colors:outline-solid',
+            'forced-colors:outline-[CanvasText]'
+        );
+        expect(disabledDot).toHaveClass('opacity-20');
+    });
 });
 
 describe('ProofEqSection — module bypass toggle', () => {

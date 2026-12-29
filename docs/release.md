@@ -93,11 +93,10 @@ clean Sourdaw checkout and local Electron and FFmpeg Git checkouts at the revisi
 `public/legal/ELECTRON-SOURCES.json`:
 
 ```sh
-pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
-  pnpm release:proof:assemble -- \
-    --output <candidate-directory> \
-    --electron-source <electron-git-checkout> \
-    --ffmpeg-source <ffmpeg-git-checkout>
+pnpm release:proof:assemble -- \
+  --output <candidate-directory> \
+  --electron-source <electron-git-checkout> \
+  --ffmpeg-source <ffmpeg-git-checkout>
 ```
 
 The assembler clears the ignored web output, runs `pnpm build`, and snapshots
@@ -118,8 +117,7 @@ identify the macOS arm64 release target and `libffmpeg.dylib` output.
 Validate the complete candidate from the same Sourdaw revision:
 
 ```sh
-pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
-  pnpm release:proof -- --candidate <candidate-directory>
+pnpm release:proof -- --candidate <candidate-directory>
 ```
 
 Validation fails when any manifest is malformed or stale; an artifact,
@@ -141,25 +139,39 @@ same unchanged revision before the candidate directory is published.
 
 From a clean Sourdaw checkout on macOS or Linux, assemble one source-only
 candidate for Windows x64 and Linux x64. Use a new external output directory
-and local Electron and FFmpeg Git checkouts at the revisions in
-`public/legal/ELECTRON-SOURCES.json`.
+and local Git checkouts at the pinned revisions: Electron and FFmpeg from
+`public/legal/ELECTRON-SOURCES.json`, and Faust, Faust libraries and lamejs from
+`public/legal/SOURCES.json` (component `faustwasm` sources `faust-core` and
+`faust-libraries`, and component `lamejs` source `lamejs`).
 
 ```sh
-pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
+node scripts/releaseProof.ts assemble-source \
   --output <private-source-candidate-directory> \
   --electron-source <electron-git-checkout> \
-  --ffmpeg-source <ffmpeg-git-checkout>
+  --ffmpeg-source <ffmpeg-git-checkout> \
+  --faust-source <faust-git-checkout> \
+  --faustlibraries-source <faustlibraries-git-checkout> \
+  --lamejs-source <lamejs-git-checkout>
 
-pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
+node scripts/releaseProof.ts check-source \
   --candidate <private-source-candidate-directory>
 ```
 
-The verifier reconstructs each archived Git tree, checks the pinned commit
-objects, and compares the adjacent Electron build inputs and ordered FFmpeg
-patches to the verified Electron tree. It checks both platform recipes in
-`corresponding-source-proof.json` against the pinned Electron release build.
-Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
-to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux.
+Although named for the Windows and Linux FFmpeg proof, the candidate carries
+six revision-rooted source archives, commit objects, and `.trees` Git tree-object
+packs (Sourdaw, Electron, FFmpeg, Faust, Faust libraries and lamejs) plus the
+Electron build inputs. Pins are read from `public/legal/SOURCES.json` in the exact
+committed Sourdaw tree, never from working-tree edits. The verifier checks each
+commit object against its pinned revision, decodes the hash-framed raw Git tree
+objects starting at the commit's tree SHA-1, and compares every archive blob,
+symlink, mode, and directory entry against those verified trees (gitlink submodule
+placeholders included without needing submodule contents). It compares the
+adjacent Electron build inputs and ordered FFmpeg patches to the verified Electron
+tree. It checks both platform
+recipes and `lgplRecipes` in `corresponding-source-proof.json` against the verified
+build recipes. Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
+to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux, and
+[RELINKING.md](../public/legal/RELINKING.md) for the Faust compiler and lamejs recipes.
 
 These commands verify source and build inputs for a private rehearsal. Binary
 rebuild equivalence, installer correspondence, legal completeness, and public
@@ -234,7 +246,7 @@ commits the restamped tree under the lane's author App identity.
 
 Deliver the replacement lane through the standard route:
 
-1. Run `pnpm typecheck` and affected tests in the lane if the bump introduces API changes.
+1. Let PR CI's typecheck and affected-unit checks cover any API changes the bump introduces.
 2. Publish from the protected primary checkout with `pnpm lane:publish --lane <lane-path> --summary ... --test ...`.
 3. Complete `Gate` and blind review (`pnpm review:prepare`, blind draws, `pnpm review:publish`), then merge with `pnpm deliver <new-pr>`.
 4. Close the original Dependabot PR with `pnpm pr:supersede <pr-number> --head <dependabot-head-sha> --replacement <merged-pr> --lineage <lineage-json>`.

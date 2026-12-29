@@ -73,7 +73,11 @@ const trackStripStub = {
 const projectRoot = { current: 'startup-root' };
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
-    return { getCrdtDoc: actual.getCrdtDoc, captureProjectRootIdentity: () => projectRoot.current };
+    return {
+        getCrdtDoc: actual.getCrdtDoc,
+        captureProjectRootIdentity: () => projectRoot.current,
+        whenProjectLoadsSettled: actual.whenProjectLoadsSettled,
+    };
 });
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));

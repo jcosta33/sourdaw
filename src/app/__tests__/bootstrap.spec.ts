@@ -96,6 +96,7 @@ const callbackWiring = vi.hoisted(() => {
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
         acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
+        updateNativeFermenterTelemetry: vi.fn(),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
@@ -195,6 +196,14 @@ type RuntimeSinkUnderTest = {
         }) => void;
         release: () => void;
     };
+    updateNativeFermenterTelemetry: (
+        readings: Readonly<
+            Record<
+                string,
+                { peakL: number; peakR: number; scopeBuffer: Float32Array; activeVoices?: number | undefined }
+            >
+        >
+    ) => void;
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
@@ -546,6 +555,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     compileLoadPresetActions: noop,
     applyDevicePatchState: () => false,
     captureDevicePatchCommitValidation: () => null,
+    matchesDevicePatchState: noop,
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
@@ -589,6 +599,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getToasterDeviceControls: noop,
     ensureTrackStrip: noop,
     getTrackStrip: noop,
+    findPadOutputHost: noop,
     writeNativeBuiltinParameters: noop,
     updateDevicePatch: noop,
     getAudioContext: callbackWiring.getAudioContext,
@@ -715,6 +726,7 @@ vi.mock('#/modules/ControlSurface/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: actionHistoryStoreMock,
     agentProjectRepairStateStore: { value: null, subscribe: vi.fn() },
+    captureProjectRootIdentity: captureProjectRootIdentityMock,
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -725,6 +737,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
+    whenProjectLoadsSettled: () => Promise.resolve(),
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
@@ -777,7 +790,10 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({
+    acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry,
+    updateNativeFermenterTelemetry: callbackWiring.updateNativeFermenterTelemetry,
+}));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -997,6 +1013,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     getWorkspaceHandlers: sentinelHandlers('Workspace'),
     getScratchPadHandlers: sentinelHandlers('ScratchPad'),
     setWorkspaceEventBus: noop,
+    startWindowVisibilityObservation: () => noop,
 }));
 
 vi.mock('#/modules/Yeast/stores', () => ({
@@ -2378,6 +2395,22 @@ describe('bootstrap', () => {
             const lease = getSink().acquireFermenterTelemetry('fermenter-1');
             expect(callbackWiring.acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('fermenter-1');
             expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
+        });
+
+        it('forwards the complete native Fermenter telemetry map to the Fermenter store', () => {
+            const readings = {
+                'fermenter-1': {
+                    peakL: 0.5,
+                    peakR: 0.25,
+                    scopeBuffer: new Float32Array([0.5]),
+                    activeVoices: 3,
+                },
+            };
+            callbackWiring.updateNativeFermenterTelemetry.mockClear();
+
+            getSink().updateNativeFermenterTelemetry(readings);
+
+            expect(callbackWiring.updateNativeFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(readings);
         });
 
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {

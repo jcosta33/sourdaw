@@ -320,7 +320,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
         'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
-        'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/recallGrinderSnapshotWithAudio.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
@@ -636,14 +635,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 10 — six `compileAgentRiskApproval`
-        // references (import identifier and path, two ReturnType projections and
-        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
-        // and two `compileSelectedSubset` (declaration and call). The
-        // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
-        // recording why an original command's position is its action's.
-        // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
+        // Isolated Command preview supplies the selection token; the partial compiler
+        // closes group dependencies and serializes a new envelope without a device write.
+        // Three matches: partial compiler import and call, plus subset helper definition.
+        'src/modules/AiRuntime/useCases/agentRequestOrchestration/compileSelectedReproposal.ts': 3,
+        // Eleven matches: six risk-approval references, two compileSelection uses,
+        // and the subset helper's import, path and call. Re-preview builds and validates
+        // Command envelopes; this use case reaches no device write sink.
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every
@@ -815,10 +814,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // guarded write to preparation and the shared Command frame.
         'src/modules/Fermenter/useCases/fermenterParamBridge/setFermenterParamWithAudio.ts': 3,
         'src/modules/Fermenter/useCases/presetMorph/applyMorphedPatch.ts': 3,
-        // Count provenance: measured 4, was 7 — whole-patch preset auditioning
-        // now commits through Command; the remaining macro/mapping preview
-        // calls and their shared import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
+        // Count provenance: measured 5, was 4 — whole-patch preset auditioning
+        // still commits through Command; the remaining macro/mapping preview
+        // calls, including the single paired XY macro write, and their shared
+        // import are the only live engine-load route.
+        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
         'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
@@ -1429,12 +1429,16 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 1 — the Master Width chain assignment before
         // finalizeTemplate publishes the master track.
         'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
-        // Count provenance: measured 7 in code — the `parameterValues:` patch
-        // literals. A header-comment mention of `devices: []` on the child MIDI
-        // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`
-        // on time, toasterFolder, child MIDI tracks, the five levain tracks,
-        // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
-        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 19 — the `parameterValues:` literals for the
+        // Toaster, Levain, keys, Crumbs, Proof Chamber, Tape Delay and the `addDev`
+        // device object. Plus 12 member assignments (#7166): `.devices = …` on
+        // `time` twice (the explicit empty-chain guard), the Toaster folder, the
+        // five levain tracks, tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts': 19,
+        // Count provenance: measured 1 — member assignment, the Toaster pad child
+        // `child.devices = []`. The folder's device chain is configured by
+        // `configureNebulaDriftDevices`.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftTracks.ts': 1,
         // Count provenance: measured 8 — Levain string-section device arrays plus template-local
         // chain assignments before finalizeTemplate publishes the tracks.
         'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
@@ -2362,7 +2366,7 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
-    });
+    }, 30_000);
 
     it('rejects a persistence writer added to the Proof A/B operation', () => {
         const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';

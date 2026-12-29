@@ -1,6 +1,7 @@
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
+import { scheduledAudioPartKeys } from '../scheduling/scheduledAudioPartKeys';
 
 import { cutSource } from './cutSource';
 
@@ -67,7 +68,7 @@ function releaseDedupOwnership(
         source.scheduledAudioKey &&
         !sources.some((candidate) => candidate !== source && candidate.scheduledAudioKey === source.scheduledAudioKey)
     ) {
-        scheduledAudioClipsSet.delete(source.scheduledAudioKey);
+        scheduledAudioPartKeys.forgetScheduledAudioKey(scheduledAudioClipsSet, source.scheduledAudioKey);
     }
     if (
         source.scheduledFrozenKey &&

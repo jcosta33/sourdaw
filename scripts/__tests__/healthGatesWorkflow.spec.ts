@@ -32,6 +32,7 @@ import {
     assertLedgerMeasurementWorkflow,
     assertSetupPnpmActionCacheFree,
 } from '../ledgerMeasurementWorkflowContract.ts';
+import { AFFECTED_UNIT_RUNNER_TIMEOUT_MS } from '../prAffectedUnitExecute.ts';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract.ts';
 import {
     assertCredentiallessCheckouts,
@@ -74,6 +75,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:decide:Filter changed paths',
     'validation.yml:build:Checkout',
     'validation.yml:static:Checkout',
+    'validation.yml:boundaries:Checkout',
     'validation.yml:wasm-freshness:Checkout',
     'validation.yml:static:List surviving processes',
     'validation.yml:lint:Checkout',
@@ -229,21 +231,6 @@ function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): v
     }
 }
 
-type ValidationShadowJob = { id: string; name: string };
-
-/**
- * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
- * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
- * gate's jq key list never mentions it. Every other validation job must stay in needs.
- */
-const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
-    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
-];
-
-function isAllowedContinueOnErrorJob(file: string, jobId: string): boolean {
-    return file === 'validation.yml' && VALIDATION_SHADOW_JOBS.some((shadow) => shadow.id === jobId);
-}
-
 function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
     if (step.name === 'Set up Node') {
         return true;
@@ -261,9 +248,7 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
         for (const [jobId, rawJob] of Object.entries(jobs)) {
             const job = toObject(rawJob, `${file} job ${jobId}`);
             if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) {
-                if (!(job['continue-on-error'] === true && isAllowedContinueOnErrorJob(file, jobId))) {
-                    throw new Error(`${file} job ${jobId} must not set continue-on-error`);
-                }
+                throw new Error(`${file} job ${jobId} must not set continue-on-error`);
             }
             const steps = Array.isArray(job.steps) ? job.steps : [];
             for (const [index, rawStep] of steps.entries()) {
@@ -289,10 +274,7 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
     }
 }
 
-function assertValidationGateSummary(
-    validationWorkflow: unknown,
-    shadowJobs: readonly ValidationShadowJob[] = VALIDATION_SHADOW_JOBS
-): string {
+function assertValidationGateSummary(validationWorkflow: unknown): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
     const gate = toObject(jobs['validation-gate'], 'validation.yml validation-gate');
@@ -300,34 +282,8 @@ function assertValidationGateSummary(
         throw new Error('validation.yml validation-gate must run with if: ${{ !cancelled() }}');
     }
     const needs = toArray(gate.needs, 'validation.yml validation-gate needs');
-    const shadowById = new Map(shadowJobs.map((shadow) => [shadow.id, shadow]));
-    for (const shadow of shadowJobs) {
-        if (jobs[shadow.id] === undefined) {
-            throw new Error(`validation.yml shadow job ${shadow.id} is missing from the workflow`);
-        }
-    }
-    for (const [jobId, rawJob] of Object.entries(jobs)) {
+    for (const jobId of Object.keys(jobs)) {
         if (jobId === 'validation-gate') {
-            continue;
-        }
-        const shadow = shadowById.get(jobId);
-        if (shadow !== undefined) {
-            const job = toObject(rawJob, `validation.yml shadow job ${jobId}`);
-            if (job.name !== shadow.name) {
-                throw new Error(
-                    `validation.yml shadow job ${jobId} must keep its named check ${JSON.stringify(shadow.name)}`
-                );
-            }
-            if (needs.includes(jobId)) {
-                throw new Error(
-                    `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
-                );
-            }
-            if (job['continue-on-error'] !== true) {
-                throw new Error(
-                    `validation.yml shadow job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
-                );
-            }
             continue;
         }
         if (!needs.includes(jobId)) {
@@ -615,7 +571,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 e2e: 'false',
                 web: 'true',
                 code: 'true',
-                tooling: 'true',
+                tooling: 'false',
                 guard: 'false',
                 wasm: 'false',
             },
@@ -623,7 +579,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         static: { result: 'success' },
         lint: { result: 'success' },
         boundaries: { result: 'success' },
-        'tooling-unit': { result: 'success' },
+        'affected-unit': { result: 'success' },
         build: { result: 'success' },
         rust: { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
@@ -1803,51 +1759,136 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
         });
 
-        it('allows only the named shadow job outside validation-gate needs and fails when the exemption is removed', () => {
-            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
-            expect(validationGateRun).not.toContain('affected-unit');
+        it('requires the promoted affected-unit execution and rejects a failed or skipped selected run', () => {
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
-            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
-            const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(shadow.name).toBe('Affected unit selection (shadow)');
-            expect(shadow['continue-on-error']).toBe(true);
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests');
+            expect(job['continue-on-error']).toBeUndefined();
 
-            const unsoftened = cloneWorkflows(workflows);
-            const unsoftenedShadow = getJob(unsoftened, 'validation.yml', 'affected-unit');
-            delete unsoftenedShadow['continue-on-error'];
-            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedShadow);
-            expect(() => assertValidationGateSummary(unsoftened['validation.yml'])).toThrow(
-                'must declare job-level continue-on-error: true'
-            );
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.["affected-unit"].result == selected(.decide.outputs.web)');
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            expect(runGate(JSON.stringify(base))).toBe(0);
 
-            const promoted = cloneWorkflows(workflows);
-            const promotedGate = getJob(promoted, 'validation.yml', 'validation-gate');
-            promotedGate.needs = [...toArray(promotedGate.needs, 'validation-gate needs'), 'affected-unit'];
-            setJob(promoted, 'validation.yml', 'validation-gate', promotedGate);
-            expect(() => assertValidationGateSummary(promoted['validation.yml'])).toThrow(
-                'must NOT require shadow job affected-unit'
-            );
+            const failed = structuredClone(base);
+            failed['affected-unit'] = { result: 'failure' };
+            expect(runGate(JSON.stringify(failed))).not.toBe(0);
 
-            const renamed = cloneWorkflows(workflows);
-            const renamedShadow = getJob(renamed, 'validation.yml', 'affected-unit');
-            renamedShadow.name = 'Affected unit selection';
-            setJob(renamed, 'validation.yml', 'affected-unit', renamedShadow);
-            expect(() => assertValidationGateSummary(renamed['validation.yml'])).toThrow('named check');
+            const skipped = structuredClone(base);
+            skipped['affected-unit'] = { result: 'skipped' };
+            expect(runGate(JSON.stringify(skipped))).not.toBe(0);
 
             const unregistered = cloneWorkflows(workflows);
-            setJob(unregistered, 'validation.yml', 'another-shadow', {
-                name: 'Another shadow',
+            setJob(unregistered, 'validation.yml', 'another-job', {
+                name: 'Another job',
                 needs: 'decide',
                 'runs-on': 'ubuntu-latest',
                 steps: [],
             });
             expect(() => assertValidationGateSummary(unregistered['validation.yml'])).toThrow(
-                'must require another-shadow'
+                'must require another-job'
             );
+        });
 
-            expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
-                'must require affected-unit'
+        it('pins the required affected-unit job wiring, identity, artifact upload, and timeout budgets', () => {
+            const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
+            const workflowEnvironment =
+                validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
+            expect(workflowEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests');
+            expect(job['continue-on-error']).toBeUndefined();
+            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
+            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const checkoutStep = steps.find(
+                (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
             );
+            if (checkoutStep === undefined) {
+                throw new Error('missing affected-unit Checkout step');
+            }
+            const checkoutInput =
+                checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
+            expect(checkoutInput.ref === undefined || checkoutInput.ref === '${{ github.sha }}').toBe(true);
+
+            const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
+            const uploadIndex = steps.findIndex((step) => {
+                if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
+                    return false;
+                }
+                const uploadWith = toObject(step.with, 'affected-unit upload input');
+                return uploadWith.name === 'pr-affected-unit-scope';
+            });
+            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
+            expect(planIndex).toBeGreaterThanOrEqual(0);
+            expect(uploadIndex).toBeGreaterThan(planIndex);
+            expect(executeIndex).toBeGreaterThan(uploadIndex);
+
+            const planStep = steps[planIndex];
+            if (planStep === undefined) {
+                throw new Error('missing affected-unit plan step');
+            }
+            expect(planStep.id).toBe('plan');
+            expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
+            expect(planStep['continue-on-error']).toBeUndefined();
+            const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
+            expect(planEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(planEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const uploadStep = steps[uploadIndex];
+            if (uploadStep === undefined) {
+                throw new Error('missing affected-unit upload step');
+            }
+            expect(uploadStep.if).toBe('${{ always() }}');
+            expect(uploadStep['continue-on-error']).toBeUndefined();
+            expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
+                name: 'pr-affected-unit-scope',
+                path: 'pr-affected-unit-scope.json',
+                'if-no-files-found': 'error',
+                'retention-days': 7,
+            });
+
+            const executeStep = steps[executeIndex];
+            if (executeStep === undefined) {
+                throw new Error('missing affected-unit execute step');
+            }
+            expect(executeStep.name).toBe('Run selected affected unit specs or record Nightly coverage');
+            expect(executeStep.if).toBeUndefined();
+            expect(executeStep['continue-on-error']).toBeUndefined();
+            const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
+            expect(executeEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const executeTimeout = executeStep['timeout-minutes'];
+            if (typeof executeTimeout !== 'number') {
+                throw new TypeError('affected-unit execute step must declare a numeric timeout-minutes');
+            }
+            expect(executeTimeout).toBe(16);
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number') {
+                throw new TypeError('affected-unit job must declare a numeric timeout-minutes');
+            }
+            const executeTimeoutMs = executeTimeout * 60_000;
+            const jobTimeoutMs = jobTimeout * 60_000;
+            expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
+            expect(jobTimeoutMs).toBeGreaterThan(executeTimeoutMs);
+            const minimumTimeoutHeadroomMs = 60_000;
+            expect(executeTimeoutMs - AFFECTED_UNIT_RUNNER_TIMEOUT_MS).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
+            expect(jobTimeoutMs - executeTimeoutMs).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
         });
     });
 
@@ -2148,6 +2189,129 @@ print('fixture passed')
         const SECRET_SCAN_FETCH_RETRY_STEP_NAME = 'Retry stalled immutable base fetch';
         const SECRET_SCAN_FETCH_RETRY_CONDITION = `steps.${SECRET_SCAN_FETCH_ID}.outcome == 'failure'`;
         const SECRET_SCAN_INSTALL_STEP_NAME = 'Install trusted Gitleaks';
+        const SECRET_SCAN_FETCH_TIMEOUT_MINUTES = 4;
+        const SECRET_SCAN_FETCH_TIMEOUT_SECONDS = 220;
+        const SECRET_SCAN_FETCH_KILL_AFTER_SECONDS = 10;
+        const SECRET_SCAN_FETCH_LOCK_CLEANUP = "find .git -name '*.lock' -type f -delete";
+        const SECRET_SCAN_FETCH_VERIFICATION_ERROR =
+            'Fetch immutable base SHA run must keep complete-history, pinned-commit and common-ancestor verification';
+
+        const assertSecretScanFetchScript = (script: string): void => {
+            const lines = script
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '' && !line.startsWith('#'));
+            if (lines[0] !== 'set -euo pipefail') {
+                throw new Error('Fetch immutable base SHA run must start with set -euo pipefail');
+            }
+            const fetchLines = lines.filter((line) => line.includes('fetch "${fetch_args[@]}"'));
+            if (fetchLines.length !== 1) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchLine = fetchLines[0];
+            if (fetchLine === undefined) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchIndex = lines.indexOf(fetchLine);
+            if (!lines.slice(0, fetchIndex).includes(SECRET_SCAN_FETCH_LOCK_CLEANUP)) {
+                throw new Error('Fetch immutable base SHA run must clear stale git lock files before fetching');
+            }
+            if (!fetchLine.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch')) {
+                throw new Error('Fetch immutable base SHA run must keep the low-speed fetch settings');
+            }
+            const timeoutMatch =
+                /^if timeout --kill-after=(\d+)s (\d+)s git -c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch "\$\{fetch_args\[@\]\}"; then$/.exec(
+                    fetchLine
+                );
+            if (timeoutMatch === null) {
+                throw new Error('Fetch immutable base SHA run must wrap each fetch in timeout');
+            }
+            const killAfterSeconds = Number(timeoutMatch[1]);
+            const timeoutSeconds = Number(timeoutMatch[2]);
+            if (timeoutSeconds + killAfterSeconds >= SECRET_SCAN_FETCH_TIMEOUT_MINUTES * 60) {
+                throw new Error(
+                    `Fetch immutable base SHA run fetch timeout (${String(timeoutSeconds)}s + ${String(killAfterSeconds)}s kill-after) must stay below the ${String(SECRET_SCAN_FETCH_TIMEOUT_MINUTES)}-minute step cap`
+                );
+            }
+            if (
+                timeoutSeconds !== SECRET_SCAN_FETCH_TIMEOUT_SECONDS ||
+                killAfterSeconds !== SECRET_SCAN_FETCH_KILL_AFTER_SECONDS
+            ) {
+                throw new Error(
+                    `Fetch immutable base SHA run must keep timeout --kill-after=${String(SECRET_SCAN_FETCH_KILL_AFTER_SECONDS)}s ${String(SECRET_SCAN_FETCH_TIMEOUT_SECONDS)}s`
+                );
+            }
+            const afterFetch = lines.slice(fetchIndex + 1);
+            const failureElse = afterFetch.indexOf('else');
+            const capturedStatus = afterFetch.indexOf('status=$?');
+            const failureCleanup = afterFetch.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP);
+            const propagatedStatus = afterFetch.indexOf('exit "$status"');
+            const failureBranchOrdered =
+                failureElse >= 0 &&
+                capturedStatus > failureElse &&
+                failureCleanup > capturedStatus &&
+                propagatedStatus > failureCleanup;
+            if (!failureBranchOrdered) {
+                throw new Error(
+                    'Fetch immutable base SHA run must clear stale git lock files and exit with the failed fetch status after a failed fetch'
+                );
+            }
+            const findContiguousLines = (block: readonly string[], start: number): number => {
+                for (let index = start; index + block.length <= lines.length; index += 1) {
+                    if (block.every((line, offset) => lines[index + offset] === line)) {
+                        return index;
+                    }
+                }
+                return -1;
+            };
+
+            const linesBeforeFetch = lines.slice(0, fetchIndex);
+            const shallowProbe = 'is_shallow=$(git rev-parse --is-shallow-repository)';
+            const earlyFetchCondition =
+                'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then';
+            if (!linesBeforeFetch.includes(shallowProbe) || !linesBeforeFetch.includes(earlyFetchCondition)) {
+                throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+            }
+            let preFetchCursor = 0;
+            for (const line of [
+                'fetch_args=(--no-tags --no-recurse-submodules)',
+                'if [ "$is_shallow" = true ]; then',
+                'fetch_args+=(--unshallow)',
+                'fi',
+                'fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")',
+            ]) {
+                const lineIndex = linesBeforeFetch.indexOf(line, preFetchCursor);
+                if (lineIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                preFetchCursor = lineIndex + 1;
+            }
+
+            const verificationBlocks = [
+                [
+                    'if [ "$(git rev-parse --is-shallow-repository)" != false ]; then',
+                    "printf 'PR secret scan requires complete pinned histories\\n' >&2",
+                    'exit 1',
+                    'fi',
+                ],
+                ['git cat-file -e "$BASE_SHA^{commit}"'],
+                ['git cat-file -e "$HEAD_SHA^{commit}"'],
+                [
+                    'if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then',
+                    'printf \'PR secret scan requires a common ancestor between %s and %s\\n\' "$BASE_SHA" "$HEAD_SHA" >&2',
+                    'exit 1',
+                    'fi',
+                ],
+            ];
+            let afterFetchCursor = fetchIndex + 1;
+            for (const block of verificationBlocks) {
+                const blockIndex = findContiguousLines(block, afterFetchCursor);
+                if (blockIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                afterFetchCursor = blockIndex + block.length;
+            }
+        };
 
         const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
             assertSecretScanCheckoutBounds(targetWorkflows);
@@ -2265,6 +2429,7 @@ print('fixture passed')
             if (typeof fetch.run !== 'string' || fetch.run.trim() === '') {
                 throw new Error('Fetch immutable base SHA must define a non-empty run script');
             }
+            const fetchScript = fetch.run;
 
             const fetchRetry = steps[fetchRetryIndex];
             if (fetchRetry === undefined) {
@@ -2291,6 +2456,7 @@ print('fixture passed')
             if (fetchRetry['continue-on-error'] !== undefined) {
                 throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must not set continue-on-error`);
             }
+            assertSecretScanFetchScript(fetchScript);
 
             const softStepNames = steps
                 .filter((step) => step['continue-on-error'] === true)
@@ -2368,6 +2534,63 @@ print('fixture passed')
             mutateSecretScanSteps((steps) => {
                 mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_RETRY_STEP_NAME));
             });
+
+        const mutateSecretScanFetchScripts = (mutate: (script: string) => string): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                for (const name of [SECRET_SCAN_FETCH_STEP_NAME, SECRET_SCAN_FETCH_RETRY_STEP_NAME]) {
+                    const step = secretScanStepNamed(steps, name);
+                    if (typeof step.run !== 'string') {
+                        throw new TypeError(`missing ${name} run`);
+                    }
+                    step.run = mutate(step.run);
+                }
+            });
+
+        const removeSecretScanFetchCleanup = (script: string, occurrence: 'before' | 'after'): string => {
+            const fetchIndex = script.indexOf('fetch "${fetch_args[@]}"');
+            let cleanupIndex: number;
+            if (occurrence === 'before') {
+                cleanupIndex = script.lastIndexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            } else {
+                cleanupIndex = script.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            }
+            if (fetchIndex < 0 || cleanupIndex < 0) {
+                throw new Error(`missing ${occurrence} fetch cleanup`);
+            }
+            return `${script.slice(0, cleanupIndex)}${script.slice(cleanupIndex + SECRET_SCAN_FETCH_LOCK_CLEANUP.length)}`;
+        };
+
+        const removeSecretScanShallowFailureExit = (script: string): string => {
+            const lines = script.split('\n');
+            const messageIndex = lines.findIndex(
+                (line) => line.trim() === "printf 'PR secret scan requires complete pinned histories\\n' >&2"
+            );
+            if (messageIndex < 0) {
+                throw new Error('missing shallow-history failure message');
+            }
+            const exitIndex = lines.findIndex((line, index) => index > messageIndex && line.trim() === 'exit 1');
+            if (exitIndex < 0) {
+                throw new Error('missing shallow-history failure exit');
+            }
+            lines.splice(exitIndex, 1);
+            return lines.join('\n');
+        };
+
+        const weakenSecretScanPinnedCommitChecks = (script: string): string => {
+            const standaloneChecks = ['git cat-file -e "$BASE_SHA^{commit}"', 'git cat-file -e "$HEAD_SHA^{commit}"'];
+            let weakened = 0;
+            const lines = script.split('\n').map((line) => {
+                if (!standaloneChecks.includes(line.trim())) {
+                    return line;
+                }
+                weakened += 1;
+                return `${line} || true`;
+            });
+            if (weakened !== standaloneChecks.length) {
+                throw new Error('missing standalone pinned-commit checks');
+            }
+            return lines.join('\n');
+        };
 
         const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
@@ -2675,6 +2898,73 @@ print('fixture passed')
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
             });
             expect(() => assertSecretScanCheckoutRetry(oversizedStep)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a base fetch not internally bounded below its 4-minute step cap', () => {
+            const unbounded = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(unbounded)).toThrow('wrap each fetch in timeout');
+
+            const widened = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', 'timeout --kill-after=10s 300s ')
+            );
+            expect(() => assertSecretScanCheckoutRetry(widened)).toThrow('below the 4-minute step cap');
+
+            const delayedKill = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s', '--kill-after=30s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(delayedKill)).toThrow('below the 4-minute step cap');
+
+            const shortened = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s 220s', '--kill-after=10s 219s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(shortened)).toThrow('must keep timeout --kill-after=10s 220s');
+        });
+
+        it('rejects a base fetch that drops stale-lock cleanup or the low-speed settings', () => {
+            const missingInitialCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'before')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingInitialCleanup)).toThrow(
+                'clear stale git lock files before fetching'
+            );
+
+            const missingFailureCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'after')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingFailureCleanup)).toThrow('after a failed fetch');
+
+            const changedLowSpeed = mutateSecretScanFetchScripts((script) =>
+                script.replace('http.lowSpeedLimit=1000', 'http.lowSpeedLimit=0')
+            );
+            expect(() => assertSecretScanCheckoutRetry(changedLowSpeed)).toThrow('low-speed fetch settings');
+        });
+
+        it('rejects a base fetch that drops complete-history or pinned-commit verification', () => {
+            const droppedUnshallow = mutateSecretScanFetchScripts((script) =>
+                script.replace('fetch_args+=(--unshallow)', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedUnshallow)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const droppedMergeBase = mutateSecretScanFetchScripts((script) =>
+                script.replace('git merge-base "$BASE_SHA" "$HEAD_SHA"', 'git rev-parse "$BASE_SHA"')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedMergeBase)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const removedShallowExit = mutateSecretScanFetchScripts(removeSecretScanShallowFailureExit);
+            expect(() => assertSecretScanCheckoutRetry(removedShallowExit)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
+
+            const weakenedPinnedCommits = mutateSecretScanFetchScripts(weakenSecretScanPinnedCommitChecks);
+            expect(() => assertSecretScanCheckoutRetry(weakenedPinnedCommits)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
         });
     });
 
@@ -4511,6 +4801,501 @@ print('fixture passed')
                     })
                 )
             ).toThrow('persist-credentials');
+        });
+    });
+
+    describe('Module boundaries checkout bounds', () => {
+        const BOUNDARIES_CHECKOUT_ID = 'boundaries-checkout';
+        const BOUNDARIES_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const BOUNDARIES_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const BOUNDARIES_RETRY_CONDITION = `steps.${BOUNDARIES_CHECKOUT_ID}.outcome == 'failure'`;
+        const BOUNDARIES_CHECKOUT_ENV = {
+            GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+            GIT_HTTP_LOW_SPEED_TIME: '60',
+        };
+        const BOUNDARIES_DOWNSTREAM_STEP_NAMES = [
+            'Set up pnpm',
+            'Set up Node',
+            'Install dependencies',
+            'Validate the dependency graph',
+        ];
+
+        const assertBoundariesCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'boundaries');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml boundaries job must declare an integer timeout-minutes');
+            }
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml boundaries declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (jobTimeout !== 20) {
+                throw new Error(
+                    'validation.yml boundaries job must keep timeout-minutes: 20 covering both checkout attempts and the 3-minute Node setup'
+                );
+            }
+
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml boundaries must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml boundaries must define Checkout');
+            }
+            if (checkout.uses !== BOUNDARIES_CHECKOUT_USES) {
+                throw new Error('Module boundaries Checkout must keep the pinned actions/checkout SHA');
+            }
+            if (checkout.id !== BOUNDARIES_CHECKOUT_ID) {
+                throw new Error(`Module boundaries Checkout must set id: ${BOUNDARIES_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Module boundaries Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Module boundaries Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 5) {
+                throw new Error('Module boundaries Checkout must keep timeout-minutes: 5');
+            }
+            if (checkout.with !== undefined) {
+                throw new Error('Module boundaries Checkout must not set with');
+            }
+            if (!isDeepStrictEqual(checkout.env, BOUNDARIES_CHECKOUT_ENV)) {
+                throw new Error(
+                    'Module boundaries Checkout env must be exactly { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60" }'
+                );
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml boundaries must define ${BOUNDARIES_RETRY_STEP_NAME}`);
+            }
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml boundaries must define Set up pnpm');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
+                throw new Error(
+                    `validation.yml boundaries ${BOUNDARIES_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(
+                    `validation.yml boundaries ${BOUNDARIES_RETRY_STEP_NAME} must run immediately after Checkout`
+                );
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml boundaries must define ${BOUNDARIES_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== BOUNDARIES_RETRY_CONDITION) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must run only when ${BOUNDARIES_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 5) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must keep timeout-minutes: 5`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${BOUNDARIES_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error('validation.yml boundaries may soft-fail only Checkout and Set up Node');
+            }
+
+            for (const name of BOUNDARIES_DOWNSTREAM_STEP_NAMES) {
+                const index = steps.findIndex((step) => step.name === name);
+                if (index < 0) {
+                    throw new Error(`validation.yml boundaries must define ${name}`);
+                }
+                if (index <= retryIndex) {
+                    throw new Error(`validation.yml boundaries ${name} must run after ${BOUNDARIES_RETRY_STEP_NAME}`);
+                }
+                const downstream = steps[index];
+                if (downstream === undefined) {
+                    throw new Error(`validation.yml boundaries must define ${name}`);
+                }
+                if (downstream.if !== undefined) {
+                    throw new Error(
+                        `validation.yml boundaries ${name} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml boundaries ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            if (declaredStepTimeouts !== 13) {
+                throw new Error(
+                    `validation.yml boundaries declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 5 + 5 + 3 = 13`
+                );
+            }
+            const nodeSetup = steps.find((step) => step.name === 'Set up Node');
+            if (nodeSetup === undefined) {
+                throw new Error('validation.yml boundaries must define Set up Node');
+            }
+            if (nodeSetup['timeout-minutes'] !== 3) {
+                throw new Error('validation.yml boundaries Set up Node must keep timeout-minutes: 3');
+            }
+        };
+
+        const mutateBoundariesSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'boundaries');
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'boundaries', job);
+            return cloned;
+        };
+
+        const boundariesStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateBoundariesCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateBoundariesSteps((steps) => {
+                mutate(boundariesStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateBoundariesRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateBoundariesSteps((steps) => {
+                mutate(boundariesStepNamed(steps, BOUNDARIES_RETRY_STEP_NAME));
+            });
+
+        const mutateBoundariesJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'boundaries');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'boundaries', job);
+            return cloned;
+        };
+
+        it('bounds Module boundaries Checkout and retries a stalled checkout before setup', () => {
+            expect(() => assertBoundariesCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects a first Checkout with missing or wrong id, missing or false continue-on-error, or an if condition', () => {
+            const missingId = mutateBoundariesCheckout((step) => {
+                delete step.id;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingId)).toThrow(`id: ${BOUNDARIES_CHECKOUT_ID}`);
+
+            const wrongId = mutateBoundariesCheckout((step) => {
+                step.id = 'wrong-checkout';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongId)).toThrow(`id: ${BOUNDARIES_CHECKOUT_ID}`);
+
+            const missingSoftFailure = mutateBoundariesCheckout((step) => {
+                delete step['continue-on-error'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingSoftFailure)).toThrow('continue-on-error');
+
+            const falseSoftFailure = mutateBoundariesCheckout((step) => {
+                step['continue-on-error'] = false;
+            });
+            expect(() => assertBoundariesCheckoutBounds(falseSoftFailure)).toThrow('continue-on-error');
+
+            const conditionalCheckout = mutateBoundariesCheckout((step) => {
+                step.if = 'failure()';
+            });
+            expect(() => assertBoundariesCheckoutBounds(conditionalCheckout)).toThrow('unconditional');
+        });
+
+        it('rejects a Checkout with a missing or changed timeout, changed action pin, changed env, or added with', () => {
+            const missingTimeout = mutateBoundariesCheckout((step) => {
+                delete step['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 5');
+
+            for (const timeout of [4, 6]) {
+                const changedTimeout = mutateBoundariesCheckout((step) => {
+                    step['timeout-minutes'] = timeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 5'
+                );
+            }
+
+            const unpinned = mutateBoundariesCheckout((step) => {
+                step.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unpinned)).toThrow('pinned actions/checkout SHA');
+
+            const wrongPin = mutateBoundariesCheckout((step) => {
+                step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongPin)).toThrow('pinned actions/checkout SHA');
+
+            const changedLimit = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_LIMIT: '0',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedLimit)).toThrow('env');
+
+            const changedTime = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_TIME: '61',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedTime)).toThrow('env');
+
+            const addedEnv = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_EXTRA: '1',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedEnv)).toThrow('env');
+
+            const missingEnv = mutateBoundariesCheckout((step) => {
+                delete step.env;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingEnv)).toThrow('env');
+
+            const addedWith = mutateBoundariesCheckout((step) => {
+                step.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWith)).toThrow('must not set with');
+        });
+
+        it('rejects a missing retry or a retry that does not immediately follow Checkout before Set up pnpm', () => {
+            const missingRetry = mutateBoundariesSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingRetry)).toThrow(BOUNDARIES_RETRY_STEP_NAME);
+
+            const movedRetry = mutateBoundariesSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+                if (setupPnpmIndex < 0) {
+                    throw new Error('missing Set up pnpm step');
+                }
+                steps.splice(setupPnpmIndex + 1, 0, retry);
+            });
+            expect(() => assertBoundariesCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
+
+            const separatedRetry = mutateBoundariesSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertBoundariesCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateBoundariesRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertBoundariesCheckoutBounds(removedIf)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const unconditional = mutateBoundariesRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unconditional)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateBoundariesRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongStepCondition)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const successCondition = mutateBoundariesRetry((retry) => {
+                retry.if = "${{ steps.boundaries-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertBoundariesCheckoutBounds(successCondition)).toThrow(BOUNDARIES_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateBoundariesRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertBoundariesCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateBoundariesRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 5');
+
+            const widenedTimeout = mutateBoundariesRetry((retry) => {
+                retry['timeout-minutes'] = 6;
+            });
+            expect(() => assertBoundariesCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes: 5');
+        });
+
+        it('rejects a retry that changes action, env, or with, or adds run or working-directory', () => {
+            const unpinnedUses = mutateBoundariesRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unpinnedUses)).toThrow('same pinned action');
+
+            const wrongPin = mutateBoundariesRetry((retry) => {
+                retry.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongPin)).toThrow('same pinned action');
+
+            const changedEnv = mutateBoundariesRetry((retry) => {
+                retry.env = {
+                    ...toObject(retry.env, 'retry env'),
+                    GIT_HTTP_LOW_SPEED_LIMIT: '0',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const missingEnv = mutateBoundariesRetry((retry) => {
+                delete retry.env;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingEnv)).toThrow('deep-equal Checkout env');
+
+            const addedWith = mutateBoundariesRetry((retry) => {
+                retry.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateBoundariesRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateBoundariesRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects a second soft boundaries step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Install dependencies')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertBoundariesCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
+
+        it('rejects conditional downstream steps after the retry', () => {
+            for (const name of BOUNDARIES_DOWNSTREAM_STEP_NAMES) {
+                for (const condition of ['always()', 'failure()']) {
+                    const conditional = mutateBoundariesSteps((steps) => {
+                        boundariesStepNamed(steps, name).if = condition;
+                    });
+                    expect(() => assertBoundariesCheckoutBounds(conditional), `${name} ${condition}`).toThrow(
+                        `validation.yml boundaries ${name} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            for (const condition of ['always()', 'failure()']) {
+                const insertedStep = mutateBoundariesSteps((steps) => {
+                    const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                    steps.splice(retryIndex + 1, 0, {
+                        name: 'Inserted conditional step',
+                        if: condition,
+                        run: 'true',
+                    });
+                });
+                expect(() => assertBoundariesCheckoutBounds(insertedStep), condition).toThrow(
+                    'validation.yml boundaries Inserted conditional step must keep the default success() condition after the retry'
+                );
+            }
+        });
+
+        it('rejects a missing or changed job timeout and a declared step budget other than 5 + 5 + 3 = 13', () => {
+            const missingJobTimeout = mutateBoundariesJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const jobTimeout of [10, 12]) {
+                const shortenedJobTimeout = mutateBoundariesJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(shortenedJobTimeout), String(jobTimeout)).toThrow(
+                    'exceeds the job timeout'
+                );
+            }
+
+            for (const jobTimeout of [21, 25]) {
+                const widenedJobTimeout = mutateBoundariesJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(widenedJobTimeout), String(jobTimeout)).toThrow(
+                    'must keep timeout-minutes: 20'
+                );
+            }
+
+            const fractionalJobTimeout = mutateBoundariesJob((job) => {
+                job['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertBoundariesCheckoutBounds(fractionalJobTimeout)).toThrow('integer timeout-minutes');
+
+            const shortenedNodeTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+            });
+            expect(() => assertBoundariesCheckoutBounds(shortenedNodeTimeout)).toThrow('must be 5 + 5 + 3 = 13');
+
+            const addedStepTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedStepTimeout)).toThrow('must be 5 + 5 + 3 = 13');
+
+            const oversizedStepTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 20;
+            });
+            expect(() => assertBoundariesCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+
+            const reallocatedBudget = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+                boundariesStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertBoundariesCheckoutBounds(reallocatedBudget)).toThrow(
+                'Set up Node must keep timeout-minutes: 3'
+            );
         });
     });
 });

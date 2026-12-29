@@ -29,8 +29,9 @@ import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapab
 import { cn } from '#/utils/Styles/cn';
 
 // A scanned-plugin row, projected from the Plugin store's state contract. The
-// Plugin model type stays private (AGENTS.md § Model isolation); this consumer
-// reads the shape it renders off the public store-state contract instead.
+// Plugin model type stays private (docs/architecture/03-typescript-module.md
+// §Model isolation across modules); this consumer reads the shape it renders
+// off the public store-state contract instead.
 type ScannedPlugin = PluginScanState['scannedPlugins'][number];
 
 type PluginBrowserProps = {

@@ -418,6 +418,8 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     restoreClipLoopLength: readEffectDeclaredEdits,
     createGrooveTemplate: readEffectDeclaredEdits,
     renameGrooveTemplate: readEffectDeclaredEdits,
+    editMixerSnapshot: readEffectDeclaredEdits,
+    applyMixerSnapshot: readEffectDeclaredEdits,
     restoreGrooveTemplateName: readEffectDeclaredEdits,
     deleteGrooveTemplate: readEffectDeclaredEdits,
     restoreDeletedGrooveTemplate: readEffectDeclaredEdits,

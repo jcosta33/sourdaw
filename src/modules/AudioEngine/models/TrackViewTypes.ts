@@ -1,6 +1,7 @@
 /**
  * AudioEngine-local view shape of Arrangement's Device/Clip/Track models
- * (AGENTS.md §95 — model isolation). Not re-exports.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Not re-exports.
  */
 
 export type Device = {

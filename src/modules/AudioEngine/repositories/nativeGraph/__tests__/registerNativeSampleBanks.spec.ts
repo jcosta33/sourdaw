@@ -110,6 +110,8 @@ function recordingTransport(overrides: Partial<NativeGraphTransport> = {}): Reco
         },
         registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
         renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+        beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+        nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
         applyGraphCommands: () => Promise.reject(new Error('unexpected apply_graph_commands')),
         mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
         ...overrides,
@@ -653,6 +655,8 @@ describe('registerNativeSampleBanks — releaseUnnamedBanks drops the key before
             },
             registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
             renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+            beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+            nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
             applyGraphCommands: () => Promise.reject(new Error('unexpected apply_graph_commands')),
             mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
         };

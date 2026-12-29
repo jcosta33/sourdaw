@@ -10,7 +10,7 @@ export function releaseTouchAutomation(trackId: string, parameterId: string, rec
         return;
     }
     touchActive.delete(key);
-    flushPendingPoints(key);
+    flushPendingPoints(key, true);
 
     // Disarm latch: latch's `isRecordingAutomation` stays true while
     // `session.lastValue !== null`, so without this the lane keeps being

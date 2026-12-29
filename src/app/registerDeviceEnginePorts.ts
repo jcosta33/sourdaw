@@ -1,15 +1,17 @@
+import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
     createAudioEngine,
     engineAttachmentTracking,
+    engineParameterAdmissionRegistry,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
+import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -19,6 +21,7 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
@@ -74,6 +77,7 @@ import {
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
+    engineParameterAdmissions: Parameters<typeof engineParameterAdmissionRegistry.configure>[0];
     runtimeParameterWriters: Parameters<typeof deviceRuntimeParameterWriters.configure>[0];
     factoryPresetSources: Parameters<typeof deviceFactoryPresetSources.configure>[0];
     liveMidiProcessor: Parameters<typeof liveMidiProcessor.configure>[0];
@@ -121,6 +125,9 @@ function buildProductionPorts(): DeviceEnginePorts {
                 projectPatch: (values) => mapFermenterPatchToDspPatch({ patch: values }),
                 addressesParameter: (paramId) => fermenterParamIds.has(paramId),
             },
+        },
+        engineParameterAdmissions: {
+            fermenter: readFermenterEngineParameterValues,
         },
         runtimeParameterWriters: {
             fermenter: {
@@ -197,6 +204,7 @@ export function registerDeviceEnginePorts(): void {
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
@@ -211,6 +219,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    bacteriaModAssignmentsProjectionPort.configure(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);

@@ -7,6 +7,8 @@ import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeActi
 import { preparedStemImportCleanup } from './discardPreparedStemImportResources';
 import { preparedStemImportResources } from './registerPreparedStemImportResources';
 
+import type { PendingActionResourceLease } from '../../stores/pendingActionConfirmationStore/types';
+
 type PreparedStemRecovery = Parameters<typeof preparedStemImportResources.protect>[0]['recovery'];
 
 type StemImportConfirmationResourceLeaseInput =
@@ -68,14 +70,61 @@ function getDurablePromotionBindings(stems: readonly { assetHash?: string; asset
 
 type StemImportActionStem = Extract<ExecutableRuntimeAction, { type: 'importStemSet' }>['payload']['stems'][number];
 
+function partitionDurableStemLease(
+    stems: readonly StemImportActionStem[],
+    recoveryId: string | undefined,
+    actions: ExecutableRuntimeAction[]
+): ReturnType<NonNullable<PendingActionResourceLease['partitionPreparedStems']>> {
+    const selected = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
+    const remaining = [...stems];
+    for (const stem of selected) {
+        const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(stem));
+        if (index < 0) {
+            return null;
+        }
+        remaining.splice(index, 1);
+    }
+    if (remaining.length === 0) {
+        return null;
+    }
+    const excluded: PendingActionResourceLease = {
+        bytes: remaining.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
+        release: preparedStemImportCleanup.createRetryableCleanup(remaining).discard,
+    };
+    return {
+        kept: selected.length === 0 ? null : createDurablePromotionLease(selected, recoveryId, undefined),
+        excluded,
+    };
+}
+
+async function prepareDurableStemPromotion(
+    recoveryId: string,
+    bindings: ReturnType<typeof getDurablePromotionBindings>,
+    commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]
+): Promise<void> {
+    if (!commandBatch) {
+        throw new Error('Command batch commit proof input is unavailable for stem promotion recovery');
+    }
+    const transfer = getAssetTransfer();
+    if (!transfer) {
+        throw new Error('Asset transfer is unavailable for committed stem promotion recovery');
+    }
+    const commitProof = await getVersionedCommandBatchCommitProof(commandBatch);
+    const prepared = await transfer.prepareDurablePromotionRecovery(recoveryId, bindings, commitProof);
+    if (prepared.status === 'failed') {
+        throw new Error(`Could not prepare committed stem promotion recovery: ${prepared.reason}`);
+    }
+}
+
 function createDurablePromotionLease(
     stems: readonly StemImportActionStem[],
     recoveryId: string | undefined,
     runId: string | undefined
-) {
+): DurablePromotionLease {
     let released = false;
     let releaseInFlight: Promise<void> | null = null;
     const bindings = recoveryId ? getDurablePromotionBindings(stems) : [];
+    const cleanup = preparedStemImportCleanup.createRetryableCleanup(stems, recoveryId);
     if (runId) {
         preparedStemImportResources.release({ runId, stems });
     }
@@ -84,20 +133,7 @@ function createDurablePromotionLease(
     let commit: (() => Promise<void>) | undefined;
     let retain: (() => Promise<void>) | undefined;
     if (recoveryId) {
-        prepareForCommit = async (commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]) => {
-            if (!commandBatch) {
-                throw new Error('Command batch commit proof input is unavailable for stem promotion recovery');
-            }
-            const transfer = getAssetTransfer();
-            if (!transfer) {
-                throw new Error('Asset transfer is unavailable for committed stem promotion recovery');
-            }
-            const commitProof = await getVersionedCommandBatchCommitProof(commandBatch);
-            const prepared = await transfer.prepareDurablePromotionRecovery(recoveryId, bindings, commitProof);
-            if (prepared.status === 'failed') {
-                throw new Error(`Could not prepare committed stem promotion recovery: ${prepared.reason}`);
-            }
-        };
+        prepareForCommit = (commandBatch) => prepareDurableStemPromotion(recoveryId, bindings, commandBatch);
         commit = async () => {
             const transfer = getAssetTransfer();
             if (!transfer) {
@@ -129,6 +165,7 @@ function createDurablePromotionLease(
     }
     return {
         bytes: stems.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
+        partitionPreparedStems: (actions) => partitionDurableStemLease(stems, recoveryId, actions),
         prepareForCommit,
         commit,
         release: async () => {
@@ -136,20 +173,21 @@ function createDurablePromotionLease(
                 return;
             }
             releaseInFlight ??= (async () => {
-                await preparedStemImportCleanup.discard(stems, recoveryId);
+                await cleanup.discard();
                 released = true;
             })().finally(() => {
                 releaseInFlight = null;
             });
             await releaseInFlight;
         },
-        releaseBestEffort: () => preparedStemImportCleanup.discardBestEffort(stems, recoveryId),
+        releaseBestEffort: cleanup.discardBestEffort,
         retain,
     };
 }
 
 type DurablePromotionLease = {
     bytes: number;
+    partitionPreparedStems: NonNullable<PendingActionResourceLease['partitionPreparedStems']>;
     prepareForCommit:
         ((commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]) => Promise<void>) | undefined;
     commit: (() => Promise<void>) | undefined;

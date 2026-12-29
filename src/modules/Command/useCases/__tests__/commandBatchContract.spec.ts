@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -14,6 +14,7 @@ import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
+import { parseProviderVersionedCommandBatchEnvelope } from '../parseProviderVersionedCommandBatchEnvelope';
 import { parseVersionedCommandBatchEnvelope } from '../parseVersionedCommandBatchEnvelope';
 import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope';
 import { resolveVersionedCommandBatchBindings } from '../resolveVersionedCommandBatchBindings';
@@ -28,6 +29,19 @@ import { executeApprovedVersionedCommandBatchEnvelope as executeVersionedCommand
  * state an amplitude, and a missing one is a broken fixture rather than a
  * silent zero.
  */
+const withheldFixture = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
+    return {
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && withheldFixture.enabled) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
+    };
+});
+
 function statedLinearGain(payload: { gain?: number }): number {
     if (payload.gain === undefined) {
         throw new Error('Expected the action to state a linear amplitude');
@@ -154,6 +168,7 @@ function splitBatchReceipt(result: Awaited<ReturnType<typeof executeVersionedCom
 
 describe('command batch contract', () => {
     beforeEach(() => {
+        withheldFixture.enabled = false;
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
         fillCommandRegisteredPorts();
@@ -161,6 +176,79 @@ describe('command batch contract', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
+    });
+
+    it('keeps local decoding while refusing a well-formed withheld command at the provider entry', () => {
+        const entry = actionCommand({
+            action: {
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+            },
+            commandId: GAIN_COMMAND_ID,
+        });
+        const compiled = compileVersionedCommandBatchEnvelope({
+            runId: 'baseline-run',
+            batchId: 'baseline-batch',
+            projectId: 'project-1',
+            baseRevision: 'revision-1',
+            intent: 'Baseline',
+            commands: [JSON.stringify(entry)],
+        });
+        expect(parseVersionedCommandBatchEnvelope(compiled.serialized).status).toBe('valid');
+        expect(parseProviderVersionedCommandBatchEnvelope(compiled.serialized)).toEqual({
+            status: 'invalid',
+            reason: 'Yeast provider command requires an explicit stable device ID.',
+        });
+        const addressed = actionCommand({
+            action: {
+                type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-a', processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+            },
+            commandId: GAIN_COMMAND_ID,
+        });
+        const addressedBatch = compileVersionedCommandBatchEnvelope({
+            runId: 'addressed-run',
+            batchId: 'addressed-batch',
+            projectId: 'project-1',
+            baseRevision: 'revision-1',
+            intent: 'Addressed',
+            commands: [JSON.stringify(addressed)],
+        });
+        expect(parseProviderVersionedCommandBatchEnvelope(addressedBatch.serialized).status).toBe('valid');
+        withheldFixture.enabled = true;
+        expect(parseProviderVersionedCommandBatchEnvelope(addressedBatch.serialized)).toEqual({
+            status: 'invalid',
+            reason: 'Command operation is withheld from provider input: setYeastProcessorBypass',
+        });
+        withheldFixture.enabled = false;
+        expect(parseProviderVersionedCommandBatchEnvelope(JSON.stringify(batch())).status).toBe('valid');
+    });
+
+    it('records app-prefixed Yeast add IDs only for prompt compilation', () => {
+        const action: AppAction = {
+            type: 'addYeastProcessor',
+            payload: {
+                deviceId: 'device-a',
+                processorId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
+                type: 'chord',
+                name: 'Chord',
+            },
+        };
+        const manual = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Add',
+            normalizedProjectRevision: 'revision-1',
+        }).envelope;
+        const prompt = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Add',
+            normalizedProjectRevision: 'revision-1',
+            options: { source: 'prompt' },
+        }).envelope;
+        expect(manual.applicationAssignedIds).toEqual([]);
+        expect(prompt.applicationAssignedIds).toEqual([{ argument: 'processorId', value: action.payload.processorId }]);
+        expect(parseVersionedCommandEnvelope(JSON.stringify(manual)).status).toBe('valid');
+        expect(parseVersionedCommandEnvelope(JSON.stringify(prompt)).status).toBe('valid');
     });
 
     it('accepts one complete schema-versioned ordered batch', () => {
