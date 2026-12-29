@@ -66,8 +66,7 @@ pub struct AppState {
     /// registered here once through the `*_levain_bank` commands, and every
     /// Levain device a graph batch maps resolves its `sampleBankKey` against
     /// this store. Control-side only — what crosses to the audio thread is a
-    /// `LevainInstance` already loaded from a committed bank. See the Levain
-    /// commands.
+    /// `LevainInstance` already loaded from a committed bank.
     ///
     /// Unlike the bounded `TimelineSamplePool` beside it, this store **does not
     /// evict**. The renderer owns bank lifetime — its decoded-bank leases
@@ -78,15 +77,13 @@ pub struct AppState {
     pub levain_banks: Arc<Mutex<crate::commands::levain::LevainBankStore>>,
     /// The control-side registry that resolves the app's string strip, device
     /// and sample ids onto the engine's `usize` node ids, plus the strip facts
-    /// (kind, VCA fold, chain occupancy) batch validation needs. See the graph
-    /// commands.
+    /// (kind, VCA fold, chain occupancy) batch validation needs.
     pub graph: Arc<Mutex<crate::commands::graph::GraphRegistry>>,
     /// A stopped VST3 activation suspends live batch publication through the UI visit.
     pub(crate) detector_setup: RwLock<()>,
     /// Offline mapping sessions: probe registries `map_graph_batch` keeps
     /// across one render's applies so the renderer backend's `prior` does not
-    /// re-cross the wire every batch. Control-side only, LRU-capped; see
-    /// `GraphMappingSessions`.
+    /// re-cross the wire every batch. Control-side only, LRU-capped.
     pub graph_mapping_sessions: Arc<Mutex<crate::commands::graph::GraphMappingSessions>>,
     /// The retrospective arm the renderer last asked for: a project track
     /// strip and a channel count, or `None`.
@@ -111,15 +108,15 @@ pub struct AppState {
         RwLock<Option<crate::host::hosted_reload::HostedPluginDocument>>,
     /// Set once by the quit cascade, after which the dormant re-attach worker
     /// takes nothing from this state. A plain flag, so its position reorders
-    /// no teardown. See `close_dormant_reattach`.
+    /// no teardown.
     pub dormant_reattach_closed: AtomicBool,
     /// The durable half of `plugin_registry`: the file a scan writes and the
     /// first plugin-touching command reads back, so a relaunched app resolves
     /// a saved project's plugins without a manual scan. Control-side only —
-    /// every method on it touches the filesystem. See the plugin registry store.
+    /// every method on it touches the filesystem.
     pub plugin_registry_store: Arc<crate::host::plugin_registry_store::PluginRegistryStore>,
     /// The offline renders in flight, by the id their caller named, and the
-    /// cancels that arrived before their render did. See `OfflineRenders`.
+    /// cancels that arrived before their render did.
     pub offline_renders: Arc<Mutex<crate::commands::offline_plugins::OfflineRenders>>,
 }
 
