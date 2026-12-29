@@ -365,7 +365,7 @@ afterAll(async () => {
 describe('Scoring reference gesture authority and shipped DSP', () => {
     // This proves parameter/authority/DSP composition, not browser graph
     // rendering, actual worklet concurrency, or physical audio hardware.
-    it.each([446, 415])(
+    it.each([446, 415, 490])(
         'restores reference %i across preview, commit, undo and redo in project truth, the panel and real pitch detection',
         async (reference) => {
             const { TunerPanel } = runtime.tuner;
