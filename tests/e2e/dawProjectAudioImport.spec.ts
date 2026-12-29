@@ -76,28 +76,45 @@ async function readImportedClip(page: Page) {
         const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
         const track = arrangement.trackStore.value?.tracks.find((item) => item.name === trackName);
         const clip = track?.clips.find((item) => item.name === clipName);
-        const buffer = clip?.audioBufferId ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
-        return {
+        const clipState = {
             clipCount: track?.clips.length,
-            clip: clip ? { name: clip.name, type: clip.type, startBeat: clip.startBeat, endBeat: clip.endBeat } : null,
-            bufferId: clip?.audioBufferId ?? null,
-            source: buffer
+            clip: clip
                 ? {
-                      channels: buffer.numberOfChannels,
-                      sampleRate: buffer.sampleRate,
-                      frames: buffer.length,
-                      firstMismatchingFrames: Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
-                          const pattern = expectedPcm.at(channel);
-                          if (!pattern) {
-                              return 0;
-                          }
-                          return buffer.getChannelData(channel).findIndex((sample, frame) => {
-                              const expected = frame < transitionFrame ? pattern.before : pattern.after;
-                              return sample !== expected;
-                          });
-                      }),
+                      name: clip.name,
+                      type: clip.type,
+                      startBeat: clip.startBeat,
+                      endBeat: clip.endBeat,
                   }
                 : null,
+            bufferId: clip?.audioBufferId ?? null,
+        };
+        if (!clipState.bufferId) {
+            return { ...clipState, source: null };
+        }
+
+        const buffer = audio.getCachedAudioBuffer({ bufferId: clipState.bufferId });
+        if (!buffer) {
+            return { ...clipState, source: null };
+        }
+
+        const firstMismatchingFrames = Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
+            const pattern = expectedPcm.at(channel);
+            if (!pattern) {
+                return 0;
+            }
+            return buffer.getChannelData(channel).findIndex((sample, frame) => {
+                const expected = frame < transitionFrame ? pattern.before : pattern.after;
+                return sample !== expected;
+            });
+        });
+        return {
+            ...clipState,
+            source: {
+                channels: buffer.numberOfChannels,
+                sampleRate: buffer.sampleRate,
+                frames: buffer.length,
+                firstMismatchingFrames,
+            },
         };
     }, input);
 }
