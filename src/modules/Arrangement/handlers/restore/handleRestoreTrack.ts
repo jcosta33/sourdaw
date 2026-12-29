@@ -163,16 +163,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    ...(finalizeLoopRestore ? [finalizeLoopRestore] : []),
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: alpha.payload.trackId,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: alpha.payload.trackId,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (trackKind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(alpha.payload.trackId) !== undefined) {
@@ -201,16 +202,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    ...(finalizeLoopRestore ? [finalizeLoopRestore] : []),
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: committedTrack.id,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: committedTrack.id,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (committedTrack.kind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(committedTrack.id) !== undefined) {

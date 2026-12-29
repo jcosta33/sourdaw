@@ -67,6 +67,39 @@ function readSnapshot(value: unknown): SnapshotRecord | null {
     return { data, ownerProjectId };
 }
 
+function restoreSnapshotFields(parsed: Record<string, unknown>): void {
+    if (parsed.tempoMap) {
+        // Restored before the transport so a playing reposition reads
+        // the version's map, not the pre-restore one. The legacy
+        // snapshot never captured time signatures, so the live map is
+        // held — the tempo-map restore must not invent or erase them.
+        restoreTimelineMapSnapshot({
+            tempoMap: parsed.tempoMap,
+            timeSignatureMap: timeSignatureMapStore.value ?? undefined,
+        });
+    }
+    if (parsed.tracks) {
+        restoreTrackSnapshot(parsed.tracks, { settleInterruptedFreezes: true });
+    }
+    if (parsed.markers || parsed.takeLanes) {
+        // The metadata route writes both sections; a field the payload
+        // omits holds its live state so it survives untouched.
+        restoreArrangementMetadataSnapshot({
+            markers: parsed.markers ?? markerStore.value ?? undefined,
+            takeLanes: parsed.takeLanes ?? takeLaneStore.value ?? undefined,
+        });
+    }
+    if (parsed.transport) {
+        restoreTransportSnapshot(parsed.transport);
+    }
+    if (parsed.midi) {
+        setMidiStoreState(parsed.midi);
+    }
+    if (parsed.automation) {
+        restoreAutomationSnapshot(parsed.automation);
+    }
+}
+
 /**
  * Restore a snapshot into the project stores.
  */
@@ -118,36 +151,7 @@ export const restoreSnapshot = inject({ logger })(
                 return false;
             }
 
-            if (parsed.tempoMap) {
-                // Restored before the transport so a playing reposition reads
-                // the version's map, not the pre-restore one. The legacy
-                // snapshot never captured time signatures, so the live map is
-                // held — the tempo-map restore must not invent or erase them.
-                restoreTimelineMapSnapshot({
-                    tempoMap: parsed.tempoMap,
-                    timeSignatureMap: timeSignatureMapStore.value ?? undefined,
-                });
-            }
-            if (parsed.tracks) {
-                restoreTrackSnapshot(parsed.tracks, { settleInterruptedFreezes: true });
-            }
-            if (parsed.markers || parsed.takeLanes) {
-                // The metadata route writes both sections; a field the payload
-                // omits holds its live state so it survives untouched.
-                restoreArrangementMetadataSnapshot({
-                    markers: parsed.markers ?? markerStore.value ?? undefined,
-                    takeLanes: parsed.takeLanes ?? takeLaneStore.value ?? undefined,
-                });
-            }
-            if (parsed.transport) {
-                restoreTransportSnapshot(parsed.transport);
-            }
-            if (parsed.midi) {
-                setMidiStoreState(parsed.midi);
-            }
-            if (parsed.automation) {
-                restoreAutomationSnapshot(parsed.automation);
-            }
+            restoreSnapshotFields(parsed);
 
             return true;
         }

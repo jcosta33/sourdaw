@@ -13,8 +13,8 @@ import {
 import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds';
 import { collectProjectAudioBufferIds } from './helpers/collectProjectAudioBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
-import { hasCommittedLoopTrackOwners } from './helpers/hasCommittedLoopTrackOwners';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { hasCommittedLoopTrackOwners } from './helpers/hasCommittedLoopTrackOwners';
 import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;

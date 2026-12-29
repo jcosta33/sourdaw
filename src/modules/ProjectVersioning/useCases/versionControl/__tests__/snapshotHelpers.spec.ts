@@ -380,7 +380,11 @@ describe('restoreSnapshot', () => {
         if (!captured) {
             throw new Error('expected a captured snapshot');
         }
-        expect(Reflect.get(JSON.parse(captured.data) as object, 'loopStation')).toEqual({ slots: [loop] });
+        const parsed: unknown = JSON.parse(captured.data);
+        if (typeof parsed !== 'object' || parsed === null) {
+            throw new Error('expected a serialized snapshot object');
+        }
+        expect(Reflect.get(parsed, 'loopStation')).toEqual({ slots: [loop] });
 
         expect(restoreSnapshot(captured)).toBe(true);
         expect(mocks.restoreTrackSnapshot).toHaveBeenCalled();

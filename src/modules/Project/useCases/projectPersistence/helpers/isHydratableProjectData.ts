@@ -7,8 +7,8 @@ import {
 } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
-import { isCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
+import { isCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {

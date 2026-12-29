@@ -145,14 +145,22 @@ describe('captureSnapshot', () => {
         if (!captured) {
             throw new Error('expected a captured snapshot');
         }
-        expect(Reflect.get(JSON.parse(captured.data) as object, 'loopStation')).toEqual({ slots });
+        const parsed: unknown = JSON.parse(captured.data);
+        if (typeof parsed !== 'object' || parsed === null) {
+            throw new Error('expected a serialized snapshot object');
+        }
+        expect(Reflect.get(parsed, 'loopStation')).toEqual({ slots });
 
         mocks.loopStation.value = undefined;
         const fallback = captureSnapshot();
         if (!fallback) {
             throw new Error('expected a fallback snapshot');
         }
-        expect(Reflect.get(JSON.parse(fallback.data) as object, 'loopStation')).toEqual({ slots: [] });
+        const fallbackParsed: unknown = JSON.parse(fallback.data);
+        if (typeof fallbackParsed !== 'object' || fallbackParsed === null) {
+            throw new Error('expected a serialized fallback snapshot object');
+        }
+        expect(Reflect.get(fallbackParsed, 'loopStation')).toEqual({ slots: [] });
     });
 
     it.each([

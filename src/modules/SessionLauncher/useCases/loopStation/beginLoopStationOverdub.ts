@@ -47,6 +47,18 @@ type Pass = {
     finishing: boolean;
 };
 
+type OverdubOwnershipHolds = {
+    hold: ReturnType<typeof openCachedAudioBufferHold>;
+    snapshotHold: ReturnType<typeof openCachedAudioBufferHold>;
+    stagingHold: ReturnType<typeof openCachedAudioBufferHold>;
+};
+
+type PreparedOverdubTake = {
+    layerId: string;
+    committed: NonNullable<ReturnType<typeof describeCommittedLoopSlot>>;
+    mixed: AudioBuffer;
+};
+
 export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
         function beginLoopStationOverdub(slot: LoopSlot, feedback: number): void {
@@ -206,11 +218,11 @@ function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     return result;
 }
 
-async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Promise<void> {
-    const slot = currentSlot(pass);
-    if (!slot) {
-        return;
-    }
+function prepareOverdubTake(
+    pass: Pass,
+    slot: LoopSlot,
+    terminal: Awaited<Capture['terminal']>
+): PreparedOverdubTake {
     const result = requireCompletedPcm(pass, terminal);
     const { playback, context, snapshot, playbackDelay } = pass;
     const mixed = prepareLoopStationOverdub({
@@ -239,13 +251,63 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     if (!committed) {
         throw new Error('Loop Station did not prepare a committed overdub.');
     }
+    return { layerId, committed, mixed };
+}
 
-    const hold = openCachedAudioBufferHold();
+function adoptCommittedOwner({
+    pass,
+    slot,
+    state,
+    prepared,
+    holds,
+}: {
+    pass: Pass;
+    slot: LoopSlot;
+    state: 'playing' | 'stopped';
+    prepared: PreparedOverdubTake;
+    holds: OverdubOwnershipHolds;
+}): void {
+    const { hold, snapshotHold, stagingHold } = holds;
+    const { layerId, committed } = prepared;
+    snapshotHold.retain(pass.bufferId);
+    holdAudioBufferForSession({ buffer: pass.snapshot, bufferId: pass.bufferId });
+    const previousHold = pass.owner.cacheHold;
+    const oldHistory = pass.owner.history;
+    pass.owner.cacheHold = hold;
+    pass.owner.bufferId = layerId;
+    pass.owner.history = {
+        bufferId: pass.bufferId,
+        cacheHold: snapshotHold,
+        layers: slot.layers,
+        direction: 'undo',
+        root: pass.root,
+    };
+    delete pass.owner.overdub;
+    updateLoopSlot(slot.id, (current) => ({
+        ...current,
+        ...committed,
+        state,
+        overdubHistory: 'undo',
+    }));
+    previousHold.release();
+    oldHistory?.cacheHold.release();
+    stagingHold.release();
+}
+
+async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Promise<void> {
+    const slot = currentSlot(pass);
+    if (!slot) {
+        return;
+    }
+    const prepared = prepareOverdubTake(pass, slot, terminal);
+    const holds: OverdubOwnershipHolds = {
+        hold: openCachedAudioBufferHold(),
+        snapshotHold: openCachedAudioBufferHold(),
+        stagingHold: openCachedAudioBufferHold(),
+    };
     const publication = { holdTransferred: false };
-    let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
-    const snapshotHold = openCachedAudioBufferHold();
-    const stagingHold = openCachedAudioBufferHold();
-    const snapshotId = `${layerId}-before`;
+    let replacement: ReturnType<typeof pass.playback.prepareBufferReplacement> | undefined;
+    const snapshotId = `${prepared.layerId}-before`;
     let replacementCanceled = false;
 
     function cancelReplacement(): void {
@@ -256,51 +318,29 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
         replacement?.cancel();
     }
 
-    function adoptCommittedOwner(state: 'playing' | 'stopped'): void {
-        snapshotHold.retain(pass.bufferId);
-        holdAudioBufferForSession({ buffer: snapshot, bufferId: pass.bufferId });
-        const previousHold = pass.owner.cacheHold;
-        const oldHistory = pass.owner.history;
-        pass.owner.cacheHold = hold;
-        pass.owner.bufferId = layerId;
-        pass.owner.history = {
-            bufferId: pass.bufferId,
-            cacheHold: snapshotHold,
-            layers: slot.layers,
-            direction: 'undo',
-            root: pass.root,
-        };
-        delete pass.owner.overdub;
-        updateLoopSlot(slot.id, (current) => ({
-            ...current,
-            ...committed,
-            state,
-            overdubHistory: 'undo',
-        }));
-        previousHold.release();
-        oldHistory?.cacheHold.release();
-        stagingHold.release();
+    function adopt(state: 'playing' | 'stopped'): void {
+        adoptCommittedOwner({ pass, slot, state, prepared, holds });
     }
 
     try {
-        stagingHold.retain(snapshotId);
-        holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
-        hold.retain(layerId);
-        cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
-        const prepared = playback.prepareBufferReplacement(mixed);
-        replacement = prepared;
+        holds.stagingHold.retain(snapshotId);
+        holdAudioBufferForSession({ buffer: pass.snapshot, bufferId: snapshotId });
+        holds.hold.retain(prepared.layerId);
+        cacheAudioBuffer({ buffer: prepared.mixed, bufferId: prepared.layerId });
+        const preparedReplacement = pass.playback.prepareBufferReplacement(prepared.mixed);
+        replacement = preparedReplacement;
         await publishCommittedLoopTake({
-            slot: committed,
+            slot: prepared.committed,
             previousBufferId: pass.bufferId,
             isCurrent: () =>
                 currentSlot(pass) !== undefined &&
                 getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio'),
             install: () => {
                 try {
-                    prepared.commit();
+                    preparedReplacement.commit();
                 } catch (error) {
                     stopLoopSlotAudio(slot.id, false);
-                    adoptCommittedOwner('stopped');
+                    adopt('stopped');
                     publication.holdTransferred = true;
                     try {
                         cancelReplacement();
@@ -312,7 +352,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                     reportHandoffFailure(error);
                     return;
                 }
-                adoptCommittedOwner('playing');
+                adopt('playing');
                 publication.holdTransferred = true;
             },
         });
@@ -323,9 +363,9 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
         if (!publication.holdTransferred) {
             runAllEffects([
                 cancelReplacement,
-                () => hold.release(),
-                () => snapshotHold.release(),
-                () => stagingHold.release(),
+                () => holds.hold.release(),
+                () => holds.snapshotHold.release(),
+                () => holds.stagingHold.release(),
             ]);
         }
     }

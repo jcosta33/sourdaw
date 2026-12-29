@@ -29,8 +29,8 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
-import { trackLoopOwnership } from './trackLoopOwnership';
 import { applySoloLogic } from './toggleTrackState/applySoloLogic';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -44,13 +44,21 @@ type RemoveTrackResult =
           finalizeRuntimeRemoval: () => Promise<void>;
       };
 
-function stageTrackAndLoopRemoval(
-    state: TrackState,
-    removedTrack: Track,
-    trackId: string,
-    removedOutputId: string | undefined,
-    loopOwnership: ReturnType<typeof trackLoopOwnership.readForTrack>
-) {
+type StageTrackAndLoopRemovalInput = {
+    state: TrackState;
+    removedTrack: Track;
+    trackId: string;
+    removedOutputId: string | undefined;
+    loopOwnership: ReturnType<typeof trackLoopOwnership.readForTrack>;
+};
+
+function stageTrackAndLoopRemoval({
+    state,
+    removedTrack,
+    trackId,
+    removedOutputId,
+    loopOwnership,
+}: StageTrackAndLoopRemovalInput) {
     // FX-6: dropping the row is not enough. Any surviving track that
     // routed its output here, or held a send to it, would keep a
     // reference no track answers to — and the engine resolves a dead id
@@ -160,13 +168,13 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // moved to another track, whose data must survive this removal.
             const clipIds = [...new Set(getHeldClips(track).map((clip) => clip.id))];
 
-            const { tracks, repointedOutputs, formerMemberIds, finalizeLoopRemoval } = stageTrackAndLoopRemoval(
+            const { tracks, repointedOutputs, formerMemberIds, finalizeLoopRemoval } = stageTrackAndLoopRemoval({
                 state,
                 removedTrack,
                 trackId,
-                track.outputId,
-                loopOwnership
-            );
+                removedOutputId: track.outputId,
+                loopOwnership,
+            });
 
             // Clean up automation lanes for this track.
             removeAutomationLanesForTrack(trackId);
