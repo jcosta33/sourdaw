@@ -731,6 +731,18 @@ describe('TrackHeader', () => {
         expect(row.style.getPropertyValue('--track-color')).toBe('#00ff00');
     });
 
+    it.each([
+        ['channel', mockTrack, 'Test Track'],
+        ['folder', mockFolderTrack, 'Folder Track'],
+    ] as const)('gives only a selected %s header the forced-colours mark', (_variant, track, name) => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={track} isSelected={false} />);
+        expect(getHeader(name)).not.toHaveClass('daw-forced-on');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
+        expect(getHeader(name)).toHaveClass('daw-forced-on');
+    });
+
     it('renders a drum-machine folder like any other folder', () => {
         const drumFolder = {
             ...mockFolderTrack,

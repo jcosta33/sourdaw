@@ -11449,20 +11449,6 @@
             "count": 1
         }
     },
-    "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 5
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/Grinder/repositories/neuralLibraryPersistence/classifyGrinderNeuralPersistenceError.ts": {
         "eslint/complexity": {
             "count": 1
