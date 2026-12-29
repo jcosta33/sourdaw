@@ -20,6 +20,8 @@ type MixerLevelReadoutProps = {
     tightMarks?: boolean;
     /** A narrow strip's line has no room for the word after an over. */
     narrow?: boolean;
+    /** A wide strip's line has room for the word after an over even with marks beside it. */
+    wide?: boolean;
     clusterClassName?: string;
     valueSize?: 'sm' | 'md';
 };
@@ -37,6 +39,7 @@ export const MixerLevelReadout = ({
     marks,
     tightMarks = false,
     narrow = false,
+    wide = false,
     clusterClassName,
     valueSize = 'md',
 }: MixerLevelReadoutProps): ReactElement => {
@@ -93,7 +96,7 @@ export const MixerLevelReadout = ({
                         value
                     ) : (
                         <span className="whitespace-nowrap text-state-danger">
-                            {formatOver(clipDb, !marks && !narrow)}
+                            {formatOver(clipDb, !narrow && (!marks || wide))}
                         </span>
                     )}
                 </MixerStripValue>

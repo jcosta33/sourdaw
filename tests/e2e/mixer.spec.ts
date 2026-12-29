@@ -115,4 +115,49 @@ test.describe('Mixer default window capacity', () => {
             )
             .toBeGreaterThanOrEqual(8);
     });
+
+    test('keeps at least eight VCA strips fully visible in the default mixer at 1440px', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await page.getByTestId('toggle-bottom-dock').click();
+
+        const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
+        await expect(mixer).toBeVisible();
+        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        await expect(grid).toBeVisible();
+
+        const vcaRows = grid.locator('[role="row"][aria-label$="VCA channel"]');
+        for (let count = 1; count <= 9; count += 1) {
+            await page.getByTestId('mixer-add-vca').click();
+            await expect(vcaRows).toHaveCount(count);
+        }
+
+        const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
+        await expect(viewport).toBeVisible();
+        await expect
+            .poll(() =>
+                viewport.evaluate((element) => {
+                    const bounds = element.getBoundingClientRect();
+                    const visibleLeft = bounds.left + element.clientLeft;
+                    const visibleTop = bounds.top + element.clientTop;
+                    const visibleRight = visibleLeft + element.clientWidth;
+                    const visibleBottom = visibleTop + element.clientHeight;
+                    const vcaChannelRows = Array.from(
+                        element.querySelectorAll('[role="row"][aria-label$="VCA channel"]')
+                    );
+                    return vcaChannelRows.filter((row) => {
+                        const rect = row.getBoundingClientRect();
+                        return (
+                            rect.left >= visibleLeft - 0.5 &&
+                            rect.right <= visibleRight + 0.5 &&
+                            rect.bottom > visibleTop &&
+                            rect.top < visibleBottom
+                        );
+                    }).length;
+                })
+            )
+            .toBeGreaterThanOrEqual(8);
+    });
 });

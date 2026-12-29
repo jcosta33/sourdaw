@@ -48,6 +48,7 @@ function GainControl({
             trackId={track.id}
             channelName={track.name}
             narrow={width === 'narrow'}
+            wide={width === 'wide'}
             control={
                 /*
                  * audit M-083: the fader is keyboard-operable, and a keyboard write

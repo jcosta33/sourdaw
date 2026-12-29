@@ -21,10 +21,12 @@ const formatPeakDb = (db: number): string => {
     return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
 };
 
-/** The over to show, to 0.1 dB, or `null` when the peak does not read above 0.0. */
+/**
+ * The over to show, to 0.1 dB, or `null` at or below 0.0 dB. The check is on the
+ * unrounded value, so a real over below 0.05 dB still sets the mark and reads +0.0.
+ */
 const toClipDb = (db: number): number | null => {
-    const rounded = Math.round(db * 10) / 10;
-    return rounded > 0 ? rounded : null;
+    return db > 0 ? Math.round(db * 10) / 10 : null;
 };
 
 const writePeakTitle = (column: HTMLElement | null, title: string): void => {
@@ -38,7 +40,7 @@ const peakTitle = (db: number): string => `Peak ${formatPeakDb(db)} dB. Click to
 type PeakHold = {
     /** The element whose title reads the held peak. */
     columnRef: RefObject<HTMLDivElement | null>;
-    /** The held over, or `null` while the peak has not read above 0.0. */
+    /** The held over, or `null` while the peak has not read above 0.0 dB. */
     clipDb: number | null;
     reset: () => void;
 };

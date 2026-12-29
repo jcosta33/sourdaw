@@ -160,11 +160,8 @@ describe('MixerLevelReadout', () => {
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
     });
 
-    it.each([
-        ['exactly 0.0 dB', 1],
-        ['an over that rounds to 0.0 dB', 1.004],
-    ])('shows no clip mark at %s', (_name, level) => {
-        mocks.getTrackPeakLevel.mockReturnValue(level);
+    it('shows no clip mark or status at exactly 0.0 dB', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(1);
         render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
 
         tick();
@@ -172,6 +169,18 @@ describe('MixerLevelReadout', () => {
         expect(queryClearMark()).not.toBeInTheDocument();
         expect(screen.getByText('0.0 dB')).toBeInTheDocument();
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('marks a real sub-0.05 dB over and shows the rounded +0.0 over readout', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(1.004);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
+
+        tick();
+
+        expect(queryClearMark()).toBeInTheDocument();
+        expect(screen.getByText('+0.0 over')).toHaveClass('text-state-danger');
+        expect(screen.queryByText('0.0 dB')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
     });
 
     it('replaces the value with the over, in the error colour, and clears both on a meter click', () => {
@@ -218,7 +227,7 @@ describe('MixerLevelReadout', () => {
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
     });
 
-    it('drops the word “over” while a mark such as the armed key stands before a clipped value', () => {
+    it('drops the word “over” on a normal strip when a mark stands before a clipped value', () => {
         mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
         render(
             <MixerLevelReadout
@@ -235,6 +244,42 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByText('+3.5')).toHaveClass('text-state-danger', 'whitespace-nowrap');
         expect(screen.queryByText(/over/)).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
+    });
+
+    it('keeps the word “over” on a wide strip with a mark and drops it again on a narrow strip', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
+        const marks = <button type="button">Disarm</button>;
+        const { rerender } = render(
+            <MixerLevelReadout
+                channelName="Kick"
+                trackId="track-1"
+                control={null}
+                value="0.0"
+                marks={marks}
+                wide
+            />
+        );
+
+        tick();
+
+        expect(queryClearMark()).toBeInTheDocument();
+        expect(screen.getByText('+3.5 over')).toHaveClass('text-state-danger');
+        expect(screen.getByRole('button', { name: 'Disarm' })).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
+
+        rerender(
+            <MixerLevelReadout
+                channelName="Kick"
+                trackId="track-1"
+                control={null}
+                value="0.0"
+                marks={marks}
+                narrow
+            />
+        );
+
+        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');
+        expect(screen.queryByText(/over/)).not.toBeInTheDocument();
     });
 
     it('drops the word “over” on a narrow strip', () => {

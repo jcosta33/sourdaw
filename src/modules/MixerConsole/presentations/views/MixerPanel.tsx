@@ -255,8 +255,9 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                 }
             />
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
-            {/* The padding keeps a strip that takes the focus clear of Master, which stays at the right edge. */}
-            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24">
+            {/* The viewport content fills the dock; the padding keeps a strip that takes the focus clear of Master,
+                which stays at the right edge. */}
+            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full">
                 <Row
                     role="grid"
                     aria-label="Mixer channels"
