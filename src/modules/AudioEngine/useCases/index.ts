@@ -62,6 +62,7 @@ export { clearCachedAudioBuffers } from './clearCachedAudioBuffers';
 export { clearRuntimeCachedAudioBuffers } from './clearRuntimeCachedAudioBuffers';
 export { ensureCachedAudioBuffersDurable } from './ensureCachedAudioBuffersDurable';
 export { captureCachedAudioBuffersForExport } from './captureCachedAudioBuffersForExport';
+export { openCachedAudioBufferExport } from './openCachedAudioBufferExport';
 export { exportCachedAudioBuffers } from './exportCachedAudioBuffers';
 export { garbageCollectCachedAudioBuffersByAge } from './garbageCollectCachedAudioBuffersByAge';
 export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAudioBuffersBySize';
@@ -100,6 +101,7 @@ export { startNoteExpression } from './noteExpression/startNoteExpression';
 
 export { buildDeviceChain } from './buildDeviceChain';
 export { buildLevainZoneTables } from './buildLevainZoneTables';
+export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
 export { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';

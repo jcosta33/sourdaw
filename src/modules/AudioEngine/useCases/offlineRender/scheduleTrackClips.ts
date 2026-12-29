@@ -61,6 +61,7 @@ import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type PedalMove } from './heldPedalLifts';
+import { hydrateOfflineKneadState } from './hydrateOfflineKneadState';
 import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
@@ -397,6 +398,18 @@ export async function scheduleTrackClips({
         });
         offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
+
+    hydrateOfflineKneadState({
+        clips: track.clips,
+        deviceEntries,
+        projectBeatToSeconds,
+        resolveTempoAtBeat: resolveClipTempo,
+        // Playback's transport clock at the worklet input is the clip's song
+        // time plus its scheduled compensation. Offline adds the warm-up to
+        // that delay, so the clock removes it rather than the compensation.
+        regionStartSeconds: regionStartSec,
+        warmupDelaySeconds,
+    });
 
     // Apply the same region/latency corrections clip scheduling gets, so
     // automation lands on the audio it shapes (M-038).

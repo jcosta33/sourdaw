@@ -5,7 +5,8 @@ export { clipSelectionStore, defaultClipSelectionState } from './clipSelectionSt
 export type { ClipSelectionState, MarqueeSelection } from './clipSelectionStore';
 export { deviceSelectionStore, defaultDeviceSelectionState } from './deviceSelectionStore';
 export type { DeviceSelectionState } from './deviceSelectionStore';
-export { markerStore } from './markerStore';
+export { findSectionAtBeat } from './findSectionAtBeat';
+export { markerStore, defaultMarkerStoreState } from './markerStore';
 export type { MarkerStoreState } from './markerStore';
 export { readMusicalRange } from './readMusicalRange';
 export { readMusicalRangeInputs } from './readMusicalRangeInputs';
@@ -108,7 +109,8 @@ export {
 } from './warpStates';
 export type { WarpStateStoreState } from './warpStates';
 
+export { mixerSnapshotProjectRevisionStore } from './mixerSnapshotProjectRevisionStore';
 export { mixerSnapshotStore } from './mixerSnapshotStore';
-export type { MixerSnapshotState } from './mixerSnapshotStore';
+export { isLosslessMixerSnapshotState } from './isLosslessMixerSnapshotState';
 
 export { readDeviceParameterPreview, subscribeDeviceParameterPreview } from './deviceParameterGesturePreview';

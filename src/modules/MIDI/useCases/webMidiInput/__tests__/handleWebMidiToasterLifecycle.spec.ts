@@ -141,6 +141,7 @@ function makeNoteOffDependencies(): NoteOffDependencies {
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
         processRealtimeMidiInput: () => Promise.resolve([]),
         stepRecordNoteOff: () => {},

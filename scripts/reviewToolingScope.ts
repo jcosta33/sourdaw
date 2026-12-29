@@ -12,7 +12,6 @@ export const REVIEW_TOOLING = new Set([
     'laneRemovalOwnershipStore',
     'confirmReviewRepairs',
     'deliverPullRequest',
-    'deliverStaleBaseSpecs',
     'fileTrackerIssue',
     'prepareReview',
     'prepareReviewEntry',
@@ -79,6 +78,7 @@ export const REVIEW_TOOLING = new Set([
     'syncParentFailureAccounting',
     'syncParentFailureManifest',
     'syncParentLane',
+    'trustedLauncherBinding',
     'trustedGithubWriteBootstrap',
     'trackerIssueReconciliation',
 ]);

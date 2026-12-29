@@ -1,7 +1,18 @@
 # WASM DSP Pipeline
 
-Sourdaw's built-in device DSP is written in Rust and compiled to WebAssembly for the browser. This
-document describes the WASM build, codegen, loading path, and its traps.
+This document covers the two compiled DSP paths by which Sourdaw's built-in device DSP reaches the
+browser: Rust DSP crates compiled to WebAssembly — the build, codegen, and loading path described
+here — and built-in Faust DSP registered through `registerFaustDSP` and compiled in the browser with
+`@grame/faustwasm`. Standard Web Audio-node built-in effects are a separate built-in path outside
+this pipeline: `BUILTIN_DEVICE_NODE_FACTORIES` in
+`src/modules/AudioEngine/repositories/deviceNodeFactory.ts` lists their factories (for example
+`builtin-eq`, `builtin-filter`, `builtin-gain`, and `builtin-lufs-meter`). The live Faust
+registration sites are
+`src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts` (which calls `registerSupersawUnison.ts`),
+`src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts`, and
+`src/modules/Synth/useCases/proSynthInstruments.ts`. The built-in Faust device descriptors
+(`FAUST_EFFECT_DESCRIPTORS` and `FAUST_INSTRUMENT_DESCRIPTORS`) are in
+`src/modules/Arrangement/models/PluginDescriptors/` and aggregate into `BUILTIN_PLUGINS`.
 
 It complements:
 
@@ -53,7 +64,7 @@ Download and verify the return before copying files into an author lane:
 
 1. Identify the successful **Hosted WASM artifacts** run and its exact artifact ID. Fetch the run and artifact metadata from GitHub's official REST endpoints, using read-only access: `gh api repos/OWNER/REPO/actions/runs/RUN_ID > run.json`, `gh api repos/OWNER/REPO/actions/artifacts/ARTIFACT_ID > artifact.json`, and `gh api repos/OWNER/REPO/actions/artifacts/ARTIFACT_ID/zip > artifact.zip`. Keep these downloads in private artifact storage. Verify the repository, PR, source head, run attempt, workflow path, and successful build logs before trusting the metadata. The helper treats supplied metadata as caller-trusted API evidence; arbitrary JSON is not proof of GitHub origin.
 2. From a trusted control checkout, run `node scripts/hostedWasmArtifacts.ts verify-return /absolute/source-root /absolute/artifact.zip /absolute/run.json /absolute/artifact.json OWNER/REPO PR_NUMBER RUN_ID ARTIFACT_ID /absolute/private/verified-output`. The source root's HEAD must still match the built head and its tracked and untracked source must be clean. The final directory must not exist and must be outside the source checkout. This checks the archive digest against API metadata, run/head/attempt identity, ZIP structure and size limits, canonical regular-file members, complete package membership, and receipt hashes before publishing any verified files. It neither executes downloaded or source-checkout scripts nor changes the source lane.
-3. Copy only the files named in the verified receipt's `files` mapping from that private directory into the same clean source-head lane, preserving their relative paths. Do not copy `receipt.json`, helper programs, or automatic commits. Run `pnpm wasm:verify` to check integrity, inspect the resulting diff, stage those exact generated paths, and run `pnpm wasm:verify` after staging. Commit them and publish through the protected primary checkout's `pnpm lane:publish` route. The required PR freshness gate rebuilds the affected packages on Ubuntu to prove freshness. A changed source head requires a new hosted build; do not reuse the old receipt.
+3. Copy only the files named in the verified receipt's `files` mapping from that private directory into the same clean source-head lane, preserving their relative paths. Do not copy `receipt.json`, helper programs, or automatic commits. Inspect the resulting diff, stage those exact generated paths, commit them, and publish through the protected primary checkout's `pnpm lane:publish` route. PR CI's `wasm:verify` checks integrity and the required freshness gate rebuilds the affected packages on Ubuntu to prove freshness. A changed source head requires a new hosted build; do not reuse the old receipt.
 
 The workflow can be introduced and exercised on its own mergeable pull request through normal publication. Its first successful build/upload and verified download are required acceptance evidence before relying on it. Infrastructure bootstrap output remains private evidence rather than an unrelated artifact restamp commit.
 
@@ -88,12 +99,12 @@ only public non-artifact control file. Every declared text artifact is scanned a
 
 ## 3. What runs where
 
-| Crate                  | WASM | Native | Notes                                                                                            |
-| ---------------------- | ---- | ------ | ------------------------------------------------------------------------------------------------ |
-| daw-dsp                | ✓    | ✓      | Grand Boule uses Worker/live and inline/offline hosts; Crumbs WASM uses an in-memory sample pool |
-| proof-chamber (reverb) | ✓    | —      | WASM-only crate; "Dutch Oven" device id                                                          |
-| scoring (tuner)        | ✓    | —      | WASM-only crate; passthrough audio + telemetry                                                   |
-| daw-wasm-decoder       | ✓    | —      | main-thread decode for codecs `decodeAudioData` can't handle (ALAC, m4a, FLAC/OGG edge cases)    |
+| Crate                  | WASM | Native | Notes                                                                                                       |
+| ---------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| daw-dsp                | ✓    | ✓      | Grand Boule uses Worker/live and inline/offline hosts; Crumbs WASM uses an in-memory sample pool            |
+| proof-chamber (reverb) | ✓    | ✓      | Dual-target `cdylib` + `rlib`; `daw-engine` links it natively and its WASM build is the "Dutch Oven" device |
+| scoring (tuner)        | ✓    | ✓      | Dual-target `cdylib` + `rlib`; `daw-engine` links it natively and its WASM build is the tuner worklet       |
+| daw-wasm-decoder       | ✓    | —      | main-thread decode for codecs `decodeAudioData` can't handle (ALAC, m4a, FLAC/OGG edge cases)               |
 
 `daw-wasm-decoder` has no worklet generator — it is used on the main thread where async fetch is fine.
 

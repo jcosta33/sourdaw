@@ -27,6 +27,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
 const css = compiler.build([
     'outline-none',
     'focus-visible:outline-hidden',
+    'focus-visible:daw-forced-focus',
     ...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '),
 ]);
 
@@ -48,6 +49,14 @@ describe('forced colour edge', () => {
 
         expect(edge.body).toContain(declaration);
         expect(forced).toBeGreaterThan(ruleOf('.outline-none').position);
+    });
+
+    it('draws the box of a key that asks for it on focus alone inside its edge, after what hides an outline', () => {
+        const box = ruleOf('.focus-visible\\:daw-forced-focus:focus-visible');
+        const hidden = ruleOf('.focus-visible\\:outline-hidden:focus-visible');
+
+        expect(css.slice(box.position, box.position + 200)).toContain('outline-offset: -2px');
+        expect(box.position).toBeGreaterThan(hidden.position);
     });
 
     it('turns the edge into a dashed 2px box for keyboard focus, after what hides a focus outline', () => {

@@ -7,12 +7,14 @@ import { hasDeterministicSerializedArguments } from '../hasDeterministicSerializ
 
 const allActionTypes = Object.keys(undoEntryStoresCommandIdByActionType) as AppActionType[];
 
-const actionTypesRequiringMintedArguments = [
+const actionTypesRefusingEmptyArguments = [
     'addTrack',
     'createBus',
     'duplicateClip',
     'duplicateClipToNextBar',
     'duplicateTrack',
+    'editMixerSnapshot',
+    'applyMixerSnapshot',
 ];
 
 describe('hasDeterministicSerializedArguments', () => {
@@ -22,10 +24,10 @@ describe('hasDeterministicSerializedArguments', () => {
         expect(hasDeterministicSerializedArguments(operation, {})).toBe(true);
     });
 
-    it('refuses empty arguments for exactly the action types that need minted ones', () => {
+    it('refuses exactly the action types requiring minted arguments or unavailable for serialization', () => {
         const refusing = allActionTypes.filter((type) => !hasDeterministicSerializedArguments(type, {}));
 
-        expect(new Set(refusing)).toEqual(new Set(actionTypesRequiringMintedArguments));
+        expect(new Set(refusing)).toEqual(new Set(actionTypesRefusingEmptyArguments));
     });
 
     it('accepts an addTrack and a createBus that carry every minted argument', () => {

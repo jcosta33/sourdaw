@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -9,7 +9,7 @@ import {
     isFaustModule,
     registerBuiltinFaustDSP,
 } from '#/modules/PluginHost/useCases';
-import { getSynthParamsFromDevices } from '#/modules/Synth/useCases';
+import { getSynthParamsFromDevices, registerProSynthInstruments } from '#/modules/Synth/useCases';
 
 import { findWasmDescriptor } from '../../../engine/wasmDeviceRegistry';
 import { type Device } from '../../../models/TrackViewTypes';
@@ -70,8 +70,8 @@ vi.stubGlobal('AudioBuffer', MockAudioBuffer);
  *   offline row with no live counterpart, or a live device with no offline row,
  *   fails here. It does **not** prove the wasm module loads or renders audio.
  * - **Faust devices** cannot be compiled here (no Faust compiler under Node).
- *   The id must be registered in the Faust engine by `registerBuiltinFaustDSP`
- *   — the same registration `compileFaustDSP`
+ *   The id must be registered in the Faust engine by the app's built-in and
+ *   pro synth registrations — the same state `compileFaustDSP`
  *   requires and the same state the registry matcher reads. A catalog Faust id
  *   nobody registered fails. It does **not** prove the DSP compiles.
  * - **Anything claimed by no arm** is a registry miss, which is the refusal
@@ -164,15 +164,12 @@ async function coverageFailureFor(deviceType: string): Promise<unknown> {
     }
 }
 
-describe('offline device coverage', () => {
-    beforeAll(() => {
-        // `initializeAudioEngine` registers this at startup, and the Faust
-        // matcher reads that runtime state. Priming it the way the app does
-        // keeps the Faust half of the catalog a real check instead of an
-        // exemption for a registry that simply had not been populated yet.
-        registerBuiltinFaustDSP();
-    });
+// The app registers both sets at startup. Register before Vitest collects
+// `it.each` cohorts so Faust cases are not silently omitted.
+registerBuiltinFaustDSP();
+registerProSynthInstruments();
 
+describe('offline device coverage', () => {
     it('has catalog entries to check, so an empty left side cannot pass vacuously', () => {
         expect(CHAIN_RENDERED_IDS.length).toBeGreaterThan(30);
     });
@@ -242,6 +239,12 @@ describe('offline device coverage', () => {
     });
 
     const FAUST_IDS = CHAIN_RENDERED_IDS.filter((id) => registryArmFor(id) === 'faust');
+
+    it('includes the pro synths in the collected Faust cohort', () => {
+        expect(FAUST_IDS).toEqual(
+            expect.arrayContaining(['faust-morphing-synth', 'faust-additive-synth', 'faust-physical-model-string'])
+        );
+    });
 
     // Faust cannot compile under Node. What is checked is that the catalog id
     // is registered in the Faust engine — the registration `compileFaustDSP`

@@ -72,7 +72,6 @@ vi.mock('@automerge/automerge', async (importOriginal) => {
         clone: vi.fn(actual.clone),
         free: vi.fn(actual.free),
         load: vi.fn(actual.load),
-        prepareLoad: vi.fn(actual.prepareLoad),
         decodeChange: vi.fn(actual.decodeChange),
         getChanges: vi.fn(actual.getChanges),
         applyChanges: vi.fn(actual.applyChanges),
@@ -363,7 +362,7 @@ describe('repository canonical Worker candidate adoption', () => {
             if (!options.unchanged) {
                 const addition = metadata[0]!;
                 expect(addition).toMatchObject({ actor, seq: 2, message: 'Detect' });
-                expect([...addition.deps].sort()).toEqual([...previousHeads, ...ancestorHeads].sort());
+                expect([...addition.deps].sort()).toEqual([...previousHeads].sort());
             }
         } finally {
             free(checked);
@@ -382,7 +381,7 @@ describe('repository canonical Worker candidate adoption', () => {
     it.each(['missing head', 'extraneous ancestor', 'duplicate'] as const)(
         'rejects a native-consistent %s dependency candidate and accepts a fresh canonical change',
         async (kind) => {
-            const { merged, left, ancestorHeads, earlierHeads } = multiheadFixture({
+            const { merged, left, earlierHeads } = multiheadFixture({
                 ancestorActor: true,
                 extraAncestor: true,
             });
@@ -391,7 +390,7 @@ describe('repository canonical Worker candidate adoption', () => {
             const observer = vi.fn();
             repository.onChange(observer);
             const previousHeads = getHeads(merged);
-            const canonicalDependencies = [...previousHeads, ...ancestorHeads];
+            const canonicalDependencies = [...previousHeads];
             let dependencies: string[];
             if (kind === 'missing head') {
                 dependencies = [...canonicalDependencies.filter((head) => head !== previousHeads[0]), ...earlierHeads];
@@ -508,10 +507,8 @@ describe('repository canonical Worker candidate adoption', () => {
                 heads: queuedHeads,
             });
             const prepared = plan(original);
-            vi.mocked(native.prepareLoad).mockClear();
             await prepared.requestMaterialization!(new AbortController().signal);
             expect(prepared.materialize).toThrow('missing native dependencies');
-            expect(native.prepareLoad).not.toHaveBeenCalled();
             prepared.discard();
             expect(repository.getDoc('root')).toBe(original);
             const fresh = plan(original);
@@ -734,7 +731,6 @@ describe('repository canonical Worker candidate adoption', () => {
             throw new Error('Expected retained private clone');
         }
         const retainedBackend = getBackend(retained);
-        vi.mocked(native.prepareLoad).mockClear();
         await prepared.requestMaterialization!(new AbortController().signal);
         expect(retained).toMatchObject({ slot: { count: 0 } });
         vi.mocked(native.load).mockClear();
@@ -748,7 +744,6 @@ describe('repository canonical Worker candidate adoption', () => {
             expect.any(Array),
             expect.objectContaining({ patchCallback: expect.any(Function) })
         );
-        expect(native.prepareLoad).not.toHaveBeenCalled();
         expect(native.load).not.toHaveBeenCalled();
         expect(native.decodeChange).not.toHaveBeenCalled();
         expect(native.getChanges).not.toHaveBeenCalled();
@@ -1074,7 +1069,6 @@ describe('repository canonical Worker candidate adoption', () => {
             return { ...result, changes: [bytes] };
         });
         const prepared = plan(original);
-        vi.mocked(native.prepareLoad).mockClear();
         if (kind === 'frontier') {
             await prepared.requestMaterialization!(new AbortController().signal);
             expect(prepared.materialize).toThrow('changed native heads');
@@ -1082,9 +1076,6 @@ describe('repository canonical Worker candidate adoption', () => {
             vi.mocked(native.applyChanges).mockClear();
             await expect(prepared.requestMaterialization!(new AbortController().signal)).rejects.toThrow();
             expect(native.applyChanges).not.toHaveBeenCalled();
-        }
-        if (kind !== 'checksum' && kind !== 'frontier') {
-            expect(native.prepareLoad).not.toHaveBeenCalled();
         }
         prepared.discard();
         expect(repository.getDoc('root')).toBe(original);

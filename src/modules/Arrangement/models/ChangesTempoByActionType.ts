@@ -237,6 +237,8 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     restoreClipLoopLength: false,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

@@ -2,6 +2,8 @@ import { type AppActionType } from '#/utils/handlerContract';
 
 import { type CommandApplicationAssignedId } from '../models/VersionedCommandEnvelope';
 
+import { isYeastProcessorApplicationId } from './isYeastProcessorApplicationId';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -42,6 +44,18 @@ function readIdList(source: CommandArguments, list: string): CommandApplicationA
 type HandlerMintedIdReader = (argumentsValue: CommandArguments) => CommandApplicationAssignedId[];
 
 const noHandlerMintedIds = null;
+
+function readGlobalTimeReplayPlanIds(argumentsValue: CommandArguments): CommandApplicationAssignedId[] {
+    const replayPlan = argumentsValue.replayPlan;
+    if (!isRecord(replayPlan)) {
+        return [];
+    }
+    const midi = isRecord(replayPlan.midi) ? replayPlan.midi : null;
+    return [
+        ...readListedIds(replayPlan, 'replayPlan.', 'clips', 'targetClipId'),
+        ...readListedIds(midi, 'replayPlan.midi.', 'notes', 'targetNoteId'),
+    ];
+}
 
 /**
  * Commands whose arguments are derived from project state when they compile, so the ids they
@@ -303,6 +317,8 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     restoreClipLoopLength: noHandlerMintedIds,
     createGrooveTemplate: noHandlerMintedIds,
     renameGrooveTemplate: noHandlerMintedIds,
+    editMixerSnapshot: noHandlerMintedIds,
+    applyMixerSnapshot: noHandlerMintedIds,
     restoreGrooveTemplateName: noHandlerMintedIds,
     deleteGrooveTemplate: noHandlerMintedIds,
     restoreDeletedGrooveTemplate: noHandlerMintedIds,
@@ -331,9 +347,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     clearSolos: noHandlerMintedIds,
     restoreTrackSoloStates: noHandlerMintedIds,
     setTrackNotes: noHandlerMintedIds,
-    deleteTime: noHandlerMintedIds,
+    deleteTime: readGlobalTimeReplayPlanIds,
     insertTime: noHandlerMintedIds,
-    duplicateTimeRange: noHandlerMintedIds,
+    duplicateTimeRange: readGlobalTimeReplayPlanIds,
     restoreTimeOperationState: noHandlerMintedIds,
     restoreTrackHeights: noHandlerMintedIds,
     restoreTrackGroupMemberships: noHandlerMintedIds,
@@ -471,7 +487,16 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setYeastProcessorParam: noHandlerMintedIds,
     setYeastArpPattern: noHandlerMintedIds,
     setYeastProcessorBypass: noHandlerMintedIds,
-    addYeastProcessor: noHandlerMintedIds,
+    addYeastProcessor: (argumentsValue) => {
+        if (
+            argumentsValue.restore !== undefined ||
+            !isYeastProcessorApplicationId(argumentsValue.processorId) ||
+            argumentsValue.processorId === argumentsValue.deviceId
+        ) {
+            return [];
+        }
+        return readStringId(argumentsValue, 'processorId', 'processorId');
+    },
     removeYeastProcessor: noHandlerMintedIds,
     reorderYeastProcessor: noHandlerMintedIds,
     commitRecording: noHandlerMintedIds,

@@ -1804,7 +1804,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(additions).toHaveLength(1);
             expect(additions[0]?.actor).toBe(actor);
             const dependencies = additions[0]?.deps ?? [];
-            expect([...dependencies].sort()).toEqual([...previousHeads, ...ownHeads].sort());
+            expect([...dependencies].sort()).toEqual([...previousHeads].sort());
             const after = structuredClone(rawWarpState());
             expect(after.markers).toHaveLength(4);
             const created = after.markers.filter((marker) => !retainedIds.includes(marker.id));

@@ -21,6 +21,23 @@ function glutenAmount(value: number): Readonly<Record<string, number>> {
     return { threshold: -5 - 35 * amount, ratio: 2 + 6 * amount };
 }
 
+/**
+ * Gluten's VCA Type presets the Color the engine writes along with it
+ * (`crates/daw-dsp/src/gluten/vca.rs`): Ideal keeps it at 0, THAT 2181 at
+ * 0.003 and DBX 202 at 0.008. The engine truncates the position to a type
+ * before choosing the preset.
+ */
+function glutenVcaType(value: number): Readonly<Record<string, number>> {
+    const type = Math.min(2, Math.max(0, Math.trunc(value)));
+    if (type === 0) {
+        return { vcaCharacter: 0 };
+    }
+    if (type === 1) {
+        return { vcaCharacter: 0.003 };
+    }
+    return { vcaCharacter: 0.008 };
+}
+
 /** Exhaustive over the vocabulary, so a new built-in device has to say what it sets along (ADR 0063). */
 const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: LinkedLaws | null } = {
     'builtin-eq': null,
@@ -57,7 +74,10 @@ const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: Linked
     levain: null,
     'builtin-crumbs': null,
     'grand-boule': null,
-    gluten: new Map([['amount', glutenAmount]]),
+    gluten: new Map([
+        ['amount', glutenAmount],
+        ['vcaType', glutenVcaType],
+    ]),
     crust: null,
     bacteria: null,
     grinder: null,

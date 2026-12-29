@@ -67,6 +67,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
         findMidiTransformDevice: actual.findMidiTransformDevice,

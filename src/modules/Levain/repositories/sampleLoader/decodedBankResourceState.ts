@@ -24,7 +24,9 @@ export type DecodedBank = {
     /**
      * Recorded interval samples, if the bank authors any. Their files are
      * decoded alongside the zone files so the engine can be told about them
-     * before it needs them.
+     * before it needs them. Only recordings for loaded positions (or shared
+     * ones with no position) survive; an excluded position's recording is
+     * neither decoded nor shipped.
      */
     legatoTransitions: readonly ManifestLegatoTransition[];
     numArticulations: number;

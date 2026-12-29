@@ -118,6 +118,28 @@ describe('applySoloLogic use case', () => {
         );
     });
 
+    it('projects a recalled gain through adjustment layers when a PFL hold ends', () => {
+        const recalled = TrackDummy.create({ id: 'recalled', gain: 0.25 });
+        const held = TrackDummy.create({ id: 'held', gain: 0.9 });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [recalled, held], selectedTrackId: null });
+        mocks.calculateSoloLogic.mockReturnValue({
+            actions: [
+                { type: 'setGain', trackId: 'recalled', gain: 0.25 },
+                { type: 'setGain', trackId: 'held', gain: 1 },
+            ],
+            unityHeldTrackIds: new Set(['held']),
+            soloGatedTrackIds: new Set<string>(),
+            withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
+        });
+
+        applySoloLogic({ refreshSavedGainsFor: new Set(['recalled']) });
+
+        expect(mocks.setTrackGain).toHaveBeenNthCalledWith(1, 'recalled', 0.25, 'with-adjustment-layers');
+        expect(mocks.setTrackGain).toHaveBeenNthCalledWith(2, 'held', 1);
+    });
+
     it('does not calculate or write when Arrangement state is unavailable', () => {
         mocks.getTrackStoreState.mockReturnValue(null);
 

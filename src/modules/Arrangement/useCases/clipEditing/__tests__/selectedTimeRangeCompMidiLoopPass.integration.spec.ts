@@ -276,10 +276,10 @@ describe('deleteTimeRange through a comped MIDI loop pass (#5212)', () => {
         vi.restoreAllMocks();
     });
 
-    it('spanning deleteTimeRange [10,12) retains pass 2 notes, CCs, and pitch bends on both fragments', () => {
+    it('spanning deleteTimeRange [10,12) retains pass 2 notes, CCs, and pitch bends on both fragments', async () => {
         arrangeLoopCompMidi();
 
-        deleteTimeRange(10, 12, ['track-1']);
+        await deleteTimeRange(10, 12, ['track-1']);
 
         expect(undoStore.value?.past).toHaveLength(1);
         const rightClip = clips().find((clip) => clip.id !== 'source');
@@ -332,7 +332,7 @@ describe('deleteTimeRange through a comped MIDI loop pass (#5212)', () => {
         const originalPitchBends = structuredClone(pitchBendsOf('source'));
         const originalCompRegions = structuredClone(takeLaneStore.value?.lanes[0]?.activeCompRegions ?? []);
 
-        deleteTimeRange(10, 12, ['track-1']);
+        await deleteTimeRange(10, 12, ['track-1']);
         await undo();
 
         expect(clips().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([['source', 8, 16]]);
@@ -361,10 +361,10 @@ describe('deleteTimeRange through a comped MIDI loop pass (#5212)', () => {
         expectAuthority();
     });
 
-    it('tail-trim deleteTimeRange [12,20) retains pass 2 notes in [8,12) on the left fragment', () => {
+    it('tail-trim deleteTimeRange [12,20) retains pass 2 notes in [8,12) on the left fragment', async () => {
         arrangeLoopCompMidi();
 
-        deleteTimeRange(12, 20, ['track-1']);
+        await deleteTimeRange(12, 20, ['track-1']);
 
         expect(clips().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([['source', 8, 12]]);
         expect(resolvedFragments()).toEqual([[8, 12, 0]]);
@@ -377,10 +377,10 @@ describe('deleteTimeRange through a comped MIDI loop pass (#5212)', () => {
         expectAuthority();
     });
 
-    it('uncomped MIDI clip spanning [10,12) distributes strictly by stored position', () => {
+    it('uncomped MIDI clip spanning [10,12) distributes strictly by stored position', async () => {
         arrangeUncompedMidi();
 
-        deleteTimeRange(10, 12, ['track-1']);
+        await deleteTimeRange(10, 12, ['track-1']);
 
         const rightClip = clips().find((clip) => clip.id !== 'source');
         if (!rightClip) {

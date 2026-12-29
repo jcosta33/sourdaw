@@ -145,6 +145,82 @@ describe('createPartitionedLocalStorage', () => {
         vi.useRealTimers();
     });
 
+    it.each(['set', 'trySet'] as const)(
+        'keeps a committed indexed %s visible when orphan cleanup is refused, and retries cleanup later',
+        (method) => {
+            const storage = createStorage();
+            const first = { version: 1, items: items(2) };
+            const next = { version: 2, items: items(2) };
+            storage.set(first);
+            localStorage.setItem(`${PART_PREFIX}orphan`, 'stale');
+            const removeItem = Storage.prototype.removeItem;
+            const setItem = vi.spyOn(Storage.prototype, 'setItem');
+            const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+                if (key === `${PART_PREFIX}orphan`) {
+                    throw new Error('orphan cleanup denied');
+                }
+                removeItem.call(this, key);
+            });
+            let failure: unknown = null;
+            let result: boolean | undefined;
+            try {
+                if (method === 'set') {
+                    storage.set(next);
+                } else {
+                    result = storage.trySet(next);
+                }
+            } catch (error) {
+                failure = error;
+            }
+            expect(result).toBe(method === 'trySet' ? true : undefined);
+            expect(setItem).toHaveBeenCalled();
+            expect(createStorage().get()).toEqual(next);
+            expect({ failure, live: storage.get() }).toEqual({ failure: null, live: next });
+            removal.mockRestore();
+            storage.set(next);
+            expect(localStorage.getItem(`${PART_PREFIX}orphan`)).toBeNull();
+        }
+    );
+
+    it('refuses a write before mutation when the legacy authority cannot be read', () => {
+        const storage = createStorage();
+        const first = { version: 1, items: items(2) };
+        storage.set(first);
+        const getItem = Storage.prototype.getItem;
+        const denied = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+            if (key === LEGACY_KEY) {
+                throw new Error('legacy read denied');
+            }
+            return getItem.call(this, key);
+        });
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        expect(() => storage.set({ version: 2, items: items(2) })).toThrow('legacy read denied');
+        expect(setItem).not.toHaveBeenCalled();
+        expect(storage.get()).toEqual(first);
+        denied.mockRestore();
+        expect(createStorage().get()).toEqual(first);
+    });
+
+    it('keeps a present legacy value authoritative when its removal is refused', () => {
+        const legacy = { version: 1, items: items(2) };
+        localStorage.setItem(LEGACY_KEY, stringify(legacy));
+        const storage = createStorage();
+        expect(storage.get()).toEqual(legacy);
+        const removeItem = Storage.prototype.removeItem;
+        const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+            if (key === LEGACY_KEY) {
+                throw new Error('legacy removal denied');
+            }
+            removeItem.call(this, key);
+        });
+        expect(() => storage.set({ version: 2, items: items(2) })).toThrow('legacy removal denied');
+        expect(storage.get()).toEqual(legacy);
+        expect(createStorage().get()).toEqual(legacy);
+        removal.mockRestore();
+        storage.set({ version: 2, items: items(2) });
+        expect(createStorage().get()).toEqual({ version: 2, items: items(2) });
+    });
+
     it('restores a written value in a fresh adapter', () => {
         const value = { version: 1, items: items(3) };
         expect(createStorage().trySet(value)).toBe(true);
@@ -568,7 +644,8 @@ describe('createPartitionedLocalStorage', () => {
             writer.trySet(next);
         }, refuse);
 
-        expect(reads.length).toBeGreaterThan(2);
+        expect(reads.length).toBeGreaterThan(1);
+        expect(reads[0]?.value).toEqual(old);
         const outcomes = reads.map(
             ({ adapter, value }) => value ?? (adapter.trySet(next) ? 'empty and writable' : 'refused')
         );

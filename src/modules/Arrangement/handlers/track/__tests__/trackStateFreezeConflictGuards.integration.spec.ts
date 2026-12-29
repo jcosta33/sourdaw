@@ -483,6 +483,12 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
                 assertState: () => expect(track('master')?.hidden).toBe(false),
             },
             {
+                name: 'hideTrack refuses a VCA track as conflicted',
+                actions: [{ type: 'hideTrack', payload: { trackId: 't-vca', hidden: true } }],
+                expectedStatus: 'conflicted',
+                assertState: () => expect(track('t-vca')?.hidden).toBe(false),
+            },
+            {
                 name: 'setAutomationMode valid track',
                 actions: [{ type: 'setAutomationMode', payload: { trackId: 't-target', mode: 'write' } }],
                 expectedStatus: 'committed',

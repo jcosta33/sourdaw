@@ -30,6 +30,7 @@ import {
     SYSTEM_GPU_MEMORY_BUDGET_CHANNEL,
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
     WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
@@ -815,7 +816,11 @@ describe('the origin guard on every non-command channel', () => {
 });
 
 describe('the window controls', () => {
-    const fakeWindow = (initiallyMaximized = false): WindowControlTarget => {
+    const fakeWindow = (
+        initiallyMaximized = false,
+        initiallyMinimized = false,
+        initiallyVisible = true
+    ): WindowControlTarget => {
         // Synchronously stateful — a simplification, not the real contract:
         // real window managers apply maximize asynchronously, so isMaximized
         // right after maximize() is not guaranteed. The authoritative state
@@ -831,6 +836,8 @@ describe('the window controls', () => {
                 maximized = false;
             }),
             isMaximized: vi.fn(() => maximized),
+            isMinimized: vi.fn(() => initiallyMinimized),
+            isVisible: vi.fn(() => initiallyVisible),
             close: vi.fn(),
         };
     };
@@ -857,13 +864,14 @@ describe('the window controls', () => {
         expect(window.minimize).toHaveBeenCalledTimes(1);
     });
 
-    it('refuses a foreign frame on all four channels before touching a window', () => {
+    it('refuses a foreign frame on all five channels before touching a window', () => {
         const windowForSender = vi.fn((_sender: unknown) => fakeWindow());
         const handlers = windowControlHandlers(windowForSender);
 
         expect([...handlers.keys()].sort()).toEqual(
             [
                 WINDOW_CLOSE_CHANNEL,
+                WINDOW_IS_HIDDEN_CHANNEL,
                 WINDOW_IS_MAXIMIZED_CHANNEL,
                 WINDOW_MINIMIZE_CHANNEL,
                 WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
@@ -908,6 +916,16 @@ describe('the window controls', () => {
         );
     });
 
+    it('answers is-hidden with the window state the display gate reads', () => {
+        expect(windowControlHandlers(() => fakeWindow(false)).get(WINDOW_IS_HIDDEN_CHANNEL)?.(APP_FRAME)).toBe(false);
+        expect(
+            windowControlHandlers(() => fakeWindow(false, true, true)).get(WINDOW_IS_HIDDEN_CHANNEL)?.(APP_FRAME)
+        ).toBe(true);
+        expect(
+            windowControlHandlers(() => fakeWindow(false, false, false)).get(WINDOW_IS_HIDDEN_CHANNEL)?.(APP_FRAME)
+        ).toBe(true);
+    });
+
     it('no-ops a sender whose window is gone instead of throwing into a dying renderer', () => {
         const handlers = windowControlHandlers(() => null);
 
@@ -915,5 +933,6 @@ describe('the window controls', () => {
         expect(handlers.get(WINDOW_CLOSE_CHANNEL)?.(APP_FRAME)).toBeUndefined();
         expect(handlers.get(WINDOW_TOGGLE_MAXIMIZE_CHANNEL)?.(APP_FRAME)).toBe(false);
         expect(handlers.get(WINDOW_IS_MAXIMIZED_CHANNEL)?.(APP_FRAME)).toBe(false);
+        expect(handlers.get(WINDOW_IS_HIDDEN_CHANNEL)?.(APP_FRAME)).toBe(true);
     });
 });

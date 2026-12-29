@@ -1,6 +1,10 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
-import { applySoloLogic as calculateSoloLogic, type ApplySoloLogicOutput } from '../../services/applySoloLogic';
+import {
+    applySoloLogic as calculateSoloLogic,
+    type ApplySoloLogicOutput,
+    type SoloLogicAction,
+} from '../../services/applySoloLogic';
 import { readLiveStripTrackIds } from '../../stores/liveStripTrackIds';
 import { soloModeStore } from '../../stores/soloModeStore';
 import { getTrackStoreState } from '../getTrackStoreState';
@@ -11,12 +15,30 @@ type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
     resetSavedGains?: boolean;
     trackId?: string;
+    refreshSavedGainsFor?: ReadonlySet<string>;
 };
+
+function applyPlannedSoloGain(
+    action: Extract<SoloLogicAction, { type: 'setGain' }>,
+    nextUnityHeldTrackIds: ApplySoloLogicOutput['unityHeldTrackIds'],
+    projectRestoredGains: boolean
+): void {
+    // A static recall replaces the fader value a PFL hold gives back. Under
+    // unity holds the current fader is authoritative, so the recalled tracks
+    // only need their restored gain projected through adjustment layers.
+    const isRestoringGain = !nextUnityHeldTrackIds.has(action.trackId);
+    if (projectRestoredGains && isRestoringGain) {
+        setTrackGain(action.trackId, action.gain, 'with-adjustment-layers');
+        return;
+    }
+    setTrackGain(action.trackId, action.gain);
+}
 
 function applySoloEffects(
     result: ApplySoloLogicOutput,
     liveStripTrackIds: ReadonlySet<string>,
-    trackId: string | undefined
+    trackId: string | undefined,
+    projectRestoredGains: boolean
 ): void {
     const { ungatedFeederTrackIds, feederMutedByTrackId, directOutputMutedTrackIds, allowedSendBusIdsByTrackId } =
         result.sendAudition;
@@ -26,7 +48,7 @@ function applySoloEffects(
             continue;
         }
         if (action.type === 'setGain') {
-            setTrackGain(action.trackId, action.gain);
+            applyPlannedSoloGain(action, result.unityHeldTrackIds, projectRestoredGains);
             continue;
         }
         let muted = action.muted;
@@ -66,6 +88,7 @@ type ApplyStripActionsInput = {
     applyActions: boolean;
     trackId: string | undefined;
     liveStripTrackIds: ReadonlySet<string>;
+    projectRestoredGains: boolean;
 };
 
 /** Applies the planned strip effects and returns the unity holds still owed afterwards. */
@@ -74,10 +97,11 @@ function applyStripActions({
     applyActions,
     trackId,
     liveStripTrackIds,
+    projectRestoredGains,
 }: ApplyStripActionsInput): ReadonlySet<string> {
     const nextUnityHeldTrackIds = new Set(plan.unityHeldTrackIds);
     if (applyActions) {
-        applySoloEffects(plan, liveStripTrackIds, trackId);
+        applySoloEffects(plan, liveStripTrackIds, trackId, projectRestoredGains);
     }
     for (const action of plan.actions) {
         if (action.type !== 'setGain') {
@@ -96,6 +120,7 @@ export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
     trackId,
+    refreshSavedGainsFor,
 }: ApplySoloLogicUseCaseInput = {}): void {
     if (resetSavedGains) {
         unityHeldTrackIds = new Set();
@@ -113,6 +138,12 @@ export function applySoloLogic({
         liveStripTrackIds,
     });
 
-    const nextUnityHeldTrackIds = applyStripActions({ plan: result, applyActions, trackId, liveStripTrackIds });
+    const nextUnityHeldTrackIds = applyStripActions({
+        plan: result,
+        applyActions,
+        trackId,
+        liveStripTrackIds,
+        projectRestoredGains: refreshSavedGainsFor !== undefined,
+    });
     unityHeldTrackIds = nextUnityHeldTrackIds;
 }

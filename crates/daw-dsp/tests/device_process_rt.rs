@@ -1,7 +1,8 @@
 //! Allocation guards for every `#[wasm_bindgen]` render export in this crate.
 //!
-//! `crates/daw-dsp/AGENTS.md` states the RT contract as "allocation-free audio
-//! path, proven by `assert_no_alloc` tests". Before this file that claim was
+//! `crates/daw-dsp/AGENTS.md` §"The audio path allocates nothing and locks
+//! nothing" states the RT contract, proven by `assert_no_alloc` tests. Before
+//! this file that claim was
 //! carried by three families (toaster, grinder, scoring) plus two `proof`
 //! stages; bacteria, fermenter, gluten, grand_boule, knead and levain had a
 //! guard on `set_param_by_id` or nothing at all, so an allocation added to
@@ -2331,7 +2332,7 @@ fn levain_bank_commit_with_a_transition_does_not_allocate() {
     stage_two_mic_levain_zones(&mut instance, sounding_sample);
     // The sounding bank owns a transition store with heap storage, so a commit
     // that dropped it would free here.
-    instance.add_legato_transition(2, 0, 3, sounding_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, sounding_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
     assert!(instance.commit_sample_bank());
     instance.note_on(60, 100);
@@ -2350,7 +2351,7 @@ fn levain_bank_commit_with_a_transition_does_not_allocate() {
     assert!(instance.attach_sample_bank("levain-commit-guard-shared-bank"));
     stage_two_mic_levain_zones(&mut instance, shared_sample);
     for interval in 0..TRANSITIONS {
-        instance.add_legato_transition(interval - 3, 0, 3, shared_sample, 20.0);
+        instance.add_legato_transition(interval - 3, 0, 3, shared_sample, 20.0, None);
     }
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
@@ -2426,7 +2427,7 @@ fn levain_bank_abort_does_not_allocate() {
         .add_sample(levain_rt_sample(), LEVAIN_RT_FRAMES, 1, SAMPLE_RATE)
         .expect("test sample should fit the bank");
     stage_two_mic_levain_zones(&mut instance, staged_sample);
-    instance.add_legato_transition(2, 0, 3, staged_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, staged_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
     let mut aborted = false;
@@ -2445,7 +2446,7 @@ fn levain_bank_abort_does_not_allocate() {
     instance.begin_sample_bank("viola");
     assert!(instance.attach_sample_bank("levain-abort-guard-shared-bank"));
     stage_two_mic_levain_zones(&mut instance, shared_sample);
-    instance.add_legato_transition(2, 0, 3, shared_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, shared_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
     let mut aborted = false;

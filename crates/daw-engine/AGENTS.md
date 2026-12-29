@@ -2,6 +2,8 @@
 
 Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread priority management, and lock-free host communication.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 ## Domain Ownership
 
 - Owns OS audio device streams (CPAL / Windows IAudioClient3/WASAPI; ADR 0027), audio callback loops, and real-time graph dispatch.
@@ -24,7 +26,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   timing a DAW is allowed to invent.
 - **Events reach a plugin in non-decreasing time**: every event a device is handed in one call is
   stamped no earlier than the one before it, because that is what CLAP requires of a host and what a
-  VST3 processor reads its sample offsets as. That order is a property of the block a device is
+  VST® 3 processor reads its sample offsets as. That order is a property of the block a device is
   handed, so it is the block's own frame of reference the stamps are measured in: a chain device is
   handed one span at a time and its stamps run from the span's first frame, while a master insert
   drains once per callback over the whole buffer and its stamps run from the callback's. Notes
@@ -298,11 +300,3 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   of the routing graph. Gain, pan, mute, solo, bypass and transport do not. A bypass of a body that
   declares its own figure dirties it through that figure, not through the bypass: the bypass moves
   what the device declares, and it is the moved declaration that re-aims the pass.
-
-## Verification
-
-Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm cargo:test --package daw-engine <filter>
-```

@@ -109,6 +109,30 @@ function splitClip(payload: { rightClipId: string; targetNoteIds?: string[] }): 
 }
 
 describe('parseVersionedCommandEnvelope over ids a handler drew while compiling', () => {
+    it('accepts legacy Yeast add and restore envelopes without assigned metadata', () => {
+        const processorId = 'yeast-processor-11111111-1111-4111-8111-111111111111';
+        const add: AppAction = {
+            type: 'addYeastProcessor',
+            payload: { deviceId: 'device-a', processorId, type: 'chord', name: 'Chord' },
+        };
+        const restore: AppAction = {
+            type: 'addYeastProcessor',
+            payload: {
+                deviceId: 'device-a',
+                processorId,
+                type: 'chord',
+                name: 'Chord',
+                restore: {
+                    processor: { id: processorId, type: 'chord', name: 'Chord', bypassed: false, params: {} },
+                    atIndex: 0,
+                },
+            },
+        };
+        expect(parseWithAssignedIds(add, [])).toBe('valid');
+        expect(parseWithAssignedIds(add, [{ argument: 'processorId', value: processorId }])).toBe('valid');
+        expect(parseWithAssignedIds(restore, [])).toBe('valid');
+    });
+
     // Red when the parser requires the handler-minted ids: every envelope persisted before they
     // were recorded would stop parsing after the upgrade.
     it('parses a glueClips envelope recorded before its lane ids were named', () => {

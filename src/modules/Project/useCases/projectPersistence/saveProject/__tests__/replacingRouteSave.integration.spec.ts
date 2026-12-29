@@ -189,6 +189,12 @@ const ROUTES: ReadonlyArray<readonly [string, () => Promise<boolean>]> = [
     ['Open Project Folder', openProjectDirectoryFromPicker],
 ];
 
+const chosenFolder = {
+    kind: 'directory',
+    name: deriveDeterministicProjectId('chosen project folder'),
+    queryPermission: (): Promise<PermissionState> => Promise.resolve('denied'),
+} as FileSystemDirectoryHandle;
+
 // Read through the app's own storage: its connection outlives each test's fake database.
 async function savedCopy(createdAt: number): Promise<string> {
     return (await readNamedProjectJsonFromIndexedDb(getProjectSnapshotKey(createdAt))) ?? '';
@@ -245,8 +251,9 @@ beforeEach(async () => {
         createdAt: 2_000_000_000_000,
     };
     pickers.pickFiles.mockResolvedValue([await buildPortableSourdawFile(other, { name: 'other.sourdaw' })]);
-    // The folder route stops at the folder pick, which it awaits only after the pre-save.
-    pickers.pickDirectory.mockImplementation(() => Promise.reject(new DOMException('cancelled', 'AbortError')));
+    // The folder route saves after a folder is chosen (#9167); this folder cannot be read,
+    // so the pre-save runs without replacing the open project.
+    pickers.pickDirectory.mockResolvedValue(chosenFolder);
 });
 
 afterEach(async () => {

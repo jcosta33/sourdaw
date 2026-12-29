@@ -188,9 +188,10 @@ migration must update actual directives and ledger entries together with its con
 The controlled compatibility probes deliberately show both IDs' behavior rather than
 treating the alias as an upstream API failure. Core rules retain their ESLint implementations
 for the remaining gaps. Native `id-length` rejects a lowercase one-character TypeScript
-type alias that ESLint's core rule accepts. Native `typescript/consistent-return` exempts
-void-valued returns that the configured core rule treats as value returns, even with
-type-aware checking enabled. Native `no-invalid-this` and the configured
+type alias that ESLint's core rule accepts. Native `typescript/consistent-return` now
+flags void-valued returns with type-aware checking enabled, matching the configured
+core rule on that probe; ESLint retains `consistent-return` so dependency bumps do not
+also migrate lint rules. Native `no-invalid-this` and the configured
 selector-based `no-restricted-syntax` have no equivalent in the installed rule schema.
 The redundant `no-octal` rule is omitted: the configured module parser rejects legacy
 numeric octals before rules run for every extension in its former glob

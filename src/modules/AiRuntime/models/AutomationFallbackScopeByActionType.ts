@@ -254,6 +254,8 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     restoreClipLoopLength: noFallbackScope,
     createGrooveTemplate: noFallbackScope,
     renameGrooveTemplate: noFallbackScope,
+    editMixerSnapshot: noFallbackScope,
+    applyMixerSnapshot: noFallbackScope,
     restoreGrooveTemplateName: noFallbackScope,
     deleteGrooveTemplate: noFallbackScope,
     restoreDeletedGrooveTemplate: noFallbackScope,
