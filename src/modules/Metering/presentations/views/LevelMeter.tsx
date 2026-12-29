@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
+import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
@@ -9,6 +9,8 @@ type LevelMeterProps = {
 };
 
 const MIN_DB = METER_FLOOR_DB;
+const PEAK_HOLD_DURATION_MS = 1500;
+const PEAK_HOLD_FALL_RATE = 0.02;
 /** 0 dB, the top of the scale: the meter cannot draw above it. */
 const FULL_SCALE_LINEAR = 1;
 
@@ -27,16 +29,34 @@ const COLOUR_STEPS: CSSProperties & { '--meter-hot-from': string; '--meter-clip-
     '--meter-clip-from': `${toScaleShare(METER_CLIP_DB) * 100}%`,
 };
 
+const METER_FILL_CLASS_NAME =
+    'absolute inset-0 [background:linear-gradient(to_top,var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from))] forced-colors:[background:Highlight] forced-colors:forced-color-adjust-none';
+const METER_FILL_STYLE: CSSProperties = {
+    clipPath: 'inset(var(--meter-covered, 100%) 0 0 0)',
+};
+const METER_GAPS_CLASS_NAME =
+    'absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden';
+
 export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
     const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
     /** The `role="meter"` element, updated imperatively by the tick. */
     const meterRef = useRef<HTMLDivElement>(null);
-    /** The colours, gaps and cover. Hidden while nobody measures, so `null` does not look like silence. */
+    /** The VU, peak, gap and hold layers. Hidden while nobody measures, so `null` does not look like silence. */
     const barRef = useRef<HTMLDivElement>(null);
+    /** The smoothed VU fill. Its own local `--meter-covered` keeps it independent of the peak cover. */
+    const vuRef = useRef<HTMLDivElement>(null);
+    /** The peak-hold line; its top position is the held level. */
+    const holdRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        const vuMeter = new VUMeter();
+        const vuSample = new Float32Array(1);
+        let heldPeak = 0;
+        let heldPeakTime = 0;
         let announcedText = '';
         let coveredText = '';
+        let vuCoveredText = '';
+        let holdTopText = '';
 
         /**
          * `aria-valuetext` is what a screen reader announces in place of `aria-valuenow`, so
@@ -75,20 +95,71 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
             bar.hidden = false;
         };
 
-        const tick = (currentTime: DOMHighResTimeStamp) => {
+        /** The VU layer owns its local cover, so its ballistics never move the peak fill. */
+        const paintVu = (covered: string): void => {
+            const vu = vuRef.current;
+            if (!vu || covered === vuCoveredText) {
+                return;
+            }
+            vuCoveredText = covered;
+            vu.style.setProperty('--meter-covered', covered);
+        };
+
+        /** `null` hides the hold line; a top share places it at the held level. */
+        const paintHold = (top: string | null): void => {
+            const hold = holdRef.current;
+            if (!hold) {
+                return;
+            }
+            if (top === null) {
+                holdTopText = '';
+                if (!hold.hidden) {
+                    hold.hidden = true;
+                }
+                return;
+            }
+            if (top === holdTopText && !hold.hidden) {
+                return;
+            }
+            holdTopText = top;
+            hold.style.setProperty('top', top);
+            hold.hidden = false;
+        };
+
+        const tick = (currentTime: DOMHighResTimeStamp, deltaMs: number) => {
             const rawPeak = trackId ? getTrackPeakLevel(trackId, currentTime) : getMasterPeakLevel(currentTime);
             if (rawPeak === null) {
                 // Master bus with no meter tap wired. A fully covered bar is the picture of
                 // a genuinely silent mix, so draw no bar at all.
+                vuMeter.reset();
+                vuSample[0] = 0;
+                heldPeak = 0;
+                heldPeakTime = 0;
                 paintBar(null);
+                paintVu('100.0%');
+                paintHold(null);
                 announceMeterValue('unavailable', MIN_DB);
                 return;
             }
             // An infinite or over-scale reading is a full-scale clip, announced as measured.
             const trueDb = linearToDb(rawPeak);
-            const peakDb = linearToDb(Math.min(rawPeak, FULL_SCALE_LINEAR));
+            const peak = Math.min(rawPeak, FULL_SCALE_LINEAR);
+            const peakDb = linearToDb(peak);
             announceMeterValue(trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : `${trueDb.toFixed(1)} dB`, peakDb);
             paintBar(`${((1 - toScaleShare(peakDb)) * 100).toFixed(1)}%`);
+
+            vuSample[0] = peak;
+            const rms = vuMeter.update(vuSample, Math.max(0, deltaMs) / 1000);
+            paintVu(`${((1 - toScaleShare(linearToDb(rms))) * 100).toFixed(1)}%`);
+
+            if (peak >= heldPeak) {
+                heldPeak = peak;
+                heldPeakTime = currentTime;
+            } else if (currentTime - heldPeakTime > PEAK_HOLD_DURATION_MS) {
+                heldPeak = Math.max(0, heldPeak - PEAK_HOLD_FALL_RATE);
+            }
+            const holdShare = toScaleShare(linearToDb(heldPeak));
+            paintHold(holdShare > 0 ? `${((1 - holdShare) * 100).toFixed(1)}%` : null);
         };
 
         animationScheduler.register(schedulerId, tick);
@@ -114,14 +185,30 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
             aria-valuenow={MIN_DB}
             aria-valuetext="unavailable"
         >
-            {/* One element, from the top layer down: the cover, the gaps, the colour steps. A cover clipped
-                as its own element leaves a sliver of colour at half-pixel positions. */}
+            {/* Paint order: dim VU, bright peak, gaps, then the hold line. Both fills clip with
+                `--meter-covered`; the VU layer sets its own local copy so its charge is visible
+                above the current peak. */}
             <div
                 ref={barRef}
                 hidden
                 data-role="meter-bar"
-                className="absolute inset-0 [background:linear-gradient(to_bottom,var(--color-meter-unlit)_var(--meter-covered,100%),transparent_0),repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px),linear-gradient(to_top,var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from))] forced-colors:[background:linear-gradient(to_bottom,Canvas_var(--meter-covered,100%),transparent_0),Highlight] forced-colors:forced-color-adjust-none"
-            />
+                className="absolute inset-0 bg-[var(--color-meter-unlit)] forced-colors:bg-[Canvas] forced-colors:forced-color-adjust-none"
+            >
+                <div
+                    ref={vuRef}
+                    data-role="meter-vu"
+                    className={`${METER_FILL_CLASS_NAME} opacity-35`}
+                    style={METER_FILL_STYLE}
+                />
+                <div data-role="meter-peak" className={METER_FILL_CLASS_NAME} style={METER_FILL_STYLE} />
+                <div data-role="meter-gaps" className={METER_GAPS_CLASS_NAME} />
+                <div
+                    ref={holdRef}
+                    hidden
+                    data-role="meter-peak-hold"
+                    className="absolute right-0 left-0 h-[1.5px] bg-[var(--color-meter-peakHold)]"
+                />
+            </div>
         </div>
     );
 };
