@@ -359,8 +359,7 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * the value binding does.
  *
  * The literal is taken from **any** argument position, because panels pass a
- * device id first (`setToasterKitParam(deviceId, 'swing', value)`,
- * `setLevainParamWithAudio(deviceId, 'masterGain', value)`). The safety
+ * device id first (`setToasterKitParam(deviceId, 'swing', value)`). The safety
  * condition is **exactly one** string literal in the argument list. A call
  * carrying two literals resolves to nothing rather than to a coin flip, and
  * lands in the unbound count where it can be seen.
@@ -2257,7 +2256,6 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // Reached only because `readBoundParamId` takes the id from any
             // argument position: `setToasterKitParam(deviceId, 'swing', value)`.
             toaster: 4,
-            // `setLevainParamWithAudio(deviceId, 'masterGain', value)`, same reason.
             levain: 1,
             // The patch switch translates gains and Lookahead. The ceiling
             // gesture supplies its descriptor id separately.
