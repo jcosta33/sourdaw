@@ -127,6 +127,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     settleProjectSwitchPluginTeardown: pluginHostMocks.settleProjectSwitchPluginTeardown,
     unloadPlugin: pluginHostMocks.unloadPlugin,
     unloadPluginsBeforeProjectSwitch: pluginHostMocks.unloadPluginsBeforeProjectSwitch,
