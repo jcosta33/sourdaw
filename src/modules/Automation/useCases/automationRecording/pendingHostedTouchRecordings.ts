@@ -8,10 +8,9 @@ export type HostedTouchRecordingClaim = {
     isCurrent: () => boolean;
 };
 
-type Request = HostedTouchRecordingClaim & { dispatchId: string; consumed: boolean } & (
-        | { phase: 'sample'; value: number; beat: number; loopWraps: number }
-        | { phase: 'release' | 'cancel' }
-    );
+type Operation = { phase: 'sample'; value: number; beat: number; loopWraps: number } | { phase: 'release' | 'cancel' };
+
+type Request = HostedTouchRecordingClaim & { dispatchId: string; consumed: boolean } & Operation;
 
 export const pendingHostedTouchRecordings = {
     nextReceipt: 1,

@@ -213,7 +213,12 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         await emit({ ...address, kind: 'release' }, 2);
         await dispose();
         expect(operations).toEqual(['acquire', 'release']);
-        expect(automationStore.value?.lanes[0]?.points).toContainEqual({ beat: 2, value: 0.7, curve: 'linear', tension: 0 });
+        expect(automationStore.value?.lanes[0]?.points).toContainEqual({
+            beat: 2,
+            value: 0.7,
+            curve: 'linear',
+            tension: 0,
+        });
     });
 
     it('retires a known acquired owner after a later callback refuses its write', async () => {

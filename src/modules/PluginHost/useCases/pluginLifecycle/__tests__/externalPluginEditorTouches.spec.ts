@@ -65,9 +65,7 @@ describe('activation-bound native editor Touch producer', () => {
         publishExternalPluginEditorTouches({
             instance_id: 'instance',
             generation: 55,
-            events: [
-                { param_id: 8, kind: 'gesture_end', editor: true },
-            ],
+            events: [{ param_id: 8, kind: 'gesture_end', editor: true }],
         });
         expect(observed.mock.calls.map(([event]) => event.kind)).toEqual(['cancel', 'value', 'cancel']);
         expect(observed.mock.calls.at(-1)?.[0]).toMatchObject({ generation: 55, gesture: 2, parameterId: 8 });

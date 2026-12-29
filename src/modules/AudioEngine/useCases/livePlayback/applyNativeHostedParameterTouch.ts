@@ -87,11 +87,7 @@ function consumeRefusal(
 ): Outcome {
     const { command, owner, key } = transition;
     restoreRefusedAcquire(transition);
-    if (
-        command.operation === 'release' &&
-        receipt.ownership === 'none' &&
-        nativeHostedTouchOwners.get(key) === owner
-    ) {
+    if (command.operation === 'release' && receipt.ownership === 'none' && nativeHostedTouchOwners.get(key) === owner) {
         nativeHostedTouchOwners.delete(key);
         nativeLiveAutomationWriter.pendingRearm = { provenAfterBatch: result.admittedBatch ?? null };
     }

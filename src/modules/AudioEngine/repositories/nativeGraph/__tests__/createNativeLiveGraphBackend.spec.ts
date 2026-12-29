@@ -163,7 +163,9 @@ describe('createNativeLiveGraphBackend', () => {
         });
         expect(applyGraphCommands.mock.calls[0]?.[0].batch.commands).toEqual([touch]);
         applyGraphCommands.mockResolvedValue(response);
-        await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).rejects.toThrow('matching callback result');
+        await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).rejects.toThrow(
+            'matching callback result'
+        );
         applyGraphCommands.mockResolvedValue({ ...response, hostedParameterTouches: [{ ...receipt, gesture: 2 }] });
         await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).rejects.toThrow('different request');
         backend.dispose();

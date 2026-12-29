@@ -37,7 +37,13 @@ vi.mock('../../../repositories/engineTransport/getEngineTransportPosition', () =
 type Command = AudioGraphHostedParameterTouchCommand;
 const target = { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' } as const;
 function command(gesture: number, operation: Command['operation']): Command {
-    const identity = { kind: 'hosted-parameter-touch', target, instanceId: 'instance', generation: 55, gesture } as const;
+    const identity = {
+        kind: 'hosted-parameter-touch',
+        target,
+        instanceId: 'instance',
+        generation: 55,
+        gesture,
+    } as const;
     return operation === 'release' ? { ...identity, operation } : { ...identity, operation, value: 0.7 };
 }
 let replies: NativeHostedParameterTouchReceipt[];
@@ -90,7 +96,9 @@ describe('callback-owned hosted Touch arbitration', () => {
     });
 
     it('never promotes queue admission into recording authority and reconciles an uncertain terminal', async () => {
-        expect((await applyNativeHostedParameterTouch(command(1, 'acquire'), () => true)).disposition).toBe('unobserved');
+        expect((await applyNativeHostedParameterTouch(command(1, 'acquire'), () => true)).disposition).toBe(
+            'unobserved'
+        );
         expect(isNativeHostedTouchHeld(target)).toBe(true);
         replies = [reply(1, 'release', 'refused', 'none')];
         await applyNativeHostedParameterTouch(command(1, 'release'), () => true);

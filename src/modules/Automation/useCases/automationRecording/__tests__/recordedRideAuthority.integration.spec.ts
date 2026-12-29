@@ -379,12 +379,17 @@ describe('recorded automation ride project authority and guarded action history'
     it.each(['before-ack', 'after-ack'] as const)(
         'preserves an actually committed ride when publication fails %s',
         async (failureAt) => {
-            const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+            const track = createTrack({
+                id: 'recording-track',
+                name: 'Ride',
+                kind: 'audio',
+                withoutDefaultDevice: true,
+            });
             trackStore.set({
-            tracks: [{ ...track, automationMode: 'touch' }],
-            selectedTrackId: track.id,
-            ghostClips: [],
-        });
+                tracks: [{ ...track, automationMode: 'touch' }],
+                selectedTrackId: track.id,
+                ghostClips: [],
+            });
             automationStore.set({ lanes: [structuredClone(rideLane)] });
             transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
             flushAutomergeStorageWrites();
