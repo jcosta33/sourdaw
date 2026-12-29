@@ -41,8 +41,6 @@ pub(super) struct EditorResizePolicy {
 }
 
 impl ClapWrapper {
-    // ── GUI support ─────────────────────────────────────────────────────
-
     /// Returns true if the plugin provides a custom GUI.
     pub fn has_gui(&self) -> bool {
         #[cfg(feature = "engine-owned-command-fixture")]
@@ -114,7 +112,7 @@ impl ClapWrapper {
 
     /// Whether `clap_plugin_gui.set_scale` applies to a window API.
     ///
-    /// gui.h's own rule: set_scale is "an absolute GUI scaling factor" for APIs
+    /// The CLAP GUI contract: set_scale is "an absolute GUI scaling factor" for APIs
     /// in physical pixels, and should not be used for one "rel[ying] upon
     /// logical pixels" — which is exactly what it says about cocoa. Telling a
     /// cocoa editor a 2.0 host scale double-sizes it, because the OS already
@@ -126,7 +124,7 @@ impl ClapWrapper {
 
     /// How many plugin-stated units one logical window unit is worth here.
     ///
-    /// gui.h states editor sizes in physical pixels for win32 and x11, and in
+    /// The CLAP GUI contract states editor sizes in physical pixels for win32 and x11, and in
     /// logical pixels for cocoa — the same split [`Self::scale_applies_to`]
     /// encodes, because it is the same clause of the spec. The shell's window
     /// seam is logical everywhere, so a physical-pixel API converts by the
@@ -214,7 +212,6 @@ impl ClapWrapper {
         let gui = unsafe { &*self.gui_ext };
         let api = Self::platform_api();
 
-        // 1. Check API support
         if let Some(is_supported) = gui.is_api_supported {
             // SAFETY: the extension's callback, matched as `Some`, on the live
             // instance `self.plugin`; `api` is a static NUL-terminated CLAP API id.
@@ -225,7 +222,6 @@ impl ClapWrapper {
             }
         }
 
-        // 2. Create GUI
         let create = gui.create.ok_or(ClapError::GuiNoCreate)?;
         // SAFETY: the extension's `create`, unwrapped above, on the live instance with
         // the static API id; no editor is open (`gui_open` checked above).
@@ -249,7 +245,6 @@ impl ClapWrapper {
             }
         }
 
-        // 4. Get size
         let mut width: u32 = 800;
         let mut height: u32 = 600;
         if let Some(get_size) = gui.get_size {
@@ -258,7 +253,6 @@ impl ClapWrapper {
             unsafe { get_size(self.plugin, &mut width, &mut height) };
         }
 
-        // 5. Set parent — build the clap_window with the native handle
         let window = clap_window {
             api: api.as_ptr(),
             specific: {
@@ -284,7 +278,6 @@ impl ClapWrapper {
             // instance after `create`; `window` is a stack value alive for the call,
             // carrying the caller's native handle for this platform's API.
             if !unsafe { set_parent(self.plugin, &window) } {
-                // Clean up
                 if let Some(destroy) = gui.destroy {
                     // SAFETY: the extension's callback, matched as `Some`, destroying
                     // the editor `create` made above; it is not used again.
@@ -296,7 +289,6 @@ impl ClapWrapper {
             }
         }
 
-        // 6. Show
         if let Some(show) = gui.show {
             // SAFETY: the extension's callback, matched as `Some`, on the live
             // instance whose editor was created and parented above.
@@ -396,7 +388,7 @@ impl ClapWrapper {
 
     /// End the editor session the plugin ended. **Window thread only.**
     ///
-    /// gui.h: with `was_destroyed` the host must call `destroy` to acknowledge,
+    /// The CLAP GUI contract: with `was_destroyed` the host must call `destroy` to acknowledge,
     /// and the view is already gone, so it is not hidden first. The window is
     /// destroyed last, once the editor has left it; the shell's close path then
     /// drops the editor record and tells the renderer the editor closed, as it
@@ -512,7 +504,7 @@ impl ClapWrapper {
     /// Whether the plugin accepts a size the host chose.
     ///
     /// `clap_plugin_gui.can_resize` is the plugin's own answer, and a plugin
-    /// that does not implement it has not said yes: gui.h defines the whole
+    /// that does not implement it has not said yes: the CLAP GUI contract defines the whole
     /// host-driven resize sequence as reachable only when it returns true.
     pub fn editor_can_resize(&self) -> bool {
         self.editor_resize_policy().can_resize
@@ -526,7 +518,7 @@ impl ClapWrapper {
     }
 
     /// Read both `can_resize` and `get_resize_hints` once into the window
-    /// policy they imply. Per CLAP `gui.h`, `preserve_aspect_ratio` applies
+    /// policy they imply. Per the CLAP GUI contract, `preserve_aspect_ratio` applies
     /// only when both axes are resizable and both ratio dimensions are positive.
     pub(super) fn editor_resize_policy(&self) -> EditorResizePolicy {
         #[cfg(feature = "engine-owned-command-fixture")]
@@ -600,7 +592,7 @@ impl ClapWrapper {
     /// Resize the editor because the host's window was resized, reporting the
     /// size the plugin adjusted the request to. **Control path only.**
     ///
-    /// gui.h's own host-driven sequence: ask `adjust_size` for a size the plugin
+    /// The CLAP GUI contract's own host-driven sequence: ask `adjust_size` for a size the plugin
     /// will run at, then hand it that size through `set_size`. The host window
     /// moves between the two — the order VST3 states outright, and the one every
     /// embedded editor depends on, because a plugin told to lay out at a size

@@ -1,12 +1,12 @@
-//! Opening a `.vst3` bundle and getting its factory, per platform.
+//! Opening a VST3 bundle and getting its factory, per platform.
 //!
-//! A `.vst3` is a *folder bundle* on every platform Sourdaw ships on, and on
-//! Windows it may also be the older single-file shape: one DLL named `X.vst3`.
-//! The format deprecated that shape in VST 3.6.10, but the SDK's own Windows
-//! host module still loads it, and vendors still install it, so a Windows host
-//! that refuses it hides installed plugins. Only a file named `.vst3` is that
-//! shape; a bare `.dll` is not recognised as a plugin at all (see
-//! `scanner::detect_format`).
+//! A VST3 is a *folder bundle* on every platform Sourdaw ships on, and on
+//! Windows it may also be the older single-file shape: one DLL carrying the VST3
+//! extension. The format deprecated that shape in VST 3.6.10, but the SDK's own
+//! Windows host module still loads it, and vendors still install it, so a
+//! Windows host that refuses it hides installed plugins. Only a file carrying
+//! the VST3 extension is that shape; a bare DLL is not recognised as a
+//! plugin at all.
 //!
 //! The three platforms disagree about everything except `GetPluginFactory`:
 //!
@@ -14,10 +14,10 @@
 //!   takes the bundle handle itself. `libloading` hands back no such handle and
 //!   a raw `dlopen` leaves nothing to pass, so this platform goes through
 //!   CoreFoundation and no other.
-//! * Windows keeps `Contents/<arch>/<name>.vst3` and `InitDll`/`ExitDll` are
-//!   optional.
-//! * Linux keeps `Contents/<machine>-linux/<name>.so` and
-//!   `ModuleEntry(void*)`/`ModuleExit` are required.
+//! * Windows keeps the module in the architecture-named directory under the
+//!   bundle's contents, and `InitDll`/`ExitDll` are optional.
+//! * Linux keeps the module in the machine-named directory under the bundle's
+//!   contents, and `ModuleEntry(void*)`/`ModuleExit` are required.
 //!
 //! Every path rule above is a pure function taking the architecture it is
 //! deciding for, so all of them are exercised on whichever platform the tests
@@ -35,9 +35,7 @@ use vst3::{ComPtr, Steinberg::IPluginFactoryTrait};
 /// The universal entry point: every VST3 module on every platform exports it.
 const GET_PLUGIN_FACTORY: &[u8] = b"GetPluginFactory\0";
 
-// ── Errors ──────────────────────────────────────────────────────────────
-
-/// Why a `.vst3` bundle could not be resolved to a module, loaded, or shared.
+/// Why a VST3 bundle could not be resolved to a module, loaded, or shared.
 ///
 /// Every variant is built on the control path that opens a module; none is
 /// built while a plugin processes.
@@ -159,9 +157,7 @@ impl std::fmt::Display for ModuleError {
 
 impl std::error::Error for ModuleError {}
 
-// ── Path rules ──────────────────────────────────────────────────────────
-
-/// The bundle's own name without the `.vst3` suffix, which is also the name of
+/// The bundle's own name without the VST3 suffix, which is also the name of
 /// the executable inside it. A bundle whose name is not UTF-8 is refused rather
 /// than lossily decoded: the probe would then look for a file that is not the
 /// one on disk.
@@ -174,12 +170,12 @@ fn bundle_stem(bundle: &Path) -> Result<&str, ModuleError> {
         })
 }
 
-/// Where a bundle may keep its `moduleinfo.json`, newest location first.
+/// Where a bundle may keep its class-description metadata, newest location first.
 ///
-/// Both are probed because the file moved: VST 3.7.5 put it directly under
-/// `Contents`, and 3.7.8 moved it into `Contents/Resources`. A host that reads
-/// only the current location silently falls back to loading the binary for
-/// every plugin built against the three versions in between.
+/// Both are probed because the location moved: VST 3.7.5 put it directly under
+/// the bundle's contents, and 3.7.8 moved it into the resources directory. A
+/// host that reads only the current location silently falls back to loading the
+/// binary for every plugin built against the three versions in between.
 pub fn module_info_paths(bundle: &Path) -> [PathBuf; 2] {
     [
         bundle
@@ -192,9 +188,10 @@ pub fn module_info_paths(bundle: &Path) -> [PathBuf; 2] {
 
 /// The architecture directories a Windows host probes, in preference order.
 ///
-/// `arm64x-win` comes first on ARM because it is the form Steinberg recommends
-/// vendors ship, and a host that probes only `arm64-win` finds nothing in a
-/// bundle that took that advice. `arm64ec-win` is deliberately absent: an
+/// The ARM64X directory comes first on ARM because it is the form Steinberg
+/// recommends vendors ship, and a host that probes only the ARM64 directory
+/// finds nothing in a bundle that took that advice. The ARM64EC directory is
+/// deliberately absent: an
 /// ARM64EC module exists to be loaded into an x64-emulated process, so a native
 /// ARM64 host loading one would be running the wrong image.
 pub fn windows_architecture_directories(target_arch: &str) -> &'static [&'static str] {
@@ -206,7 +203,9 @@ pub fn windows_architecture_directories(target_arch: &str) -> &'static [&'static
     }
 }
 
-/// Every `Contents/<arch>/<name>.vst3` a Windows host would try, in order.
+/// Every module path a Windows host would try, in order: each architecture
+/// directory under the bundle's contents, with the module named after the
+/// bundle and the VST3 extension.
 pub fn windows_module_paths(bundle: &Path, target_arch: &str) -> Result<Vec<PathBuf>, ModuleError> {
     let stem = bundle_stem(bundle)?;
     let module_file = format!("{stem}.vst3");
@@ -221,7 +220,7 @@ pub fn windows_module_paths(bundle: &Path, target_arch: &str) -> Result<Vec<Path
         .collect())
 }
 
-/// Every image a Windows host would try for a `.vst3` path: the path itself
+/// Every image a Windows host would try for a VST3 path: the path itself
 /// when it is the single-file shape, otherwise the bundle's own modules.
 pub fn windows_load_candidates(
     module: &Path,
@@ -236,8 +235,7 @@ pub fn windows_load_candidates(
 
 /// The one candidate a Windows host opens: the first that exists as a file.
 ///
-/// This is the rule the host vets by (`sourdaw-native`'s
-/// `vst3_bundle_binary_location`): same order, same `is_file` test. A loader
+/// This is the rule the host vets by: same order, same `is_file` test. A loader
 /// that went on to a later candidate when the first would not load would run a
 /// file the host never authorized or fingerprinted.
 pub fn first_existing_module(candidates: &[PathBuf]) -> Option<&Path> {
@@ -278,8 +276,8 @@ pub fn linux_machine_directory(target_arch: &str) -> Option<&'static str> {
     }
 }
 
-/// `Contents/<machine>-linux/<name>.so`, or `None` on an architecture the
-/// layout cannot name.
+/// The Linux module path under the bundle's contents, in the machine-named
+/// directory, or `None` on an architecture the layout cannot name.
 pub fn linux_module_path(bundle: &Path, target_arch: &str) -> Result<Option<PathBuf>, ModuleError> {
     let stem = bundle_stem(bundle)?;
     Ok(linux_machine_directory(target_arch).map(|machine| {
@@ -290,7 +288,7 @@ pub fn linux_module_path(bundle: &Path, target_arch: &str) -> Result<Option<Path
     }))
 }
 
-/// `Contents/MacOS/<name>` — the bundle's executable.
+/// The bundle's conventional executable path.
 ///
 /// macOS loading goes through `CFBundleCreate` rather than this path, because
 /// `bundleEntry` needs the `CFBundleRef`. It is still worth stating: a bundle
@@ -305,8 +303,6 @@ pub fn macos_executable_path(bundle: &Path) -> Result<PathBuf, ModuleError> {
 /// reads the bundle's own answer, and only macOS can be asked.
 #[cfg(target_os = "macos")]
 pub use platform::bundle_executable_path;
-
-// ── Platform module handles ─────────────────────────────────────────────
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -384,7 +380,7 @@ mod platform {
 
     /// The executable `CFBundleCreate` would load out of this bundle.
     ///
-    /// The bundle's `Info.plist` names its own `CFBundleExecutable`, and is
+    /// The bundle's property list names its own `CFBundleExecutable`, and is
     /// under no obligation to name it after the bundle. Asking CoreFoundation
     /// is the only way to learn which file that is, and creating the bundle ref
     /// loads no code — the executable is opened by
@@ -421,7 +417,7 @@ mod platform {
         executable
     }
 
-    /// A loaded `.vst3` CFBundle whose `bundleEntry` has returned true.
+    /// A loaded VST3 CFBundle whose `bundleEntry` has returned true.
     pub struct LoadedModule {
         bundle: CFBundleRef,
     }
@@ -796,8 +792,6 @@ mod platform {
     }
 }
 
-// ── The module a host holds ─────────────────────────────────────────────
-
 type GetPluginFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
 
 /// One opened VST3 module and the factory it published.
@@ -983,7 +977,7 @@ type ModuleCache<Module, Fingerprint> = Mutex<HashMap<PathBuf, CachedModule<Modu
 
 /// Every VST3 module this process has open, by canonical bundle path.
 ///
-/// A `.vst3` is one shared library. Loading a bundle twice runs its entry point
+/// A VST3 bundle is one shared library. Loading a bundle twice runs its entry point
 /// twice and unloading either copy takes the image away from the other, while
 /// two instances of one plugin — the second reverb on the second track — are
 /// completely ordinary. So a bundle is loaded once and shared, and the image is
@@ -1007,8 +1001,8 @@ static LOADED_MODULES: LazyLock<ModuleCache<Vst3Module, ModuleFileFingerprint>> 
 /// described the new one.
 ///
 /// Generic over the module because the rule is about `Arc` strength and holds
-/// nothing VST3-specific — which is what lets it be tested without a `.vst3`
-/// binary, since CI has none and must not execute one.
+/// nothing VST3-specific — which is what lets it be tested without a VST3
+/// binary on disk, since CI has none and must not execute one.
 ///
 /// `load` runs under the lock on purpose: two threads opening the same bundle at
 /// once would otherwise both miss, both load the image, and one of them would
@@ -1182,8 +1176,8 @@ mod tests {
         );
     }
 
-    /// The inner file carries the bundle's name and the `.vst3` suffix — a
-    /// probe that looked for `<name>.dll` finds nothing in any real bundle.
+    /// The inner file carries the bundle's name and the VST3 suffix — a probe
+    /// that looked for a DLL finds nothing in any real bundle.
     #[test]
     fn the_windows_module_file_repeats_the_bundle_name_and_suffix() {
         let paths = windows_module_paths(Path::new("/plugins/My Synth.vst3"), "x86_64")
@@ -1231,9 +1225,9 @@ mod tests {
         );
     }
 
-    /// 3.7.5 through 3.7.7 wrote `Contents/moduleinfo.json`; 3.7.8 moved it to
-    /// `Contents/Resources`. Probing only one loses every plugin built against
-    /// the other.
+    /// 3.7.5 through 3.7.7 wrote the metadata directly under the bundle's
+    /// contents; 3.7.8 moved it into the resources directory. Probing only one
+    /// loses every plugin built against the other.
     #[test]
     fn both_module_info_locations_are_probed_newest_first() {
         assert_eq!(
@@ -1250,8 +1244,6 @@ mod tests {
         assert!(windows_module_paths(Path::new("/"), "x86_64").is_err());
         assert!(macos_executable_path(Path::new("/")).is_err());
     }
-
-    // ── Module sharing ──────────────────────────────────────────────────
 
     /// Stands in for `Vst3Module`: the cache's rule is about `Arc` strength, and
     /// nothing in it is VST3-specific. Counts its own unloads so a premature one
@@ -1292,7 +1284,7 @@ mod tests {
         Ok(())
     }
 
-    /// The whole point: a `.vst3` is one shared library, and loading it a second
+    /// The whole point: a VST3 bundle is one shared library, and loading it a second
     /// time runs its entry point again in the same address space.
     #[test]
     fn a_second_instance_of_one_bundle_shares_the_module_the_first_loaded() {
@@ -1457,8 +1449,6 @@ mod tests {
             .is_none());
     }
 
-    // ── Fixture files ───────────────────────────────────────────────────
-
     /// A fresh directory of this test's own, removed when dropped.
     struct FixtureDirectory(PathBuf);
 
@@ -1498,8 +1488,6 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-
-    // ── Windows ARM64 module selection ──────────────────────────────────
 
     const ARM64X_MODULE: &str = "Reverb.vst3/Contents/arm64x-win/Reverb.vst3";
     const ARM64_MODULE: &str = "Reverb.vst3/Contents/arm64-win/Reverb.vst3";
@@ -1617,8 +1605,6 @@ mod tests {
             "no candidate after the vetted one may be opened"
         );
     }
-
-    // ── A module file replaced while its image is resident ──────────────
 
     fn fingerprint_cache() -> ModuleCache<FakeModule, ModuleFileFingerprint> {
         Mutex::new(HashMap::new())
@@ -1767,8 +1753,6 @@ mod tests {
         assert_eq!(loads.load(AtomicOrdering::SeqCst), 2);
         assert!(Arc::ptr_eq(&new_build, &shared));
     }
-
-    // ── A module that can never be unloaded ─────────────────────────────
 
     fn resident_cache() -> ModuleCache<ResidentFakeModule, ModuleFileFingerprint> {
         Mutex::new(HashMap::new())

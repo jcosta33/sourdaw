@@ -221,8 +221,8 @@ pub const DEFAULT_EDITOR_CONTENT_SCALE: f64 = 1.0;
 ///
 /// Lockstep restatement of `daw_engine::midi_fx::MIDI_EVENT_BUFFER_CAPACITY`,
 /// the engine's per-block event buffer: this crate has no edge to the engine, so
-/// the figure is restated here and `sourdaw-native`'s `host/native_bridge.rs`
-/// welds the pair with a compile-time equality assert, where both are visible.
+/// the figure is restated here and the embedding host welds the pair with a
+/// compile-time equality assert, where both are visible.
 /// Every backend sizes its plugin-facing event list from this one number. A
 /// list sized under it drops the tail of a full block — the latest notes, the
 /// note-offs among them — after the slot has already counted them delivered.
@@ -1027,8 +1027,8 @@ pub trait HostedPluginRuntime: AudioPlugin {
     ///
     /// One method rather than a take and a call, because the ask and the call
     /// belong together: the plugin raised the request precisely so this call
-    /// would happen, and a flag drained without the call is the no-op #3746
-    /// describes wearing a flag's clothes. The default is empty because a
+    /// would happen, and a flag drained without the call would be the no-op
+    /// wearing a flag's clothes. The default is empty because a
     /// format with no such ask has nothing pending, which is an answer rather
     /// than a gap.
     fn service_main_thread_callback(&mut self) {}
