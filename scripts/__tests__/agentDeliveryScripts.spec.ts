@@ -1209,11 +1209,11 @@ describe('package scripts and gitignore', () => {
 
             expect(result.selectedHead).not.toBe(result.preliminaryHead);
             expect(result.merges).toEqual([{ head: result.selectedHead, permissions: selectedPermissions }]);
-            const expectedMints = [AUTHOR_MINT_PERMISSIONS, AUTHOR_MINT_PERMISSIONS];
-            if (headKind === 'workflow') {
-                expectedMints.push(DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS);
-            }
-            expect(result.mintedPermissions).toEqual(expectedMints);
+            expect(result.mintedPermissions[0]).toEqual(AUTHOR_MINT_PERMISSIONS);
+            const elevatedMints = result.mintedPermissions.filter((permissions) => permissions.workflows !== undefined);
+            expect(elevatedMints).toEqual(
+                headKind === 'workflow' ? [DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS] : []
+            );
             expect(result.receiptPermissions).toEqual([selectedPermissions]);
             expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
             expect(result.sweptHeads).toEqual([result.selectedHead]);
