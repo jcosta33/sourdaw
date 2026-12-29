@@ -20,34 +20,16 @@ pub(super) use preview::*;
 pub(super) use routing::*;
 pub(super) use units::*;
 
+pub(super) use super::values::MappedBatch;
+
 use super::device::{AttachedCrumbs, HostedInstances, MapEnv};
 use super::ledger::QueueBudgets;
 use super::registry::GraphRegistry;
-use super::wire::{GraphCommandPayload, StripReportPayload};
+use super::wire::GraphCommandPayload;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
 use crate::state::TimelineSamplePool;
 use daw_engine::scheduler::GraphCommand;
-
-pub(in crate::commands::graph) struct MappedBatch {
-    pub(in crate::commands::graph) ops: Vec<GraphCommand>,
-    pub(in crate::commands::graph) reports: Vec<StripReportPayload>,
-    pub(in crate::commands::graph) loop_enabled: Option<bool>,
-}
-
-// `GraphCommand` carries whole clips and has no `Debug`; tests only need
-// enough shape to satisfy `expect_err`.
-
-impl std::fmt::Debug for MappedBatch {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("MappedBatch")
-            .field("ops", &self.ops.len())
-            .field("reports", &self.reports)
-            .field("loop_enabled", &self.loop_enabled)
-            .finish()
-    }
-}
 
 pub(in crate::commands::graph) struct MappingContext<'a> {
     pub(in crate::commands::graph) registry: &'a mut GraphRegistry,

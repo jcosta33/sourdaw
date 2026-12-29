@@ -1,4 +1,4 @@
-use super::super::registry::{DeviceEntry, GraphRegistry, StripKind};
+use super::super::registry::{GraphRegistry, StripKind};
 use crate::commands::graph_refusals::GraphRefusal;
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, TIMELINE_CHAIN_SLOT_BUDGET};
 use daw_engine::timeline::{ChainEntry, DeviceKind, MAX_BUS_DEVICES, MAX_TRACK_DEVICES};
@@ -52,44 +52,6 @@ pub(in crate::commands::graph) fn charge_chain_slot(
         });
     }
     Ok(())
-}
-
-/// How one device leaves its chain.
-///
-/// A device this registry built is removed and retired in one engine command:
-/// a separate removal followed by a retirement would return the effect to the
-/// master insert chain for any block a callback rendered between the two,
-/// running a deleted device over the whole mix.
-///
-/// An engine-owned plugin is removed without being retired, because retiring it
-/// would free an instance the plugin panel, its editor and its parameter path
-/// are all still holding — `unload_plugin` owns that, through
-/// `RemovePlugin`. The window the retiring form exists to close is
-/// already shut for it from the other end: the engine homes a hosted plugin
-/// detached, so releasing one puts it nowhere rather than on the master mix.
-pub(in crate::commands::graph) fn remove_device_op(
-    kind: StripKind,
-    native_id: usize,
-    device: &DeviceEntry,
-) -> GraphCommand {
-    match (kind, device.engine_owned()) {
-        (StripKind::Track, false) => GraphCommand::RemoveTrackDeviceRetired {
-            track_id: native_id,
-            effect_id: device.native_effect_id(),
-        },
-        (StripKind::Track, true) => GraphCommand::RemoveTrackDevice {
-            track_id: native_id,
-            effect_id: device.native_effect_id(),
-        },
-        (StripKind::Bus, false) => GraphCommand::RemoveBusDeviceRetired {
-            bus_id: native_id,
-            effect_id: device.native_effect_id(),
-        },
-        (StripKind::Bus, true) => GraphCommand::RemoveBusDevice {
-            bus_id: native_id,
-            effect_id: device.native_effect_id(),
-        },
-    }
 }
 
 pub(in crate::commands::graph) fn strip_device_capacity(kind: StripKind) -> usize {

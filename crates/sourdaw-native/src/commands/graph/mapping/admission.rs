@@ -1,5 +1,4 @@
 use super::super::device::{native_grinder_inputs, AttachedCrumbs, HostedInstances, MapEnv};
-use super::super::ledger::QueueBudgets;
 use super::super::registry::{strip_reports, GraphRegistry};
 use super::super::wire::{
     GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, MAX_BATCH_COMMANDS,
@@ -87,7 +86,7 @@ pub(in crate::commands::graph) fn map_batch(
     }
     let mut touched: Vec<String> = Vec::new();
     let mut refusals: Vec<(usize, GraphRefusal)> = Vec::new();
-    let mut budgets = QueueBudgets::seeded_from(registry);
+    let mut budgets = registry.seed_queue_budgets();
 
     struct CreatedStrip {
         op_index: usize,

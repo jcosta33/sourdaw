@@ -1,6 +1,6 @@
 use super::super::ledger::QueueBudgets;
-use super::super::mapping::MappedBatch;
 use super::super::registry::{GraphRegistry, GrinderModelReceipt, NativeGrinderEntry};
+use super::super::values::MappedBatch;
 use super::super::wire::{
     DevicePayload, GraphBatchPayload, GraphCommandPayload, MAX_BATCH_COMMANDS,
 };

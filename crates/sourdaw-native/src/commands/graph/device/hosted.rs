@@ -1,54 +1,14 @@
-use super::super::wire::{ClapDetectorTargetPayload, Vst3DetectorTargetPayload};
+use super::super::detector::{DetectorEndpointPort, DetectorTarget};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::state::EnginePluginInstanceData;
 use daw_engine::midi::note_store::MIDI_NOTE_STORE_CAPACITY;
 use daw_engine::timeline::{DetectorPort, DeviceKind};
-use daw_plugin_host::traits::Vst3LiveAudioPortId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::Weak;
 use std::time::Duration;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::commands::graph) enum DetectorEndpointPort {
-    Clap(u32),
-    Vst3(Vst3LiveAudioPortId),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::commands::graph) struct DetectorTarget {
-    pub(in crate::commands::graph) device_id: String,
-    pub(in crate::commands::graph) instance_id: String,
-    pub(in crate::commands::graph) engine_plugin_id: usize,
-    pub(in crate::commands::graph) engine_incarnation: String,
-    pub(in crate::commands::graph) port: DetectorEndpointPort,
-}
-
-impl From<&ClapDetectorTargetPayload> for DetectorTarget {
-    fn from(target: &ClapDetectorTargetPayload) -> Self {
-        Self {
-            device_id: target.device_id.clone(),
-            instance_id: target.instance_id.clone(),
-            engine_plugin_id: target.engine_plugin_id,
-            engine_incarnation: target.engine_incarnation.clone(),
-            port: DetectorEndpointPort::Clap(target.port_id),
-        }
-    }
-}
-
-impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
-    fn from(target: &Vst3DetectorTargetPayload) -> Self {
-        Self {
-            device_id: target.device_id.clone(),
-            instance_id: target.instance_id.clone(),
-            engine_plugin_id: target.engine_plugin_id,
-            engine_incarnation: target.engine_incarnation.clone(),
-            port: DetectorEndpointPort::Vst3(target.port_identity),
-        }
-    }
-}
 
 /// The Crumbs instances the engine holds, and the ones a mapping named.
 ///
@@ -241,24 +201,6 @@ impl HostedInstances {
                 .collect(),
             bound: BTreeMap::new(),
         }
-    }
-
-    /// The instances attached to the engine, as an offline render rebinds them.
-    #[cfg(test)]
-    pub(crate) fn offline(state: &crate::state::AppState) -> Result<Self, GraphRefusal> {
-        let registry = state
-            .graph
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?;
-        let engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        Ok(Self::snapshot(
-            HostedBindingLaw::Offline,
-            registry.engine_incarnation(),
-            &engine_plugins,
-        ))
     }
 
     pub(in crate::commands::graph) fn detector_runtime(

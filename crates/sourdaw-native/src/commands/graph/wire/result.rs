@@ -1,6 +1,16 @@
-use super::super::registry::GrinderModelReceipt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrinderModelReceipt {
+    pub track_id: String,
+    pub device_id: String,
+    pub engine_id: String,
+    pub target_generation: String,
+    pub request_id: String,
+    pub content_hash: String,
+}
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

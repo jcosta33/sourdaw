@@ -379,7 +379,7 @@ fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
                 "fade": { "microFadeSeconds": 0 }
             }
         }));
-        let mut hosted = HostedInstances::offline(&state).unwrap();
+        let mut hosted = hosted_instances_offline(&state).unwrap();
         let mut ops = map_offline_batch(
             &batch(commands),
             &samples,

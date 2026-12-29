@@ -1,4 +1,3 @@
-use super::registry::GraphRegistry;
 use super::wire::{MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH};
 use crate::commands::graph_refusals::{GraphRefusal, QueueCapacityRefusal};
 use daw_engine::scheduler::GraphProgressSnapshot;
@@ -115,9 +114,10 @@ pub(in crate::commands::graph) struct DeviceParamStamp {
 /// The ledger is seeded from the registry's carried state and written back
 /// on success, so it models the queues *across* batches, not one batch
 /// against an empty engine. Landed writes leave it through
-/// [`GraphRegistry::release_landed`] — the engine's progress echo, applied
-/// at admission before the seed — so between echoes it is deliberately
-/// conservative: over-refusal is possible, silent render-side drops are not.
+/// [`GraphRegistry::release_landed`](super::registry::GraphRegistry::release_landed) —
+/// the engine's progress echo, applied at admission before the seed — so between
+/// echoes it is deliberately conservative: over-refusal is possible, silent
+/// render-side drops are not.
 ///
 /// [`DeviceParamQueue`]: daw_engine::timeline::DeviceParamQueue
 #[derive(Default)]
@@ -127,23 +127,19 @@ pub(in crate::commands::graph) struct QueueBudgets {
     /// Per native effect id, the stamps of every pending device change.
     pub(in crate::commands::graph) device_params: HashMap<usize, Vec<DeviceParamStamp>>,
     /// The fence number the batch being charged will carry when the engine
-    /// drains it — what [`GraphRegistry::release_landed`] later holds each
-    /// stamp's proof against.
+    /// drains it — what [`GraphRegistry::release_landed`](super::registry::GraphRegistry::release_landed)
+    /// later holds each stamp's proof against.
     pub(in crate::commands::graph) charging_batch: u64,
     /// Immediate device-parameter keys charged so far by every
     /// `SetDeviceParameters` record this batch has mapped. Unlike the two
     /// queue ledgers above, this counts only within one batch — it starts at
-    /// zero on every [`Self::seeded_from`] rather than carrying state across
-    /// batches, because the cost it bounds (ring size for the batch being
-    /// built) resets with the batch, not with the engine's queues.
+    /// zero on every [`Self::seeded_from_ledgers`] rather than carrying state
+    /// across batches, because the cost it bounds (ring size for the batch
+    /// being built) resets with the batch, not with the engine's queues.
     pub(in crate::commands::graph) immediate_device_parameters: usize,
 }
 
 impl QueueBudgets {
-    pub(in crate::commands::graph) fn seeded_from(registry: &GraphRegistry) -> Self {
-        registry.seed_queue_budgets()
-    }
-
     pub(in crate::commands::graph) fn seeded_from_ledgers(
         automation: &HashMap<AutomationTarget, Vec<PendingStamp>>,
         device_params: &HashMap<usize, Vec<DeviceParamStamp>>,

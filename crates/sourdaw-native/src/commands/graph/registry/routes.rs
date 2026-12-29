@@ -1,4 +1,4 @@
-use super::super::device::DetectorTarget;
+use super::super::detector::DetectorTarget;
 use super::state::GraphRegistry;
 use super::strips::{StripEntry, StripOutput};
 use crate::commands::graph_refusals::GraphRefusal;

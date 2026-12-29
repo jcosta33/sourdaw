@@ -3,6 +3,8 @@ use crate::commands::graph_refusals::{GraphRefusal, QueueCapacityRefusal, ValueR
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{AutomationEvent, AutomationTarget, AutomationWrite, RampShape};
 
+pub(in crate::commands::graph) use super::super::values::{finite, seconds_to_frames};
+
 /// Headroom the fader allows above unity, in decibels — the mirror of
 /// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
 /// record. Ableton Live and Logic stop at +6 dB; change this only in
@@ -42,39 +44,6 @@ pub(in crate::commands::graph) fn master_gain_smoothing(sample_rate: f32) -> f32
 
 /// This app's pan scale is −50…+50; the engine's pan law takes −1…+1.
 pub(in crate::commands::graph) const PROJECT_PAN_SCALE: f32 = 50.0;
-
-pub(crate) fn finite(value: f64, what: &str) -> Result<f64, ValueRefusal> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(ValueRefusal::NotFinite {
-            what: what.to_string(),
-        })
-    }
-}
-
-pub(crate) fn seconds_to_frames(
-    seconds: f64,
-    sample_rate: f32,
-    what: &str,
-) -> Result<u64, ValueRefusal> {
-    let seconds = finite(seconds, what)?;
-    if seconds < 0.0 {
-        return Err(ValueRefusal::Negative {
-            what: what.to_string(),
-        });
-    }
-    // `as u64` saturates, so anything at or past 2^64 would arrive as
-    // u64::MAX — a real frame at the end of time — instead of a refusal.
-    // Every f64 below 2^64 converts faithfully, so the comparison is exact.
-    let frames = (seconds * f64::from(sample_rate)).round();
-    if frames >= 18_446_744_073_709_551_616.0 {
-        return Err(ValueRefusal::ExceedsFrameRange {
-            what: what.to_string(),
-        });
-    }
-    Ok(frames as u64)
-}
 
 pub(in crate::commands::graph) fn frames_u32(frames: u64, what: &str) -> Result<u32, ValueRefusal> {
     u32::try_from(frames).map_err(|_| ValueRefusal::ExceedsRampSpan {

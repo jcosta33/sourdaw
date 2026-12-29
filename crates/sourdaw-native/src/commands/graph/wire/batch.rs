@@ -1,4 +1,4 @@
-use super::super::mapping::GrandBoulePreviewAddress;
+use super::preview::GrandBoulePreviewAddress;
 use super::clips::ClipPlaybackPayload;
 use super::midi::{MidiChannelMessagePayload, ScheduledMidiPayload};
 use super::parameters::{

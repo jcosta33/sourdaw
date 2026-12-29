@@ -166,36 +166,36 @@
 //! - `mapping/` is the single admission pipeline; `map_command` dispatches to
 //!   domain handlers and mutates only its working registry clone.
 //! - `probe/` is the offline mapping seam with replay sessions.
-//! - `live/` is the only owner that locks `AppState`, the engine or plugin state;
-//!   `apply_live_batch` orchestrates request, bootstrap, attach, preparation and
-//!   publication stages.
+//! - `live/` owns live engine application: `apply_live_batch` orchestrates the
+//!   request, bootstrap, attach, preparation and publication stages. Several
+//!   owners lock `AppState`, engine, sample or plugin state at their edges, so
+//!   no single owner is the only locker.
 //! - `offline.rs` is the deterministic offline render over the same mapper.
 //! - `samples.rs` registers decoded timeline material.
 
 #[cfg(test)]
 mod tests;
 
+mod detector;
 mod device;
 mod ledger;
 mod live;
 mod mapping;
 mod offline;
-mod offline_session;
 mod probe;
 mod registry;
 mod samples;
+mod values;
 mod wire;
 
 pub(crate) use device::hosted::{BoundHostedInstance, EngineOwnedDevice, HostedInstances};
 pub use live::apply::apply_graph_commands;
-pub use mapping::preview::GrandBoulePreviewAddress;
 pub use offline::render_graph_offline;
 pub use offline::session::{begin_graph_offline, next_graph_offline_section};
 pub(crate) use offline::{render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest};
 pub(crate) use offline::session::begin_graph_offline_with;
 pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
-pub use registry::native_grinder::GrinderModelReceipt;
 pub use registry::state::GraphRegistry;
 pub use samples::register_timeline_sample;
 pub use wire::batch::{GraphBatchPayload, GraphCommandPayload};
@@ -210,9 +210,10 @@ pub use wire::parameters::{
     DeviceParameterTargetPayload, DeviceParameterWritePayload, ParameterWritePayload,
     RouteTargetPayload, SendTapPayload, StripParameterTargetPayload,
 };
+pub use wire::preview::GrandBoulePreviewAddress;
 pub use wire::result::{
     AttachedCrumbsPayload, AttachedPluginPayload, GrandBoulePreviewTargetPayload,
-    GraphApplyResultPayload, StripReportPayload,
+    GraphApplyResultPayload, GrinderModelReceipt, StripReportPayload,
 };
 pub use wire::strips::{
     ClapAuxSourcePayload, ClapDetectorTargetPayload, DetectorChannelPayload, DevicePayload,
@@ -220,11 +221,11 @@ pub use wire::strips::{
     StripStatePayload, Vst3DetectorTargetPayload,
 };
 
-pub(crate) use mapping::units::{finite, seconds_to_frames};
 pub(crate) use offline::{OFFLINE_RENDER_SAMPLE_RATES, OFFLINE_SECTION_FRAMES};
 pub(crate) use registry::lifecycle::EngineReleaseResult;
 pub(crate) use registry::reports::live_strip_reports;
 pub(crate) use samples::pcm_frame_count;
+pub(crate) use values::{finite, seconds_to_frames};
 
 pub(super) use device::grinder::MAX_GRINDER_PRESET_PARAMETERS;
 pub(super) use device::params::{

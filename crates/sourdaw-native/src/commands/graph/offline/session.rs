@@ -1,6 +1,6 @@
 use super::renderer::{build_offline_renderer, settle_offline_head};
 use super::super::mapping::parse_batch;
-use super::super::offline_session::{spawn_sectioned_render, SectionedOfflineRender};
+use super::session_worker::{spawn_sectioned_render, SectionedOfflineRender};
 use super::{
     hosted_instances_offline, map_offline_batch_in_state, validate_offline_batch,
     OfflineRenderHead, OfflineRenderRequest,

@@ -1,11 +1,11 @@
 use super::super::device::{
     admit_grinder_preset_parameters, bacteria_mod_assignment_route_refusal, builtin_parameter,
     grinder_preset_parameter_phase, immediate_device_parameters, insert_device_op, map_device,
-    normalized_builtin_parameter_value, proof_parameter_writes, remove_device_op,
-    strip_device_capacity, MapEnv, MAX_BACTERIA_MOD_ASSIGNMENTS,
+    normalized_builtin_parameter_value, proof_parameter_writes, strip_device_capacity, MapEnv,
+    MAX_BACTERIA_MOD_ASSIGNMENTS,
 };
 use super::super::ledger::QueueBudgets;
-use super::super::registry::{touch, DeviceEntry, DeviceOrigin, GraphRegistry};
+use super::super::registry::{remove_device_op, touch, DeviceEntry, DeviceOrigin, GraphRegistry};
 use super::super::wire::{
     DeviceParameterTargetPayload, DeviceParameterWritePayload, DevicePayload, ModAssignmentPayload,
 };

@@ -1,6 +1,5 @@
-use super::super::device::{
-    DetectorEndpointPort, DetectorTarget, HostedBindingLaw, HostedInstances,
-};
+use super::super::detector::{DetectorEndpointPort, DetectorTarget};
+use super::super::device::{HostedBindingLaw, HostedInstances};
 use super::super::registry::{AdmittedDetectorRoute, DeviceOrigin, GraphRegistry};
 use super::super::wire::{
     ClapDetectorTargetPayload, DetectorChannelPayload, GraphCommandPayload,

@@ -1,19 +1,11 @@
 use super::super::registry::GraphRegistry;
-use super::super::wire::GraphCommandPayload;
+use super::super::wire::{
+    grand_boule_preview_generation, GrandBoulePreviewAddress, GraphCommandPayload,
+};
 use crate::commands::graph_refusals::GraphRefusal;
 use daw_dsp::grand_boule::parameters::midi_to_key;
 use daw_engine::scheduler::{BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::num::NonZeroU32;
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrandBoulePreviewAddress {
-    pub(in crate::commands::graph) track_id: String,
-    pub(in crate::commands::graph) device_id: String,
-    pub(in crate::commands::graph) generation: String,
-}
 
 impl GrandBoulePreviewAddress {
     pub(in crate::commands::graph) fn resolve(
@@ -52,19 +44,6 @@ pub(in crate::commands::graph) fn grand_boule_preview_addresses(
         | GraphCommandPayload::ReleaseGrandBoulePreview { target, .. } => Some(target),
         _ => None,
     })
-}
-
-pub(in crate::commands::graph) fn grand_boule_preview_generation(
-    incarnation: &str,
-    effect_id: usize,
-) -> String {
-    let mut hash = Sha256::new();
-    hash.update(incarnation.as_bytes());
-    hash.update(effect_id.to_le_bytes());
-    hash.finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 pub(in crate::commands::graph) fn start_grand_boule_preview(

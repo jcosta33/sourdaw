@@ -11,7 +11,7 @@ pub(in crate::commands::graph::tests) fn map_offline_against(
     batch: &GraphBatchPayload,
     state: &AppState,
 ) -> Result<(Vec<GraphCommand>, Vec<BoundHostedInstance>), String> {
-    let mut hosted = HostedInstances::offline(state).map_err(|refusal| refusal.to_string())?;
+    let mut hosted = hosted_instances_offline(state).map_err(|refusal| refusal.to_string())?;
     let ops = map_offline_batch(
         batch,
         &sample_pool(),

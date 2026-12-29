@@ -230,7 +230,7 @@ fn grand_boule_preview_refuses_wrong_addresses_invalid_strikes_and_offline_comma
     assert_eq!(rejected["reason"], "Grand Boule preview is live-only");
 
     topology.as_array_mut().unwrap().push(attack.clone());
-    let mut hosted = HostedInstances::offline(&state).unwrap();
+    let mut hosted = hosted_instances_offline(&state).unwrap();
     let refused = map_offline_batch(
         &batch(topology),
         &TimelineSamplePool::default(),

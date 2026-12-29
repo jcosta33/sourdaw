@@ -11,6 +11,24 @@ use std::collections::{HashMap, HashSet};
 /// collide in the scheduler's shared effect table.
 pub(in crate::commands::graph) const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 
+/// Resolves the app's string ids onto engine node ids and holds the strip
+/// facts batch validation reads. One registry per live engine (on
+/// [`AppState`]); an offline render builds a fresh one per call, because its
+/// batch must be self-contained.
+///
+/// The registry also carries the cross-batch queue ledger (see
+/// [`QueueBudgets`]): what earlier accepted batches left queued on the
+/// engine's fixed per-parameter queues, so a later batch cannot overflow a
+/// queue an earlier one filled. Stamps leave the ledger by exactly three
+/// laws, each a mirror of an engine law, never a guess: a replace/hold's
+/// stale-cancellation and a backward locate mirror the queues' own
+/// cancellation ([`QueueBudgets`]); and [`Self::release_landed`] subtracts
+/// what the engine's progress echo **proves** has left its queue
+/// ([`proven_popped`]). The echo lags
+/// the engine, so the ledger may over-refuse for a batch or two; it never
+/// under-refuses, because nothing is released ahead of proof. An offline
+/// render's fresh registry keeps the ledger exact for its one
+/// self-contained batch.
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,

@@ -1,5 +1,6 @@
-use super::super::mapping::grand_boule_preview_generation;
-use super::super::wire::{GrandBoulePreviewTargetPayload, StripReportPayload};
+use super::super::wire::{
+    grand_boule_preview_generation, GrandBoulePreviewTargetPayload, StripReportPayload,
+};
 use super::state::GraphRegistry;
 use super::strips::StripKind;
 use crate::commands::graph_refusals::GraphRefusal;

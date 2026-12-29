@@ -1,4 +1,4 @@
-use super::super::device::remove_device_op;
+use super::devices::remove_device_op;
 use super::reports::touch;
 use super::state::GraphRegistry;
 use super::strips::{StripEntry, StripKind, VcaEntry};

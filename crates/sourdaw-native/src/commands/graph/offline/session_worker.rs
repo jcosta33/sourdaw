@@ -15,7 +15,7 @@
 //! instances release. The worker takes it only to remove its own session
 //! entry; the caller that pulls takes it only to clone the session handle.
 
-use super::offline::renderer::verify_offline_render;
+use super::renderer::verify_offline_render;
 use super::OFFLINE_SECTION_FRAMES;
 #[cfg(test)]
 use crate::commands::offline_plugins::RetainedSectionMemory;

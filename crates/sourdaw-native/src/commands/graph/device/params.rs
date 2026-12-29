@@ -1,4 +1,4 @@
-use super::super::mapping::finite;
+use super::super::values::finite;
 use super::super::wire::DevicePayload;
 use super::body::builtin_device_type;
 use crate::commands::graph_refusals::GraphRefusal;

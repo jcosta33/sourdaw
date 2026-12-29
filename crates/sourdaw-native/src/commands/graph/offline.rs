@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 pub(super) mod renderer;
 pub(super) mod session;
+pub(super) mod session_worker;
 
 pub(in crate::commands::graph) use self::renderer::render_offline_ops;
 
