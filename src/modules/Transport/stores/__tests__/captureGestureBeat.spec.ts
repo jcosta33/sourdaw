@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     source: null as GestureClockSource | null,
 }));
 
-// The real reader throws while no source is registered; the double mirrors that, which `gestureClockSource.spec.ts` pins.
+// The real reader throws while no source is registered; the double mirrors that.
 vi.mock('../gestureClockSource', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../gestureClockSource')>()),
     getGestureClockSource: () => {
@@ -23,7 +23,7 @@ vi.mock('../gestureClockSource', async (importOriginal) => ({
 }));
 
 /**
- * The beat a gesture captured *now* happened at (#3799).
+ * The beat a gesture captured *now* happened at.
  *
  * The store's `playheadPosition` is written on discrete transitions only, so
  * during playback it holds the beat playback started at; the rAF ref is a

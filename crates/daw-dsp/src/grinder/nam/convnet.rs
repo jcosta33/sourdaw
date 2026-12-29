@@ -1,7 +1,6 @@
-//! ConvNet runtime mirroring NAMCore's `NAM/convnet.cpp`: dilated two-tap
-//! convolution blocks (bias only when batchnorm is absent), optional
-//! batchnorm folded to `scale*x + loc`, per-block activation, and a linear
-//! head.
+//! ConvNet runtime mirroring NAMCore: dilated two-tap convolution blocks
+//! (bias only when batchnorm is absent), optional batchnorm folded to
+//! `scale*x + loc`, per-block activation, and a linear head.
 
 use serde_json::Value;
 

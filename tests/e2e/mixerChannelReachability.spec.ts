@@ -4,7 +4,7 @@ import { platform } from 'node:process';
 import { type FrameLocator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
 
 async function addMidiTrackFromPalette(page: Page, app: FrameLocator): Promise<void> {
     await page.keyboard.press(platform === 'darwin' ? 'Meta+k' : 'Control+k');
@@ -15,7 +15,7 @@ async function addMidiTrackFromPalette(page: Page, app: FrameLocator): Promise<v
 }
 
 async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
-    await app.getByRole('button', { name: 'Open Preferences', exact: true }).click();
+    await choose_view_entry(app, 'toggle-preferences');
     const preferences = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await preferences.getByRole('button', { name: 'Appearance', exact: true }).click();
     const scale = preferences.getByRole('slider', { name: 'UI Scale', exact: true });
@@ -63,7 +63,7 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     }
     await expect(app.getByRole('complementary', { name: 'Browser panel' })).toBeVisible();
     await expect(app.getByRole('complementary', { name: 'Inspector panel' })).toBeVisible();
-    await app.getByRole('button', { name: 'Toggle bottom dock', exact: true }).click();
+    await app.getByTestId('toggle-bottom-dock').click();
     const mixer = app.getByRole('region', { name: 'Mixer panel', exact: true });
     await expect(mixer).toBeVisible();
 

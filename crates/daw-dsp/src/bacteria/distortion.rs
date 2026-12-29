@@ -3,11 +3,9 @@
 //! Supports: soft clip, hard clip, foldback, wavefold, bitcrush,
 //! tube emulation, smudge (spectral transient blur into the base shaper).
 //!
-//! `Breakdown` is selectable in the panel but has no distinct algorithm: the
-//! `BreakdownProcessor` it would route to is a stub with no pitch shift. See
-//! that type's documentation. It renders as `SoftClip`, and
-//! `tests/bacteria_distortion_modes.rs` pins that as a stated fact rather than
-//! leaving it to be rediscovered.
+//! `Breakdown` and `Custom` are selectable in the panel but have no distinct
+//! algorithm: Breakdown's processor is a stub with no pitch shift, and
+//! Custom's waveshaper is not wired; both render as `SoftClip`.
 
 use super::stft::SmudgeProcessor;
 use crate::params::DRIVE;
@@ -22,7 +20,11 @@ const CHANNELS: usize = 2;
 /// arbitrary stretch — and that same window is what survives a mode change.
 const MAX_SR_DIVIDER: u32 = 64;
 
-/// Distortion mode selector.
+/// Selects the shaping stage applied to Bacteria's driven signal.
+///
+/// `Breakdown` and `Custom` take the soft-clip path here: Breakdown has no
+/// distinct algorithm, and Custom's waveshaper is not wired into the signal
+/// path.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DistortionMode {
     SoftClip,
@@ -58,7 +60,7 @@ pub struct DistortionProcessor {
     drive: f32, // 0–100
     /// Per-sample modulation offset on drive, added before the 0–100 clamp.
     /// Written once per sample by the band chain from the modulation matrix;
-    /// never accumulates into the stored `drive` the knob set (#2389).
+    /// never accumulates into the stored `drive` the knob set.
     drive_offset: f32,
     asymmetry: f32,       // -1 to 1
     fold_threshold: f32,  // 0.1–1.0
@@ -74,13 +76,13 @@ pub struct DistortionProcessor {
     /// to line up with the divider. At an odd divider the two channels
     /// alternate, and each one is handed the other's held sample — a silent
     /// channel comes back carrying the loud one.
-    sr_counter: [u32; CHANNELS], // sample-rate reduction counter
-    sr_hold: [f32; CHANNELS], // held sample for SR reduction
+    sr_counter: [u32; CHANNELS],
+    sr_hold: [f32; CHANNELS],
 
     /// Per-channel Smudge state.
     ///
-    /// The band chain runs **one** `DistortionProcessor` for both channels —
-    /// `engine.rs` calls `process_sample` for left and then right off the same
+    /// The band chain runs **one** `DistortionProcessor` for both channels:
+    /// `process_sample` is called for left and then right off the same
     /// instance. The memoryless shapers do not care. An overlap-add transform
     /// is different: a single STFT would receive `L₀, R₀, L₁, R₁, …` and
     /// analyse a 2048-point window of interleaved stereo, whose spectrum
@@ -170,8 +172,6 @@ impl DistortionProcessor {
         }
     }
 
-    /// Process a single sample through the selected distortion algorithm.
-    ///
     /// Set this sample's modulation offset on drive.
     ///
     /// The engine's modulation pass resolves the matrix once per sample and
@@ -208,14 +208,12 @@ impl DistortionProcessor {
                 self.soft_clip(blurred)
             }
             DistortionMode::Breakdown | DistortionMode::Custom => {
-                // Breakdown has no implementation to route to — see the module
-                // header and `BreakdownProcessor`. Custom is the waveshaper's
-                // mode, handled outside this type.
+                // Breakdown has no implementation to route to. Custom's
+                // waveshaper is not wired into the signal path.
                 self.soft_clip(driven)
             }
         };
 
-        // Apply asymmetry: blend between symmetric and asymmetric
         if self.asymmetry.abs() > 0.001 {
             let asym = if shaped > 0.0 {
                 shaped * (1.0 + self.asymmetry * 0.5)
@@ -228,12 +226,10 @@ impl DistortionProcessor {
         shaped / drive_linear
     }
 
-    /// y = tanh(k * x)
     fn soft_clip(&self, x: f32) -> f32 {
         x.tanh()
     }
 
-    /// Hard clip at ±1.
     fn hard_clip(&self, x: f32) -> f32 {
         x.clamp(-1.0, 1.0)
     }
@@ -250,15 +246,12 @@ impl DistortionProcessor {
         }
     }
 
-    /// Multi-stage wavefold.
     fn wavefold(&self, x: f32) -> f32 {
-        // Sine-based wavefold for dense harmonics
         (x * std::f32::consts::PI).sin()
     }
 
     /// Bit depth and sample rate reduction, on `channel`'s own hold clock.
     fn bitcrush(&mut self, x: f32, channel: usize) -> f32 {
-        // Sample rate reduction
         self.sr_counter[channel] += 1;
         if self.sr_counter[channel] >= self.sr_reduce {
             self.sr_counter[channel] = 0;
@@ -266,7 +259,6 @@ impl DistortionProcessor {
         }
         let held = self.sr_hold[channel];
 
-        // Bit depth reduction
         let levels = 2.0_f32.powi(self.bit_depth as i32);
         (held * levels).round() / levels
     }

@@ -366,7 +366,8 @@ describe('LlmStatusBadge', () => {
             hostedLlmProviderStatusStore.set(null);
         });
 
-        // The engine's active model id is the Pro default: the model the retry used to fall back to.
+        // The engine's active model id is the Pro default, which is not what the
+        // picker selects on an 8 GB machine.
         it('retries with the largest offered model, not the unoffered active default, on an 8 GB machine', () => {
             machineMemoryStore.set({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null });
             const onLoad = vi.fn();
@@ -582,9 +583,9 @@ describe('LlmStatusBadge', () => {
             expect(screen.queryByText(/Anthropic/)).not.toBeInTheDocument();
         });
 
-        // Red when the badge names the preference or the configured hosted provider instead of the
-        // backend of the generating status. Which backend answers under automatic routing is
-        // `inference.spec.ts`'s; this case only feeds the badge a local attempt beside those distractors.
+        // Red when the badge names the preference or the configured hosted
+        // provider instead of the backend of the generating status. This case
+        // only feeds the badge a local attempt beside those distractors.
         it('names the backend of the generating status, never the preference or the configured hosted provider', () => {
             aiBackendPreferenceStore.set('auto');
             hostedLlmProviderStatusStore.set({

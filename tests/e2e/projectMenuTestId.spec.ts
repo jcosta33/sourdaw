@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -25,7 +25,7 @@ test.describe('Project menu', () => {
     });
 
     test('Project menu lists New Project, Save, and Export Audio', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Project menu', exact: true });
+        const toggle = page.getByTestId('project-name');
         const menu = page.getByRole('menu', { name: 'Project menu', exact: true });
 
         await expect(menu).toHaveCount(0);
@@ -41,20 +41,19 @@ test.describe('Project menu', () => {
         await addMidiTrack(page);
         const trackList = page.getByRole('grid', { name: /Track list/i });
         await expect(trackList.first()).toBeVisible();
-        await open_audio_status(page);
-        await expect(page.getByRole('button', { name: /Toggle undo history panel$/ })).toHaveText('1 undo');
+        const undo = page.getByRole('button', { name: 'Undo', exact: true });
+        await expect(undo).toBeEnabled();
 
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
 
         await expect(trackList).toHaveCount(0);
-        await open_audio_status(page);
-        await expect(page.getByRole('button', { name: /Toggle undo history panel$/ })).toHaveText('0 undos');
+        await expect(undo).toBeDisabled();
         await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible();
     });
 
     test('Export Audio opens the export dialog and Cancel closes it', async ({ page }) => {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
 
         const bakery = page.getByRole('dialog').filter({ hasText: 'Export audio' });
