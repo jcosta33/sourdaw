@@ -744,9 +744,9 @@ describe('handleRestoreTrack', () => {
         // The removed source returns while the flattened destination is still audio;
         // the later clip-state inverse restores its pre-flatten MIDI kind.
         expect(handleRestoreTrack.validate?.(restore, { actions: [restore], actionIndex: 0 })).toBe(false);
-        expect(
-            handleRestoreTrack.validate?.(restore, { actions: [restore, restoreClipStates], actionIndex: 0 })
-        ).toBe(true);
+        expect(handleRestoreTrack.validate?.(restore, { actions: [restore, restoreClipStates], actionIndex: 0 })).toBe(
+            true
+        );
     });
 
     it('undoes a legacy routing patch while the survivor keeps its MIDI route', async () => {

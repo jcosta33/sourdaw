@@ -246,9 +246,7 @@ describe('switchArrangement', () => {
         await subject.switchArrangement('arr-b');
 
         expect(
-            Object.fromEntries(
-                (trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId])
-            )
+            Object.fromEntries((trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId]))
         ).toEqual({
             'midi-dangling': null,
             'audio-source': null,

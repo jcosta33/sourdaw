@@ -24,14 +24,14 @@ import {
     writeClipSatelliteEntry,
 } from '../../stores/clipSatelliteState';
 import { type Clip, type Device, type Track, type TrackAlternative } from '../../stores/trackStore';
-import { restoredRoutingFromPatch } from '../../useCases/applyRestoreTrackRoutingPatch';
 import { applyClipAutomationLaneTransition } from '../../useCases/clip/applyClipAutomationLaneTransition';
 import { applyTrackMixerAutomationLaneTransition } from '../../useCases/clip/applyTrackMixerAutomationLaneTransition';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { hasExpectedRoutingState } from '../../useCases/restoreTrackMatchesState';
+import { hasExpectedRoutingState } from '../../useCases/hasExpectedRoutingState';
+import { restoredRoutingFromPatch } from '../../useCases/restoredRoutingFromPatch';
 import { updateTrack } from '../../useCases/updateTrack';
 
 import { clipsMatch, notCompared, structuralValueMatches } from './clipSnapshotMatches';
@@ -50,10 +50,7 @@ function applyRoutingPatches(routingPatches: readonly RoutingPatch[]): void {
     }
 }
 
-function routingReplacementsMatchLive(
-    action: RestoreTrackClipStatesAction,
-    tracks: readonly Track[]
-): boolean {
+function routingReplacementsMatchLive(action: RestoreTrackClipStatesAction, tracks: readonly Track[]): boolean {
     const routingPatches = action.payload.routingPatches ?? [];
     return routingPatches.every((patch) => {
         const track = tracks.find((candidate) => candidate.id === patch.trackId);
@@ -61,10 +58,7 @@ function routingReplacementsMatchLive(
     });
 }
 
-function routingPatchesAreApplicable(
-    action: RestoreTrackClipStatesAction,
-    tracks: readonly Track[]
-): boolean {
+function routingPatchesAreApplicable(action: RestoreTrackClipStatesAction, tracks: readonly Track[]): boolean {
     const routingPatches = action.payload.routingPatches ?? [];
     if (routingPatches.length === 0) {
         return true;
@@ -76,9 +70,7 @@ function routingPatchesAreApplicable(
             return false;
         }
     }
-    const kindByTrackId = new Map(
-        action.payload.replacement.map((entry) => [entry.trackId, entry.trackFields.kind])
-    );
+    const kindByTrackId = new Map(action.payload.replacement.map((entry) => [entry.trackId, entry.trackFields.kind]));
     const restoredTracks = tracks.map((track) => {
         const kind = kindByTrackId.get(track.id);
         const trackWithKind = kind === undefined ? track : { ...track, kind };
@@ -557,6 +549,22 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
     }
 }
 
+function retireExpectedTakeClipIds(
+    expectedEntry: TrackClipStateSnapshot,
+    entry: TrackClipStateSnapshot,
+    retiringClipIds: Set<string>
+): void {
+    const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
+    for (const lane of expectedEntry.retiredTakeLanes) {
+        const retiredIds = lane.retiredTakeIds ?? [];
+        for (const take of lane.lane.takes) {
+            if (retiredIds.includes(take.id) && !replacementActiveClipIds.has(take.clipId)) {
+                retiringClipIds.add(take.clipId);
+            }
+        }
+    }
+}
+
 /**
  * Undo and redo of the take lanes a removal retired, in one atomic take-lane write.
  *
@@ -618,15 +626,7 @@ function transitionRetiredTakeLanes(
         // whose clip is absent from the replacement's ACTIVE collection —
         // identical to the universe diff for flatten, the only signal for
         // consolidate (#4518).
-        const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
-        for (const lane of expectedEntry.retiredTakeLanes) {
-            const retiredIds = lane.retiredTakeIds ?? [];
-            for (const take of lane.lane.takes) {
-                if (retiredIds.includes(take.id) && !replacementActiveClipIds.has(take.clipId)) {
-                    retiringClipIds.add(take.clipId);
-                }
-            }
-        }
+        retireExpectedTakeClipIds(expectedEntry, entry, retiringClipIds);
     }
     if (retiringClipIds.size === 0) {
         return;
@@ -770,6 +770,46 @@ function clearMidiClipDataDroppedByRestore(
     }
 }
 
+function applyReplacementEntryAutomation(
+    expectedEntry: TrackClipStateSnapshot | undefined,
+    entry: TrackClipStateSnapshot
+): boolean {
+    if (!expectedEntry) {
+        // A replacement track with no expected counterpart was never guarded,
+        // so nothing proved its live automation is what the snapshot assumes.
+        return false;
+    }
+    if (
+        (expectedEntry.trackFields.gain === undefined) !== (entry.trackFields.gain === undefined) ||
+        (expectedEntry.trackFields.pan === undefined) !== (entry.trackFields.pan === undefined) ||
+        (expectedEntry.mixerAutomationLanes === undefined) !== (entry.mixerAutomationLanes === undefined)
+    ) {
+        return false;
+    }
+    const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
+    if (
+        !applyClipAutomationLaneTransition(
+            affectedClipIds,
+            expectedEntry.clipAutomationLanes,
+            entry.clipAutomationLanes
+        )
+    ) {
+        return false;
+    }
+    if (
+        expectedEntry.mixerAutomationLanes !== undefined &&
+        entry.mixerAutomationLanes !== undefined &&
+        !applyTrackMixerAutomationLaneTransition(
+            entry.trackId,
+            expectedEntry.mixerAutomationLanes,
+            entry.mixerAutomationLanes
+        )
+    ) {
+        return false;
+    }
+    return true;
+}
+
 /**
  * General guarded restore for whole-track clip-collection rewrites (cut, paste,
  * flatten, consolidate). Every named track must still match `expected` on
@@ -823,37 +863,7 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
         const expectedByTrackId = new Map(action.payload.expected.map((entry) => [entry.trackId, entry]));
         for (const entry of action.payload.replacement) {
             const expectedEntry = expectedByTrackId.get(entry.trackId);
-            if (!expectedEntry) {
-                // A replacement track with no expected counterpart was never guarded,
-                // so nothing proved its live automation is what the snapshot assumes.
-                return { status: 'conflict' };
-            }
-            if (
-                (expectedEntry.trackFields.gain === undefined) !== (entry.trackFields.gain === undefined) ||
-                (expectedEntry.trackFields.pan === undefined) !== (entry.trackFields.pan === undefined) ||
-                (expectedEntry.mixerAutomationLanes === undefined) !== (entry.mixerAutomationLanes === undefined)
-            ) {
-                return { status: 'conflict' };
-            }
-            const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
-            if (
-                !applyClipAutomationLaneTransition(
-                    affectedClipIds,
-                    expectedEntry.clipAutomationLanes,
-                    entry.clipAutomationLanes
-                )
-            ) {
-                return { status: 'conflict' };
-            }
-            if (
-                expectedEntry.mixerAutomationLanes !== undefined &&
-                entry.mixerAutomationLanes !== undefined &&
-                !applyTrackMixerAutomationLaneTransition(
-                    entry.trackId,
-                    expectedEntry.mixerAutomationLanes,
-                    entry.mixerAutomationLanes
-                )
-            ) {
+            if (!applyReplacementEntryAutomation(expectedEntry, entry)) {
                 return { status: 'conflict' };
             }
         }
