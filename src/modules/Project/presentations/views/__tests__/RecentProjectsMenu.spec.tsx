@@ -794,6 +794,7 @@ describe('RecentProjectsMenu', () => {
         const dropRemovedEntry = (): void => {
             vi.mocked(removeFromRecentProjects).mockImplementationOnce((key) => {
                 mocks.recentEntries = mocks.recentEntries.filter((entry) => entry.key !== key);
+                return true;
             });
         };
 

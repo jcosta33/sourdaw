@@ -342,9 +342,9 @@ describe('PromptBar', () => {
             renderLiveField();
             focus(input());
             focus(button('Toggle AI action history'));
-            let reached: KeyboardEvent | null = null;
+            const reached: KeyboardEvent[] = [];
             const observe = (event: KeyboardEvent): void => {
-                reached = event;
+                reached.push(event);
             };
             window.addEventListener('keydown', observe);
             try {
@@ -353,10 +353,11 @@ describe('PromptBar', () => {
                 window.removeEventListener('keydown', observe);
             }
 
-            expect(reached).toBeInstanceOf(KeyboardEvent);
-            expect(reached?.key).toBe('Escape');
-            expect(reached?.shiftKey).toBe(true);
-            expect(reached?.defaultPrevented).toBe(false);
+            expect(reached).toHaveLength(1);
+            expect(reached[0]).toBeInstanceOf(KeyboardEvent);
+            expect(reached[0]?.key).toBe('Escape');
+            expect(reached[0]?.shiftKey).toBe(true);
+            expect(reached[0]?.defaultPrevented).toBe(false);
             expect(button('Toggle AI action history')).toHaveFocus();
             expect(historyKey()).toBeInTheDocument();
         });
