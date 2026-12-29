@@ -1,38 +1,25 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { getAddedDeviceParameterValues, normalizeTrack, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
-import { createBacteriaNode } from '#/modules/AudioEngine/engine/BacteriaNode';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { getAddedDeviceParameterValues, normalizeTrack, projectTrackToLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import { trackStore } from '#/modules/Arrangement/stores';
+import {
+    configureRuntimeGraphProjectRevisionValidator,
+    configureRuntimeGraphTopologyValidator,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+} from '#/modules/AudioEngine/useCases';
+import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
 import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { hydrateArrangementTracks } from '../hydrateArrangementTracks';
 import { serializeArrangementTracks } from '../serializeArrangementTracks';
 
-vi.mock('#/infra/audioWorklet/workletInitShared', () => ({
-    ensureWorkletRegistered: vi.fn().mockResolvedValue(undefined),
-    fetchWasmModule: vi.fn().mockResolvedValue({
-        module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
-        commit: vi.fn(),
-        release: vi.fn(),
-    }),
-    createReadyHandshake: vi.fn(() => ({
-        promise: Promise.resolve({}),
-        onMessage: () => 'other' as const,
-        isSettled: () => true,
-    })),
-}));
-
-vi.mock('#/modules/AudioEngine/engine/pluginHostingErrors', () => ({ requireSharedArrayBuffer: vi.fn() }));
-vi.mock('#/modules/AudioEngine/worklets/bacteriaProcessor.ts?worker&url', () => ({ default: 'bacteria-processor-url' }));
-vi.mock('#/modules/AudioEngine/engine/telemetryAllocator', async () => {
-    const actual = await vi.importActual<typeof import('#/modules/AudioEngine/engine/telemetryAllocator')>(
-        '#/modules/AudioEngine/engine/telemetryAllocator'
-    );
-    return { ...actual, telemetryAllocator: { allocateSlot: vi.fn(() => null), releaseSlot: vi.fn() } };
-});
-
-afterEach(() => {
-    vi.unstubAllGlobals();
+const { createMockAudioContext } = await vi.hoisted(async () => {
+    const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');
+    vi.stubGlobal('AudioContext', createMockAudioContext);
+    return { createMockAudioContext };
 });
 
 describe('Bacteria construction revision in project files', () => {
@@ -98,28 +85,45 @@ describe('Bacteria construction revision in project files', () => {
 
         const options: AudioWorkletNodeOptions[] = [];
         class FakeWorkletNode {
-            constructor(_ctx: BaseAudioContext, _name: string, nodeOptions: AudioWorkletNodeOptions) {
-                options.push(nodeOptions);
+            constructor(_ctx: BaseAudioContext, name: string, nodeOptions: AudioWorkletNodeOptions) {
+                if (name === 'bacteria-processor') {
+                    options.push(nodeOptions);
+                }
+                queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } })));
             }
-            port = { postMessage: vi.fn(), onmessage: null, close: vi.fn() };
+            port = {
+                postMessage: vi.fn(),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                close: vi.fn(),
+            };
             connect = vi.fn();
             disconnect = vi.fn();
         }
-        class FakeAudioContext {}
+        vi.stubGlobal('AudioContext', createMockAudioContext);
         vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
-        vi.stubGlobal('AudioContext', FakeAudioContext);
-        const context = new FakeAudioContext() as unknown as BaseAudioContext;
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))));
 
-        const topology = runtimeGraphTopology.createWebAudioNode(restored);
-        for (const device of topology.devices) {
-            const node = await createBacteriaNode(context, undefined, undefined, {
-                trackId: restored.id,
-                deviceId: device.id,
-                deviceType: device.type,
-                parameterIds: [...device.parameterIds],
+        fillAudioEngineToken();
+        const audioEngine = readAudioEngine();
+        configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
+        configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        initEngineDeviceCollaborators();
+        try {
+            await audioEngine.initialize();
+            trackStore.set({ tracks: [restored], selectedTrackId: null, ghostClips: [] });
+            expect(projectTrackToLiveStrip({ trackId: restored.id })).toMatchObject({
+                acceptance: 'accepted',
+                application: 'applied',
             });
-            node.destroy();
+            await vi.waitFor(() => expect(options).toHaveLength(2));
+            expect(options.map((option) => option.processorOptions?.correctedLinearCrossover)).toEqual([true, false]);
+        } finally {
+            audioEngine.resetGraph();
+            audioEngine.setUseCaseDeviceCollaborators(null);
+            configureRuntimeGraphProjectRevisionValidator(null);
+            configureRuntimeGraphTopologyValidator(null);
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            vi.unstubAllGlobals();
         }
-        expect(options.map((option) => option.processorOptions?.correctedLinearCrossover)).toEqual([true, false]);
     });
 });
