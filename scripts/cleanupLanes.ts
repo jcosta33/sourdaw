@@ -122,6 +122,40 @@ export function cleanupDirectory(primaryRoot: string): string {
     return join(root, CLEANUP_DIRECTORY);
 }
 
+export function existingCleanupDirectory(primaryRoot: string): string | undefined {
+    const root = realpathSync(primaryRoot);
+    for (const part of ['.agents', CLEANUP_DIRECTORY]) {
+        const path = join(root, part);
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (stat === undefined) {
+            return undefined;
+        }
+        if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) {
+            throw new Error('cleanup state directory is not owned by this primary checkout');
+        }
+    }
+    return join(root, CLEANUP_DIRECTORY);
+}
+
+export function readCleanupBackoff(directory: string): number {
+    const file = readCleanupFile(join(directory, CIRCUIT_FILE));
+    if (file === undefined) {
+        return 0;
+    }
+    const value: unknown = JSON.parse(file.bytes.toString('utf8'));
+    if (
+        value === null ||
+        typeof value !== 'object' ||
+        !('nextAttemptAt' in value) ||
+        typeof value.nextAttemptAt !== 'number' ||
+        !Number.isSafeInteger(value.nextAttemptAt) ||
+        value.nextAttemptAt < 0
+    ) {
+        throw new TypeError('cleanup inspection backoff is invalid');
+    }
+    return value.nextAttemptAt;
+}
+
 function atomicJson(path: string, value: unknown): void {
     // Callers choose fixed state names or hashes of local lane identity. Remote facts and errors
     // remain JSON data; they never choose a destination or become executable source.
@@ -142,6 +176,10 @@ function recordKey(identity: LaneIdentity): string {
 
 export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
     const directory = cleanupDirectory(primaryRoot);
+    return readCleanupRecordsInDirectory(primaryRoot, directory);
+}
+
+export function readCleanupRecordsInDirectory(primaryRoot: string, directory: string): CleanupRecord[] {
     return readdirSync(directory)
         .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
         .map((name) => {
