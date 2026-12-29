@@ -256,9 +256,7 @@ fn vst3_state_command_preserves_state_when_component_refuses() {
         &state,
         PluginScanPolicy::with_allowed_roots(vec![fx.root.clone()]),
         |_: &str, _: &Path, _: &str, _: &str| panic!("unchanged fixture must not rescan"),
-        |backend, path, descriptor, sample_rate, block_size| {
-            create_hosted_runtime(backend, path, descriptor, sample_rate, block_size)
-        },
+        create_hosted_runtime,
     ))
     .unwrap();
     assert_eq!(activated.disposition, PluginActivationDisposition::Loaded);
@@ -296,8 +294,14 @@ fn vst3_state_command_preserves_state_when_component_refuses() {
         &state,
     ))
     .unwrap_err();
-    assert!(error.contains("refused the processor state saved in this project"), "{error}");
-    assert_eq!(read_plugin_state_chunk("refusal-instance", &state).unwrap(), before);
+    assert!(
+        error.contains("refused the processor state saved in this project"),
+        "{error}"
+    );
+    assert_eq!(
+        read_plugin_state_chunk("refusal-instance", &state).unwrap(),
+        before
+    );
 
     block_on_test(set_plugin_state_bytes(
         "refusal-instance".into(),
