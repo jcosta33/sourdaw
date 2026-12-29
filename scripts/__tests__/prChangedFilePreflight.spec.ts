@@ -188,6 +188,22 @@ it(
 );
 
 it(
+    'suggests a missing terminal newline in hosted formatting output',
+    () => {
+        const f = fixture();
+        f.write('src/newline.ts', 'export const value = 1;');
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = result.stdout + result.stderr;
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('Prettier suggestion for "src/newline.ts", line 2');
+        expect(output).toContain('  + ""');
+        expect(readFileSync(join(f.root, 'src/newline.ts'), 'utf8')).toBe('export const value = 1;');
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
     'fails the entry point for public lint errors after formatting passes',
     () => {
         const f = fixture();

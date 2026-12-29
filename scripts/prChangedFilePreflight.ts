@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -76,14 +76,18 @@ function run(root: string, args: string[]): void {
 }
 
 function diagnosticText(text: string): string {
-    return JSON.stringify(text.slice(0, 240))
+    let excerpt = text;
+    if (text.length > 240) {
+        excerpt = `${text.slice(0, 240)}… [truncated]`;
+    }
+    return JSON.stringify(excerpt)
         .replaceAll('##[', '\\u0023#[')
         .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => {
-            return `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`;
+            return `\\u{${character.codePointAt(0)!.toString(16)}}`;
         });
 }
 
-function formattingSuggestion(root: string, target: string): void {
+async function formattingSuggestion(root: string, target: string): Promise<void> {
     let path = root;
     const parts = target.split('/');
     for (const [index, part] of parts.entries()) {
@@ -107,24 +111,36 @@ function formattingSuggestion(root: string, target: string): void {
     const require = createRequire(import.meta.url);
     const prettierDirectory = dirname(require.resolve('prettier/package.json', { paths: [root] }));
     const prettier = resolve(prettierDirectory, 'bin/prettier.cjs');
-    const result = spawnSync(process.execPath, [prettier, '--stdin-filepath', target], {
-        cwd: root,
-        input: source,
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024,
-        timeout: 2000,
-        killSignal: 'SIGKILL',
+    const formatted = await new Promise<string | null>((resolveOutput) => {
+        let inputFailed = false;
+        const child = execFile(
+            process.execPath,
+            [prettier, '--stdin-filepath', target],
+            { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 2000, killSignal: 'SIGKILL' },
+            (error, stdout) => {
+                if (error || inputFailed) {
+                    resolveOutput(null);
+                    return;
+                }
+                resolveOutput(stdout);
+            }
+        );
+        child.stdin?.on('error', () => {
+            inputFailed = true;
+        });
+        child.stdin?.end(source);
     });
-    if (result.error || result.status !== 0 || result.signal || result.stdout === source) {
+    if (formatted === null || formatted === source) {
         return;
     }
     const before = source.split('\n');
-    const after = result.stdout.split('\n');
-    const line = before.findIndex((value, index) => value !== after[index]);
-    if (line < 0) {
-        return;
+    const after = formatted.split('\n');
+    let line = 0;
+    while (line < Math.max(before.length, after.length) && before[line] === after[line]) {
+        line++;
     }
     console.error(`Prettier suggestion for ${diagnosticText(target)}, line ${line + 1}`);
+    console.error('  Excerpt (up to four lines per side):');
     for (const value of before.slice(line, line + 4)) {
         console.error(`  - ${diagnosticText(value)}`);
     }
@@ -133,7 +149,7 @@ function formattingSuggestion(root: string, target: string): void {
     }
 }
 
-function checkFormatting(root: string, batch: string[], budget: { remaining: number }): void {
+async function checkFormatting(root: string, batch: string[], budget: { remaining: number }): Promise<void> {
     const args = ['exec', 'prettier', '--check', '--', ...batch];
     if (process.env.GITHUB_ACTIONS !== 'true') {
         run(root, args);
@@ -149,14 +165,20 @@ function checkFormatting(root: string, batch: string[], budget: { remaining: num
         throw result.error;
     }
     if (result.status === 1 && !result.signal) {
-        const warnings = new Set(stripVTControlCharacters(result.stderr).split(/\r?\n/u));
+        const warnings = new Set<string>();
+        for (const warning of result.stderr.split(/\r?\n/u)) {
+            const boundary = warning.indexOf(' ');
+            if (boundary >= 0 && stripVTControlCharacters(warning.slice(0, boundary)) === '[warn]') {
+                warnings.add(warning.slice(boundary + 1));
+            }
+        }
         for (const target of batch) {
-            if (budget.remaining === 0 || !warnings.has(`[warn] ${target}`)) {
+            if (budget.remaining === 0 || !warnings.has(target)) {
                 continue;
             }
             budget.remaining--;
             try {
-                formattingSuggestion(root, target);
+                await formattingSuggestion(root, target);
             } catch {
                 console.error('Prettier suggestion unavailable.');
             }
@@ -206,25 +228,25 @@ function checkQuality(root: string, targets: string[]): void {
     }
 }
 
-function recordFailure(failures: string[], stage: string, check: () => void): void {
+async function recordFailure(failures: string[], stage: string, check: () => void | Promise<void>): Promise<void> {
     try {
-        check();
+        await check();
     } catch (error) {
         failures.push(`${stage}: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 
-function checkBatch(
+async function checkBatch(
     root: string,
     batch: string[],
     batchLabel: string,
     failures: string[],
     budget: { remaining: number }
-): void {
-    recordFailure(failures, `prettier${batchLabel}`, () => {
-        checkFormatting(root, batch, budget);
+): Promise<void> {
+    await recordFailure(failures, `prettier${batchLabel}`, () => {
+        return checkFormatting(root, batch, budget);
     });
-    recordFailure(failures, `native oxlint${batchLabel}`, () => {
+    await recordFailure(failures, `native oxlint${batchLabel}`, () => {
         const nativeTargets = expectedPluginFiles(batch, root, '.oxlintrc.json');
         if (nativeTargets.length > 0) {
             run(root, [
@@ -239,13 +261,13 @@ function checkBatch(
             ]);
         }
     });
-    recordFailure(failures, `public oxlint${batchLabel}`, () => {
+    await recordFailure(failures, `public oxlint${batchLabel}`, () => {
         const lintTargets = expectedPluginFiles(batch, root);
         if (lintTargets.length > 0) {
             run(root, buildPublicPluginsArgv(lintTargets));
         }
     });
-    recordFailure(failures, `quality${batchLabel}`, () => {
+    await recordFailure(failures, `quality${batchLabel}`, () => {
         const qualityTargets = expectedPluginFiles(batch, root, '.oxlint-quality.json');
         if (qualityTargets.length > 0) {
             checkQuality(root, qualityTargets);
@@ -253,7 +275,7 @@ function checkBatch(
     });
 }
 
-function preflight(root: string, base: string, head: string): void {
+async function preflight(root: string, base: string, head: string): Promise<void> {
     if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
         throw new Error('Preflight requires immutable base/head SHAs');
     }
@@ -265,7 +287,7 @@ function preflight(root: string, base: string, head: string): void {
         if (targetBatches.length > 1) {
             batchLabel = ` (batch ${index + 1} of ${targetBatches.length})`;
         }
-        checkBatch(root, batch, batchLabel, failures, budget);
+        await checkBatch(root, batch, batchLabel, failures, budget);
     }
     if (failures.length > 0) {
         throw new Error(['preflight failed:', ...failures].join('\n'));
@@ -274,7 +296,7 @@ function preflight(root: string, base: string, head: string): void {
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
-        preflight(process.cwd(), process.env.BASE_SHA ?? '', process.env.HEAD_SHA ?? '');
+        await preflight(process.cwd(), process.env.BASE_SHA ?? '', process.env.HEAD_SHA ?? '');
     } catch (error) {
         console.error(error instanceof Error ? error.message : error);
         process.exitCode = 1;
