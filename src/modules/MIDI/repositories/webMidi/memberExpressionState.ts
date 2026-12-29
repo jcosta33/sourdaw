@@ -8,9 +8,37 @@ type MemberExpression = {
 export const memberExpressionState = new Map<number, MemberExpression>();
 
 /** Public input received so far, independent of delayed live dispatch. */
-export const admittedMemberExpressionState = new Map<number, MemberExpression>();
+type AdmittedMemberExpression = Pick<MemberExpression, 'pitchBend' | 'pressure'>;
+const admittedMemberExpressionState = new Map<number, AdmittedMemberExpression>();
 
-export function admitMemberOnsetExpression(channel: number, change: MemberExpression): void {
+// Learn can change while a slide is queued, so its provisional value expires at dispatch.
+const pendingMemberSlides = new Map<number, { value: number }>();
+
+export function admitPendingMemberSlide(channel: number, value: number): () => void {
+    const pending = { value };
+    pendingMemberSlides.set(channel, pending);
+    return () => {
+        if (pendingMemberSlides.get(channel) === pending) {
+            pendingMemberSlides.delete(channel);
+        }
+    };
+}
+
+export function clearAdmittedMemberExpression(): void {
+    admittedMemberExpressionState.clear();
+    pendingMemberSlides.clear();
+}
+
+export function readAdmittedMemberExpression(channel: number): MemberExpression | undefined {
+    const admitted = admittedMemberExpressionState.get(channel);
+    const slide = pendingMemberSlides.get(channel)?.value ?? memberExpressionState.get(channel)?.slide;
+    if (slide === undefined) {
+        return admitted;
+    }
+    return { ...admitted, slide };
+}
+
+export function admitMemberOnsetExpression(channel: number, change: AdmittedMemberExpression): void {
     admittedMemberExpressionState.set(channel, { ...admittedMemberExpressionState.get(channel), ...change });
 }
 

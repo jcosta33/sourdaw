@@ -368,6 +368,43 @@ describe('queued channel events retained at recording Stop (#5773)', () => {
         });
     });
 
+    it('records a queued member slide that acts after MIDI Learn is canceled', async () => {
+        setMpeEnabledInternal(true);
+        const clip = startRollingRecordingAtBeatFive();
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        const gate = createGate();
+        const entered = createGate();
+        vi.mocked(processRealtimeMidiInput).mockImplementationOnce(async () => {
+            entered.release();
+            await gate.pending;
+            return [];
+        });
+        const release = handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        await entered.pending;
+
+        midiLearnStore.set({
+            ...emptyMidiLearnState,
+            isLearning: true,
+            learningTarget: { targetType: 'trackGain', trackId: TRACK_ID },
+        });
+        const slide = handleWebMidiMessage(midiEvent([0xb1, 74, 73]));
+        midiLearnStore.set(structuredClone(emptyMidiLearnState));
+        gate.release();
+        await release;
+        await slide;
+
+        mocks.audioClock.currentTime = 0.8;
+        await handleWebMidiMessage(midiEvent([0x91, 64, 100]));
+        mocks.audioClock.currentTime = 1;
+        await handleWebMidiMessage(midiEvent([0x81, 64, 0]));
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const note = midiStore.value?.notesByClipId[clip.id]?.find((candidate) => candidate.pitch === 64);
+        expect(note?.slide).toBe(73);
+    });
+
     it('retains a queued CC behind a pending note-on when Stop completes before the worker resolves', async () => {
         const clip = startRollingRecordingAtBeatFive();
 

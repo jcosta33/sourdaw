@@ -12,8 +12,9 @@ import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
 import {
-    admittedMemberExpressionState,
     admitMemberOnsetExpression,
+    admitPendingMemberSlide,
+    readAdmittedMemberExpression,
 } from '../../repositories/webMidi/memberExpressionState';
 import { parseWebMidiMessage } from '../../repositories/webMidi/messageHandlers';
 import { activeNotes } from '../../repositories/webMidi/state';
@@ -299,7 +300,7 @@ function handleAdmittedNoteOn(
                 velocity: message.velocity,
                 audioTime: timeStamp.audioTime,
                 position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
-                initialExpression: captureRecordingMemberExpression(channel, admittedMemberExpressionState),
+                initialExpression: captureRecordingMemberExpression(channel, readAdmittedMemberExpression),
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
                 // the same clip and share one coordinate for the same instant.
@@ -368,13 +369,6 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
         }
         case 'cc': {
             if (message.cc === MPE_SLIDE_CC) {
-                if (
-                    getMpeEnabled() &&
-                    channel >= MPE_FIRST_MEMBER_CHANNEL &&
-                    !isCapturedByMidiLearn(midiMessageHandlerDependencies.getMidiLearnState())
-                ) {
-                    admitMemberOnsetExpression(channel, { slide: message.value });
-                }
                 admitMemberExpression(channel, 'slide', message.value, timeStamp);
             }
             if (message.cc === CC_RESET_ALL_CONTROLLERS) {
@@ -384,8 +378,21 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                 admitHeldPedal(channel, message.cc, message.value);
             }
             const dispatchTime = admitQueuedCcDispatchTime(channel, message.cc, message.value, timeStamp);
+            let finishPendingSlide: (() => void) | undefined;
+            if (
+                message.cc === MPE_SLIDE_CC &&
+                getMpeEnabled() &&
+                channel >= MPE_FIRST_MEMBER_CHANNEL &&
+                !isCapturedByMidiLearn(midiMessageHandlerDependencies.getMidiLearnState())
+            ) {
+                finishPendingSlide = admitPendingMemberSlide(channel, message.value);
+            }
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiCC(channel, message.cc, message.value, dispatchTime);
+                try {
+                    handleWebMidiCC(channel, message.cc, message.value, dispatchTime);
+                } finally {
+                    finishPendingSlide?.();
+                }
             });
         }
         case 'channelPressure':
