@@ -360,6 +360,8 @@ describe('handleMoveClip atomic integration', () => {
         };
         await executeAppActionBatch([action], { source: 'prompt', requireCompensation: true });
         expect(notifications).toEqual([]);
+        const recordedLabels = undoHistoryStore.value?.past.map((entry) => entry.label);
+        expect(recordedLabels).toEqual(['Move clip "Verse Lead" to track "Comp" at 5.1.1']);
 
         const movedLane = automationStore.value!.lanes[0]!;
         automationStore.set({
@@ -378,8 +380,7 @@ describe('handleMoveClip atomic integration', () => {
         });
         expect(notifications).toEqual([
             {
-                message:
-                    'Cannot undo "Move clip "Verse Lead" (clip-1) to track track-2 at beat 16": project state has changed',
+                message: 'Cannot undo "Move clip "Verse Lead" to track "Comp" at 5.1.1": project state has changed',
                 level: 'warning',
             },
         ]);
