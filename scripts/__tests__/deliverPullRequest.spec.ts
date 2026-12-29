@@ -60,6 +60,7 @@ import {
     type GateProvenanceFacts,
     run,
 } from '../deliverPullRequest';
+import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import { refreshCommitGraph } from '../deliveryGit.ts';
 import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
 import {
@@ -1075,6 +1076,8 @@ type FakeInput = {
     gateProvenanceReads?: Array<GateProvenanceFacts | Error>;
     /** Successive crossing reads; once exhausted, every read finds none. */
     lintLedgerCrossings?: LintLedgerCrossing[];
+    /** Custom stale-base product unit spec guard handler; defaults to `skipped-current-base`. */
+    verifyStaleBaseSpecs?: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
     /**
      * Successive snapshots of every measurement run GitHub holds, advanced by each live-run read;
      * once exhausted, the last one repeats. Each listing serves its own filter of the snapshot.
@@ -1274,6 +1277,18 @@ function fakePort(input: FakeInput = {}) {
         lintLedgerCrossing: (headRefOid) => {
             lintLedgerReads.push(headRefOid);
             return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
+        },
+        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
+            calls.push(`stale-base:${headRefOid}:${alreadyVerified?.size ?? 0}`);
+            if (input.verifyStaleBaseSpecs !== undefined) {
+                return input.verifyStaleBaseSpecs(headRefOid, alreadyVerified);
+            }
+            return {
+                status: 'skipped-current-base',
+                mainOid: MEASURED_MAIN,
+                mergeBase: MEASURED_MAIN,
+                specs: [],
+            };
         },
         lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
             calls.push(`crossing-since:${measuredMain}:${main}:${headRefOid}`);
@@ -2208,6 +2223,147 @@ describe('pull-request delivery', () => {
             expect(() => deliverPullRequest(42, port, tracker)).toThrow(
                 'PR #42 ledger measurement listing repeats a run id'
             );
+        });
+    });
+
+    describe('stale-base product unit spec guard', () => {
+        const HEAD = 'b'.repeat(40);
+        const NEWER_MAIN = 'c'.repeat(40);
+        const MERGE_BASE = 'd'.repeat(40);
+
+        it('blocks before posting a receipt or merging when changed product specs fail', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'specs-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: ['src/foo.spec.ts'],
+                    detail: 'expected 1 to be 2',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 product unit spec guard failed changed product unit spec verification on merged origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when merging onto current main conflicts', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'merge-conflict',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: ['src/foo.spec.ts'],
+                    detail: 'CONFLICT (content): Merge conflict in src/foo.ts',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 product unit spec guard conflicted while merging onto current origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when the offline install fails', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'install-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: ['src/foo.spec.ts'],
+                    detail: 'ERR_PNPM_NO_OFFLINE_TARBALL  A package is missing from the store',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 product unit spec guard failed offline dependency install on merged origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('reuses the verified pair across initial and final checks and proceeds to merge', () => {
+            const seenCachedKeys: string[][] = [];
+            let invocation = 0;
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
+                    invocation += 1;
+                    seenCachedKeys.push(Array.from(alreadyVerified ?? []));
+                    if (alreadyVerified?.has(`${MEASURED_MAIN}:${headRefOid}`)) {
+                        return {
+                            status: 'skipped-already-verified',
+                            mainOid: MEASURED_MAIN,
+                            mergeBase: MERGE_BASE,
+                            specs: ['src/foo.spec.ts'],
+                        };
+                    }
+                    return {
+                        status: 'passed',
+                        mainOid: MEASURED_MAIN,
+                        mergeBase: MERGE_BASE,
+                        specs: ['src/foo.spec.ts'],
+                    };
+                },
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(invocation).toBe(2);
+            expect(seenCachedKeys).toEqual([[], [`${MEASURED_MAIN}:${HEAD}`]]);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
+        });
+
+        it('blocks at the final validation point when origin/main advances and fails the new check', () => {
+            let invocation = 0;
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => {
+                    invocation += 1;
+                    if (invocation === 1) {
+                        return {
+                            status: 'passed',
+                            mainOid: MEASURED_MAIN,
+                            mergeBase: MERGE_BASE,
+                            specs: ['src/foo.spec.ts'],
+                        };
+                    }
+                    return {
+                        status: 'specs-failed',
+                        mainOid: NEWER_MAIN,
+                        mergeBase: MERGE_BASE,
+                        specs: ['src/foo.spec.ts'],
+                        detail: 'contract signature changed on newer main',
+                    };
+                },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(new RegExp(`origin/main ${NEWER_MAIN}`));
+            expect(invocation).toBe(2);
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(true);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('proceeds to merge when a stale base changes no product unit spec', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'skipped-no-product-specs',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                }),
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
         });
     });
 
@@ -11057,6 +11213,9 @@ describe('delivery author authentication', () => {
             lintLedgerCrossing: () => {
                 throw new Error('classification never reads lint ledgers');
             },
+            verifyStaleBaseSpecs: () => {
+                throw new Error('classification never verifies stale-base product unit specs');
+            },
             lintLedgerCrossingSince: () => {
                 throw new Error('classification never reads lint ledgers');
             },
@@ -11829,6 +11988,48 @@ describe('delivery shell boundary', () => {
         });
 
         expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
+    });
+
+    it('plans changed product unit spec verification against refs/remotes/origin/main with untrimmed git output and forwards alreadyVerified', () => {
+        const captures: Array<{ command: string; args: string[]; trim: boolean | undefined }> = [];
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (command, args, options) => {
+                captures.push({ command, args, trim: options?.trim });
+                if (args[0] === 'rev-parse') {
+                    return 'main-oid\n';
+                }
+                if (args[0] === 'merge-base') {
+                    return 'base-oid\n';
+                }
+                if (args[0] === 'diff') {
+                    return options?.trim === false
+                        ? 'src/foo.spec.ts\0scripts/bar.spec.ts\0src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts\0electron/__tests__/bridge.spec.ts\0src/foo.ts\0'
+                        : 'wrong';
+                }
+                throw new Error(`unexpected capture: ${command} ${args.join(' ')}`);
+            },
+            run: () => {
+                throw new Error('cached stale-base verification must not run a command');
+            },
+        });
+
+        const result = port.verifyStaleBaseSpecs('head-oid', new Set(['main-oid:head-oid']));
+
+        expect(result).toEqual({
+            status: 'skipped-already-verified',
+            mainOid: 'main-oid',
+            mergeBase: 'base-oid',
+            specs: ['electron/__tests__/bridge.spec.ts', 'src/foo.spec.ts'],
+        });
+        expect(captures).toEqual([
+            { command: 'git', args: ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], trim: false },
+            { command: 'git', args: ['merge-base', 'main-oid', 'head-oid'], trim: false },
+            {
+                command: 'git',
+                args: ['diff', '--name-only', '-z', '--diff-filter=ACMR', 'base-oid', 'head-oid'],
+                trim: false,
+            },
+        ]);
     });
 
     describe('ledger measurement branch shell port', () => {

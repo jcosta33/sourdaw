@@ -12,6 +12,7 @@ export const REVIEW_TOOLING = new Set([
     'laneRemovalOwnershipStore',
     'confirmReviewRepairs',
     'deliverPullRequest',
+    'deliverStaleBaseSpecs',
     'fileTrackerIssue',
     'prepareReview',
     'prepareReviewEntry',
