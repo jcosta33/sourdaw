@@ -4,12 +4,14 @@ import {
     chmodSync,
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     realpathSync,
     renameSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1173,6 +1175,53 @@ describe('interrupted review bundle preparation', () => {
                 }
                 if (condition === 'non-directory') {
                     expect(readFileSync(previous, 'utf8')).toBe('Retain non-directory evidence\n');
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['contracts', 'contracts/.agents'])(
+        'retains matching foreign contracts behind a linked %s parent',
+        (linkedParent) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-contracts-'));
+            const port = recoveryPort(root);
+            port.listDecisionFiles = () => ['.agents/decisions/recovery.md'];
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original linked-parent caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'contracts/.agents/decisions/recovery.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-contracts');
+                const link = join(previous, linkedParent);
+                renameSync(link, foreign);
+                writeFileSync(join(foreign, 'sentinel.bin'), Buffer.from([0xff, 0x00, 0x43]));
+                symlinkSync(foreign, link, 'junction');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(realpathSync(link)).toBe(realpathSync(foreign));
+                expect(readFileSync(join(foreign, 'sentinel.bin'))).toEqual(Buffer.from([0xff, 0x00, 0x43]));
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
                 }
             } finally {
                 removeTemporaryDirectory(root);

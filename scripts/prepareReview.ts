@@ -632,6 +632,13 @@ function recoverInterruptedBundle(
         fail(recoveryMessage);
     }
     for (const [path, contents] of Object.entries(files)) {
+        let parent = previous;
+        for (const component of path.split('/').slice(0, -1)) {
+            parent = join(parent, component);
+            if (!lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
+                fail(recoveryMessage);
+            }
+        }
         if (!lstatSync(join(previous, path), { throwIfNoEntry: false })?.isFile()) {
             fail(recoveryMessage);
         }
