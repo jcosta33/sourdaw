@@ -381,6 +381,23 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
     };
 }
 
+function lookupAudioClipPreparation(
+    input: ScheduleTrackClipsInput,
+    buffer: AudioBuffer,
+    playbackRate: number
+): Promise<AudioBuffer> | undefined {
+    if (!input.prepareUnityAudioClip) {
+        return undefined;
+    }
+    if (playbackRate !== 1) {
+        return undefined;
+    }
+    if (buffer.sampleRate === input.offlineCtx.sampleRate) {
+        return undefined;
+    }
+    return input.prepareUnityAudioClip(buffer);
+}
+
 async function scheduleOfflineAudioClipPass(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
@@ -418,13 +435,10 @@ async function scheduleOfflineAudioClipPass(
     });
     for (const playback of playbacks) {
         checkCallerAbort(abortSignal);
+        const preparation = lookupAudioClipPreparation(input, buffer, playback.playbackRate);
         let scheduledBuffer = buffer;
-        if (
-            input.prepareUnityAudioClip &&
-            playback.playbackRate === 1 &&
-            buffer.sampleRate !== input.offlineCtx.sampleRate
-        ) {
-            scheduledBuffer = await input.prepareUnityAudioClip(buffer);
+        if (preparation) {
+            scheduledBuffer = await preparation;
             checkCallerAbort(abortSignal);
         }
         scheduleOfflineClipSource({
