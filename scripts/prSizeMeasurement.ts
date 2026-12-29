@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -50,7 +50,7 @@ export function classifySizePath(path: string): Category {
     ) {
         return 'test';
     }
-    if (/^(?:src|scripts|electron|crates|server|public)\//u.test(path) && sourceExtension.test(path)) {
+    if (sourceExtension.test(path)) {
         return 'production';
     }
     return 'other';
@@ -115,9 +115,14 @@ function assertNativeEvidence(git: Git): void {
     for (const flag of ['--git-common-dir', '--absolute-git-dir']) {
         const directory = line(git(['rev-parse', '--path-format=absolute', flag]));
         for (const name of ['attributes', 'grafts']) {
-            if (existsSync(join(directory, 'info', name))) {
-                throw new Error(`unsupported native info/${name} overlay`);
+            const metadata = lstatSync(join(directory, 'info', name), { throwIfNoEntry: false });
+            if (metadata === undefined) {
+                continue;
             }
+            if (name === 'attributes' && metadata.isFile() && metadata.size === 0) {
+                continue;
+            }
+            throw new Error(`unsupported native info/${name} overlay`);
         }
     }
     for (const entry of fields(git(['config', '--includes', '--null', '--list']))) {
