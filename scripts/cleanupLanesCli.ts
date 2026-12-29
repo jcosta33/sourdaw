@@ -25,7 +25,11 @@ function quoteStatus(value: string): string {
 const PRESERVE_CUSTODY = 'preserve and ask the lane owner to reconcile custody';
 
 function retryAction(
-    record: CleanupRecord, lane: Worktree | undefined, root: string, backoff: number, now: number
+    record: CleanupRecord,
+    lane: Worktree | undefined,
+    root: string,
+    backoff: number,
+    now: number
 ): string {
     if (record.status === 'removed' || lane === undefined || lane.prunable) {
         return PRESERVE_CUSTODY;
@@ -49,16 +53,21 @@ function retryAction(
 }
 
 function inspectStatusPath(
-    record: CleanupRecord, lane: Worktree | undefined, root: string, backoff: number, now: number
+    record: CleanupRecord,
+    lane: Worktree | undefined,
+    root: string,
+    backoff: number,
+    now: number
 ) {
     const path = record.identity.path;
     let pathKind = 'path unknown';
     try {
         const entry = lstatSync(path, { throwIfNoEntry: false });
         if (entry === undefined) {
-            const action = lane === undefined
-                ? PRESERVE_CUSTODY
-                : 'preserve registration and index; ask the lane owner to reconcile custody';
+            const action =
+                lane === undefined
+                    ? PRESERVE_CUSTODY
+                    : 'preserve registration and index; ask the lane owner to reconcile custody';
             return { pathKind: 'path absent', action, inspection: '' };
         }
         if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
@@ -93,7 +102,11 @@ function reportCleanupStatus(primaryRoot: string): void {
         const path = record.identity.path;
         const lane = byPath.get(path);
         const { pathKind, action: observedAction, inspection } = inspectStatusPath(
-            record, lane, primaryRoot, backoffUntil, now
+            record,
+            lane,
+            primaryRoot,
+            backoffUntil,
+            now
         );
         let action = observedAction;
         if (record.status === 'removed') {
