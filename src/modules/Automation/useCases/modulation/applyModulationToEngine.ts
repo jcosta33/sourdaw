@@ -9,7 +9,6 @@ import { makeKey } from '../automationRecording/makeKey';
 
 import { computeModulatorValue } from './computeModulatorValue';
 import { modulationDependenciesPort } from './modulationDependencies';
-import { readAutomationValues } from './readAutomationValues';
 import {
     appliedModulationValues,
     modulationParamSlew,
@@ -17,6 +16,7 @@ import {
     modulationSlewEpoch,
     visitedModulationValues,
 } from './modulationSlewState';
+import { readAutomationValues } from './readAutomationValues';
 import { resolveModulationBinding } from './resolveModulationBinding';
 
 const SLEW_ALPHA = 0.4;

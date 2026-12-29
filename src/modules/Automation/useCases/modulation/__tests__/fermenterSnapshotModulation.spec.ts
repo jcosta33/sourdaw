@@ -28,15 +28,28 @@ describe('Fermenter snapshot modulation', () => {
             eqLowFreq: 280,
         };
         const device = {
-            id: 'ferm', name: 'Fermenter', type: 'fermenter', bypassed: false,
+            id: 'ferm',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
             parameterValues: {},
             deviceState: { version: 1, data: { patch } },
         };
         const track = { ...createTrack({ id: 'track', name: 'Synth', kind: 'midi' }), devices: [device] };
         const mapping = { targetTrackId: 'track', targetDeviceId: 'ferm', targetParamId: 'eqLowFreq', amount: 0.5 };
         const modulator = {
-            id: 'lfo', name: 'LFO', trackId: 'track', kind: 'lfo' as const,
-            config: { kind: 'lfo' as const, waveform: 'sine' as const, rate: 2, sync: true, phase: 0, depth: 1 },
+            id: 'lfo',
+            name: 'LFO',
+            trackId: 'track',
+            kind: 'lfo' as const,
+            config: {
+                kind: 'lfo' as const,
+                waveform: 'sine' as const,
+                rate: 2,
+                sync: true,
+                phase: 0,
+                depth: 1,
+            },
             mappings: [mapping], enabled: true,
         };
         const original = trackStore.value;
