@@ -28,12 +28,21 @@ describe('mainStylesheetRules', () => {
         // border box, so it lies under the see-through hairline and nothing behind the sheet shows through it.
         expect(floatingSurface).toContain('background-clip: padding-box, border-box');
         expect(floatingSurface).not.toMatch(/inset 0 0 0 1px/u);
-        expect(floatingSurface).toContain('border: 1px solid var(--color-edge-sheet)');
-        expect(floatingSurface).toContain('border-top-color: var(--color-edge-sheet)');
+        expect(floatingSurface).toContain('border: 1px solid var(--sheet-edge, var(--color-edge-menu))');
+        expect(floatingSurface).toContain('border-top-color: var(--sheet-edge, var(--color-edge-menu))');
         expect(floatingSurface).toContain('box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu))');
-        expect(floatingSurface).not.toContain('transparent');
         expect(floatingSurface).not.toContain('shadow-plate-edge');
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
+    });
+
+    it('lets menus draw no edge in light mode, while dialogs and dark menus keep the sheet edge', () => {
+        // Light menus are edged by their shadow ring alone; the sheet edge still applies to dialogs and tooltips.
+        expect(tokensStylesheet).toMatch(/--color-edge-menu: var\(--color-edge-sheet\);/u);
+        expect(tokensStylesheet).toMatch(/--color-edge-menu: transparent;/u);
+        expect(tokensStylesheet).toContain('--shadow-sheet-menu: 0 0 0 1px #000, 0 3px 0 #000;');
+        expect(tokensStylesheet).toContain(
+            '--shadow-sheet-menu: 0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3);'
+        );
     });
 
     it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {

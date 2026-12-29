@@ -65,7 +65,7 @@ function readRunRecord(runDir: string): RunRecord {
 
 /** What the launch double resolves to once it has reported its pid. */
 function launchedSession(scopeRoot: string): Promise<AppSession> {
-    // The session holds live handles; a circular one could not be written to run.json.
+    // The session holds live handles; a circular one could not be written to the run record.
     const handle: Record<string, unknown> = {};
     handle.self = handle;
     const session = { app: handle, page: handle, pid: 4242, scopeRoot, droppedEnv: [] };

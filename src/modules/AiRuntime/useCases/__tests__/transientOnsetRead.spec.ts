@@ -154,7 +154,6 @@ describe('planner transient read contract', () => {
             } else {
                 expect(finalTurn.history).toEqual([]);
             }
-            // The default oversized real-project refusal belongs to receiptTextBudget.spec.ts.
         }
     );
 

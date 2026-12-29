@@ -29,8 +29,8 @@ const mockSidechainStore = sidechainStore as unknown as { value: { routes: unkno
  * A WASM built-in's lookahead, reported by the device itself: 1500 samples
  * @48k. The withheld-type mechanism is exercised on a device Web Audio actually
  * hosts and actually delays for — an `external-plugin` costs this graph nothing
- * (`externalPluginCompensation.spec.ts`), so omitting one could never move a
- * figure and would prove nothing about the omission.
+ * so omitting one could never move a figure and would prove nothing about the
+ * omission.
  */
 const DEVICE_MS = (1500 / 48_000) * 1000;
 const WITHHELD_TYPE = 'knead';
@@ -191,10 +191,9 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
 /**
  * Bacteria's spectral window at 48k, the figure its own `BacteriaNode` reports
  * into the registry while the strip is web-carried, and the figure the native
- * engine declares for it while the strip is engine-carried
- * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler.rs`).
- * The exclusion is only observable on a device that really delays this graph,
- * so the reported figure is what the assertions below move.
+ * engine declares for it while the strip is engine-carried. The exclusion is
+ * only observable on a device that really delays this graph, so the reported
+ * figure is what the assertions move.
  */
 const BACTERIA_MS = (2048 / 48_000) * 1000;
 /** A second, deliberately different Bacteria figure: the lo-fi codec's frame. */
@@ -263,10 +262,10 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         expect(getCompensationDelay('drums', undefined, new Set(['guitar']))).toBe(0);
     });
 
-    // #4153's whole point: the first programme of a session is built before any
-    // worklet has reported, so the registry is empty and this side can see no
-    // figure at all. The engine declares its own and aligns its own strips
-    // against it, which is right only if the programme asks for nothing.
+    // The first programme of a session is built before any worklet has reported,
+    // so the registry is empty and this side can see no figure at all. The
+    // engine declares its own and aligns its own strips against it, which is
+    // right only if the programme asks for nothing.
     it('aims every native strip at zero while the registry is still empty', () => {
         mockTrackStore.value = {
             tracks: [
@@ -359,10 +358,9 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         reportLatency('dev-bacteria', BACTERIA_MS);
 
         // A bypassed device delays nothing on either carrier: this side drops
-        // it from every reading, and the engine declares 0 for it too
-        // (`ActiveEffect::refresh_declared_latency`,
-        // `crates/daw-engine/src/scheduler.rs`). Declaring the figure there
-        // while reading 0 here would flam the web strip by the whole window.
+        // it from every reading, and the engine declares 0 for it too. Declaring
+        // the figure there while reading 0 here would flam the web strip by the
+        // whole window.
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']))).toBe(0);
         expect(getCompensationDelay('keys')).toBe(0);
     });
@@ -462,7 +460,7 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         };
         reportLatency('dev-plugin', BACTERIA_MS);
 
-        // The exclusion this file's other cases add is the one
+        // The exclusion the other cases here add is the one
         // `getDeviceLatencyMs` already makes for a hosted plugin, so a hosted
         // plugin's figure stays out of the sum on either footing.
         expect(getCompensationDelay('drums')).toBe(0);

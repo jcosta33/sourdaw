@@ -496,9 +496,9 @@ impl ClapWrapper {
 
         // A plugin that declares no audio ports processes no audio: hand the
         // block back untouched and still call process — a note effect owes the
-        // host its output events, and it still gets the timeline. This used to
-        // feed such a plugin a stereo pair and copy its untouched scratch out,
-        // silently muting the track.
+        // host its output events, and it still gets the timeline. Feeding such
+        // a plugin a stereo pair and copying its untouched scratch out would
+        // silently mute the track.
         if self.audio.input_buffers.is_empty() && self.audio.output_buffers.is_empty() {
             if let Some(process_fn) = self.plugin_callback(|plugin_ref| plugin_ref.process) {
                 // A null transport tells the plugin the host has no timeline,
@@ -639,13 +639,12 @@ impl ClapWrapper {
             // CLAP defines the error as "the plugin failed to process, and
             // the output buffers are in an undefined state", so the output
             // scratch is not audio and is never copied out. What reaches the
-            // bus instead is what ADR 0021 DG-003 decides for a failed slot:
-            // only an effect with a valid dry input passes it, because
-            // muting a crashed EQ takes the track with it. An instrument
-            // falls silent even when it declares an input port — the
-            // Surge XT shape, where routed audio feeds the oscillators — and
-            // its slot is a synth voice, not a path that signal was ever
-            // meant to travel through.
+            // bus instead is the failed-slot policy: only an effect with a
+            // valid dry input passes it, because muting a crashed EQ takes
+            // the track with it. An instrument falls silent even when it
+            // declares an input port — the Surge XT shape, where routed audio
+            // feeds the oscillators — and its slot is a synth voice, not a
+            // path that signal was ever meant to travel through.
             //
             // What the plugin calls itself decides that; the input bus only
             // stands in when the descriptor says nothing, and a plugin with
@@ -655,9 +654,7 @@ impl ClapWrapper {
             // `inputs` — `fill_input_scratch` copies out of them — so this
             // block's dry signal is still there to pass.
             //
-            // A hard switch, like the bypass paths above: DG-003's ramp into
-            // the failure signal is failure-policy machinery that arrives
-            // with the rest of that policy.
+            // A hard switch, not a ramp.
             if self.is_instrument || self.audio.input_buffers.is_empty() {
                 silence_outputs(outputs, n_samp);
             } else {

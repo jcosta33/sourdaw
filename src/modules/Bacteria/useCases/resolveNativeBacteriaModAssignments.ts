@@ -11,13 +11,12 @@ import { resolveMappedBacteriaModAssignments } from '../models/BacteriaModulatio
  * the live node's own 64-row limit — the same refusals `prepareOfflineBacteria`
  * applies to the Web Audio offline export, from the one shared helper, so a
  * native build cannot apply a routing the corresponding live node itself
- * would have refused (#4685 slice 2).
+ * would have refused.
  *
- * Registered as `src/app/nativeModAssignments.ts`'s `bacteria` entry, and
- * called from `projectDeviceForNativeBody` through the
+ * Registered by the composition root as the `bacteria` native-assignment
+ * resolver, and called from `projectDeviceForNativeBody` through the
  * `AudioDeviceRuntimeSink.nativeModAssignments` hook: `Device.deviceState`
- * never crosses the wire to the native engine
- * (`serializeAudioGraphCommand.ts` drops it), and only this module may decode
+ * never crosses the wire to the native engine, and only this module may decode
  * a bacteria device's chunk.
  */
 export function resolveNativeBacteriaModAssignments(deviceState: DeviceStateChunk | undefined) {

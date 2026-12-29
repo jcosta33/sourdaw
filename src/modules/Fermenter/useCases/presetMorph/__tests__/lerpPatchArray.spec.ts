@@ -4,11 +4,7 @@ import { DEFAULT_PATCH, type FermenterPatch } from '#/modules/Fermenter/models/F
 
 import { lerpPatch } from '../lerpPatch';
 
-/**
- * Specs for the array (macros) interpolation branch of lerpPatch.
- * The existing presetMorph.spec.ts covers scalar/discrete paths but never
- * exercises the Array.isArray branch or its element-level fallback.
- */
+/** Covers the array (macros) interpolation branch of lerpPatch. */
 
 function makePatch(macros: number[]): FermenterPatch {
     return { ...DEFAULT_PATCH, macros: macros as never };
@@ -64,7 +60,6 @@ describe('lerpPatch — macros array interpolation', () => {
         const a = makePatch([0, 0.5, 1, 0, 0.5, 1, 0, 0.5]);
         const b = makePatch([1, 0.5, 0, 1, 0.5, 0, 1, 0.5]);
         const result = lerpPatch(a, b, 0.5);
-        // Elements where a≠b: 0→0.5, 1→0.5. Elements where a===b: unchanged.
         expect(result.macros).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
     });
 });

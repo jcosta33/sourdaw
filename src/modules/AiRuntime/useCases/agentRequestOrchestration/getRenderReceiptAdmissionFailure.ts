@@ -163,6 +163,7 @@ const renderReceiptGateByActionType: GateLookup = {
     removeShortMidiOverlaps: notRenderReceiptGated,
     createDrumPreviewBranches: notRenderReceiptGated,
     deleteDrumPreviewBranches: notRenderReceiptGated,
+    pruneUnreachableYeastRacks: notRenderReceiptGated,
     copyMidiArticulations: notRenderReceiptGated,
     restoreMidiClipNotes: notRenderReceiptGated,
     quantizeNoteLengths: notRenderReceiptGated,
@@ -416,6 +417,10 @@ const renderReceiptGateByActionType: GateLookup = {
     discardRecording: notRenderReceiptGated,
     restoreRecording: notRenderReceiptGated,
     appendOverdubControllers: notRenderReceiptGated,
+    addMidiFx: notRenderReceiptGated,
+    removeMidiFx: notRenderReceiptGated,
+    bypassMidiFx: notRenderReceiptGated,
+    updateMidiFxParam: notRenderReceiptGated,
     removeOverdubControllers: notRenderReceiptGated,
 };
 

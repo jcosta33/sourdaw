@@ -170,6 +170,7 @@ const midiReplayProducerByActionType: {
     removeShortMidiOverlaps: producesNothing,
     createDrumPreviewBranches: producesNothing,
     deleteDrumPreviewBranches: producesNothing,
+    pruneUnreachableYeastRacks: producesNothing,
     copyMidiArticulations: producesNothing,
     restoreMidiClipNotes: producesNothing,
     quantizeNoteLengths: producesNothing,
@@ -423,6 +424,10 @@ const midiReplayProducerByActionType: {
     discardRecording: producesNothing,
     restoreRecording: producesNothing,
     appendOverdubControllers: producesNothing,
+    addMidiFx: producesNothing,
+    removeMidiFx: producesNothing,
+    bypassMidiFx: producesNothing,
+    updateMidiFxParam: producesNothing,
     removeOverdubControllers: producesNothing,
 };
 

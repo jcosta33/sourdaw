@@ -22,7 +22,7 @@ function sizeBaselineEntries(): AllowedWarnRule[] {
     return SIZE_RULES.map((rule) => [`${sizeBaselineFiles.join(',')}:${rule}`, SIZE_BASELINE]);
 }
 
-// Every other rule is at error; its existing violations live in eslint-suppressions.json.
+// Every other rule is at error; its existing violations live in the suppression baseline.
 const ALLOWED_WARN_RULES: readonly AllowedWarnRule[] = sizeBaselineEntries();
 
 type ScopedSetting = { scope: string; rule: string; setting: unknown };

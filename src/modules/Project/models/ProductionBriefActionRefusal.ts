@@ -153,6 +153,7 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     removeShortMidiOverlaps: 'none',
     createDrumPreviewBranches: 'none',
     deleteDrumPreviewBranches: 'none',
+    pruneUnreachableYeastRacks: 'none',
     copyMidiArticulations: 'none',
     restoreMidiClipNotes: 'none',
     quantizeNoteLengths: 'none',
@@ -406,5 +407,9 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     discardRecording: 'none',
     restoreRecording: 'none',
     appendOverdubControllers: 'none',
+    addMidiFx: 'none',
+    removeMidiFx: 'none',
+    bypassMidiFx: 'none',
+    updateMidiFxParam: 'none',
     removeOverdubControllers: 'none',
 };

@@ -1,4 +1,4 @@
-import { generateSyncMessage, initSyncState, type SyncState } from '@automerge/automerge';
+import { generateSyncMessage, initSyncState } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 import { DOC_BRANCHES, DOC_PREFIX_ROOT, getCrdtDoc, getCrdtDocIds, hasCrdtDoc } from '#/modules/CrdtDocument/useCases';
@@ -8,9 +8,11 @@ import {
     type AcceptedSyncProgress,
     type AutomergeSyncHooks,
     type AutomergeSyncPeerStatePort,
+    type PerDocSyncStateMap,
     type PeerSyncTransport,
 } from './automergeSyncContracts';
 import { DOC_PREFIX_BRANCH, automergeSyncRules } from './automergeSyncProtocolRules';
+import { peerSyncChannel } from './peerSyncChannel';
 
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
 
@@ -18,7 +20,7 @@ export type AutomergeSyncOutboundDeps = {
     transport: PeerSyncTransport;
     peerState: AutomergeSyncPeerStatePort;
     hooks: AutomergeSyncHooks;
-    isQuarantined(peerId: PeerId, docId: string): boolean;
+    isChannelClosed(peerId: PeerId, docId: string): boolean;
     getGeneration(): number;
 };
 
@@ -137,7 +139,7 @@ export class AutomergeSyncOutbound {
         const key = automergeSyncRules.channelKey(peerId, docId);
         // Nothing is generated for a closed channel: this peer and this
         // document can no longer converge, so continuing to send is waste.
-        if (this.deps.isQuarantined(peerId, docId)) {
+        if (this.deps.isChannelClosed(peerId, docId)) {
             return;
         }
         const previous = this.sendQueues.get(key) ?? Promise.resolve();
@@ -176,7 +178,7 @@ export class AutomergeSyncOutbound {
         // the channel was open runs a turn later, and the channel can close in
         // between — the last failed delivery queues a reply and the next one
         // quarantines. A closed channel must not emit that reply.
-        if (this.deps.isQuarantined(peerId, docId)) {
+        if (this.deps.isChannelClosed(peerId, docId)) {
             return;
         }
 
@@ -185,14 +187,18 @@ export class AutomergeSyncOutbound {
             return;
         }
 
-        const peerStates = this.deps.peerState.get(peerId) ?? new Map<string, SyncState>();
-        const syncState = peerStates.get(docId) ?? initSyncState();
+        const peerStates: PerDocSyncStateMap = this.deps.peerState.get(peerId) ?? new Map();
+        const channel = peerStates.get(docId);
+        const syncState = channel?.syncState ?? initSyncState();
 
-        const [newSyncState, syncMessage] = generateSyncMessage(doc, syncState);
+        const [newSyncState, syncMessage] = generateSyncMessage(
+            peerSyncChannel.channelDocument(doc, channel),
+            syncState
+        );
 
         if (!syncMessage) {
             // Nothing to deliver, so there is no delivery to order against.
-            peerStates.set(docId, newSyncState);
+            peerStates.set(docId, { ...peerStates.get(docId), syncState: newSyncState });
             this.deps.peerState.set(peerId, peerStates);
             return;
         }
@@ -215,7 +221,8 @@ export class AutomergeSyncOutbound {
             return;
         }
 
-        peerStates.set(docId, newSyncState);
+        // Whatever waits now is kept: a delivery may have held more during the send.
+        peerStates.set(docId, { ...peerStates.get(docId), syncState: newSyncState });
         this.deps.peerState.set(peerId, peerStates);
     }
 }

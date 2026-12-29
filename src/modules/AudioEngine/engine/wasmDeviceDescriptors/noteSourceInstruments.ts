@@ -66,6 +66,7 @@ export const faustDescriptor: WasmDeviceDescriptor = {
         const pending: FaustPendingEvent[] = [];
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         placeholder.controller = {
+            ready: false,
             setParam: (name, value) => pending.push({ kind: 'param', name, value }),
             scheduleParam: (name, value, time) => pending.push({ kind: 'param', name, value, time }),
             keyOn: (channel, pitch, velocity, time) => pending.push({ kind: 'keyOn', channel, pitch, velocity, time }),
@@ -101,9 +102,10 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                     inputNode: result.inputNode,
                     outputNode: result.outputNode,
                     controller: {
+                        ready: true,
                         setParam: controls.setParam,
                         scheduleParam: controls.scheduleParam,
-                        keyOn: controls.keyOn,
+                        keyOn: controls.keyOnAvailable === false ? undefined : controls.keyOn,
                         keyOff: controls.keyOff,
                         // A Faust instrument voices through its `gate` param
                         // (see `useCases/faustScheduler/scheduleFaustNote.ts`),

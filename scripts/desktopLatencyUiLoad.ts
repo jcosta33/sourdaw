@@ -1,14 +1,13 @@
 /**
  * The synthetic UI load the ui-load leg runs under: a synchronous spin every
  * animation frame plus a periodic longer burst, mirroring the shape of the
- * load in `scripts/measureTransportClock.ts` — which keeps its generator
- * private inside a `page.evaluate` closure, so it is restated here rather
- * than imported.
+ * transport-clock measurement load — which keeps its generator private inside
+ * a `page.evaluate` closure, so it is restated here rather than imported.
  *
- * Split out of `measureDesktopLatency.ts` to keep that driver under the
+ * Split out of the desktop-latency driver to keep that driver under the
  * repository's per-file line budget; these helpers still drive a live
- * `Page`, so — like that driver, and unlike `desktopLatencyReadings.ts` —
- * this file is not unit-testable without Playwright.
+ * `Page`, so — like that driver — they are not unit-testable without
+ * Playwright.
  */
 
 import { type Page } from 'playwright';

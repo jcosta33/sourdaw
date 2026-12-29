@@ -29,3 +29,4 @@ export {
 } from './midiTransformRegistry';
 export { actionReplayRevisionStore } from './actionReplayRevisionStore';
 export { commandBatchIdempotencyStore } from './commandBatchIdempotencyStore';
+export { pendingHistoryActionsStore } from './pendingHistoryActionsStore';
