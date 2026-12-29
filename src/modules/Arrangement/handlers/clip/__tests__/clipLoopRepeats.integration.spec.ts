@@ -8,7 +8,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -327,6 +327,65 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
         expect(readClip()).toStrictEqual(looped);
         expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+    });
+
+    it('commits a revert-origin legacy trim entry without inventing loop fields', async () => {
+        seedClip({ endBeat: 12, loopEnabled: true });
+        const inverseAction = { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 8 } } as const;
+
+        await executeAppAction(inverseAction, {
+            undoEntryId: 'legacy-loop-free-trim',
+            replaysRecordedAction: true,
+            forwardOrigin: 'revert',
+        });
+        flushAutomergeStorageWrites();
+
+        const entry = undoStore.value?.past.at(-1);
+        expect(entry).toMatchObject({
+            kind: 'action',
+            forwardOrigin: 'revert',
+            action: inverseAction,
+            inverseAction: {
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: 12, expectedEndBeat: 8 },
+            },
+            redoAction: {
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: 8, expectedEndBeat: 12 },
+            },
+        });
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected the legacy revert entry');
+        }
+        expect(entry.inverseAction).not.toHaveProperty('payload.loopChange');
+        expect(entry.redoAction).not.toHaveProperty('payload.loopChange');
+        expect(handleTrimClipEnd.validateSessionEntry?.(entry)).toBe(true);
+        expect(readClip()).toMatchObject({ endBeat: 8, loopEnabled: true });
+        expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+        expect(Object.hasOwn(readClip(), 'loopOriginBeat')).toBe(false);
+    });
+
+    it('undoes and redoes a grouped loop-field trim as one batch', async () => {
+        seedClip({ loopEnabled: true });
+        const before = readClip();
+        const groupId = 'loop-trim-group';
+
+        await executeAppAction({ type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 4 } }, { groupId });
+        flushAutomergeStorageWrites();
+        await executeAppAction({ type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 6 } }, { groupId });
+        flushAutomergeStorageWrites();
+
+        expect(readClip()).toMatchObject({ endBeat: 6, loopLength: TRIPLET_LENGTH });
+        expect(undoStore.value?.past).toHaveLength(2);
+        await stepBack();
+        expect(readClip()).toStrictEqual(before);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(2);
+
+        await stepForward();
+        expect(readClip()).toMatchObject({ endBeat: 6, loopLength: TRIPLET_LENGTH });
+        expect(undoStore.value?.past).toHaveLength(2);
+        expect(undoStore.value?.future).toHaveLength(0);
     });
 
     describe('a clip saved looping with no length', () => {

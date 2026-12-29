@@ -7,9 +7,9 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
 import { type Clip, createTrack } from '../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { clipHasNotesBeforeOffset } from '../clipHasNotesBeforeOffset';
 import { planStartTrim } from '../planStartTrim';
 import { trimClipStart } from '../trimClipStart';
-import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';
 
 function midiClip(overrides: Parameters<typeof ClipDummy.create>[0] = {}) {
     return ClipDummy.create({ type: 'midi', startBeat: 0, endBeat: 8, midiOffsetBeats: 0, ...overrides });
@@ -205,7 +205,7 @@ describe('planStartTrim', () => {
                 { id: 'n-3', startBeat: 15 },
             ],
         },
-    ])('trimClipStart and trimmedLoopOriginBeat agree: $label', (testCase) => {
+    ])('trimClipStart and planStartTrim agree: $label', (testCase) => {
         const clip = midiClip({
             id: 'c-unanchored',
             trackId: 't-keys',
@@ -233,8 +233,13 @@ describe('planStartTrim', () => {
             },
         });
 
-        const describedOrigin = trimmedLoopOriginBeat(clip, { clipId: clip.id, newStartBeat: 9 });
-        expect(describedOrigin).toBeCloseTo(testCase.expectedOrigin, 11);
+        const plan = planStartTrim(clip, 9, {
+            hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, 9),
+        });
+        if (plan === null || plan === 'refused') {
+            throw new Error('Expected a start trim plan');
+        }
+        expect(plan.clip.loopOriginBeat).toBeCloseTo(testCase.expectedOrigin, 11);
         expect(trimClipStart(clip.id, 9)).toBe(true);
         const trimmed = trackStore.value!.tracks[0]!.clips[0]!;
         expect(trimmed.loopOriginBeat).toBeCloseTo(testCase.expectedOrigin, 11);

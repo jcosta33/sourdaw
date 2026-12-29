@@ -91,6 +91,9 @@ export type HandlerExecutionResult = {
     commitValidation?: HandlerCommitValidation;
 } & HandlerDeferredEffects;
 
+/** Persisted provenance for a new forward entry created from a recorded replay. */
+export type ForwardOrigin = 'revert';
+
 export type HandlerValidationContext = {
     readonly actions: readonly AppAction[];
     readonly actionIndex: number;
@@ -106,6 +109,7 @@ export type HandlerValidationContext = {
     /** Command-owned pending history identity, never an action argument or persisted capability. */
     readonly recordedRedo?: {
         readonly inverseAction: AppAction | null;
+        readonly forwardOrigin?: ForwardOrigin;
         readonly isCurrent: () => boolean;
     };
     /** Exact execution cancellation signal for long-running handler-owned follow-up work. */
@@ -155,6 +159,7 @@ export type HandlerSessionActionEntry = {
     readonly action: AppAction;
     readonly inverseAction: AppAction | null;
     readonly redoAction?: AppAction;
+    readonly forwardOrigin?: ForwardOrigin;
 };
 
 export type DeviceOwnerIncarnation = {

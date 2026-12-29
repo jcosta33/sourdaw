@@ -1,5 +1,5 @@
 import { createRawSessionStorage } from '#/infra/store/storage/createRawSessionStorage';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type ForwardOrigin } from '#/utils/handlerContract';
 
 import { type ActionUndoEntry, isActionEntry, type UndoEntry, type UndoSource } from '../models/UndoEntry';
 
@@ -32,7 +32,7 @@ export type SessionActionContract = {
     readonly restoreEntry?: (entry: SessionActionEntry) => void;
 };
 
-export type SessionActionEntry = Pick<ActionUndoEntry, 'action' | 'inverseAction' | 'redoAction'>;
+export type SessionActionEntry = Pick<ActionUndoEntry, 'action' | 'inverseAction' | 'redoAction' | 'forwardOrigin'>;
 
 export type UndoSessionStacks = {
     past: UndoEntry[];
@@ -66,6 +66,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isUndoSource(value: unknown): value is UndoSource {
     return value === 'manual' || value === 'prompt' || value === 'voice' || value === 'ai';
+}
+
+function readForwardOrigin(value: unknown): ForwardOrigin | undefined | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    if (value.forwardOrigin === undefined) {
+        return undefined;
+    }
+    return value.forwardOrigin === 'revert' ? 'revert' : null;
 }
 
 function getActionContract(action: unknown): SessionActionContract | null {
@@ -129,6 +139,9 @@ function actionMatchesCurrentContract(
 
 function serializeSessionActionEntry(entry: UndoEntry): SerializedActionUndoEntry | null {
     if (!isActionEntry(entry)) {
+        return null;
+    }
+    if (readForwardOrigin(entry) === null) {
         return null;
     }
     const actionOperationVersion = getCurrentOperationVersion(entry.action, true);
@@ -205,6 +218,10 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
     if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) {
         return null;
     }
+    const forwardOrigin = readForwardOrigin(value);
+    if (forwardOrigin === null) {
+        return null;
+    }
 
     const action = value.action;
     const actionOperationVersion = getStoredOperationVersion(value, 'actionOperationVersion');
@@ -279,6 +296,9 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
     }
     if (redoAction !== undefined) {
         entry.redoAction = redoAction;
+    }
+    if (forwardOrigin !== undefined) {
+        entry.forwardOrigin = forwardOrigin;
     }
 
     const forwardContract = getActionContract(action);

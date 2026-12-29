@@ -1,5 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 import { readEndTrimLoopChange } from '../../useCases/clipEditing/readEndTrimLoopChange';
@@ -12,7 +13,8 @@ import { isTrimClipEndSessionEntry, readTrimClipEndLoopChangeDirection } from '.
 import { readPlannedClip } from './readPlannedClip';
 
 type TrimClipEndPayload = Extract<AppAction, { type: 'trimClipEnd' }>['payload'];
-const refusedRecordedRedoActions = new WeakSet<object>();
+type TrimClipEndLoopChange = NonNullable<TrimClipEndPayload['loopChange']>;
+const refusedLoopChangeActions = new WeakSet<object>();
 
 /**
  * A recorded trim without a loop change replays without writing loop fields,
@@ -29,14 +31,38 @@ function readTrimEndLoopWrite(
     return readEndTrimLoopWrite(payload);
 }
 
-function refusesRecordedRedoLoopChange(
+function isMirroredRevertRedoRemoval(change: TrimClipEndLoopChange, inverseAction: AppAction | null): boolean {
+    if (inverseAction?.type !== 'trimClipEnd') {
+        return false;
+    }
+    const inverseChange = inverseAction.payload.loopChange;
+    if (inverseChange === undefined) {
+        return false;
+    }
+    return (
+        readTrimClipEndLoopChangeDirection(change) === 'removal' &&
+        readTrimClipEndLoopChangeDirection(inverseChange) === 'addition' &&
+        valuesEqual(inverseChange.from, change.to) &&
+        valuesEqual(inverseChange.to, change.from)
+    );
+}
+
+function refusesLoopChange(
     payload: TrimClipEndPayload,
     context: HandlerValidationContext | undefined
 ): boolean {
+    if (payload.loopChange === undefined) {
+        return false;
+    }
+    const replay = context?.recordedRedo;
+    if (replay === undefined) {
+        return context?.replaysRecordedHistory !== true;
+    }
+    if (readTrimClipEndLoopChangeDirection(payload.loopChange) === 'addition') {
+        return false;
+    }
     return (
-        context?.recordedRedo !== undefined &&
-        payload.loopChange !== undefined &&
-        readTrimClipEndLoopChangeDirection(payload.loopChange) !== 'addition'
+        replay.forwardOrigin !== 'revert' || !isMirroredRevertRedoRemoval(payload.loopChange, replay.inverseAction)
     );
 }
 
@@ -47,9 +73,9 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         admitsBatchClipEdit(alpha, alpha.payload.expectedEndBeat !== undefined, context) &&
         (alpha.payload.expectedEndBeat === undefined ||
             readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat) &&
-        !refusesRecordedRedoLoopChange(alpha.payload, context),
+        !refusesLoopChange(alpha.payload, context),
     execute: (alpha, context) => {
-        if (refusedRecordedRedoActions.has(alpha) || refusesRecordedRedoLoopChange(alpha.payload, context)) {
+        if (refusedLoopChangeActions.has(alpha) || refusesLoopChange(alpha.payload, context)) {
             return { status: 'conflict' };
         }
         if (
@@ -73,8 +99,8 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';
-        if (refusesRecordedRedoLoopChange(alpha.payload, context)) {
-            refusedRecordedRedoActions.add(alpha);
+        if (context?.recordedRedo !== undefined && refusesLoopChange(alpha.payload, context)) {
+            refusedLoopChangeActions.add(alpha);
         }
         try {
             const clip = readPlannedClip(alpha.payload.clipId, context);

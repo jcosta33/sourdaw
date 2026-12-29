@@ -1,4 +1,4 @@
-import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type AppAction, type ForwardOrigin, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
@@ -21,6 +21,7 @@ type TrimClipEndTransition = {
     action: TrimClipEndPayload;
     inverse: TrimClipEndPayload;
     redo?: TrimClipEndPayload;
+    forwardOrigin?: ForwardOrigin;
 };
 
 function isNonEmptyString(value: unknown): value is string {
@@ -140,7 +141,7 @@ function isTrimClipEndAction(action: AppAction | null | undefined): action is Tr
 }
 
 function readTrimClipEndTransition(entry: HandlerSessionActionEntry): TrimClipEndTransition | null {
-    const { action, inverseAction, redoAction } = entry;
+    const { action, inverseAction, redoAction, forwardOrigin } = entry;
     if (!isTrimClipEndAction(action) || !isTrimClipEndAction(inverseAction)) {
         return null;
     }
@@ -149,29 +150,34 @@ function readTrimClipEndTransition(entry: HandlerSessionActionEntry): TrimClipEn
     }
     const actionPayload = action.payload;
     const inversePayload = inverseAction.payload;
-    if (!isTrimClipEndPayload(actionPayload, false) || !isTrimClipEndPayload(inversePayload, true)) {
+    if (
+        !isTrimClipEndPayload(actionPayload, forwardOrigin === 'revert') ||
+        !isTrimClipEndPayload(inversePayload, true)
+    ) {
         return null;
     }
     if (redoAction === undefined) {
-        return { action: actionPayload, inverse: inversePayload };
+        return { action: actionPayload, inverse: inversePayload, forwardOrigin };
     }
     const redoPayload = redoAction.payload;
     if (!isTrimClipEndPayload(redoPayload, true)) {
         return null;
     }
-    return { action: actionPayload, inverse: inversePayload, redo: redoPayload };
+    return { action: actionPayload, inverse: inversePayload, redo: redoPayload, forwardOrigin };
 }
 
-function readLoopChangeState(
-    inverse: TrimClipEndPayload,
-    redo: TrimClipEndPayload | undefined
+function areMirroredLoopChanges(left: TrimClipEndLoopChange, right: TrimClipEndLoopChange): boolean {
+    return valuesEqual(left.from, right.to) && valuesEqual(left.to, right.from);
+}
+
+function readFreshForwardLoopChangeState(
+    inverseChange: TrimClipEndLoopChange | undefined,
+    redoChange: TrimClipEndLoopChange | undefined
 ): 'none' | 'valid' | 'invalid' {
-    const inverseChange = inverse.loopChange;
-    const redoChange = redo?.loopChange;
     if (inverseChange === undefined && redoChange === undefined) {
         return 'none';
     }
-    if (redo === undefined || inverseChange === undefined || redoChange === undefined) {
+    if (inverseChange === undefined || redoChange === undefined) {
         return 'invalid';
     }
     if (
@@ -180,9 +186,50 @@ function readLoopChangeState(
     ) {
         return 'invalid';
     }
-    return valuesEqual(inverseChange.from, redoChange.to) && valuesEqual(inverseChange.to, redoChange.from)
-        ? 'valid'
-        : 'invalid';
+    return areMirroredLoopChanges(inverseChange, redoChange) ? 'valid' : 'invalid';
+}
+
+function readRecordedForwardLoopChangeState(
+    actionChange: TrimClipEndLoopChange,
+    inverseChange: TrimClipEndLoopChange | undefined,
+    redoChange: TrimClipEndLoopChange | undefined
+): 'valid' | 'invalid' {
+    if (inverseChange === undefined || redoChange === undefined) {
+        return 'invalid';
+    }
+    const direction = readTrimClipEndLoopChangeDirection(actionChange);
+    if (direction === null) {
+        return 'invalid';
+    }
+    const inverseDirection = direction === 'addition' ? 'removal' : 'addition';
+    if (readTrimClipEndLoopChangeDirection(inverseChange) !== inverseDirection) {
+        return 'invalid';
+    }
+    if (!areMirroredLoopChanges(inverseChange, actionChange) || !valuesEqual(actionChange, redoChange)) {
+        return 'invalid';
+    }
+    return 'valid';
+}
+
+function readLoopChangeState(
+    action: TrimClipEndPayload,
+    inverse: TrimClipEndPayload,
+    redo: TrimClipEndPayload | undefined,
+    forwardOrigin: ForwardOrigin | undefined
+): 'none' | 'valid' | 'invalid' {
+    const actionChange = action.loopChange;
+    const inverseChange = inverse.loopChange;
+    const redoChange = redo?.loopChange;
+    if (forwardOrigin === 'revert') {
+        if (actionChange === undefined) {
+            return inverseChange === undefined && redoChange === undefined ? 'none' : 'invalid';
+        }
+        return readRecordedForwardLoopChangeState(actionChange, inverseChange, redoChange);
+    }
+    if (actionChange !== undefined) {
+        return 'invalid';
+    }
+    return readFreshForwardLoopChangeState(inverseChange, redoChange);
 }
 
 function matchesTrimClipEndLegs(
@@ -205,11 +252,11 @@ function matchesTrimClipEndLegs(
     );
 }
 
-function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTransition): boolean {
+function isTrimClipEndTransitionValid({ action, inverse, redo, forwardOrigin }: TrimClipEndTransition): boolean {
     if (inverse.clipId !== action.clipId || (redo !== undefined && redo.clipId !== action.clipId)) {
         return false;
     }
-    const loopChangeState = readLoopChangeState(inverse, redo);
+    const loopChangeState = readLoopChangeState(action, inverse, redo, forwardOrigin);
     if (loopChangeState === 'invalid') {
         return false;
     }

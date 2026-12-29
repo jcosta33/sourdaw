@@ -117,19 +117,32 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(isNoopContexts[0]).toEqual({ replaysRecordedHistory: true });
     });
 
-    it('tells isNoop a single replay replays recorded history but describes it without a context', async () => {
+    it('tells isNoop and describe a single replay replays recorded history', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
 
-        // Handlers read a present context as "inside a batch", so an unbound single replay must not carry one.
         expect(describeCalls).toHaveLength(1);
-        expect(describeCalls[0]?.context).toBeUndefined();
+        expect(describeCalls[0]?.context).toEqual({
+            actions: [action],
+            actionIndex: 0,
+            replaysRecordedHistory: true,
+        });
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
         }
+    });
+
+    it('describes a macro-style recorded replay without entry provenance', async () => {
+        const { handler, describeCalls } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+
+        await executeAppAction(action, { replaysRecordedAction: true });
+
+        expect(describeCalls).toHaveLength(1);
+        expect(describeCalls[0]?.context).toBeUndefined();
     });
 
     it('describes a fresh batch without the replay flag', async () => {
@@ -274,5 +287,28 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(validateContexts[2]?.replaysRecordedHistory).toBe(true);
         expect(validateContexts[2]?.recordedRedo?.inverseAction).toBe(undoAction);
         expect(redoCurrentFlags).toEqual([true]);
+    });
+
+    it('tells a single redo describe the pending entry forward origin', async () => {
+        const { handler, describeCalls } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+        const entry = createUndoEntry('Set tool', action, action);
+        entry.forwardOrigin = 'revert';
+        undoStore.set({ past: [], future: [entry] });
+        try {
+            await executeAppAction(action, {
+                undoEntryId: entry.id,
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+            });
+        } finally {
+            undoStore.set({ past: [], future: [] });
+        }
+
+        expect(describeCalls).toHaveLength(1);
+        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(describeCalls[0]?.context?.recordedRedo?.inverseAction).toEqual(action);
+        expect(describeCalls[0]?.context?.recordedRedo?.forwardOrigin).toBe('revert');
     });
 });
