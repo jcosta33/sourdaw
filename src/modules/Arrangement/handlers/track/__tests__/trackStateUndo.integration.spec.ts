@@ -65,6 +65,7 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),
@@ -141,8 +142,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackSolo: vi.fn(),
         setTrackSoloGate: vi.fn(),
         unwireSidechainRoute: vi.fn(),
+        addMidiFxToStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
@@ -155,6 +160,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };

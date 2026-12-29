@@ -296,7 +296,7 @@ export function ModelManagerPanel(): ReactElement {
                         aria-label={`Storage used: ${Math.round(usagePercent)}% of 2 GB`}
                     >
                         <div
-                            className={`h-full transition-all ${nearLimit ? 'bg-[var(--color-accent-orange)]' : 'bg-[var(--color-accent-blue)]'}`}
+                            className={`h-full transition-all ${nearLimit ? 'bg-[var(--color-accent-orange)]' : 'bg-[var(--color-accent-steel)]'}`}
                             style={{ width: `${usagePercent}%` }}
                         />
                     </div>

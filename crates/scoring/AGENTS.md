@@ -19,4 +19,4 @@ Reference-grade chromatic tuner and pitch detection DSP engine compiling to WebA
 
 - **Zero Allocation**: Real-time pitch analysis frame processing must execute with zero heap allocations on the audio thread (`assert_no_alloc` in tests).
 - **Concert-A Calibration**: Frequency reference tuning (A4 = 415Hz to 466Hz, default 440Hz) must interpolate smoothly without triggering buffer resets.
-- **WASM Freshness**: Rust source changes are rebuilt by the required PR freshness gate on Ubuntu, and the Hosted WASM artifacts workflow now includes this package. The verified Ubuntu-hosted artifact is canonical; a local macOS rebuild alone cannot prove byte freshness. For a targeted update, run `pnpm wasm:scoring` and commit the updated manifest; PR CI proves the committed surface.
+- **WASM Freshness**: Rust source changes are rebuilt by the required PR freshness gate on Ubuntu. The Ubuntu-hosted build is canonical; a local macOS rebuild alone cannot prove byte freshness. For a targeted update, run `pnpm wasm:scoring` and commit the updated manifest; PR CI proves the committed surface.

@@ -22,9 +22,9 @@ fn bundle_of(count: usize) -> Vec<ScannedDescriptor> {
         .collect()
 }
 
-/// Scan `Aaa.clap` (sorted first, answers `bundle`) and `Zzz.clap` (a
-/// healthy single plugin) with `instance_outcome` answering every
-/// inspection of the first. Returns the result, the instance call log and
+/// Scan two plugins whose names sort first and last: the first answers `bundle`,
+/// and the second is a healthy single plugin, with `instance_outcome` answering
+/// every inspection of the first. Returns the result, the instance call log and
 /// the first bundle's path; the state is returned so a test can read its
 /// quarantine.
 fn scan_bundle_then_healthy_candidate(
@@ -455,9 +455,9 @@ fn a_descriptor_answer_carrying_capabilities_is_refused_before_any_row_is_publis
         .is_none());
 }
 
-/// #6943: what one helper run consumed reaches the next run for the same
-/// binary, and only that binary. Mutation this catches: not recording the
-/// consumption, or not handing it to the next helper.
+/// What one helper run consumed reaches the next run for the same binary, and
+/// only that binary. Mutation this catches: not recording the consumption, or
+/// not handing it to the next helper.
 #[test]
 fn a_runs_consumption_reaches_the_next_helper_run_for_the_same_binary() {
     let store = PluginRegistryStore::in_memory_only();

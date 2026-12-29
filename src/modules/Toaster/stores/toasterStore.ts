@@ -1,9 +1,3 @@
-/**
- * Grinder drum machine state store.
- * Holds the current kit, selected pad, sequencer state, and UI level.
- * Reactive — UI subscribes via useStore from #/infra/store/useStore.
- */
-
 import { createStore } from '#/infra/store/createStore';
 
 import { type ToasterKit, type PadState, createDefaultKit } from '../models/ToasterKit';
@@ -39,11 +33,11 @@ export const toasterStore = createStore<ToasterInstances>({
 // when `audioDevice.loaded` fires (the WASM node finishing its async load), so a
 // knob drag in that window reaches `updateKit` with no record to write. The
 // engine side of that same write is already deferred — the loading placeholder's
-// `setParam` buffers into `pendingParams`, which the loader replays
-// (AudioEngine/engine/wasmDeviceRegistry.ts) — and the store defers it here the
-// same way instead of discarding it. Registration creates the record and then
-// flushes these updates on top, as a separate store write so kit-identity
-// persistence records it as an edit rather than first sight.
+// `setParam` buffers into `pendingParams`, which the loader replays — and the
+// store defers it here the same way instead of discarding it. Registration
+// creates the record and then flushes these updates on top, as a separate store
+// write so kit-identity persistence records it as an edit rather than first
+// sight.
 const pendingKitUpdates = new Map<string, Partial<ToasterKit>>();
 
 export function discardPendingToasterKitUpdates(deviceId: string): void {
@@ -242,7 +236,7 @@ export function updatePad(deviceId: string, index: number, updates: Partial<PadS
 export function loadKit(deviceId: string, kit: ToasterKit): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; loading a kit must not recreate a torn-down device.
+    // Loading a kit must not recreate a torn-down device.
     if (!state) {
         return;
     }
@@ -253,8 +247,6 @@ export function loadKit(deviceId: string, kit: ToasterKit): void {
 export function updateKit(deviceId: string, updates: Partial<ToasterKit>): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → refused for a torn-down device, deferred for one still
-    // loading; see the queueing rationale just below.
     if (!state) {
         // No record. A torn-down device stays refused — queueing a post-teardown
         // write would let it reach the id's next reload, which rehydrates
@@ -284,7 +276,7 @@ export function updateKit(deviceId: string, updates: Partial<ToasterKit>): void 
 export function toggleStep(deviceId: string, padIndex: number, stepIndex: number): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; a step toggle must not resurrect a torn-down device.
+    // A step toggle must not resurrect a torn-down device.
     if (!state) {
         return;
     }
@@ -308,7 +300,7 @@ export function toggleStep(deviceId: string, padIndex: number, stepIndex: number
 export function setStepVelocity(deviceId: string, padIndex: number, stepIndex: number, velocity: number): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; a velocity write must not resurrect a torn-down device.
+    // A velocity write must not resurrect a torn-down device.
     if (!state) {
         return;
     }

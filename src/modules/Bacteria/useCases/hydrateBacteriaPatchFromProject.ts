@@ -157,7 +157,7 @@ function isStoredTrue(stored: number): boolean {
 function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<string, number>): BacteriaPatch {
     let next = patch;
     for (const field of NUMERIC_GLOBAL_FIELDS) {
-        // These actions remove formerly absent parameters on Undo.
+        // Undo removes a parameter that was absent before the action; fall back to the default.
         let fallback: number | undefined;
         if (field === 'inputGain' || field === 'mix') {
             fallback = DEFAULT_PATCH[field];
@@ -347,33 +347,31 @@ function projectDevicePatch({
 
 /**
  * Hydrate the Bacteria session store from the device's persisted
- * `parameterValues` and its `modAssignments` / `snapshots` `deviceState` chunks (#3673, #4756).
+ * `parameterValues` and its `modAssignments` / `snapshots` `deviceState` chunks.
  *
  * The panel store holds defaults until its own first write, so a project
  * loaded with nondefault parameters — and any later command, undo, or
  * collaborator write that changes project truth without this panel's setter —
- * left the visible controls describing a patch nobody is hearing. This is the
- * same inbound projection the Fermenter and Gluten panels run: read-only, from
- * project state, into the owning store.
+ * would leave the visible controls describing a patch nobody is hearing. This
+ * read-only projection keeps the owning store aligned with project truth.
  *
- * The routing table rides the same projection for a different reason: it is
- * the only piece of `BacteriaPatch` the load subscriber in `bacteriaSubscriber.ts`
- * restores, and only once a live worklet has actually emitted `audioDevice.loaded`.
- * An edit made before that — or a headless session where no live node is ever
- * built — otherwise computes its add against the store's still-empty table and
- * commits over whatever the document already held. Projecting the chunk here,
- * on mount and on every `deviceState` change, gives every edit something to
- * build on regardless of whether the live path has run yet.
+ * The routing table rides the same projection for a different reason: the load
+ * subscriber restores only that piece of `BacteriaPatch`, and only once a live
+ * worklet has actually emitted `audioDevice.loaded`. An edit made before that —
+ * or a headless session where no live node is ever built — otherwise computes
+ * its add against the store's still-empty table and commits over whatever the
+ * document already held. Projecting the chunk here, on mount and on every
+ * `deviceState` change, gives every edit something to build on regardless of
+ * whether the live path has run yet.
  *
  * A routing table the projection actually changes is also pushed to the live
- * engine through {@link pushBacteriaModAssignmentsToEngine} (#4756): a
- * collaborator's write can move the document's chunk out from under a
- * mounted, already-loaded panel with no store setter in the call path, and
- * without this the node keeps playing the routing it loaded with while the
- * panel, save, and export all describe the new one. This reaches only a
- * *mounted* panel, since it is this hydrator's own effect that runs the
- * projection; a foreign change with no panel mounted still reaches nothing
- * live (#4764).
+ * engine through {@link pushBacteriaModAssignmentsToEngine}: a collaborator's
+ * write can move the document's chunk out from under a mounted, already-loaded
+ * panel with no store setter in the call path, and without this the node keeps
+ * playing the routing it loaded with while the panel, save, and export all
+ * describe the new one. This reaches only a *mounted* panel, since it is this
+ * hydrator's own effect that runs the projection; a foreign change with no
+ * panel mounted still reaches nothing live.
  */
 export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: FactoryProjection): void {
     const tracks = trackStore.value?.tracks;

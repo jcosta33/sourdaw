@@ -17,6 +17,11 @@ export type LiveMidiProcessorEvent = {
     tempoBpm?: number;
 };
 
+export type BrowserPlayStartup = {
+    isCurrent: () => boolean;
+    claimColdStart: () => boolean;
+};
+
 /** One block of a track's notes, with the transport the processor plays them against. */
 type LiveMidiProcessorBlock = {
     context: BaseAudioContext;
@@ -45,6 +50,7 @@ type LiveMidiProcessorBlock = {
         };
     };
     preserveInputTrackIds: boolean;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 /**
@@ -60,14 +66,23 @@ type LiveMidiProcessor = {
      * programme clones at capture and compares by value afterwards.
      */
     readRackProcessors: (rackId: string) => unknown;
+    /**
+     * Records the outputs a browser-play preparation processed once the
+     * scheduler has emitted them, so targeted stop and panic settle the
+     * voices the instrument actually received.
+     */
+    acceptPreparedOutputNotes: (
+        events: readonly LiveMidiProcessorEvent[],
+        fallbackTrackId: string,
+        startup: BrowserPlayStartup
+    ) => void;
 };
 
 let registeredProcessor: LiveMidiProcessor | null = null;
 
 /**
- * Transport may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can start playback.
+ * Transport may not import a device module, so the composition root fills
+ * this once at boot, before anything can start playback.
  */
 export const liveMidiProcessor = {
     /**
@@ -82,7 +97,8 @@ export const liveMidiProcessor = {
         }
         if (
             registeredProcessor.processBlock !== processor.processBlock ||
-            registeredProcessor.readRackProcessors !== processor.readRackProcessors
+            registeredProcessor.readRackProcessors !== processor.readRackProcessors ||
+            registeredProcessor.acceptPreparedOutputNotes !== processor.acceptPreparedOutputNotes
         ) {
             throw new Error('liveMidiProcessor.configure: the processor differs from the registered one');
         }

@@ -285,6 +285,7 @@ export const plannedTrackByActionType: {
     removeShortMidiOverlaps: noPlannedTrack,
     createDrumPreviewBranches: noPlannedTrack,
     deleteDrumPreviewBranches: noPlannedTrack,
+    pruneUnreachableYeastRacks: noPlannedTrack,
     copyMidiArticulations: noPlannedTrack,
     restoreMidiClipNotes: noPlannedTrack,
     quantizeNoteLengths: noPlannedTrack,
@@ -538,6 +539,10 @@ export const plannedTrackByActionType: {
     discardRecording: noPlannedTrack,
     restoreRecording: noPlannedTrack,
     appendOverdubControllers: noPlannedTrack,
+    addMidiFx: noPlannedTrack,
+    removeMidiFx: noPlannedTrack,
+    bypassMidiFx: noPlannedTrack,
+    updateMidiFxParam: noPlannedTrack,
     removeOverdubControllers: noPlannedTrack,
 };
 

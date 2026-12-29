@@ -148,6 +148,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     copyMidiArticulations: false,
     restoreMidiClipNotes: false,
     quantizeNoteLengths: false,
@@ -401,6 +402,10 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
 

@@ -5,6 +5,7 @@ import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
 import { inspectCurrentAgentProjectRepairState } from '../inspectCurrentAgentProjectRepairState';
 
 import { projectSlotProjectionRegistry } from './projectSlotProjections';
+import { projectStoreProjectionNotifications } from './projectStoreProjectionSubscriptions';
 
 /**
  * Re-project every root slot from the document into its store.
@@ -37,4 +38,5 @@ export function projectCrdtToStores({ resetProjections = false }: ProjectCrdtToS
     for (const projection of projections) {
         projection.hydrate({ keepLocalRuntimeState: !resetProjections });
     }
+    projectStoreProjectionNotifications.notify();
 }

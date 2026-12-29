@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * `pnpm wasm:verify` — deterministic integrity gate for the generated Rust→WASM
- * artifacts (WB-1). It reads the fingerprint manifest written by
- * `gen-wasm-manifest.ts` and never reads crate source:
+ * Deterministic integrity gate for the generated Rust→WASM artifacts. It reads
+ * the fingerprint manifest written by the manifest generator and never reads
+ * crate source:
  *
  *  1. Toolchain pin — wasm-pack / wasm-opt are checked against pinned constants,
- *     wasm-bindgen against the version resolved in `Cargo.lock`, and the rust
- *     channel against `rust-toolchain.toml`; each crate's `Cargo.toml` must pin
- *     wasm-bindgen exactly to the Cargo.lock version (WB-8).
- *  2. Schema pairing — the `.js` glue and the `_bg.wasm` binary of each package
- *     must share one wasm-bindgen schema id (the #657 / WB-2 drift signature).
+ *     wasm-bindgen against the version resolved in the cargo lockfile, and the
+ *     rust channel against the toolchain pin file; each crate manifest must pin
+ *     wasm-bindgen exactly to the locked version.
+ *  2. Schema pairing — the JavaScript glue and the wasm binary of each package
+ *     must share one wasm-bindgen schema id, which detects glue/binary drift.
  *  3. Artifact integrity — every committed artifact must match its recorded
  *     hash; a hand-edited or half-regenerated artifact fails here.
- *  4. Stray-binary guard — no `_bg.wasm` may live anywhere under the src worklet
- *     glue tree (permanently closes the WB-2 twin).
+ *  4. Stray-binary guard — no compiled binary may live anywhere under the
+ *     worklet glue tree.
  *  5. Internal package metadata — every served package stays private and carries
  *     the project license.
  *
@@ -56,7 +56,7 @@ function checkToolchain(manifest: WasmManifest): void {
         fail(`toolchain.wasmOpt: manifest records "${recorded.wasmOpt}" but the pin is "${pinned.wasmOpt}"`);
     }
 
-    // Independent sources: Cargo.lock for wasm-bindgen, rust-toolchain.toml for the channel.
+    // Independent sources: the cargo lockfile resolves wasm-bindgen, the toolchain pin file pins the channel.
     const lockWasmBindgen = wasmArtifacts.wasmBindgenLockVersion();
     if (recorded.wasmBindgen !== lockWasmBindgen) {
         fail(
@@ -70,7 +70,7 @@ function checkToolchain(manifest: WasmManifest): void {
         );
     }
 
-    // Each wasm crate must pin wasm-bindgen exactly to the Cargo.lock version.
+    // Each wasm crate must pin wasm-bindgen exactly to the locked version.
     const crateWasmBindgen = /wasm-bindgen\s*=\s*"([^"]+)"/;
     const expected = `=${lockWasmBindgen}`;
     for (const spec of wasmArtifacts.packages) {

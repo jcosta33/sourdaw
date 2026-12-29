@@ -2,8 +2,6 @@ import { configureDualMonoPannerInput } from '#/utils/audioLevelLaw';
 
 import { type OfflineDeviceNode } from '../types';
 
-// ── Stereo Widener ───────────────────────────────────────────────────────
-
 // Web Audio reads a highpass filter's Q in decibels, so Butterworth's 1/√2 is -3.01 dB.
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 
@@ -32,9 +30,8 @@ function createMonoBassPaths(ctx: BaseAudioContext): MonoBassPaths {
     monoBassFilterSecondStage.frequency.value = 200;
     monoBassFilterSecondStage.Q.value = BUTTERWORTH_Q_DB;
 
-    // Steep Mono Bass off is the old graph's single resonant high-pass (ADR 0067). Both filters run
-    // all the time, so the switch crossfades these two gains instead of rewriting live coefficients
-    // (ADR 0069).
+    // Steep Mono Bass off keeps the single resonant high-pass. Both filters run all the time, so
+    // the switch crossfades these two gains instead of rewriting live coefficients.
     const monoBassLegacyFilter = ctx.createBiquadFilter();
     monoBassLegacyFilter.type = 'highpass';
     monoBassLegacyFilter.frequency.value = 200;
@@ -73,13 +70,13 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     // Side = (L - R) * 0.5
 
     const midSum = ctx.createGain();
-    midSum.gain.value = 0.5; // (L+R) * 0.5
+    midSum.gain.value = 0.5;
 
     const sideSum = ctx.createGain();
-    sideSum.gain.value = 0.5; // Will be L - R * 0.5
+    sideSum.gain.value = 0.5;
 
     const rightInvert = ctx.createGain();
-    rightInvert.gain.value = -1; // -R
+    rightInvert.gain.value = -1;
 
     const midGain = ctx.createGain();
     midGain.gain.value = 1;
@@ -92,7 +89,7 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
         monoBassPaths;
 
     const sideInvert = ctx.createGain();
-    sideInvert.gain.value = -1; // -S for Right channel reconstruction
+    sideInvert.gain.value = -1;
 
     // Side Level trim, in dB on the knob, applied after the width control and
     // before the decode matrix; 0 dB (gain 1) leaves the side path untouched.
@@ -101,30 +98,24 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
 
     input.connect(splitter);
 
-    // Create Mid: L + R
     splitter.connect(midSum, 0);
     splitter.connect(midSum, 1);
 
-    // Create Side: L - R
-    splitter.connect(sideSum, 0); // L
-    splitter.connect(rightInvert, 1); // R
-    rightInvert.connect(sideSum); // -R
+    splitter.connect(sideSum, 0);
+    splitter.connect(rightInvert, 1);
+    rightInvert.connect(sideSum);
 
-    // Apply width control
     midSum.connect(midGain);
 
-    // Side goes through highpass to keep bass mono, then width, then level
     connectMonoBassPaths(sideSum, sideGain, monoBassPaths);
     sideGain.connect(sideLevel);
 
     // Decode Matrix: L = M + S, R = M - S
     sideLevel.connect(sideInvert);
 
-    // Left Out: M + S
     midGain.connect(merger, 0, 0);
     sideLevel.connect(merger, 0, 0);
 
-    // Right Out: M - S
     midGain.connect(merger, 0, 1);
     sideInvert.connect(merger, 0, 1);
 

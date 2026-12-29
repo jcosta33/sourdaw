@@ -4,12 +4,15 @@ import {
     chmodSync,
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     renameSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,6 +54,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
+import { installBundleAtomically, prepareReview, reviewBundlePath, type PrepareReviewPort } from '../prepareReview.ts';
 import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import {
     coordinatePublishReview,
@@ -771,6 +775,7 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewPublicationRecoveryDocument.ts',
         'reviewPublicationLegacyIncidents.ts',
         'prepareReview.ts',
+        'reviewBundleRecovery.ts',
         'reviewBundleLocator.ts',
         'recoverPublishReviewLock.ts',
         'reviewCommentDiffPreflight.ts',
@@ -959,6 +964,616 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
     }
     return gate;
 }
+
+describe('interrupted review bundle preparation', () => {
+    type CanonicalEvidence = { kind: 'file' | 'link'; contents: string };
+
+    function recoveryPort(root: string, checkProcessAlive: (pid: number) => boolean = () => false): PrepareReviewPort {
+        const headSha = 'a'.repeat(40);
+        const baseSha = 'b'.repeat(40);
+        const port: PrepareReviewPort = {
+            primaryRoot: () => root,
+            pullRequest: () => ({
+                number: 42,
+                title: 'fix(delivery): preserve review evidence',
+                body: 'Retain the original round.',
+                state: 'OPEN',
+                headRefName: 'fix/review-evidence',
+                headRefOid: headSha,
+                baseRefName: 'main',
+                baseRefOid: baseSha,
+                baseRefTargetOid: baseSha,
+            }),
+            fetchBaseAndHead: () => baseSha,
+            mergeBase: () => baseSha,
+            generalReviewPolicy: () => true,
+            diff: () => Buffer.from('diff --git a/evidence.txt b/evidence.txt\n+original bytes\n'),
+            numstat: () => Buffer.from('1\t0\tevidence.txt\0'),
+            showFile: (_sha, path) => `Original contract: ${path}\n`,
+            listDecisionFiles: () => [],
+            installBundle: (destination, files) => installBundleAtomically(destination, files, checkProcessAlive),
+            log: () => undefined,
+        };
+        return port;
+    }
+
+    it('recovers original review evidence without changing another destination’s siblings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
+        const port = recoveryPort(root);
+        const logs: string[] = [];
+        port.log = (message) => logs.push(message);
+        const headSha = 'a'.repeat(40);
+        try {
+            const destination = prepareReview(42, port);
+            const review = {
+                event: 'APPROVE',
+                format: 'compact-v1',
+                body: 'Observed the original review evidence.',
+                comments: [],
+                evidence: {
+                    headSha,
+                    claims: [{ observable: 'bundle bytes', verification: 'fixture', observed: 'preserved' }],
+                },
+            };
+            writeFileSync(join(destination, 'review.json'), `${JSON.stringify(review)}\n`);
+            writeFileSync(join(destination, 'discarded.json'), '[]\n');
+            mkdirSync(join(destination, 'evidence'), { recursive: true });
+            writeFileSync(join(destination, 'evidence', 'caller.bin'), Buffer.from([0x00, 0xff, 0x42, 0x0a]));
+            const originalPaths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+                'discarded.json',
+                'evidence/caller.bin',
+            ];
+            const originalFiles = originalPaths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+
+            const staging = `${destination}.staging-99997-1500`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'manifest.json'), '{"freshPreparation":true}\n');
+            writeFileSync(join(staging, 'pr.md'), 'New preparation without original evidence\n');
+
+            const otherPrevious = join(dirname(destination), `43-${headSha}.previous-99998-2000`);
+            const otherStaging = join(dirname(destination), `43-${headSha}.staging-99998-3000`);
+            mkdirSync(otherPrevious);
+            mkdirSync(otherStaging);
+            writeFileSync(join(otherPrevious, 'review.json'), 'Other review evidence\n');
+            writeFileSync(join(otherStaging, 'diff.patch'), 'Other staged patch\n');
+            const currentPullRequest = port.pullRequest(42);
+            port.pullRequest = () => ({
+                ...currentPullRequest,
+                title: 'fix(delivery): updated live title',
+                body: 'Updated live PR details.',
+            });
+            logs.length = 0;
+
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(existsSync(join(destination, 'review.json'))).toBe(true);
+            for (const { path, bytes } of originalFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(readFileSync(join(otherPrevious, 'review.json'), 'utf8')).toBe('Other review evidence\n');
+            expect(readFileSync(join(otherStaging, 'diff.patch'), 'utf8')).toBe('Other staged patch\n');
+            expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('{"freshPreparation":true}\n');
+            const advisory =
+                'Restored the original review bundle intact. Rerun review:prepare to refresh generated PR details if needed.';
+            expect(logs).toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
+
+            logs.length = 0;
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(readFileSync(join(destination, 'pr.md'), 'utf8')).toBe(
+                '# fix(delivery): updated live title\n\nUpdated live PR details.\n'
+            );
+            const callerFiles = originalFiles.filter(({ path }) =>
+                ['review.json', 'discarded.json', 'evidence/caller.bin'].includes(path)
+            );
+            for (const { path, bytes } of callerFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(logs).not.toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it.each([
+        'mismatched',
+        'ambiguous',
+        'alive',
+        'malformed',
+        'invalid context',
+        'non-directory',
+        'patch mismatch',
+        'wrong inventory',
+        'altered contract',
+    ])(
+        'preserves all artifacts when the interrupted backup is %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
+            const port = recoveryPort(root, (pid) => condition === 'alive' && pid === 99999);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence\n');
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreignEvidence = join(dirname(destination), 'foreign-evidence');
+                writeFileSync(foreignEvidence, 'Distinct foreign sibling evidence\n');
+                const extraEvidence: { path: string; bytes: Buffer }[] = [];
+                if (condition === 'mismatched') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        '{"pr":43,"baseRefName":"main","baseSha":"other","headSha":"other"}\n'
+                    );
+                }
+                if (condition === 'ambiguous') {
+                    cpSync(previous, `${destination}.previous-99998-2000`, { recursive: true });
+                    extraEvidence.push({
+                        path: `${destination}.previous-99998-2000/review.json`,
+                        bytes: Buffer.from('Original caller evidence\n'),
+                    });
+                }
+                if (condition === 'malformed') {
+                    writeFileSync(join(previous, 'manifest.json'), '{broken');
+                }
+                if (condition === 'invalid context') {
+                    writeFileSync(join(previous, 'manifest.json'), '{"pr":42}\n');
+                }
+                if (condition === 'non-directory') {
+                    renameSync(previous, `${previous}.saved`);
+                    writeFileSync(previous, 'Retain non-directory evidence\n');
+                    extraEvidence.push({ path: previous, bytes: Buffer.from('Retain non-directory evidence\n') });
+                }
+                if (condition === 'patch mismatch') {
+                    writeFileSync(join(previous, 'diff.patch'), 'Different comparison bytes\n');
+                }
+                if (condition === 'wrong inventory') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        `${JSON.stringify(
+                            {
+                                pr: 42,
+                                baseRefName: 'main',
+                                baseSha: 'b'.repeat(40),
+                                headSha: 'a'.repeat(40),
+                                generated: [
+                                    '../foreign-evidence',
+                                    'contracts/CLAUDE.md',
+                                    'diff.patch',
+                                    'manifest.json',
+                                    'pr.md',
+                                    'review-size.json',
+                                ],
+                                reviewPolicy: 'general-v1',
+                            },
+                            null,
+                            4
+                        )}\n`
+                    );
+                }
+                if (condition === 'altered contract') {
+                    writeFileSync(join(previous, 'contracts', 'AGENTS.md'), 'Truncated governing contract\n');
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Retain staged evidence\n');
+                const preserved = condition === 'non-directory' ? `${previous}.saved` : previous;
+                const manifest = readFileSync(join(preserved, 'manifest.json'));
+                const patch = readFileSync(join(preserved, 'diff.patch'));
+                const governingContract = readFileSync(join(preserved, 'contracts', 'AGENTS.md'));
+
+                let parseDetail: string | undefined;
+                if (condition === 'malformed') {
+                    parseDetail = 'invalid review bundle manifest';
+                }
+                if (condition === 'invalid context') {
+                    parseDetail = 'invalid review bundle context';
+                }
+                let expectedError = 'review bundle recovery uncertain';
+                if (parseDetail !== undefined) {
+                    expectedError = `inspect preserved siblings before retrying: ${previous}: ${parseDetail}`;
+                }
+                const attempts = parseDetail === undefined ? 1 : 2;
+                for (let attempt = 0; attempt < attempts; attempt += 1) {
+                    expect(() => prepareReview(42, port)).toThrow(expectedError);
+
+                    expect(existsSync(destination)).toBe(false);
+                    expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
+                    expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
+                    expect(readFileSync(join(preserved, 'contracts', 'AGENTS.md'))).toEqual(governingContract);
+                    expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
+                    expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
+                    expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
+                    for (const evidence of extraEvidence) {
+                        expect(readFileSync(evidence.path)).toEqual(evidence.bytes);
+                    }
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['root document', 'nested file', 'nested directory'])(
+        'retains caller and foreign evidence when recovery contains a linked %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-caller-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'caller.txt'), 'Original regular caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'caller.txt',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-caller');
+                mkdirSync(foreign);
+                const foreignBytes = Buffer.from([0xff, 0x00, 0x52, 0x0a]);
+                const foreignFile = join(foreign, 'caller.bin');
+                writeFileSync(foreignFile, foreignBytes);
+                mkdirSync(join(previous, 'evidence'));
+                let link = join(previous, 'review.json');
+                if (condition !== 'root document') {
+                    link = join(previous, 'evidence', 'linked');
+                }
+                let target = foreignFile;
+                if (condition === 'nested directory') {
+                    target = foreign;
+                }
+                const linkType = condition === 'nested directory' ? 'junction' : 'file';
+                symlinkSync(target, link, linkType);
+                const originalLink = readlinkSync(link);
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(readlinkSync(link)).toBe(originalLink);
+                expect(realpathSync(link)).toBe(realpathSync(target));
+                expect(readFileSync(foreignFile)).toEqual(foreignBytes);
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['contracts', 'contracts/.agents'])(
+        'retains matching foreign contracts behind a linked %s parent',
+        (linkedParent) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-contracts-'));
+            const port = recoveryPort(root);
+            port.listDecisionFiles = () => ['.agents/decisions/recovery.md'];
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original linked-parent caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'contracts/.agents/decisions/recovery.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-contracts');
+                const link = join(previous, linkedParent);
+                renameSync(link, foreign);
+                writeFileSync(join(foreign, 'sentinel.bin'), Buffer.from([0xff, 0x00, 0x43]));
+                symlinkSync(foreign, link, 'junction');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(realpathSync(link)).toBe(realpathSync(foreign));
+                expect(readFileSync(join(foreign, 'sentinel.bin'))).toEqual(Buffer.from([0xff, 0x00, 0x43]));
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['foreign directory link', 'dangling with prior', 'dangling without prior', 'regular file'])(
+        'retains unsafe canonical destination and siblings for %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-canonical-kind-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Foreign original caller evidence\n');
+                const paths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+                const foreign = join(dirname(destination), 'foreign-original');
+                renameSync(destination, foreign);
+                const previous = `${destination}.previous-99999-1000`;
+                const retainedDirectories = [foreign];
+                if (condition !== 'dangling without prior') {
+                    retainedDirectories.push(previous);
+                    cpSync(foreign, previous, { recursive: true });
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+                let originalLink: string | undefined;
+                if (condition === 'regular file') {
+                    writeFileSync(destination, 'Retained canonical file evidence\n');
+                } else {
+                    let target = foreign;
+                    if (condition.startsWith('dangling')) {
+                        target = join(dirname(destination), 'absent-target');
+                    }
+                    symlinkSync(target, destination, 'junction');
+                    originalLink = readlinkSync(destination);
+                }
+
+                expect(() => prepareReview(42, port)).toThrow('retain artifacts and inspect its type before retrying');
+                expect(() => installBundleAtomically(destination, {}, () => false)).toThrow(
+                    'retain artifacts and inspect its type before retrying'
+                );
+
+                let actualCanonical: CanonicalEvidence;
+                if (lstatSync(destination).isSymbolicLink()) {
+                    actualCanonical = { kind: 'link', contents: readlinkSync(destination) };
+                } else {
+                    actualCanonical = { kind: 'file', contents: readFileSync(destination, 'utf8') };
+                }
+                let expectedCanonical: CanonicalEvidence;
+                if (originalLink === undefined) {
+                    expectedCanonical = { kind: 'file', contents: 'Retained canonical file evidence\n' };
+                } else {
+                    expectedCanonical = { kind: 'link', contents: originalLink };
+                }
+                expect(actualCanonical).toEqual(expectedCanonical);
+                expect(existsSync(destination)).toBe(
+                    condition === 'foreign directory link' || condition === 'regular file'
+                );
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                expect(existsSync(previous)).toBe(condition !== 'dangling without prior');
+                for (const directory of retainedDirectories) {
+                    for (const { path, bytes } of originalFiles) {
+                        expect(readFileSync(join(directory, path))).toEqual(bytes);
+                    }
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['manifest.json', 'diff.patch', 'contracts/AGENTS.md'])(
+        'retains incomplete backup evidence with actionable guidance when %s is missing',
+        (missing) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-incomplete-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Incomplete backup caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                rmSync(join(previous, missing));
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Incomplete backup staged evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(existsSync(join(previous, missing))).toBe(false);
+                for (const { path, bytes } of originalFiles.filter(({ path }) => path !== missing)) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Incomplete backup staged evidence\n');
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each([
+        { stage: 'active', previous: true },
+        { stage: 'active', previous: false },
+        { stage: 'uncertain', previous: true },
+        { stage: 'non-directory', previous: false },
+    ])(
+        'preserves absent canonical and $stage staging with previous=$previous',
+        ({ stage, previous }) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
+            const port = recoveryPort(root, (pid) => stage === 'active' && pid === 99997);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
+                const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                let retained = `${destination}.saved`;
+                if (previous) {
+                    retained = `${destination}.previous-99999-1000`;
+                }
+                renameSync(destination, retained);
+                const suffix = stage === 'uncertain' ? 'unknown' : '99997-3000';
+                const staging = `${destination}.staging-${suffix}`;
+                let stagedEvidence = staging;
+                if (stage !== 'non-directory') {
+                    mkdirSync(staging);
+                    stagedEvidence = join(staging, 'evidence.bin');
+                }
+                const stageBytes = Buffer.from([0x53, 0xff, 0x00, 0x0a]);
+                writeFileSync(stagedEvidence, stageBytes);
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(retained, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it('retains an eligible prior and linked inactive staging evidence without restoring either', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-stage-'));
+        const port = recoveryPort(root);
+        try {
+            const destination = prepareReview(42, port);
+            writeFileSync(join(destination, 'review.json'), 'Original prior caller evidence\n');
+            const paths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+            ];
+            const priorFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+            const staging = `${destination}.staging-99997-3000`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'review.json'), 'Original staged caller evidence\n');
+            const foreign = join(root, 'foreign-stage.bin');
+            const foreignBytes = Buffer.from([0xff, 0x00, 0x53, 0x0a]);
+            writeFileSync(foreign, foreignBytes);
+            const linkedEntry = join(staging, 'caller.bin');
+            symlinkSync(foreign, linkedEntry, 'file');
+            const originalLink = readlinkSync(linkedEntry);
+
+            expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+            expect(existsSync(destination)).toBe(false);
+            expect(lstatSync(linkedEntry).isSymbolicLink()).toBe(true);
+            expect(readlinkSync(linkedEntry)).toBe(originalLink);
+            expect(readFileSync(foreign)).toEqual(foreignBytes);
+            expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Original staged caller evidence\n');
+            for (const { path, bytes } of priorFiles) {
+                expect(readFileSync(join(previous, path))).toEqual(bytes);
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('repeatedly retains an inactive stage as the sole remaining bundle evidence', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-only-stage-'));
+        const port = recoveryPort(root);
+        const destination = reviewBundlePath(root, 42, 'a'.repeat(40));
+        const staging = `${destination}.staging-99997-3000`;
+        try {
+            mkdirSync(staging, { recursive: true });
+            const callerBytes = Buffer.from([0x52, 0x00, 0xff, 0x0a]);
+            writeFileSync(join(staging, 'review.json'), callerBytes);
+            writeFileSync(join(staging, 'manifest.json'), 'Only staged manifest evidence\n');
+
+            for (const attempt of [1, 2]) {
+                expect(() => prepareReview(42, port), `preparation attempt ${attempt}`).toThrow(
+                    'inspect preserved siblings before retrying'
+                );
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(join(staging, 'review.json'))).toEqual(callerBytes);
+                expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('Only staged manifest evidence\n');
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it.each(['previous', 'staging'])(
+        'preserves canonical and retained exact-name %s evidence',
+        (kind) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
+            const port = recoveryPort(root);
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(123456789);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Canonical review evidence\n');
+                const manifest = readFileSync(join(destination, 'manifest.json'));
+                const retained = `${destination}.${kind}-${process.pid}-123456789`;
+                mkdirSync(retained);
+                writeFileSync(join(retained, 'review.json'), 'Retained independent evidence\n');
+
+                const target = kind === 'previous' ? 'replacement' : 'staging';
+                expect(() => prepareReview(42, port)).toThrow(`review bundle ${target} target exists`);
+
+                expect(readFileSync(join(destination, 'review.json'), 'utf8')).toBe('Canonical review evidence\n');
+                expect(readFileSync(join(destination, 'manifest.json'))).toEqual(manifest);
+                expect(readFileSync(join(retained, 'review.json'), 'utf8')).toBe('Retained independent evidence\n');
+            } finally {
+                clock.mockRestore();
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+});
 
 function liveDeliveryTargetResponse() {
     return JSON.stringify({
@@ -1314,6 +1929,7 @@ describe('package scripts and gitignore', () => {
             'publishLane.ts',
             'pullRequestReadiness.ts',
             'prepareReview.ts',
+            'reviewBundleRecovery.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
             'reviewPublicationReceiptAdoption.ts',
@@ -1467,6 +2083,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewFreshAdmission.ts',
             'scripts/reviewGeneralPublication.ts',
             'scripts/prepareReview.ts',
+            'scripts/reviewBundleRecovery.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/githubAppIdentity.ts',
@@ -1654,6 +2271,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
@@ -1698,6 +2316,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
@@ -1748,6 +2367,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',

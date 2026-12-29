@@ -1,11 +1,9 @@
 import("stdfaust.lib");
 
-// Look-ahead brick-wall limiter. This file used to be
-// `process = co.limiter_1176_R4_stereo;` — fixed ceiling, fixed release, no
-// look-ahead and no `hslider` — while builtinDSP.ts declared ceiling, release
-// and lookahead (#2300). `co.limiter_lad_*` is not a drop-in replacement: its
-// look-ahead delay sizes a sliding-minimum window and has to be a compile-time
-// constant, so the control would still not move anything.
+// Look-ahead brick-wall limiter. `co.limiter_lad_*` is not a drop-in
+// replacement: its look-ahead delay sizes a sliding-minimum window and has to
+// be a compile-time constant, so the look-ahead control would still not move
+// anything.
 //
 // Ceiling in dB (-12..0): 0 dBFS has to be reachable, and the useful working
 // range on a master is a few dB of gain reduction, which is what shipping
@@ -44,9 +42,8 @@ lookahead = hslider("lookahead", 5, 0, 10, 0.1);
 // compensated, so it does not misalign anything; it only adds to the project's
 // monitoring delay, where 10 ms on a master limiter is the going rate.
 //
-// `src/modules/PluginHost/useCases/faustEngine/getFaustModuleLatencyMs.ts`
-// carries the same figure for the engine to report, and a spec reads THIS line
-// to hold the two together.
+// The engine reports this same constant latency for the module; the two values
+// must stay equal.
 MAX_LOOKAHEAD_S = 0.01;
 // Headroom over the maximum look-ahead for fdelay's interpolation.
 max_delay_samples = ma.SR * (MAX_LOOKAHEAD_S + 0.001);
@@ -108,8 +105,7 @@ with {
     gain = target : gain_ballistics(lookahead_s / GAIN_FALL_TIME_CONSTANTS, lookahead_s);
     delayed(x) = de.fdelay(max_delay_samples, MAX_LOOKAHEAD_S * ma.SR, x);
     // Safety net, not the mechanism: 0.009 dB of overshoot reaches it on a
-    // full-scale transient, about a tenth of a percent of the peak, and a spec
-    // pins that by rendering this DSP with the clip lifted and comparing. Hard
+    // full-scale transient, about a tenth of a percent of the peak. Hard
     // clipping is broadband distortion, which is the thing a user puts this
     // device on a master to avoid.
     limited(x) = max(0 - ceiling_linear, min(ceiling_linear, delayed(x) * gain));

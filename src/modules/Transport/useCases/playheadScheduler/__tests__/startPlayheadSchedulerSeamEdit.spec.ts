@@ -201,6 +201,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },
@@ -1012,6 +1013,7 @@ describe('startPlayheadScheduler stored controllers at the seam-edit wrap', () =
     const stored: string[] = [];
 
     const grandBouleControls = {
+        ready: true,
         noteOn: vi.fn(),
         noteOff: vi.fn(),
         noteExpression: vi.fn(),

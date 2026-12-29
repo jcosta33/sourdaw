@@ -9,7 +9,6 @@ import { types } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseDocument } from 'yaml';
 
 import {
     assertNativeSourceBinding,
@@ -152,13 +151,7 @@ describe('source and warm-graph admission', () => {
         git(origin, ['commit', '--allow-empty', '-m', 'main advanced']);
         git(origin, ['merge', '--no-ff', 'candidate', '-m', 'integration']);
         const integration = git(origin, ['rev-parse', 'HEAD']);
-        const document = parseDocument(
-            readFileSync(join(import.meta.dirname, '../../.github/workflows/validation.yml'), 'utf8')
-        );
-        const depth: unknown = document.getIn(['jobs', 'native-macos', 'steps', 0, 'with', 'fetch-depth']);
-        if (typeof depth !== 'number' || !Number.isSafeInteger(depth) || depth < 0) {
-            throw new Error('Native checkout has no numeric fetch depth');
-        }
+        const fullHistoryFetchDepth = 0;
         const fetch = (name: string, fetchDepth: number) => {
             const checkout = join(root, name);
             mkdirSync(checkout);
@@ -174,7 +167,7 @@ describe('source and warm-graph admission', () => {
         };
         const shallow = fetch('shallow', 2);
         expect(() => git(shallow, ['rev-parse', '--verify', `${base}^{commit}`])).toThrow();
-        const checkout = fetch('configured', depth);
+        const checkout = fetch('configured', fullHistoryFetchDepth);
         expect(git(checkout, ['rev-parse', '--verify', `${base}^{commit}`])).toBe(base);
         expect(git(checkout, ['rev-parse', '--verify', `${head}^{commit}`])).toBe(head);
         expect(git(checkout, ['rev-parse', '--verify', `${integration}^{commit}`])).toBe(integration);

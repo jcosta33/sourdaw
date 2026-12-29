@@ -17,7 +17,7 @@ export type StepRecord = {
     kind: string;
     description: string;
     startedAt: string;
-    /** Null while the step runs; a run.json written mid-step shows which step was in flight. */
+    /** Null while the step runs; the run record written mid-step shows which step was in flight. */
     finishedAt: string | null;
     durationMs: number;
     detail: unknown;
@@ -68,7 +68,7 @@ export type RunRecord = {
     failure: string | null;
     buildInputs: BuildInput[];
     lock: { path: string; tookOverStale: unknown };
-    /** The pending-restore record this run writes before holding the output on BlackHole (#8651). */
+    /** The pending-restore record this run writes before holding the output on BlackHole. */
     restorePath: string;
     /** What this run did about the record a killed run left behind; null when there was none. */
     recoveredRestore: RecoveredRestore | null;
@@ -127,7 +127,7 @@ export type RunRecord = {
 
 /**
  * Why a finished run must stop the batch, or null when it need not:
- * - `held`: the output reads BlackHole, silent; run `pnpm listen:restore` once the app is gone;
+ * - `held`: the output reads BlackHole, silent; run the restore command once the app is gone;
  * - `not-confirmed-held`: a failed hold, or a refusal that attempted none, so it may be audible;
  * - `manual-reset`: the output already read BlackHole with no record; only the user can fix it.
  */
@@ -147,7 +147,7 @@ export function outputStopOf(record: RunRecord): OutputStop | null {
 }
 
 /**
- * The full classification that `summary.md` and the `run.json` failure text state: an
+ * The full classification that the summary and the run-record failure text state: an
  * `OutputStop`, or `restore-failed` (the tree is gone but the restore did not read back, so the
  * record stays and the batch may go on), or `restored`. The batch headline is driven only by the
  * stop subset (`outputStopOf`); the other two print no headline.

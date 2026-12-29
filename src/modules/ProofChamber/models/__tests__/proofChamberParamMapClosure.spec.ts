@@ -10,7 +10,7 @@ import { DEFAULT_PARAMS, PARAM_MAP, expandSpacePreset, type SpaceType } from '..
  * `PARAM_MAP` is the wire contract between the Dutch Oven panel and the plate,
  * and it had holes in both directions that nothing could see.
  *
- * `ProofChamberPanel.setParam` skips any key without a `PARAM_MAP` entry
+ * The panel's `setParam` skips any key without a `PARAM_MAP` entry
  * (`if (!rustKey) { return; }`), and so does `selectSpace`. So a field added to
  * `ProofChamberEngineState` without a matching entry is a control that renders,
  * moves, stores its value and reaches nothing — silently, because the skip is
@@ -18,14 +18,14 @@ import { DEFAULT_PARAMS, PARAM_MAP, expandSpacePreset, type SpaceType } from '..
  *
  * Going the other way, the plate's `set_param` ends `_ => {}`, so a `PARAM_MAP`
  * entry pointing at a name the engine does not answer to is accepted and
- * dropped. `density` and `saturation_type` were live, correct and advertised in
- * Rust with nothing in TypeScript able to send them; `early_late` was sent
- * faithfully and swallowed.
+ * dropped. A parameter that is live and advertised in Rust with nothing in
+ * TypeScript able to send it, or a faithfully sent name the engine swallows, is
+ * invisible without this check.
  *
- * Both ends are read out of the files production compiles — the state shape
+ * Both ends are read out of the sources production compiles — the state shape
  * from `DEFAULT_PARAMS`, the accepted names from the Rust source — so a
  * parameter added on either side shows up here without anyone editing this
- * file. Per ADR 0015 the population is enumerated, not listed.
+ * file. The population is enumerated, not listed.
  */
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../');
@@ -37,11 +37,11 @@ const INSTANCE_SOURCE = join(REPO_ROOT, 'crates/proof-chamber/src/lib.rs');
  *
  * `ProofChamber::set_param` opens with `if self.output.set_param(name, value)
  * { return; }`, so an arm inside the shared wet-path stage is an arm the plate
- * answers to just as much as one written in `proof_chamber.rs`. Reading only
- * the plate file would report `high_cut` and `low_cut` as orphans the moment
- * they moved out of it — a refactor reported as a dead knob.
+ * answers to just as much as one written in the plate's own match. Reading only
+ * the plate would report `high_cut` and `low_cut` as orphans the moment they
+ * moved out of it — a refactor reported as a dead knob.
  *
- * A file only belongs here while the plate really does consult it: the
+ * A source only belongs here while the plate really does consult it: the
  * delegation is asserted below rather than assumed.
  */
 const DELEGATED_SOURCES: readonly string[] = [join(REPO_ROOT, 'crates/proof-chamber/src/output_stage.rs')];
@@ -147,22 +147,21 @@ describe('Dutch Oven PARAM_MAP closure', () => {
      * changes, and the Rust guards cannot see it: they pin the engine's end of
      * the contract, and this constant is the other end.
      *
-     * Found by mutation M11 — moving `density` off 1.0 reddened nothing.
+     * Moving `density` off 1.0 reddened nothing.
      *
      * The parameters this closure covers are read out of the Rust constructor
      * rather than restated, so a change on either side reds.
      *
-     * `damping` is here because #1546 closed the disagreement an earlier
-     * revision of this comment recorded and declined to triage: the engine and
-     * the descriptor shipped Dattorro's 0.0005 while `DEFAULT_PARAMS` and the
-     * panel knob read 0.3, so a fresh device sounded nothing like what its own
-     * panel claimed. Both ends now read 0.3.
+     * `damping` is here because the engine and the descriptor once shipped
+     * Dattorro's 0.0005 while `DEFAULT_PARAMS` and the panel knob read 0.3, so
+     * a fresh device sounded nothing like what its own panel claimed. Both ends
+     * now read 0.3.
      *
      * This row compares two declared numbers, which on its own cannot tell
      * anyone the tank is actually damped — that claim is measured from the
-     * rendered spectrum in `crates/proof-chamber/tests/plate_default_damping.rs`.
-     * What it adds is the direction that file cannot see: it reds if
-     * `DEFAULT_PARAMS` drifts away from an engine that is still correct.
+     * rendered spectrum. What it adds is the direction that measurement cannot
+     * see: it reds if `DEFAULT_PARAMS` drifts away from an engine that is still
+     * correct.
      */
     describe('shipped defaults against the plate constructor', () => {
         const plateSource = readFileSync(PLATE_SOURCE, 'utf8');

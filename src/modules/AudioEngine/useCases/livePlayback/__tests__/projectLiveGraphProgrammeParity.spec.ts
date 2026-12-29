@@ -1,9 +1,9 @@
 /**
- * The live projection against the export projection, both rendered (#3068).
+ * The live projection against the export projection, both rendered.
  *
  * The live producer and the desktop export are two projections of one project
  * into one command vocabulary. Nothing forces them to agree: they are separate
- * files, they build their batches in different shapes, and a divergence
+ * producers, they build their batches in different shapes, and a divergence
  * between them is inaudible until a musician bounces a mix that is not the one
  * they were monitoring. This is the check that catches that.
  *
@@ -13,19 +13,19 @@
  * `render_graph_offline`, which maps the batch and drives `daw-engine`'s
  * `OfflineRenderer`: the same `AudioScheduler` the live device callback
  * drives, over the same command ring, with the render loop standing in for the
- * device (`crates/daw-engine/src/offline.rs`). One renderer, one arithmetic,
- * one frame grid — so there is no resampling, no rate conversion and no
- * floating-point drift *between the legs* for a tolerance to absorb. Anything
- * but equality is a projection difference, which is the only thing this file
- * exists to find, and a null-test floor would hide the small ones.
+ * device. One renderer, one arithmetic, one frame grid — so there is no
+ * resampling, no rate conversion and no floating-point drift *between the legs*
+ * for a tolerance to absorb. Anything but equality is a projection difference,
+ * which is the only thing this comparison exists to find, and a null-test floor
+ * would hide the small ones.
  *
  * Three things the live batch carries that the export's does not, and why none
  * of them disturbs that:
  *
  *   - `set-monitor-shadow` is a mode the *device* callback reads
- *     (`DeviceRenderer`, #3123). `render_offline_ops` never consults it — a
- *     bounce is not a monitor — so it maps and changes no rendered frame. The
- *     equality below is the proof of that, not the claim.
+ *     (`DeviceRenderer`). `render_offline_ops` never consults it — a bounce is
+ *     not a monitor — so it maps and changes no rendered frame. The equality
+ *     below is the proof of that, not the claim.
  *   - **Two** `set-transport` writes, because that is what a play gesture
  *     actually sends: the topology goes out *parked* (the loop region arrives
  *     with the maps a round trip later, and an engine already rolling would
@@ -45,18 +45,16 @@
  * `contributesAudio` also differs on one strip — the export marks every
  * scheduled track true, the live producer marks a track with nothing to play
  * false. It cannot reach the comparison: the flag is read only by `map_device`
- * and stored in the mapping registry, never turned into an engine op
- * (`crates/sourdaw-native/src/commands/graph.rs`), and this fixture is
- * device-free. Its own derivation is spec'd in
- * `projectLiveGraphTopology.spec.ts`.
+ * and stored in the mapping registry, never turned into an engine op, and this
+ * fixture is device-free.
  *
  * ── Why the harness lives here and not in Rust ────────────────────────────
  *
  * The subject is two TypeScript producers. A Rust test would have to hand-write
  * the batches they emit, which is the very step that could be wrong, and would
- * then prove only that `daw-engine` renders two identical inputs identically —
- * something `offline.rs` already asserts. Driving the real producers and the
- * built addon in one process is what makes the comparison about them.
+ * then prove only that `daw-engine` renders two identical inputs identically.
+ * Driving the real producers and the built addon in one process is what makes
+ * the comparison about them.
  *
  * ── What the fixture holds, and what it deliberately does not ─────────────
  *
@@ -65,14 +63,12 @@
  * fade endpoints fall outside their own sound — a clip slipped left of its
  * material, and a clip longer than its material.
  *
- * No devices: the fixtures hold no chains at all, because this suite's parity
- * question is about clip placement, not chain admission — a device here would
- * measure the same rule `stripCarriers.spec.ts` and `nativeMidiNoteSink`'s own
- * suite already pin. No automation lanes, and `automationMode: 'off'` — writes during
- * playback are a later slice, and the export's recorder would otherwise emit
- * `write-parameter` commands the live producer has no counterpart for. Master
- * gain is unity, because the export applies it after the render, outside the
- * projection under test.
+ * No devices: the fixtures hold no chains at all, because the parity question
+ * here is about clip placement, not chain admission. No automation lanes, and
+ * `automationMode: 'off'` — writes during playback are a later slice, and the
+ * export's recorder would otherwise emit `write-parameter` commands the live
+ * producer has no counterpart for. Master gain is unity, because the export
+ * applies it after the render, outside the projection under test.
  *
  * ── The frozen leg's oracle ───────────────────────────────────────────────
  *
@@ -85,9 +81,9 @@
  *
  * ── Skip law ──────────────────────────────────────────────────────────────
  *
- * Needs the built addon and skips without it, under the same three guards
- * `renderOfflineNativeParity.spec.ts` carries: the probed path is anchored to
- * the crate, presence must mean loaded, and the skip is an observable result.
+ * Needs the built addon and skips without it, under three guards: the probe is
+ * anchored to the crate, presence must mean loaded, and the skip is an
+ * observable result.
  */
 
 import { Buffer as NodeBuffer } from 'node:buffer';
@@ -133,8 +129,6 @@ const SECONDS_PER_BEAT = 60 / TEMPO;
 const RENDER_BEATS = 8;
 const RENDER_SECONDS = RENDER_BEATS * SECONDS_PER_BEAT;
 const FRAME_COUNT = RENDER_SECONDS * SAMPLE_RATE;
-
-// ── The clock, shared by both legs ────────────────────────────────────────
 
 /** Flat tempo, rounded onto the sample grid exactly as production's is. */
 const projectPpqEndpoints: OfflinePpqEndpointProjector = ({ startPpq, endPpq, sampleRate }) => {
@@ -217,9 +211,7 @@ function createMaterial(seconds: number, hertz: number): AudioBuffer {
     return buffer;
 }
 
-// ── The addon, loaded exactly as the export parity spec loads it ──────────
-
-/** The napi surface the in-process transport drives — `SourdawNative` in `addon/mod.rs`. */
+/** The napi surface the in-process transport drives — `SourdawNative`. */
 type NativeHostAddon = {
     timelineSampleLifecycle: (request: unknown) => Promise<unknown>;
     registerTimelineMaterial: (
@@ -251,12 +243,12 @@ type NativeHostAddon = {
 
 const NATIVE_CRATE_DIR = join(
     dirname(fileURLToPath(import.meta.url)),
-    '..', // __tests__
-    '..', // livePlayback
-    '..', // useCases
-    '..', // AudioEngine
-    '..', // modules
-    '..', // src
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
     'crates',
     'sourdaw-native'
 );
@@ -264,10 +256,10 @@ const NATIVE_ADDON_PATH = join(NATIVE_CRATE_DIR, NATIVE_ADDON_FILE);
 const nativeAddonPresent = existsSync(NATIVE_ADDON_PATH);
 
 /**
- * Constructed at module scope, deliberately: an addon that exists on disk but
- * cannot load fails the file here, before any `runIf` turns that into a skip.
- * The constructor opens no audio device — the live engine starts lazily on the
- * first `apply_graph_commands`, which neither leg issues.
+ * Constructed at module scope, deliberately: an addon that is present but cannot
+ * load fails here, before any `runIf` turns that into a skip. The constructor
+ * opens no audio device — the live engine starts lazily on the first
+ * `apply_graph_commands`, which neither leg issues.
  */
 const nativeHost: NativeHostAddon | undefined = nativeAddonPresent
     ? (() => {
@@ -346,8 +338,6 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
     };
 }
 
-// ── Fixture ───────────────────────────────────────────────────────────────
-
 function createTrack(overrides?: Partial<Track>): Track {
     return {
         id: 'track-1',
@@ -371,8 +361,8 @@ function createTrack(overrides?: Partial<Track>): Track {
         disabled: false,
         height: 80,
         outputId: 'hw_out',
-        // See the header: automation is a later slice, and `off` is what keeps
-        // the export's recorder from emitting writes the live batch lacks.
+        // Automation is a later slice, and `off` is what keeps the export's
+        // recorder from emitting writes the live batch lacks.
         automationMode: 'off',
         groupId: null,
         soloSafe: false,
@@ -461,17 +451,16 @@ function frozenTrack(leg: 'live' | 'export'): Track {
  * - **bus-1** — panned and faded: the shaped bus, with a post-fader send into
  *   bus-2.
  * - **bus-2** — panned the other way, fed only by bus-1's send: a bus-sourced
- *   send both producers emit (#5067).
+ *   send both producers emit.
  * - **track-c** — what the bus is routed into, which is bus→track routing, and
  *   which carries no clips of its own.
  * - **track-frozen** — see {@link frozenTrack}.
  * - **track-slipped** — the two clips whose fade endpoints fall outside their
  *   own sound: one slipped left of its material with a fade-in, one longer than
- *   its material with a fade-out. Both are ordinary edits, both used to be
- *   refused by name, and both producers now clamp them the same way
- *   (`projectNativeClipFade`) — which is only worth anything if the two
- *   renders still agree, so they are in the fixture rather than in a unit
- *   assertion alone.
+ *   its material with a fade-out. Both are ordinary edits, and both producers
+ *   clamp them the same way (`projectNativeClipFade`) — which is only worth
+ *   anything if the two renders still agree, so they are in the fixture rather
+ *   than in a unit assertion alone.
  */
 function fixtureTracks(leg: 'live' | 'export', extraTracks: readonly Track[] = []): Track[] {
     return [
@@ -596,8 +585,8 @@ function slotOverflowTrack(): Track {
 }
 
 /**
- * A track carrying one clip at a non-unity `playbackRate` (#3068): varispeed,
- * not stretch (`crates/daw-engine/src/timeline.rs`, `ClipPlayback` doc). The
+ * A track carrying one clip at a non-unity `playbackRate`: varispeed, not
+ * stretch (`ClipPlayback`). The
  * clip is two beats (1.0 s) at 120 bpm, reading `mat-a` (2 s) at 1.5x — 1.5 s
  * of material, leaving 0.5 s of margin. The rate must stay below 2.0 for this
  * fixture to remain a pure rate-parity case: at or past 2.0 the read reaches
@@ -634,8 +623,6 @@ function stretchedTrack(input: { unity: boolean }): Track {
 function scheduledOf(tracks: readonly Track[]): Track[] {
     return tracks.filter((track) => track.kind !== 'bus');
 }
-
-// ── The two legs ──────────────────────────────────────────────────────────
 
 async function renderExportLeg(options?: {
     extraTracks?: readonly Track[];
@@ -724,8 +711,8 @@ function projectLiveTopologyBatch(extraTracks: readonly Track[] = []): readonly 
  * rendered and the roll's ops sit directly behind the topology's.
  *
  * `locate` is a parameter because the difference between the two answers is
- * the defect this file caught: a roll that locates seeks to frame 0 and cancels
- * every fader, pan and send level the topology queued there.
+ * the defect this comparison caught: a roll that locates seeks to frame 0 and
+ * cancels every fader, pan and send level the topology queued there.
  */
 function projectLiveSessionCommands(options?: {
     rollLocates?: boolean;
@@ -803,12 +790,12 @@ describe('live and export projections render one project the same way (#3068)', 
         vi.unstubAllGlobals();
     });
 
-    /** Skip-law guard 1: the probed path is anchored to the crate that builds the artifact. */
+    /** Skip-law guard 1: the probe is anchored to the crate that builds the addon. */
     it('anchors the addon probe to the crate that builds the artifact', () => {
         expect(existsSync(join(NATIVE_CRATE_DIR, 'Cargo.toml'))).toBe(true);
     });
 
-    /** Skip-law guard 2: present on disk must mean loaded, absent must mean skipped. */
+    /** Skip-law guard 2: present must mean loaded, absent must mean skipped. */
     it('holds a live host exactly when the built addon exists', () => {
         expect(nativeHost !== undefined).toBe(nativeAddonPresent);
     });
@@ -840,7 +827,7 @@ describe('live and export projections render one project the same way (#3068)', 
             const [liveLeft, liveRight] = await renderLiveLeg(commands);
 
             // A silent comparison proves nothing: the fixture has to be audible
-            // before equality means the projections agree (ADR 0015 rule 4).
+            // before equality means the projections agree.
             expect(peak(exportLeft!)).toBeGreaterThan(0.01);
             expect(peak(exportRight!)).toBeGreaterThan(0.01);
             expect(firstDifference([exportLeft!, exportRight!], [liveLeft!, liveRight!])).toBe(-1);
@@ -884,7 +871,7 @@ describe('live and export projections render one project the same way (#3068)', 
             const [exportLeft, exportRight] = await renderExportLeg({ extraTracks });
             const [liveLeft, liveRight] = await renderLiveLeg(projectLiveSessionCommands({ extraTracks }));
 
-            // Audible before equality means anything (ADR 0015 rule 4), and
+            // Audible before equality means anything, and
             // equality between the two projections of the stretched fixture.
             expect(peak(exportLeft!)).toBeGreaterThan(0.01);
             expect(peak(exportRight!)).toBeGreaterThan(0.01);
@@ -892,7 +879,7 @@ describe('live and export projections render one project the same way (#3068)', 
 
             // And the rate itself is what is being heard: a native leg that
             // silently dropped `playbackRate` to unity would still null against
-            // the (equally wrong) live leg above, but would stop differing from
+            // the (equally wrong) live leg, but would stop differing from
             // its own unstretched twin.
             const unityTracks = [stretchedTrack({ unity: true })];
             const [unityLeft, unityRight] = await renderExportLeg({ extraTracks: unityTracks });
@@ -934,7 +921,7 @@ describe('live and export projections render one project the same way (#3068)', 
         'loses the mix when the roll that follows the topology locates, which is why it does not',
         async () => {
             // The same law one batch later, and the reason the in-batch
-            // ordering above is not enough. `rollNativeTransport` sends a
+            // ordering is not enough. `rollNativeTransport` sends a
             // second `set-transport` after the topology and the maps; all three
             // normally drain into one `update_graph` before the first block, so
             // a roll that located would seek to frame 0 and cancel every fader,

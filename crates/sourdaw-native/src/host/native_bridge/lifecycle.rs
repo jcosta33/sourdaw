@@ -16,6 +16,7 @@ use daw_plugin_host::{
     PluginParameter, ProcessingGate,
 };
 use std::cell::UnsafeCell;
+use std::collections::HashSet;
 use std::sync::atomic::{fence, AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::OnceLock;
@@ -804,6 +805,13 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// and storing it would revert the write.
     pub fn has_pending_parameter_writes(&self) -> bool {
         self.pending_parameters.has_pending()
+    }
+
+    /// Control-only pending IDs. The caller must hold this owner's control
+    /// gate and the landed wrapper access seam, excluding clear, other control
+    /// enqueues and audio drains while the queue is observed.
+    pub(crate) fn pending_parameter_ids(&self) -> HashSet<u32> {
+        self.pending_parameters.published_parameter_ids().collect()
     }
 
     pub fn with_control<ResultValue, OperationError>(

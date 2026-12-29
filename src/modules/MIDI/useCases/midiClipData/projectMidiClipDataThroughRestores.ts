@@ -194,6 +194,7 @@ const controllerRestoresByActionType: {
     removeShortMidiOverlaps: noControllerRestores,
     createDrumPreviewBranches: noControllerRestores,
     deleteDrumPreviewBranches: noControllerRestores,
+    pruneUnreachableYeastRacks: noControllerRestores,
     copyMidiArticulations: noControllerRestores,
     restoreMidiClipNotes: noControllerRestores,
     quantizeNoteLengths: noControllerRestores,
@@ -447,6 +448,10 @@ const controllerRestoresByActionType: {
     discardRecording: noControllerRestores,
     restoreRecording: noControllerRestores,
     appendOverdubControllers: noControllerRestores,
+    addMidiFx: noControllerRestores,
+    removeMidiFx: noControllerRestores,
+    bypassMidiFx: noControllerRestores,
+    updateMidiFxParam: noControllerRestores,
     removeOverdubControllers: noControllerRestores,
 };
 
