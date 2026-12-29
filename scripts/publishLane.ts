@@ -1332,16 +1332,22 @@ function resolveAuthorizedLane(
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
     if (currentBaseSha !== baseSha) {
-        fail(publicationBaseMovement('authorization', lane.branch, headSha, baseSha, currentBaseSha));
+        fail(publicationBaseMovement('during authorization', lane.branch, headSha, baseSha, currentBaseSha));
     }
     return { worktrees, lane, headSha, baseSha };
 }
 
-function publicationBaseMovement(phase: 'authorization' | 'before push' | 'after push phase', branch: string, head: string, expected: string, observed: string): string {
-    const recovery = phase === 'after push phase'
-        ? 'Branch push phase completed; no label or PR edits were attempted. Read the remote source ref and exact PR state, head and base before proceeding. Preserve and stop on ambiguity or conflict.'
+function publicationBaseMovement(
+    phase: 'during authorization' | 'before the branch push' | 'after the branch push phase',
+    branch: string,
+    head: string,
+    expected: string,
+    observed: string
+): string {
+    const recovery = phase === 'after the branch push phase'
+        ? 'Branch push phase completed; no label or PR edits were attempted. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Preserve and stop on ambiguity or conflict.'
         : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
-    return `GitHub main moved during ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`;
+    return `GitHub main moved ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`;
 }
 
 export function readyLanePullRequest(
@@ -1489,7 +1495,7 @@ export function publishLane(
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
     const prePushBaseSha = port.baseSha();
     if (prePushBaseSha !== baseSha) {
-        fail(publicationBaseMovement('before push', lane.branch, headSha, baseSha, prePushBaseSha));
+        fail(publicationBaseMovement('before the branch push', lane.branch, headSha, baseSha, prePushBaseSha));
     }
     assertStackContext();
     const mutationPort = adopted?.bind() ?? port;
@@ -1501,7 +1507,7 @@ export function publishLane(
     mutationPort.push(lane.path, lane.branch, headSha);
     const postPushBaseSha = port.baseSha();
     if (postPushBaseSha !== baseSha) {
-        fail(publicationBaseMovement('after push phase', lane.branch, headSha, baseSha, postPushBaseSha));
+        fail(publicationBaseMovement('after the branch push phase', lane.branch, headSha, baseSha, postPushBaseSha));
     }
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this
