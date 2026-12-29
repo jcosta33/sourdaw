@@ -29,10 +29,12 @@ import { crumbsNativeLifecycleStore } from '../../../stores/crumbsNativeLifecycl
 import { crumbsStore, setMode } from '../../../stores/crumbsStore';
 import { padStore } from '../../../stores/padStore';
 import { sliceStore } from '../../../stores/sliceStore';
+import { acquireCrumbsTelemetry } from '../../acquireCrumbsTelemetry';
 import { commitCrumbsDeviceState } from '../../commitCrumbsDeviceState';
 import { configureCrumbsSampleProjectAccess } from '../../configureCrumbsSampleProjectAccess';
 import { initCrumbsDeviceStatePersistence } from '../../initCrumbsDeviceStatePersistence';
 import { loadSampleFromPath } from '../../loadSample';
+import * as recordingSync from '../../recording/syncCrumbsRecordingState';
 import { retireCrumbsProjectSessions } from '../../retireCrumbsProjectSessions';
 import { triggerPadOn } from '../../triggerPad/triggerPadOn';
 import { ensureCrumbsInstanceFromProject } from '../ensureCrumbsInstanceFromProject';
@@ -831,6 +833,43 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsStore.value?.[DEVICE]).toBeUndefined();
         expect(padStore.value?.[DEVICE]).toBeUndefined();
         expect(sliceStore.value?.[DEVICE]).toBeUndefined();
+    });
+
+    it('preserves a Web successor when an earlier native close settles late', async () => {
+        const detached = Promise.withResolvers<void>();
+        const original = recordingSync.syncCrumbsRecordingState;
+        const detach = vi.spyOn(recordingSync, 'syncCrumbsRecordingState').mockImplementation((id, operation) => {
+            if (operation === 'detach') {
+                return detached.promise;
+            }
+            return original(id, operation);
+        });
+        try {
+            stop = syncCrumbsNativeInstances();
+            projectWithCrumbs();
+            await vi.waitFor(() => expect(createMock).toHaveBeenCalledWith(DEVICE));
+            await settle();
+            const old = acquireCrumbsTelemetry(DEVICE);
+            old.promote();
+            const pending = acquireCrumbsTelemetry(DEVICE);
+
+            emptyProject();
+            await vi.waitFor(() => expect(detach).toHaveBeenCalledWith(DEVICE, 'detach'));
+            projectWithCrumbs();
+            const successor = acquireCrumbsTelemetry(DEVICE);
+            expect(successor.promote()).toBe(true);
+            successor.publish({ activeVoices: 2 });
+            expect(pending.promote()).toBe(false);
+
+            detached.resolve();
+            await vi.waitFor(() => expect(destroyMock).toHaveBeenCalledWith(DEVICE));
+            old.release();
+            expect(successor.isCurrent()).toBe(true);
+            expect(crumbsStore.value?.[DEVICE]?.activeVoices).toBe(2);
+        } finally {
+            detached.resolve();
+            detach.mockRestore();
+        }
     });
 
     // An undo or a track delete can remove the device while the create is still
