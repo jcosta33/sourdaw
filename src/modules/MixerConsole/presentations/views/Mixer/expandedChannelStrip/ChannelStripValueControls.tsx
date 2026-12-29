@@ -154,10 +154,18 @@ export const ChannelStripValueControls = ({
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
+        <PlayingMixerValue
+            trackId={track.id}
+            automationMode={track.automationMode}
+            parameter="pan"
+            baseValue={formatPanReadout(actions.displayPan)}
+        />
         <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
-        <div className="flex w-full flex-col items-center">
-            <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="gain" />
-            <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="pan" />
-        </div>
+        <PlayingMixerValue
+            trackId={track.id}
+            automationMode={track.automationMode}
+            parameter="gain"
+            baseValue={`${formatGainDb(actions.displayGain)} dB`}
+        />
     </>
 );

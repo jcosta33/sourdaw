@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useId, useState } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { type Track } from '#/modules/Arrangement/stores';
@@ -6,19 +6,16 @@ import { formatGainDb } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { transportStore } from '../../stores/transportStore';
-import { type MixerAutomationParameter } from '../../useCases/scheduling/applyAutomation/appliedMixerValues';
-import { readAppliedMixerAutomationValue } from '../../useCases/scheduling/applyAutomation/readAppliedMixerAutomationValue';
+import {
+    readAppliedMixerAutomationValue,
+    type MixerAutomationParameter,
+} from '../../useCases/scheduling/applyAutomation/readAppliedMixerAutomationValue';
 
 type PlayingMixerValueProps = {
     trackId: string;
     automationMode: Track['automationMode'];
     parameter: MixerAutomationParameter;
-};
-
-type Reading = {
-    trackId: string;
-    parameter: MixerAutomationParameter;
-    value: number;
+    baseValue: string;
 };
 
 function formatPlayingValue(parameter: MixerAutomationParameter, value: number): string {
@@ -34,24 +31,17 @@ function formatPlayingValue(parameter: MixerAutomationParameter, value: number):
     return `L${Math.abs(Math.round(value))}`;
 }
 
-export function PlayingMixerValue({
+function ActivePlayingMixerValue({
     trackId,
-    automationMode,
     parameter,
-}: PlayingMixerValueProps): ReactElement | null {
+    baseValue,
+}: Omit<PlayingMixerValueProps, 'automationMode'>): ReactElement | null {
     const id = useId();
-    const isPlaying = useStoreSelector(transportStore, (state) => state?.isPlaying ?? false);
-    const [reading, setReading] = useState<Reading | null>(null);
-    const lastReading = useRef<Reading | null>(null);
+    const [reading, setReading] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!isPlaying || automationMode !== 'read') {
-            lastReading.current = null;
-            setReading(null);
-            return undefined;
-        }
-
         let lastRead: number | null = null;
+        let previous: string | null = null;
         const sample = (time: DOMHighResTimeStamp): void => {
             if (lastRead !== null && time - lastRead < 1000 / 30) {
                 return;
@@ -59,46 +49,53 @@ export function PlayingMixerValue({
             lastRead = time;
 
             const value = readAppliedMixerAutomationValue(trackId, parameter);
-            const previous = lastReading.current;
-            if (value === undefined) {
-                if (previous !== null) {
-                    lastReading.current = null;
-                    setReading(null);
-                }
-                return;
+            const formatted = value === undefined ? null : formatPlayingValue(parameter, value);
+            if (formatted !== previous) {
+                previous = formatted;
+                setReading(formatted);
             }
-            if (previous?.trackId === trackId && previous.parameter === parameter && previous.value === value) {
-                return;
-            }
-
-            const next = { trackId, parameter, value };
-            lastReading.current = next;
-            setReading(next);
         };
 
         animationScheduler.register(`playing-mixer-${id}`, sample);
         return () => animationScheduler.unregister(`playing-mixer-${id}`);
-    }, [automationMode, id, isPlaying, parameter, trackId]);
+    }, [id, parameter, trackId]);
 
-    if (
-        !isPlaying ||
-        automationMode !== 'read' ||
-        !reading ||
-        reading.trackId !== trackId ||
-        reading.parameter !== parameter
-    ) {
+    if (reading === null) {
         return null;
     }
 
     return (
-        <span className="flex flex-wrap items-center gap-x-1 text-[10px] text-muted-foreground">
-            <span>Base</span>
+        <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-[10px] text-muted-foreground">
+            <span>
+                Base {parameter} {baseValue}
+            </span>
             <span>
                 Playing{' '}
                 <span role="group" aria-label={`Playing ${parameter}`} className="font-mono text-foreground">
-                    {formatPlayingValue(parameter, reading.value)}
+                    {reading}
                 </span>
             </span>
         </span>
+    );
+}
+
+export function PlayingMixerValue({
+    trackId,
+    automationMode,
+    parameter,
+    baseValue,
+}: PlayingMixerValueProps): ReactElement | null {
+    const isPlaying = useStoreSelector(transportStore, (state) => state?.isPlaying ?? false);
+    if (!isPlaying || automationMode !== 'read') {
+        return null;
+    }
+
+    return (
+        <ActivePlayingMixerValue
+            key={`${trackId}-${parameter}`}
+            trackId={trackId}
+            parameter={parameter}
+            baseValue={baseValue}
+        />
     );
 }

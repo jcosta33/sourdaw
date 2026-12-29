@@ -1,9 +1,9 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { getTrackEligibility, type Track } from '#/modules/Arrangement/stores';
 import { scheduleSendAutomation, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
 
-import { recordAppliedMixerValue } from './appliedMixerValues';
+import { automationState } from './automationState';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
@@ -22,7 +22,7 @@ function followsMixerValues(track: Track): boolean {
     if (track.automationMode !== 'read') {
         return false;
     }
-    return track.kind === 'audio' || track.kind === 'midi' || track.kind === 'bus';
+    return track.kind !== 'master' && getTrackEligibility(track.kind).createsLiveStrip;
 }
 
 export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): boolean {
@@ -47,7 +47,7 @@ export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): 
             });
             gainAutomationTrackIds.add(lane.trackId);
             if (followsMixerValues(track)) {
-                recordAppliedMixerValue(lane.trackId, 'gain', lane.id, gain);
+                automationState.appliedMixerGains.set(lane.trackId, gain);
             }
         }
         return true;
@@ -56,7 +56,7 @@ export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): 
         const pan = fromStereoPan(value);
         scheduleTrackPan(lane.trackId, pan, now + compensationFor(lane.trackId));
         if (followsMixerValues(track)) {
-            recordAppliedMixerValue(lane.trackId, 'pan', lane.id, pan);
+            automationState.appliedMixerPans.set(lane.trackId, pan);
         }
         return true;
     }

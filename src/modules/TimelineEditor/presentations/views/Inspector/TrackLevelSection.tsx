@@ -149,7 +149,12 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                                 />
                             </div>
                         </Row>
-                        <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="gain" />
+                        <PlayingMixerValue
+                            trackId={track.id}
+                            automationMode={track.automationMode}
+                            parameter="gain"
+                            baseValue={`${(activeGain * 100).toFixed(0)}%`}
+                        />
                     </Stack>
                 </SurfaceCard>
                 {track.kind === 'vca' ? null : (
@@ -163,7 +168,12 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                                 <Row gap={1.5} className="mt-0.5">
                                     <MidiLearnButton targetType="trackPan" trackId={track.id} />
                                 </Row>
-                                <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="pan" />
+                                <PlayingMixerValue
+                                    trackId={track.id}
+                                    automationMode={track.automationMode}
+                                    parameter="pan"
+                                    baseValue={formatPan(activePan)}
+                                />
                             </Stack>
                             <Row
                                 justify="center"
