@@ -458,7 +458,7 @@ describe('Scoring Scala import through the production panel and shipped WASM', (
 
         const input = container.querySelector('input[type="file"]');
         if (!(input instanceof HTMLInputElement)) {
-            throw new Error('Tuner scale file input is missing');
+            throw new TypeError('Tuner scale file input is missing');
         }
         expect(input).toHaveAttribute('accept', '.scl,.tun');
         const file = new File([scala], 'studio-scale.scl', { type: 'text/plain' });
