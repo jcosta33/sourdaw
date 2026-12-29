@@ -3035,9 +3035,11 @@ describe('a registered lane whose folder is gone', () => {
                     const shell = fixtureGitShell(repository, env);
                     const administration = join(repository, '.git/worktrees', LANE);
                     shell.run('git', ['--git-dir', administration, 'read-tree', head]);
-                    expect(
-                        shell.capture('git', ['--git-dir', administration, 'diff', '--cached', '--name-only', '-z', head])
-                    ).toBe('');
+
+                    const cachedDiff = ['diff', '--cached', '--name-only', '-z', head];
+                    const decoyChanges = shell.capture('git', ['--git-dir', administration, ...cachedDiff]);
+                    expect(decoyChanges).toBe('');
+
                     const port = shellPort(shell, repository);
 
                     expect(() => port.dirty(lane, head)).toThrow(/cannot prove.*index.*path differs/i);
