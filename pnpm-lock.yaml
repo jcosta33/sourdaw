@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  app-builder-lib@26.18.1>tar: 8.2.2
+  app-builder-lib@26.18.1>tar: 8.2.3
   '@electron/rebuild@4.2.1>node-gyp': 13.2.0
   app-builder-lib@26.18.1>@electron/asar: 4.3.4
   app-builder-lib@26.18.1>@electron/universal: 3.0.6
@@ -224,8 +224,8 @@ importers:
         specifier: ^1.0.1
         version: 1.0.1(seedrandom@3.0.5)
       '@tanstack/react-query':
-        specifier: ^5.108.10
-        version: 5.108.10(@types/react@19.3.4)(react@19.3.1)
+        specifier: ^5.109.0
+        version: 5.109.0(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-router':
         specifier: ^1.172.1
         version: 1.172.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -318,8 +318,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       '@tanstack/eslint-plugin-query':
-        specifier: ^5.108.10
-        version: 5.108.10(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)
+        specifier: ^5.109.0
+        version: 5.109.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)
       '@tanstack/router-plugin':
         specifier: ^1.170.3
         version: 1.170.3(@tanstack/react-router@1.172.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(esbuild@0.28.2)(rolldown@1.6.0)(supports-color@7.2.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -435,8 +435,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0
       tar:
-        specifier: 8.2.2
-        version: 8.2.2
+        specifier: 8.2.3
+        version: 8.2.3
       tsx:
         specifier: 4.23.16
         version: 4.23.16
@@ -2550,8 +2550,8 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@tanstack/eslint-plugin-query@5.108.10':
-    resolution: {integrity: sha512-cmBc5Bi5Urqc7WQE84+b7o8X3McDrp9JesDZ8nxRJ9+B00Pl9/lSNUHBwQci4y8iIZMe42WM+9tllGt3BI2/Qg==}
+  '@tanstack/eslint-plugin-query@5.109.0':
+    resolution: {integrity: sha512-c5xwqw030DnzPriqRq2vhmbPvYpKhXJTqhwaxKIRAT2IfxGQnec2QtOUbXLVu/7Iat76nBrLPgCHfATuw943aA==}
     peerDependencies:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: ^5.6.0 || ^6.0.0 || ^7.0.0
@@ -2563,11 +2563,11 @@ packages:
     resolution: {integrity: sha512-2OhfbIrTd4op25wMunjAIqdBpTzcI5aBMy95x+5XdRJdtqKcP2/M/A0ODKmcfCz7GriNsOX24UYt2zK3qJY+0A==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/query-core@5.108.10':
-    resolution: {integrity: sha512-/zvNRtTcdAwooC1zwUYbKBGS+/hEb2cBDqYK7fNjVIa4MiNlURN6LL4Eagb3ZQexJoIGcgSq8j2rW4SyFMFGEg==}
+  '@tanstack/query-core@5.109.0':
+    resolution: {integrity: sha512-D4HU6uqb2+PQfew0sr2nPJNrN3r10DNohrrlRoqaPXu8UznIt0VlIpfVRAlihfnmt3J0clIc/inD5qja5c2Weg==}
 
-  '@tanstack/react-query@5.108.10':
-    resolution: {integrity: sha512-HkZpBMJxoi8ueAC2Zyz3QjcOIB6I0S6F2fkF07tH4M0SigD84rr+5VrIcavhfXgP9ihm67RE8WOiP53EpgzM6w==}
+  '@tanstack/react-query@5.109.0':
+    resolution: {integrity: sha512-qjyRLMe2kAm2yfoKdj+epKcQ/OcFggVDvDAr1MHxrOnoRKTx9oHqdynnVXjuIG8NsP861td1QvwD4OTesUSdwg==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -5346,8 +5346,8 @@ packages:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
 
-  tar@8.2.2:
-    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   temp-file@3.4.0:
@@ -7693,7 +7693,7 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
 
-  '@tanstack/eslint-plugin-query@5.108.10(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)':
+  '@tanstack/eslint-plugin-query@5.109.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)':
     dependencies:
       '@typescript-eslint/utils': 8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -7706,11 +7706,11 @@ snapshots:
 
   '@tanstack/history@1.162.6': {}
 
-  '@tanstack/query-core@5.108.10': {}
+  '@tanstack/query-core@5.109.0': {}
 
-  '@tanstack/react-query@5.108.10(@types/react@19.3.4)(react@19.3.1)':
+  '@tanstack/react-query@5.109.0(@types/react@19.3.4)(react@19.3.1)':
     dependencies:
-      '@tanstack/query-core': 5.108.10
+      '@tanstack/query-core': 5.109.0
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.4
@@ -8413,7 +8413,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 8.2.2
+      tar: 8.2.3
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -10204,7 +10204,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.7.4
-      tar: 8.2.2
+      tar: 8.2.3
       tinyglobby: 0.2.17
       undici: 8.14.1
       which: 7.0.0
@@ -10939,7 +10939,7 @@ snapshots:
 
   tapable@2.3.4: {}
 
-  tar@8.2.2: {}
+  tar@8.2.3: {}
 
   temp-file@3.4.0:
     dependencies:

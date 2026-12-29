@@ -7,7 +7,7 @@ Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
 - Cargo.lock sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532
-- pnpm-lock.yaml sha256:8471b9d62613509b59be0b3464eac192880bbe4a882d2685272669a95177d341
+- pnpm-lock.yaml sha256:49bef4fc8fc95939f85c9f30b57198bfeaa8c5f1b22b98d7bd49b6388fd9191f
 - server/package-lock.json sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896
 
 Package inventory: 356 npm, 322 Cargo
@@ -418,8 +418,8 @@ npm:@rollup/plugin-node-resolve@15.3.1 | MIT | sha256:7b8136f76c483d03597500bfa9
 npm:@rollup/pluginutils@5.5.1 | MIT | sha256:7b8136f76c483d03597500bfa991aae9be68d4629e1121cbf9b93aa727efe305 | pnpm-lock.yaml
 npm:@spotify/basic-pitch@1.0.1 | Apache-2.0 | sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 | pnpm-lock.yaml
 npm:@tanstack/history@1.162.6 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
-npm:@tanstack/query-core@5.108.10 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
-npm:@tanstack/react-query@5.108.10 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
+npm:@tanstack/query-core@5.109.0 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
+npm:@tanstack/react-query@5.109.0 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
 npm:@tanstack/react-router@1.172.1 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
 npm:@tanstack/react-store@0.11.2 | MIT | sha256:cb4a7917af22bd56340e877f10a5c5aa4fded7af2459162630ff7fcb48bb45c7 | pnpm-lock.yaml
 npm:@tanstack/router-core@1.173.1 | MIT | sha256:a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7 | pnpm-lock.yaml
@@ -21991,8 +21991,8 @@ limitations under the License.
 Evidence labels: LICENSE
 Packages:
 - npm:@tanstack/history@1.162.6
-- npm:@tanstack/query-core@5.108.10
-- npm:@tanstack/react-query@5.108.10
+- npm:@tanstack/query-core@5.109.0
+- npm:@tanstack/react-query@5.109.0
 - npm:@tanstack/react-router@1.172.1
 - npm:@tanstack/router-core@1.173.1
 

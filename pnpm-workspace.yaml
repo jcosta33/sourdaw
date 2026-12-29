@@ -30,7 +30,7 @@ allowBuilds:
 
 # Electron Builder 26.18.1 uses EB 27 archive/matcher versions; node-gyp 13 and file-based tar APIs work with tar 8.
 overrides:
-    app-builder-lib@26.18.1>tar: 8.2.2
+    app-builder-lib@26.18.1>tar: 8.2.3
     '@electron/rebuild@4.2.1>node-gyp': 13.2.0
     # Electron Builder 27 uses these archive API versions. Keep the three
     # packaging matcher imports on the pinned release.
