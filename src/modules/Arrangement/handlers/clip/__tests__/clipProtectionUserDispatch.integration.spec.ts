@@ -12,12 +12,13 @@ import {
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
 } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
     executeUserAppAction,
+    getMacroHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -240,6 +241,7 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getMacroHandlers());
         registerHandlerMap(getTransportHandlers());
         setTimeOperationDependencies({
             savedRestorePlanValidators: {
@@ -267,6 +269,7 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
@@ -290,6 +293,120 @@ describe('clip protection on the route the clip menu and palette dispatch throug
             expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'warning');
         }
     );
+
+    it.each([
+        [
+            'Reverse locked',
+            { type: 'reverseClip', payload: { clipId: 'locked' } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Reverse frozen',
+            { type: 'reverseClip', payload: { clipId: 'frozen-clip' } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Delete Time locked',
+            { type: 'deleteTime', payload: { startBeat: 2, endBeat: 3 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Delete Time frozen',
+            { type: 'deleteTime', payload: { startBeat: 2, endBeat: 3 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Insert Time locked',
+            { type: 'insertTime', payload: { atBeat: 2, durationBeats: 1 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Insert Time frozen',
+            { type: 'insertTime', payload: { atBeat: 2, durationBeats: 1 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Duplicate Time locked',
+            { type: 'duplicateTimeRange', payload: { startBeat: 2, endBeat: 3 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Duplicate Time frozen',
+            { type: 'duplicateTimeRange', payload: { startBeat: 2, endBeat: 3 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+    ] as const)('refuses macro step %s without changing project or history', async (_name, action, frozen, reason) => {
+        if (frozen) {
+            const state = trackStore.value;
+            if (!state) {
+                throw new Error('Expected track fixture');
+            }
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => ({ ...clip, locked: false })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+        }
+        macroStore.set({
+            macros: [{ id: 'protected-macro', name: 'Protected', actions: [action], createdAt: 0 }],
+            recording: false,
+            currentRecording: [],
+        });
+        const before = structuredClone(trackStore.value);
+        const history = structuredClone(undoHistoryStore.value);
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'protected-macro' } });
+        flushAutomergeStorageWrites();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason), 'warning');
+        expect(trackStore.value).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('rolls back an earlier macro edit and preserves past and future on a protected step', async () => {
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'audio-1', name: 'Before' } });
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'audio-1', name: 'Future' } });
+        await undo();
+        flushAutomergeStorageWrites();
+        macroStore.set({
+            macros: [
+                {
+                    id: 'rollback-macro',
+                    name: 'Rollback',
+                    actions: [
+                        { type: 'renameTrack', payload: { trackId: 'midi-1', name: 'Changed' } },
+                        { type: 'reverseClip', payload: { clipId: 'locked' } },
+                    ],
+                    createdAt: 0,
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+        const before = structuredClone(trackStore.value);
+        const history = structuredClone(undoHistoryStore.value);
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'rollback-macro' } });
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Clip "Locked" on track "Before" is locked'),
+            'warning'
+        );
+    });
 
     it('refuses Delete Time over a range with a locked clip after it, moving nothing', async () => {
         const before = JSON.stringify(trackStore.value?.tracks);
