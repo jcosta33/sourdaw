@@ -132,9 +132,9 @@ function hydrateEncodedField<Key extends keyof GlutenPatch>(
     return withField(patch, key, decode(stored));
 }
 
-function restoreRemovedField<Key extends keyof GlutenPatch>(
+function restoreRemovedField(
     patch: GlutenPatch,
-    key: Key,
+    key: keyof GlutenPatch,
     previous: Readonly<Record<string, number>>,
     encoded: Readonly<Record<string, number>>
 ): GlutenPatch {
