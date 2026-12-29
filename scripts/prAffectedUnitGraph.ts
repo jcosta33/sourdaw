@@ -185,7 +185,11 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
         root,
         watch: false,
         changed: true,
-        experimental: { vcsProvider },
+        experimental: {
+            vcsProvider,
+            // The dependency index must come from the resolved graph, not a recorded cache.
+            recordDependencies: false,
+        },
     });
     try {
         const canonicalRoot = realpathSync(root);

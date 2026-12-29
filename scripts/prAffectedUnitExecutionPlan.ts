@@ -275,6 +275,55 @@ function validateSelection(
     }
 }
 
+function validatePlanCounts(
+    outcome: AffectedUnitOutcome,
+    selectedCount: number,
+    affectedCount: number | null,
+    totalUnitSpecs: number | null,
+    skippedCount: number | null
+): void {
+    const requiresUnitPopulation = outcome === 'affected' || outcome === 'partial';
+    if (totalUnitSpecs === null) {
+        if (requiresUnitPopulation) {
+            throw new AffectedUnitExecutionError(
+                'plan-count-invalid',
+                `outcome ${outcome} requires a numeric totalUnitSpecs`
+            );
+        }
+        if (skippedCount !== null) {
+            throw new AffectedUnitExecutionError(
+                'plan-count-invalid',
+                'skippedCount must be null when totalUnitSpecs is null'
+            );
+        }
+        return;
+    }
+    if (skippedCount === null) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            'skippedCount must be numeric when totalUnitSpecs is numeric'
+        );
+    }
+    if (selectedCount > totalUnitSpecs) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            `selectedCount ${selectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`
+        );
+    }
+    if (skippedCount !== totalUnitSpecs - selectedCount) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-mismatch',
+            `skippedCount ${skippedCount} does not equal totalUnitSpecs ${totalUnitSpecs} minus selectedCount ${selectedCount}`
+        );
+    }
+    if (affectedCount !== null && affectedCount > totalUnitSpecs) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            `affectedCount ${affectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`
+        );
+    }
+}
+
 export function validatePlan(
     raw: Record<string, unknown>,
     root: string,
@@ -343,8 +392,8 @@ export function validatePlan(
     }
 
     const reasons = readReasons(raw.reasons);
-    readNullableCount(raw.totalUnitSpecs, 'totalUnitSpecs');
-    readNullableCount(raw.skippedCount, 'skippedCount');
+    const totalUnitSpecs = readNullableCount(raw.totalUnitSpecs, 'totalUnitSpecs');
+    const skippedCount = readNullableCount(raw.skippedCount, 'skippedCount');
     validateEngines(raw.engines);
     validateScopeExclusions(raw.scopeExclusions);
     validateLimitations(raw.limitations);
@@ -352,6 +401,7 @@ export function validatePlan(
     const selectedCount = readSelectedCount(raw.selectedCount);
     const affectedCount = readNullableCount(raw.affectedCount, 'affectedCount');
     validateSelection(outcome, selectedSpecs, selectedCount, affectedCount);
+    validatePlanCounts(outcome, selectedCount, affectedCount, totalUnitSpecs, skippedCount);
 
     return { outcome, base, head, checkout, selectedSpecs, selectedCount, affectedCount, reasons };
 }

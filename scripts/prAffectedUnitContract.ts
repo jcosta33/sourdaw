@@ -89,6 +89,7 @@ export const AFFECTED_UNIT_V1_LIMITATIONS: readonly string[] = [
     'Wide-input handling is deferred: v1 adds only runtime module-graph dependents, not specs that read changed inputs through filesystem, subprocess or non-literal dynamic imports.',
     'Type-only import edges are erased by Vite and are covered by test typechecking, not by this selection.',
     'v1 selects only unit specs under src/**; scripts/**, electron/** and tests/e2e/** are outside this plan.',
+    'Per-source completeness follows the resolved runtime dependency graph; trigger files Vitest evaluates separately (for example snapshots and environment files) are not in that index and are reported as coverage gaps rather than claimed covered.',
 ];
 
 export function compareText(left: string, right: string): number {
@@ -130,6 +131,24 @@ function defaultAffectedCount(outcome: AffectedUnitOutcome, selectedCount: numbe
     return null;
 }
 
+function assertAffectedCountInvariant(
+    outcome: AffectedUnitOutcome,
+    selectedCount: number,
+    affectedCount: number | null
+): void {
+    if (outcome === 'affected' && affectedCount !== selectedCount) {
+        throw new Error(`affected requires affectedCount ${selectedCount}, received ${String(affectedCount)}`);
+    }
+    if (outcome === 'partial' && (affectedCount === null || affectedCount < selectedCount)) {
+        throw new Error(
+            `partial requires affectedCount at least selectedCount ${selectedCount}, received ${String(affectedCount)}`
+        );
+    }
+    if (outcome === 'not-applicable' && affectedCount !== null && affectedCount !== 0) {
+        throw new Error(`not-applicable requires affectedCount null or 0, received ${String(affectedCount)}`);
+    }
+}
+
 export function makePlanContent(
     outcome: AffectedUnitOutcome,
     reasons: readonly AffectedUnitReason[],
@@ -146,6 +165,7 @@ export function makePlanContent(
     }
     const resolvedAffectedCount =
         affectedCount === undefined ? defaultAffectedCount(outcome, selected.length) : affectedCount;
+    assertAffectedCountInvariant(outcome, selected.length, resolvedAffectedCount);
     return {
         version: AFFECTED_UNIT_PLAN_VERSION,
         outcome,

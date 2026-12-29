@@ -1591,6 +1591,10 @@ describe('affected unit plan content', () => {
         expect(affected.selectedCount).toBe(2);
         expect(affected.affectedCount).toBe(2);
         expect(affected.skippedCount).toBe(1);
+        expect(makePlanContent('affected', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 2).affectedCount).toBe(2);
+        expect(() => makePlanContent('affected', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'affected requires affectedCount 2, received 1'
+        );
 
         expect(() => makePlanContent('partial', [], [SPEC_A], IDENTITY, 3, ENGINES)).toThrow(
             'partial requires the complete affected count'
@@ -1601,10 +1605,18 @@ describe('affected unit plan content', () => {
         const partial = makePlanContent('partial', [], [SPEC_A], IDENTITY, 3, ENGINES, 2);
         expect(partial.selectedSpecs).toEqual([SPEC_A]);
         expect(partial.affectedCount).toBe(2);
+        expect(() => makePlanContent('partial', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'partial requires affectedCount at least selectedCount 2, received 1'
+        );
 
         const notApplicable = makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES);
         expect(notApplicable.selectedSpecs).toEqual([]);
         expect(notApplicable.affectedCount).toBe(0);
+        expect(makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, null).affectedCount).toBeNull();
+        expect(makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, 0).affectedCount).toBe(0);
+        expect(() => makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'not-applicable requires affectedCount null or 0, received 1'
+        );
 
         const full = makePlanContent('full', [], [SPEC_A], IDENTITY, 3, ENGINES);
         expect(full.selectedSpecs).toEqual([]);

@@ -206,6 +206,10 @@ describe('affected unit graph adapter', () => {
         expect(leaf.selectedSpecs).toEqual([BARREL_SPEC]);
         expect(leaf.dependencyIndex).toEqual(expect.arrayContaining(['src/barrel.ts', 'src/internal/leaf.ts']));
 
+        const barrel = await current.selectAffected(['src/barrel.ts']);
+        expect(barrel.selectedSpecs).toEqual([BARREL_SPEC]);
+        expect(barrel.dependencyIndex).toContain('src/barrel.ts');
+
         const combined = await current.selectAffected(['src/aliasTarget.ts', 'src/internal/leaf.ts']);
         expect(combined.selectedSpecs).toEqual([ALIAS_SPEC, BARREL_SPEC]);
         expect(combined.dependencyIndex).toEqual(
@@ -216,7 +220,7 @@ describe('affected unit graph adapter', () => {
         expect(self.selectedSpecs).toEqual([ALIAS_SPEC]);
         expect(self.dependencyIndex).toContain(ALIAS_SPEC);
 
-        for (const selection of [alias, leaf, combined, self]) {
+        for (const selection of [alias, leaf, barrel, combined, self]) {
             expect(selection.selectedSpecs).toEqual([...selection.selectedSpecs].sort());
             expect(selection.dependencyIndex).toEqual([...selection.dependencyIndex].sort());
             expect(
@@ -331,6 +335,14 @@ describe('affected unit graph adapter', () => {
         const other = await current.selectAffected(['src/other.ts']);
         expect(other.selectedSpecs).toEqual([BASELINE_SPEC]);
         expect(other.dependencyIndex).toContain('src/other.ts');
+    }, 30_000);
+
+    it('returns an empty selection for no changed paths', async () => {
+        const current = activeGraph();
+        await expect(current.selectAffected([])).resolves.toEqual({
+            selectedSpecs: [],
+            dependencyIndex: [],
+        });
     }, 30_000);
 
     it('fails closed when the exact v1 spec filters would also match a non-v1 lookalike', async () => {
