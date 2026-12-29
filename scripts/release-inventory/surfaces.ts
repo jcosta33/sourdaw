@@ -40,17 +40,13 @@ function digestEntryLabel(entry: string): string {
     return entry.slice(entry.lastIndexOf(':') + 1);
 }
 
-// Only Grand Boule's boundaries currently produce tracked-set entries,
-// so this is the one place a differing label can resolve to a tracked set of
-// paths worth printing; every other surface's digests stay unannotated.
+// Only Grand Boule currently produces tracked-set entries; other labels stay unannotated.
 function grandBouleTrackedSetPathspecsForLabel(digestLabel: string): readonly string[] | undefined {
     return GRAND_BOULE_RELEASE_REGISTRY.boundaries.find((boundary) => boundary.digestLabel === digestLabel)
         ?.gitPathspecs;
 }
 
-// `recorded` comes straight from parsed JSON, so an element can be anything;
-// a typeof guard keeps a non-string entry out of digestEntryLabel instead of
-// laundering it through a cast.
+// Parsed JSON entries can be non-strings; keep them out of digestEntryLabel without a cast.
 function labelableRecordedEntries(recorded: unknown): { entries: string[]; invalidIndexes: number[] } {
     const entries: string[] = [];
     const invalidIndexes: number[] = [];
@@ -67,12 +63,9 @@ function labelableRecordedEntries(recorded: unknown): { entries: string[]; inval
     return { entries, invalidIndexes };
 }
 
-// Folding entries into a Map by label is lossy: a duplicated label keeps only
-// its last write, and a pure reordering produces the same Map either way. So
-// when assertSurfaceContract has already decided the two arrays differ but no
-// per-label line was emitted, the difference is one of those two shapes —
-// name it directly rather than leaving a bare header and remedy with nothing
-// between them.
+// Folding by label is lossy: duplicate labels keep only the last write and a
+// pure reordering produces the same Map. Name that shape directly when arrays
+// differ but no per-label line was emitted.
 function describeUnlabeledDigestsDifference(recordedEntries: readonly string[], current: readonly string[]): string[] {
     const recordedLabels = recordedEntries.map(digestEntryLabel);
     const duplicateLabels = [
@@ -91,12 +84,9 @@ function describeUnlabeledDigestsDifference(recordedEntries: readonly string[], 
     ];
 }
 
-// A `digests` mismatch on its own names neither the offending boundary nor the
-// remedy, and a stale entry differs from a current one by nothing a caller
-// can eyeball in a long list, so `field does not match
-// provenance` alone leaves whoever hits it grepping the boundary registry by
-// hand. Pairing recorded and current entries by their trailing label instead
-// names exactly what drifted and where to fix it.
+// A generic digest mismatch names neither the boundary nor the remedy. Pairing
+// recorded and current entries by trailing label names what drifted and where
+// to fix it.
 function formatDigestsMismatch(recorded: unknown, current: readonly string[], label: string): string {
     const { entries: recordedEntries, invalidIndexes } = labelableRecordedEntries(recorded);
     const recordedByLabel = new Map(recordedEntries.map((entry) => [digestEntryLabel(entry), entry]));
