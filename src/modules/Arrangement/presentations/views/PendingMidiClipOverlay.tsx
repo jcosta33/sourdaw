@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { getPendingMidiClipPreviewSource } from '#/modules/AiRuntime/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -17,18 +18,15 @@ const source = getPendingMidiClipPreviewSource();
 export const PendingMidiClipOverlay = () => {
     const preview = useSyncExternalStore(source.subscribeReact, source.getSnapshot);
     const view = useStore(timelineViewStore);
-    const tracks = useStore(trackStore);
+    useStore(trackStore);
     const editing = useStore(timelineEditingStore);
     const automation = useStore(automationStore);
-    const preferences = useStore(preferencesStore);
-    if (preview === null || view === null || tracks === null) {
+    const heightMode = useStoreSelector(preferencesStore, (preferences) => preferences?.trackHeight ?? 'normal');
+    if (preview === null || view === null) {
         return null;
     }
 
-    const rows = buildTimelineRenderModel(
-        { editing, lanes: automation?.lanes ?? null },
-        preferences?.trackHeight ?? 'normal'
-    ).tracks;
+    const rows = buildTimelineRenderModel({ editing, lanes: automation?.lanes ?? null }, heightMode).tracks;
     const rowIndex = rows.findIndex((row) => row.id === preview.trackId && row.kind === 'midi');
     const row = rows[rowIndex];
     const rowTop = getRenderedTrackTops(rows)[rowIndex];
