@@ -108,7 +108,8 @@ function completeApplied(
     owner.status = 'held';
     owner.incarnation = result.engineIncarnation;
     if (command.operation === 'release') {
-        if (nativeHostedTouchOwners.get(key) === owner) {
+        const current = nativeHostedTouchOwners.get(key);
+        if (current === undefined || current === owner) {
             nativeHostedTouchOwners.delete(key);
             refreshCurve(command, receipt, result.admittedBatch ?? null);
         }
