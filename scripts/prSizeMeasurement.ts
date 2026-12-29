@@ -41,11 +41,12 @@ const regularMode = /^100(?:644|755)$/u;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 export function classifySizePath(path: string): Category {
+    return classifyPath(path, true);
+}
+
+function classifyPath(path: string, regular: boolean): Category {
     const source = sourceExtension.test(path);
-    if (
-        /\.(?:md|mdx|rst)$/iu.test(path) ||
-        (!source && /(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path))
-    ) {
+    if (/\.(?:md|mdx|rst)$/iu.test(path) || ((!source || !regular) && /(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path))) {
         return 'docs';
     }
     if (
@@ -167,7 +168,7 @@ function tree(id: string, git: Git): { id: string; commit?: string; tree: string
             throw new Error('invalid tree evidence');
         }
         const mode = header[1]!;
-        const category = classifySizePath(path);
+        const category = classifyPath(path, regularMode.test(mode));
         entries.push({
             path,
             mode,
@@ -307,13 +308,22 @@ function changes(
         if ((added !== null && !Number.isSafeInteger(added)) || (deleted !== null && !Number.isSafeInteger(deleted))) {
             throw new Error('invalid line count');
         }
+        const old = oldEntries.get(path);
+        const next = nextEntries.get(path);
+        let category = next?.category ?? old?.category;
+        if (old?.source) {
+            category = old.category;
+        }
+        if (category === undefined) {
+            throw new Error('diff path absent from endpoint categories');
+        }
         result.push({
             path,
-            category: classifySizePath(path),
+            category,
             added,
             deleted,
-            old: oldEntries.get(path),
-            next: nextEntries.get(path),
+            old,
+            next,
         });
     }
     if (expected.size !== 0) {

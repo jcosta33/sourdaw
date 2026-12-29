@@ -292,15 +292,76 @@ describe('immutable PR size evidence', () => {
         const trees = readSizeTrees(base, head, root);
 
         expect(trees.candidate.entries.filter((entry) => entry.source).map((entry) => entry.path)).toEqual([
-            '.agents/tool.sh', '.agents/tool.test.sh', 'src/synth/docs/filter.ts',
+            '.agents/tool.sh',
+            '.agents/tool.test.sh',
+            'src/synth/docs/filter.ts',
         ]);
-        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/tool.test.sh')).toMatchObject({ category: 'test', source: true });
-        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/example.md')).toMatchObject({ category: 'docs', source: false });
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/tool.test.sh')).toMatchObject({
+            category: 'test',
+            source: true,
+        });
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/example.md')).toMatchObject({
+            category: 'docs',
+            source: false,
+        });
         const result = measure(base, head, root);
         expect(result.categories.production).toMatchObject({ files: 2, added: 2 });
         expect(result.categories.test).toMatchObject({ files: 1, added: 1 });
         expect(result.categories.other).toMatchObject({ files: 1, added: 1 });
     });
+
+    it.each([
+        ['src/synth/docs/filter.ts', 'docs', 0],
+        ['.agents/tool.test.sh', 'docs', 0],
+        ['src/filter.ts', 'production', 1],
+        ['tests/filter.test.ts', 'test', 0],
+    ] as const)(
+        'preserves nonregular category accounting for %s',
+        (path, category, productionFiles) => {
+            const { root, base } = fixture();
+            const absolute = join(root, path);
+            mkdirSync(dirname(absolute), { recursive: true });
+            symlinkSync('target', absolute);
+            const head = commit(root);
+            const trees = readSizeTrees(base, head, root);
+            const result = measure(base, head, root);
+
+            expect(trees.candidate.entries.find((entry) => entry.path === path)).toMatchObject({
+                mode: '120000',
+                category,
+                source: false,
+            });
+            expect(result.rows).toEqual([expect.objectContaining({ path, category })]);
+            expect(result.raw.files).toBe(1);
+            expect(result.categories.production.files).toBe(productionFiles);
+        },
+        7 * fixtureGitTimeoutMs + fixtureCleanupHeadroomMs
+    );
+
+    it(
+        'keeps removed production lines visible when a regular documentation-path source becomes a symlink',
+        () => {
+            const { root } = fixture();
+            const path = 'src/synth/docs/filter.ts';
+            write(root, path, 'first\nsecond\n');
+            const base = commit(root);
+            rmSync(join(root, path));
+            symlinkSync('target', join(root, path));
+            const result = measure(base, commit(root), root);
+
+            expect(result.rows).toEqual([
+                expect.objectContaining({
+                    path,
+                    category: 'production',
+                    deleted: 2,
+                    old: expect.objectContaining({ mode: '100644', source: true }),
+                    next: expect.objectContaining({ mode: '120000', source: false }),
+                }),
+            ]);
+            expect(result.categories.production).toMatchObject({ files: 1, deleted: 2 });
+        },
+        10 * fixtureGitTimeoutMs + fixtureCleanupHeadroomMs
+    );
 
     it.each(['exact', 'copy', 'duplicate', 'edited', 'mode', 'category'])('qualifies the %s move case', (kind) => {
         const { root } = fixture();
