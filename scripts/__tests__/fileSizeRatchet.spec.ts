@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 
 import { countJavaScriptSourceLines, evaluateFileGrowth, productionFileLimits } from '../fileSizeRatchet';
 import { GENERATED_SIZE_EXEMPTIONS } from '../lintSizeCeilings';
+import { classifySizePath } from '../prSizeMeasurement';
+import { countRustSourceLines } from '../rustSourceLineCount';
 
 describe('production line counting', () => {
     it('removes comment-only and blank lines while retaining code alongside comments', () => {
@@ -55,6 +57,64 @@ describe('production line counting', () => {
     });
 });
 
+describe('Rust source line counting', () => {
+    it('skips nested comments and retains code beside comments', () => {
+        const source = [
+            '\uFEFF//! module',
+            '/* outer',
+            '   /* nested */',
+            '   still comment */ fn first() {} // trailing',
+            '/* comment */ fn second() {} /* trailing */',
+            '/// documentation',
+            '',
+        ].join('\r\n');
+        expect(countRustSourceLines('example.rs', source)).toBe(2);
+    });
+
+    it('retains comment markers in strings and distinguishes characters from lifetimes', () => {
+        const source = [
+            'let url = "https://example.test";',
+            "let quote = '\"'; let slash = '/';",
+            "fn borrow<'a>(value: &'a str) -> &'static str {",
+            'let raw = r##"/* text */',
+            '// still raw text',
+            '"##; let bytes = br#"// bytes"#; let c = cr#"/* c */"#;',
+            "let escaped = '\\''; let hex = '\\x2f'; let unicode = '\\u{2f}';",
+            "let raw_lifetime: &'r#name str;",
+            '}',
+        ].join('\n');
+        expect(countRustSourceLines('example.rs', source)).toBe(9);
+    });
+
+    it.each(['/* unclosed', 'let s = "unclosed', 'let s = r#"unclosed'])(
+        'reports incomplete lexical input %s',
+        (source) => {
+            expect(() => countRustSourceLines('odd"file.rs', source)).toThrow('Cannot measure Rust source "odd\\"file.rs"');
+        }
+    );
+
+    it('handles blank, CRLF and unterminated final lines', () => {
+        expect(countRustSourceLines('empty.rs', '')).toBe(0);
+        expect(countRustSourceLines('lines.rs', '// comment\r\nfn a() {}\r\n\r\nfn b() {}')).toBe(2);
+    });
+});
+
+describe('test support classification', () => {
+    it.each([
+        'tests/production-e2e/productionFaustProbe.ts',
+        'src/modules/Command/testing/helper.ts',
+        'src/setupTests.ts',
+        'src/helpers/audio.mock.ts',
+        'crates/example/tests/integration.rs',
+    ])('classifies %s as test', (path) => {
+        expect(classifySizePath(path)).toBe('test');
+    });
+
+    it('keeps similarly named production sources separate', () => {
+        expect(classifySizePath('src/modules/Command/testingTools.ts')).toBe('production');
+    });
+});
+
 describe('file growth evaluation', () => {
     it.each([
         [101, undefined, 'over-limit'],
@@ -94,6 +154,7 @@ describe('file growth advisory CLI', () => {
             'lintSizeCeilings.ts',
             'lintQualityBudget.ts',
             'fileSizeRatchet.ts',
+            'rustSourceLineCount.ts',
             'prSizeMeasurement.ts',
             'strictJson.ts',
             'wasm-artifacts.ts',
@@ -149,6 +210,8 @@ describe('file growth advisory CLI', () => {
             write('legacy.ts', 'export {};\n'.repeat(600));
             write('oxlint-quality-baseline.json', '{}\n');
             write('src/Reduced.tsx', 'export {};\n'.repeat(401));
+            write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(750));
+            write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650));
             commit('base');
             const base = git('rev-parse', 'HEAD').trim();
             git('update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -159,6 +222,11 @@ describe('file growth advisory CLI', () => {
             write('scripts/Task.ts', 'export {};\n'.repeat(401));
             write('scripts/task.sh', '#!/bin/sh\necho hello\n');
             write('src/__tests__/ignored.ts', 'export {};\n'.repeat(401));
+            write('tests/production-e2e/new.ts', 'export {};\n'.repeat(701));
+            write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
+            write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
+            write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
+            write('upstream/proof.rs', 'not valid Rust /*');
             commit('warning');
 
             write(
@@ -180,6 +248,19 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
+            expect(warning.stdout).toContain(
+                'growth advice "tests/production-e2e/new.ts": 701 source lines; size limit 700; previous absent'
+            );
+            expect(warning.stdout).toContain(
+                'warning "tests/production-e2e/existing.ts": 740 source lines; warning limit 500; previous 750'
+            );
+            expect(warning.stdout).toContain(
+                'warning "crates/example/src/lib.rs": 650 source lines; warning limit 400; previous 650'
+            );
+            expect(warning.stdout).toContain(
+                'growth advice "crates/example/tests/new.rs": 601 source lines; size limit 600; previous absent'
+            );
+            expect(warning.stdout).toContain('unmeasured "upstream/proof.rs": unsupported production source');
             expect(warning.stdout).toContain(
                 'warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent'
             );
@@ -237,7 +318,7 @@ describe('file growth advisory CLI', () => {
             commit('invalid source');
             const unavailable = run('--report-file-size-growth');
             expect(unavailable.status).toBe(0);
-            expect(unavailable.stderr).toContain('Production file size advisory unavailable:');
+            expect(unavailable.stderr).toContain('File size advisory unavailable:');
             expect(unavailable.stderr).toContain('src/Broken.ts');
 
             write('legacy.ts', 'export {};\n'.repeat(601));

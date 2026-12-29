@@ -52,7 +52,8 @@ function classifyPath(path: string, regular: boolean): Category {
     }
     if (
         /(^|\/)(?:__tests__|tests?|e2e|fixtures|mocks)(?:\/|$)/iu.test(path) ||
-        /\.(?:spec|test)\.[^/]+$/iu.test(path)
+        /^(?:src\/(?:[^/]+\/)*testing\/|src\/setupTests\.ts$)/u.test(path) ||
+        /\.(?:spec|test|mock)\.[^/]+$/iu.test(path)
     ) {
         return 'test';
     }

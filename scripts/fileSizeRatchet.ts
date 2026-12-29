@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { parse } from '@typescript-eslint/parser';
 
 import { readSizeTrees } from './prSizeMeasurement.ts';
+import { countRustSourceLines } from './rustSourceLineCount.ts';
 
 export function countJavaScriptSourceLines(path: string, source: string): number {
     let ast: ReturnType<typeof parse>;
@@ -64,6 +65,46 @@ export function productionFileLimits(path: string): { warning: number; hard: num
     return undefined;
 }
 
+type FileLimits = { warning: number; hard: number };
+type FilePolicy = { language: 'javascript' | 'rust'; limits: FileLimits };
+type SizeEntry = ReturnType<typeof readSizeTrees>['candidate']['entries'][number];
+
+const TEST_LIMITS = { warning: 500, hard: 700 };
+const RUST_LIMITS = { warning: 400, hard: 600 };
+
+function filePolicy(entry: SizeEntry): FilePolicy | undefined {
+    if (!entry.source || entry.generated) {
+        return undefined;
+    }
+
+    if (entry.path.startsWith('crates/') && entry.path.endsWith('.rs')) {
+        return { language: 'rust', limits: RUST_LIMITS };
+    }
+
+    if (entry.category === 'test' && /\.(?:[cm]?[jt]sx?)$/iu.test(entry.path)) {
+        return { language: 'javascript', limits: TEST_LIMITS };
+    }
+
+    if (entry.category === 'production') {
+        const limits = productionFileLimits(entry.path);
+        if (limits) {
+            return { language: 'javascript', limits };
+        }
+    }
+    return undefined;
+}
+
+function samePolicy(first: FilePolicy, second: FilePolicy | undefined): boolean {
+    return second !== undefined && first.language === second.language && first.limits === second.limits;
+}
+
+function countSource(policy: FilePolicy, path: string, source: string): number {
+    if (policy.language === 'rust') {
+        return countRustSourceLines(path, source);
+    }
+    return countJavaScriptSourceLines(path, source);
+}
+
 export function readAdvisoryGit(root: string, args: string[]): Buffer {
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
     return execFileSync('git', args, {
@@ -80,7 +121,7 @@ export function readAdvisoryGit(root: string, args: string[]): Buffer {
     });
 }
 
-export function reportProductionFileSizeGrowth(root: string, base: string, head: string): string[] {
+export function reportFileSizeGrowth(root: string, base: string, head: string): string[] {
     const trees = readSizeTrees(base, head, root);
     const previous = new Map(trees.base.entries.map((entry) => [entry.path, entry]));
     const readSource = (path: string, oid: string): string => {
@@ -97,26 +138,27 @@ export function reportProductionFileSizeGrowth(root: string, base: string, head:
             );
         }
     };
-    const findings = [`Production file size advisory (JS/TS source): base ${base}; candidate ${head}`];
+    const findings = [`File size advisory (JS/TS and Rust source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);
-        if (
-            entry.category !== 'production' ||
-            entry.generated ||
-            (old?.mode === entry.mode && old.oid === entry.oid)
-        ) {
+        if (entry.generated || (old?.mode === entry.mode && old.oid === entry.oid)) {
             continue;
         }
+
+        const policy = filePolicy(entry);
+        if (!policy) {
+            if (entry.category === 'production') {
+                findings.push(`unmeasured ${JSON.stringify(entry.path)}: unsupported production source`);
+            }
+            continue;
+        }
+
         const label = JSON.stringify(entry.path);
-        const limits = productionFileLimits(entry.path);
-        if (!entry.source || !limits) {
-            findings.push(`unmeasured ${label}: unsupported production source`);
-            continue;
-        }
-        const after = countJavaScriptSourceLines(entry.path, readSource(entry.path, entry.oid));
+        const limits = policy.limits;
+        const after = countSource(policy, entry.path, readSource(entry.path, entry.oid));
         let before: number | undefined;
-        if (old?.category === 'production' && old.source && !old.generated && productionFileLimits(old.path)) {
-            before = countJavaScriptSourceLines(old.path, readSource(old.path, old.oid));
+        if (old && samePolicy(policy, filePolicy(old))) {
+            before = countSource(policy, old.path, readSource(old.path, old.oid));
         }
         const result = evaluateFileGrowth(after, before, limits);
         if (result === 'over-limit') {
