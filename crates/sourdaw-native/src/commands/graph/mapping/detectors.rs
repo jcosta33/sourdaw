@@ -98,7 +98,7 @@ pub(in crate::commands::graph) fn connect_clap_detector(
     registry: &mut GraphRegistry,
     hosted: &mut HostedInstances,
     ops: &mut Vec<GraphCommand>,
-    source_strip_id: &String,
+    source_strip_id: &str,
     source_channel: &DetectorChannelPayload,
     target: &ClapDetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
@@ -116,7 +116,7 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
     registry: &mut GraphRegistry,
     hosted: &mut HostedInstances,
     ops: &mut Vec<GraphCommand>,
-    source_strip_id: &String,
+    source_strip_id: &str,
     source_channel: &DetectorChannelPayload,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {

@@ -12,7 +12,7 @@ use daw_engine::timeline::{
 
 pub(in crate::commands::graph) fn create_track_strip(
     ctx: MappingContext<'_>,
-    track_id: &String,
+    track_id: &str,
     state: &StripStatePayload,
     devices: &Vec<DevicePayload>,
     honor_muted: &bool,
@@ -32,7 +32,7 @@ pub(in crate::commands::graph) fn create_track_strip(
     if registry.has_strip(track_id) {
         return Err(GraphRefusal::StripExists {
             command: "create-track-strip",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     if registry.track_count() == MAX_TIMELINE_TRACKS {
@@ -125,7 +125,7 @@ pub(in crate::commands::graph) fn create_track_strip(
             device.id.clone(),
             DeviceEntry::new(
                 mapped.effect_id,
-                track_id.clone(),
+                track_id.to_owned(),
                 mapped.origin,
                 mapped.scoring_telemetry,
                 mapped.fermenter_telemetry,
@@ -142,7 +142,7 @@ pub(in crate::commands::graph) fn create_track_strip(
     }
 
     registry.insert_strip(
-        track_id.clone(),
+        track_id.to_owned(),
         StripEntry::new(
             native_id,
             StripKind::Track,
@@ -160,7 +160,7 @@ pub(in crate::commands::graph) fn create_track_strip(
 
 pub(in crate::commands::graph) fn create_bus_strip(
     ctx: MappingContext<'_>,
-    bus_id: &String,
+    bus_id: &str,
     state: &StripStatePayload,
     devices: &Vec<DevicePayload>,
     honor_muted: &bool,
@@ -180,7 +180,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
     if registry.has_strip(bus_id) {
         return Err(GraphRefusal::StripExists {
             command: "create-bus-strip",
-            strip_id: bus_id.clone(),
+            strip_id: bus_id.to_owned(),
         });
     }
     if registry.bus_count() == MAX_TIMELINE_BUSES {
@@ -271,7 +271,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
             device.id.clone(),
             DeviceEntry::new(
                 mapped.effect_id,
-                bus_id.clone(),
+                bus_id.to_owned(),
                 mapped.origin,
                 mapped.scoring_telemetry,
                 mapped.fermenter_telemetry,
@@ -288,7 +288,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
     }
 
     registry.insert_strip(
-        bus_id.clone(),
+        bus_id.to_owned(),
         StripEntry::new(
             native_id,
             StripKind::Bus,
@@ -307,7 +307,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
 pub(in crate::commands::graph) fn set_track_input_monitoring(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
     enabled: &bool,
 ) -> Result<(), GraphRefusal> {
     if !enabled && !registry.has_strip(track_id) {
@@ -317,7 +317,7 @@ pub(in crate::commands::graph) fn set_track_input_monitoring(
         .strip(track_id)
         .filter(|strip| strip.kind() == StripKind::Track && (!enabled || strip.contributes_audio()))
         .ok_or_else(|| GraphRefusal::InputMonitorNeedsCarriedTrack {
-            track_id: track_id.clone(),
+            track_id: track_id.to_owned(),
         })?;
     let id = strip.native_id();
     registry.set_input_monitor(id, *enabled);
@@ -328,7 +328,7 @@ pub(in crate::commands::graph) fn set_track_input_monitoring(
 pub(in crate::commands::graph) fn release_track_input_carrier(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
 ) -> Result<(), GraphRefusal> {
     if let Some(strip) = registry
         .strip(track_id)

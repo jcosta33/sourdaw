@@ -56,8 +56,8 @@ pub(in crate::commands::graph) fn map_release_live_holds(
 
 pub(in crate::commands::graph) fn send_midi_note(
     ctx: MappingContext<'_>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     note: &u8,
     velocity: &u8,
     channel: &i16,
@@ -102,8 +102,8 @@ pub(in crate::commands::graph) fn send_midi_note(
 pub(in crate::commands::graph) fn send_midi_channel(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     channel: &i16,
     message: &MidiChannelMessagePayload,
 ) -> Result<(), GraphRefusal> {
@@ -117,8 +117,8 @@ pub(in crate::commands::graph) fn send_midi_channel(
 pub(in crate::commands::graph) fn chase_midi_channel(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     channel: &i16,
     message: &MidiChannelMessagePayload,
 ) -> Result<(), GraphRefusal> {
@@ -147,8 +147,8 @@ pub(in crate::commands::graph) fn release_live_holds(
 pub(in crate::commands::graph) fn send_midi_control(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     controller: &u8,
     value: &u8,
     channel: &i16,
@@ -182,8 +182,8 @@ pub(in crate::commands::graph) fn clear_midi(
     registry: &mut GraphRegistry,
     sample_rate: f32,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     from_time: &f64,
     to_time: &Option<f64>,
 ) -> Result<(), GraphRefusal> {

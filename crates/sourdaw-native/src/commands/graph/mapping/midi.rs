@@ -280,10 +280,10 @@ pub(in crate::commands::graph) fn check_seven_bit(
 
 pub(in crate::commands::graph) fn schedule_midi(
     ctx: MappingContext<'_>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     probability_seed: &u32,
-    notes: &Vec<ScheduledMidiPayload>,
+    notes: &[ScheduledMidiPayload],
 ) -> Result<(), GraphRefusal> {
     let MappingContext {
         registry,

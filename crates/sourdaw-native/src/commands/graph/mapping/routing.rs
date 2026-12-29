@@ -173,8 +173,8 @@ pub(in crate::commands::graph) fn connect_clap_aux_return_command(
     registry: &mut GraphRegistry,
     hosted: &mut HostedInstances,
     ops: &mut Vec<GraphCommand>,
-    source_track_id: &String,
-    bus_id: &String,
+    source_track_id: &str,
+    bus_id: &str,
     source: &ClapAuxSourcePayload,
 ) -> Result<(), GraphRefusal> {
     if hosted.law == HostedBindingLaw::Offline {
@@ -221,8 +221,8 @@ pub(in crate::commands::graph) fn disconnect_live_clap_aux_return(
     registry: &mut GraphRegistry,
     hosted: &mut HostedInstances,
     ops: &mut Vec<GraphCommand>,
-    bus_id: &String,
-    engine_incarnation: &String,
+    bus_id: &str,
+    engine_incarnation: &str,
     connected_batch: &u64,
     extra: &serde_json::Map<String, Value>,
 ) -> Result<(), GraphRefusal> {
@@ -243,7 +243,7 @@ pub(in crate::commands::graph) fn disconnect_live_clap_aux_return(
 pub(in crate::commands::graph) fn set_track_output(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
     target: &RouteTargetPayload,
 ) -> Result<(), GraphRefusal> {
     let output = resolve_route_target(registry, target)?;
@@ -251,13 +251,13 @@ pub(in crate::commands::graph) fn set_track_output(
         .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "set-track-output",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         })?
         .clone();
     if registry.would_cycle(&strip, output) {
         return Err(GraphRefusal::ClosesCycle {
             command: "set-track-output",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     let route = route_target_for(output);
@@ -268,7 +268,7 @@ pub(in crate::commands::graph) fn set_track_output(
     if !registry.set_strip_output(track_id, output) {
         return Err(GraphRefusal::UnknownStrip {
             command: "set-track-output",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())
@@ -277,8 +277,8 @@ pub(in crate::commands::graph) fn set_track_output(
 pub(in crate::commands::graph) fn add_send(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    bus_id: &String,
+    track_id: &str,
+    bus_id: &str,
     tap: &SendTapPayload,
     level: &f64,
 ) -> Result<(), GraphRefusal> {
@@ -286,34 +286,34 @@ pub(in crate::commands::graph) fn add_send(
         .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "add-send",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         })?;
     if source.send_bus_ids().iter().any(|id| id == bus_id) {
         return Err(GraphRefusal::AlreadySends {
-            track_id: track_id.clone(),
-            bus_id: bus_id.clone(),
+            track_id: track_id.to_owned(),
+            bus_id: bus_id.to_owned(),
         });
     }
     if source.send_bus_ids().len() == MAX_TRACK_SENDS {
         return Err(GraphRefusal::SendCapacity {
-            track_id: track_id.clone(),
+            track_id: track_id.to_owned(),
         });
     }
     let destination = registry
         .strip(bus_id)
         .ok_or_else(|| GraphRefusal::UnknownBus {
             command: "add-send",
-            bus_id: bus_id.clone(),
+            bus_id: bus_id.to_owned(),
         })?;
     if destination.kind() != StripKind::Bus {
         return Err(GraphRefusal::SendTargetIsTrack {
-            bus_id: bus_id.clone(),
+            bus_id: bus_id.to_owned(),
         });
     }
     if registry.would_cycle(source, StripOutput::Bus(destination.native_id())) {
         return Err(GraphRefusal::ClosesCycle {
             command: "add-send",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     let source_kind = source.kind();
@@ -345,10 +345,10 @@ pub(in crate::commands::graph) fn add_send(
             delay,
         },
     });
-    if !registry.push_strip_send(track_id, bus_id.clone()) {
+    if !registry.push_strip_send(track_id, bus_id.to_owned()) {
         return Err(GraphRefusal::UnknownStrip {
             command: "add-send",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())
@@ -357,27 +357,27 @@ pub(in crate::commands::graph) fn add_send(
 pub(in crate::commands::graph) fn remove_send(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    bus_id: &String,
+    track_id: &str,
+    bus_id: &str,
 ) -> Result<(), GraphRefusal> {
     let source = registry
         .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "remove-send",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         })?;
     if !source.send_bus_ids().iter().any(|id| id == bus_id) {
         return Err(GraphRefusal::NoSend {
             command: "remove-send",
-            track_id: track_id.clone(),
-            bus_id: bus_id.clone(),
+            track_id: track_id.to_owned(),
+            bus_id: bus_id.to_owned(),
         });
     }
     let destination = registry
         .strip(bus_id)
         .ok_or_else(|| GraphRefusal::UnknownBus {
             command: "remove-send",
-            bus_id: bus_id.clone(),
+            bus_id: bus_id.to_owned(),
         })?;
     ops.push(match source.kind() {
         StripKind::Track => GraphCommand::RemoveSend {
@@ -392,7 +392,7 @@ pub(in crate::commands::graph) fn remove_send(
     if !registry.remove_strip_send(track_id, bus_id) {
         return Err(GraphRefusal::UnknownStrip {
             command: "remove-send",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())

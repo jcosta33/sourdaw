@@ -202,7 +202,7 @@ pub(in crate::commands::graph) fn map_parameter_write(
 
 pub(in crate::commands::graph) fn set_strip_vca_multiplier(
     registry: &mut GraphRegistry,
-    track_id: &String,
+    track_id: &str,
     multiplier: &f64,
 ) -> Result<(), GraphRefusal> {
     let value = finite(*multiplier, "set-strip-vca-multiplier multiplier")?;
@@ -214,7 +214,7 @@ pub(in crate::commands::graph) fn set_strip_vca_multiplier(
     if !registry.set_strip_vca_multiplier(track_id, value as f32) {
         return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-vca-multiplier",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())
@@ -223,7 +223,7 @@ pub(in crate::commands::graph) fn set_strip_vca_multiplier(
 pub(in crate::commands::graph) fn create_vca_track(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    vca_id: &String,
+    vca_id: &str,
     gain: &Option<f64>,
     muted: &bool,
     soloed: &bool,
@@ -231,7 +231,7 @@ pub(in crate::commands::graph) fn create_vca_track(
     if registry.has_vca(vca_id) {
         return Err(GraphRefusal::VcaExists {
             command: "create-vca-track",
-            vca_id: vca_id.clone(),
+            vca_id: vca_id.to_owned(),
         });
     }
     if registry.vca_count() == MAX_TIMELINE_VCAS {
@@ -248,7 +248,7 @@ pub(in crate::commands::graph) fn create_vca_track(
         *muted,
         *soloed,
     )));
-    registry.insert_vca(vca_id.clone(), VcaEntry::new(native_id, *muted, *soloed));
+    registry.insert_vca(vca_id.to_owned(), VcaEntry::new(native_id, *muted, *soloed));
     Ok(())
 }
 
@@ -256,12 +256,12 @@ pub(in crate::commands::graph) fn remove_vca_track(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
-    vca_id: &String,
+    vca_id: &str,
 ) -> Result<(), GraphRefusal> {
     let Some(native_id) = registry.remove_vca_and_detach(vca_id) else {
         return Err(GraphRefusal::UnknownVca {
             command: "remove-vca-track",
-            vca_id: vca_id.clone(),
+            vca_id: vca_id.to_owned(),
         });
     };
     budgets
@@ -275,7 +275,7 @@ pub(in crate::commands::graph) fn set_vca_multiplier(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
-    vca_id: &String,
+    vca_id: &str,
     multiplier: &f64,
 ) -> Result<(), GraphRefusal> {
     let value = vca_gain_value(*multiplier, "set-vca-multiplier")?;
@@ -283,7 +283,7 @@ pub(in crate::commands::graph) fn set_vca_multiplier(
         .vca(vca_id)
         .ok_or_else(|| GraphRefusal::UnknownVca {
             command: "set-vca-multiplier",
-            vca_id: vca_id.clone(),
+            vca_id: vca_id.to_owned(),
         })?;
     budgets
         .automation
@@ -295,13 +295,13 @@ pub(in crate::commands::graph) fn set_vca_multiplier(
 pub(in crate::commands::graph) fn set_vca_mute(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    vca_id: &String,
+    vca_id: &str,
     muted: &bool,
 ) -> Result<(), GraphRefusal> {
     let Some(native_id) = registry.set_vca_mute(vca_id, *muted) else {
         return Err(GraphRefusal::UnknownVca {
             command: "set-vca-mute",
-            vca_id: vca_id.clone(),
+            vca_id: vca_id.to_owned(),
         });
     };
     ops.push(GraphCommand::SetVcaMute(native_id, *muted));
@@ -311,13 +311,13 @@ pub(in crate::commands::graph) fn set_vca_mute(
 pub(in crate::commands::graph) fn set_vca_solo(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    vca_id: &String,
+    vca_id: &str,
     soloed: &bool,
 ) -> Result<(), GraphRefusal> {
     let Some(native_id) = registry.set_vca_solo(vca_id, *soloed) else {
         return Err(GraphRefusal::UnknownVca {
             command: "set-vca-solo",
-            vca_id: vca_id.clone(),
+            vca_id: vca_id.to_owned(),
         });
     };
     ops.push(GraphCommand::SetVcaSolo(native_id, *soloed));
@@ -327,7 +327,7 @@ pub(in crate::commands::graph) fn set_vca_solo(
 pub(in crate::commands::graph) fn set_strip_vca_assignment(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
     vca_id: &Option<String>,
 ) -> Result<(), GraphRefusal> {
     let native_vca_id = match vca_id {
@@ -345,7 +345,7 @@ pub(in crate::commands::graph) fn set_strip_vca_assignment(
     let Some((kind, native_id)) = registry.assign_strip_vca(track_id, vca_id.clone()) else {
         return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-vca-assignment",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     };
     ops.push(match kind {
@@ -358,13 +358,13 @@ pub(in crate::commands::graph) fn set_strip_vca_assignment(
 pub(in crate::commands::graph) fn set_strip_solo(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
     soloed: &bool,
 ) -> Result<(), GraphRefusal> {
     let Some((kind, native_id)) = registry.set_strip_solo(track_id, *soloed) else {
         return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-solo",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     };
     ops.push(match kind {
@@ -377,13 +377,13 @@ pub(in crate::commands::graph) fn set_strip_solo(
 pub(in crate::commands::graph) fn set_strip_solo_safe(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
+    track_id: &str,
     solo_safe: &bool,
 ) -> Result<(), GraphRefusal> {
     let Some((kind, native_id)) = registry.set_strip_solo_safe(track_id, *solo_safe) else {
         return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-solo-safe",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     };
     ops.push(match kind {

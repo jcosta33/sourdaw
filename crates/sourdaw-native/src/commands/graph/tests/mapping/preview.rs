@@ -1,4 +1,3 @@
-use crate::commands::graph::device::*;
 use crate::commands::graph::live::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::probe::*;

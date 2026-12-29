@@ -41,7 +41,7 @@ pub(in crate::commands::graph) fn hosted_parameter_id(
 
 pub(in crate::commands::graph) fn insert_device(
     ctx: MappingContext<'_>,
-    track_id: &String,
+    track_id: &str,
     device: &DevicePayload,
     index: &u32,
 ) -> Result<(), GraphRefusal> {
@@ -59,12 +59,12 @@ pub(in crate::commands::graph) fn insert_device(
         .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "insert-device",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         })?
         .clone();
     if strip.device_ids().len() == strip_device_capacity(strip.kind()) {
         return Err(GraphRefusal::ChainAtCapacity {
-            track_id: track_id.clone(),
+            track_id: track_id.to_owned(),
         });
     }
     // Touched before the degradation branch: a device that cannot
@@ -101,7 +101,7 @@ pub(in crate::commands::graph) fn insert_device(
         device.id.clone(),
         DeviceEntry::new(
             mapped.effect_id,
-            track_id.clone(),
+            track_id.to_owned(),
             mapped.origin,
             mapped.scoring_telemetry,
             mapped.fermenter_telemetry,
@@ -110,7 +110,7 @@ pub(in crate::commands::graph) fn insert_device(
     if !registry.insert_strip_device(track_id, insert_at, &device.id) {
         return Err(GraphRefusal::UnknownStrip {
             command: "insert-device",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())
@@ -121,14 +121,14 @@ pub(in crate::commands::graph) fn remove_device(
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
     touched: &mut Vec<String>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
 ) -> Result<(), GraphRefusal> {
     let strip = registry
         .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "remove-device",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         })?
         .clone();
     // Touched before the device is even looked up, because the strip
@@ -150,8 +150,8 @@ pub(in crate::commands::graph) fn remove_device(
         // is not on.
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "remove-device",
-            device_id: device_id.clone(),
-            strip_id: track_id.clone(),
+            device_id: device_id.to_owned(),
+            strip_id: track_id.to_owned(),
         });
     }
     ops.push(remove_device_op(strip.kind(), strip.native_id(), &device));
@@ -169,7 +169,7 @@ pub(in crate::commands::graph) fn remove_device(
     if !registry.remove_strip_device(track_id, device_id) {
         return Err(GraphRefusal::UnknownStrip {
             command: "remove-device",
-            strip_id: track_id.clone(),
+            strip_id: track_id.to_owned(),
         });
     }
     Ok(())
@@ -292,8 +292,8 @@ pub(in crate::commands::graph) fn set_grinder_model(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     values: &HashMap<String, f64>,
     reset_parameter_ids: &Option<Vec<String>>,
 ) -> Result<(), GraphRefusal> {
@@ -342,26 +342,26 @@ pub(in crate::commands::graph) fn set_device_parameters(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     values: &HashMap<String, f64>,
 ) -> Result<(), GraphRefusal> {
     let device = registry
         .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-parameters",
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         })?;
     if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-parameters",
-            device_id: device_id.clone(),
-            strip_id: track_id.clone(),
+            device_id: device_id.to_owned(),
+            strip_id: track_id.to_owned(),
         });
     }
     let Some(builtin) = device.builtin() else {
         return Err(GraphRefusal::HostedParametersElsewhere {
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         });
     };
     // Charged against both the per-record ceiling and the running
@@ -390,21 +390,21 @@ pub(in crate::commands::graph) fn set_device_parameters(
 pub(in crate::commands::graph) fn set_device_bypass(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     bypassed: &bool,
 ) -> Result<(), GraphRefusal> {
     let device = registry
         .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-bypass",
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         })?;
     if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-bypass",
-            device_id: device_id.clone(),
-            strip_id: track_id.clone(),
+            device_id: device_id.to_owned(),
+            strip_id: track_id.to_owned(),
         });
     }
     // The chain-level bypass belongs to the graph for every device
@@ -416,7 +416,7 @@ pub(in crate::commands::graph) fn set_device_bypass(
     // second live writer here would race that order.
     if device.origin() == DeviceOrigin::Hosted {
         return Err(GraphRefusal::HostedBypassElsewhere {
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         });
     }
     // No budget charge, unlike the stamped write above: a bypass lands
@@ -432,26 +432,26 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
     budgets: &mut QueueBudgets,
-    track_id: &String,
-    device_id: &String,
+    track_id: &str,
+    device_id: &str,
     assignments: &Vec<ModAssignmentPayload>,
 ) -> Result<(), GraphRefusal> {
     let device = registry
         .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-mod-assignments",
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         })?;
     if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-mod-assignments",
-            device_id: device_id.clone(),
-            strip_id: track_id.clone(),
+            device_id: device_id.to_owned(),
+            strip_id: track_id.to_owned(),
         });
     }
     if device.builtin() != Some(BuiltinEffectType::Bacteria) {
         return Err(GraphRefusal::NotBacteria {
-            device_id: device_id.clone(),
+            device_id: device_id.to_owned(),
         });
     }
     if assignments.len() > MAX_BACTERIA_MOD_ASSIGNMENTS {
