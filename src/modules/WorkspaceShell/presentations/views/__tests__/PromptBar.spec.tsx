@@ -338,6 +338,29 @@ describe('PromptBar', () => {
             expect(historyKey()).toBeInTheDocument();
         });
 
+        it('leaves Shift+Escape in the row to the global shortcut layer', () => {
+            renderLiveField();
+            focus(input());
+            focus(button('Toggle AI action history'));
+            let reached: KeyboardEvent | null = null;
+            const observe = (event: KeyboardEvent): void => {
+                reached = event;
+            };
+            window.addEventListener('keydown', observe);
+            try {
+                fireEvent.keyDown(button('Toggle AI action history'), { key: 'Escape', shiftKey: true });
+            } finally {
+                window.removeEventListener('keydown', observe);
+            }
+
+            expect(reached).toBeInstanceOf(KeyboardEvent);
+            expect(reached?.key).toBe('Escape');
+            expect(reached?.shiftKey).toBe(true);
+            expect(reached?.defaultPrevented).toBe(false);
+            expect(button('Toggle AI action history')).toHaveFocus();
+            expect(historyKey()).toBeInTheDocument();
+        });
+
         it.each([
             { removed: 'Kick', heir: 'the next chip', target: () => button('Remove 3 clips from context') },
             { removed: '3 clips', heir: 'the input', target: input },

@@ -96,7 +96,8 @@ export const PromptWindow = ({
     // A popover opened from the row reports its keys here too, and closes itself on Escape.
     const returnOnEscape = (event: KeyboardEvent<HTMLDivElement>): void => {
         const fromRow = event.target instanceof Node && event.currentTarget.contains(event.target);
-        if (event.key !== 'Escape' || !fromRow) {
+        const isPlain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+        if (event.key !== 'Escape' || !isPlain || !fromRow) {
             return;
         }
         event.preventDefault();
