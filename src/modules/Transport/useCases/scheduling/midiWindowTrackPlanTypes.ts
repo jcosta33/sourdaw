@@ -10,7 +10,7 @@ import { type TempoChange } from '../../stores/tempoMapStore';
 import { type MidiWindowClock } from './createMidiWindowClock';
 import { type MidiNoteExpressionWindow, type ScheduledMpeParams } from './createMidiNoteExpressionWindow';
 import { type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
-import { type LiveYeastNote } from './processLiveYeastTrackBlock';
+import { type LiveYeastNote } from './liveYeastNoteContract';
 import {
     type DrumKitDef,
     type FactoryDrumKit,

@@ -877,7 +877,6 @@
                 "src/modules/Transport/useCases/playheadScheduler/__tests__/startPlayheadScheduler.spec.ts",
                 "src/modules/Transport/useCases/playheadScheduler/__tests__/startPlayheadSchedulerPunchHandover.spec.ts",
                 "src/modules/Transport/useCases/scheduling/__tests__/scheduleAudioClips.spec.ts",
-                "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts",
                 "src/modules/Transport/useCases/tempoMap/planTempoMapEdit.ts",
                 "src/modules/Transport/useCases/transportControls/__tests__/recordingTerminalBranchWitness.integration.spec.ts",
                 "src/modules/Transport/useCases/transportControls/__tests__/toggleRecording.spec.ts",

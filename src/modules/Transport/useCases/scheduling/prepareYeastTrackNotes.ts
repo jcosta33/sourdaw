@@ -16,7 +16,8 @@ import {
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
-import { processLiveYeastTrackBlock, type LiveYeastIteration, type LiveYeastNote } from './processLiveYeastTrackBlock';
+import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
+import { processLiveYeastTrackBlock } from './processLiveYeastTrackBlock';
 import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';

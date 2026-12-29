@@ -17,7 +17,7 @@ import {
 } from './midiWindowTrackPlanTypes';
 import { type PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
-import { type LiveYeastNote } from './processLiveYeastTrackBlock';
+import { type LiveYeastNote } from './liveYeastNoteContract';
 import {
     createMidiTrackPlayback,
     type MidiNoteRoute,

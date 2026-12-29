@@ -423,8 +423,6 @@
     "src/modules/Transport/useCases/evaluateFollowActions.ts": 600,
     "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": 826,
     "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": 600,
-    "src/modules/Transport/useCases/scheduling/processLiveYeastTrackBlock.ts": 673,
-    "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts": 854,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts": 600,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts": 600,
     "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": 600,
