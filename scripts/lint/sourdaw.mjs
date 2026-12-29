@@ -2576,17 +2576,16 @@ const sourdawPlugin = {
             },
         },
 
-        // AGENTS.md L147: Prefer `as const` objects over `enum`.
+        // Prefer `as const` objects over `enum`.
         'no-enum': {
             meta: {
                 type: 'problem',
                 docs: {
-                    description:
-                        'Disallow `enum` declarations. Use `as const` objects instead (AGENTS.md § React 19 & Coding Conventions).',
+                    description: 'Disallow `enum` declarations. Use `as const` objects instead.',
                 },
                 schema: [],
                 messages: {
-                    noEnum: 'Do not use `enum`. Use an `as const` object instead. See AGENTS.md § React 19 & Coding Conventions → TypeScript Forms.',
+                    noEnum: 'Do not use `enum`. Use an `as const` object instead.',
                 },
             },
             /** @param {import('@typescript-eslint/utils').TSESLint.RuleContext<string, []>} context */
@@ -2607,12 +2606,12 @@ const sourdawPlugin = {
                 type: 'problem',
                 docs: {
                     description:
-                        'Disallow namespace imports (`import * as X`). Always import named exports individually (AGENTS.md § React 19 & Coding Conventions).',
+                        'Disallow namespace imports (`import * as X`). Always import named exports individually.',
                 },
                 schema: [],
                 messages: {
                     noNamespaceImport:
-                        'Do not use namespace imports (`import * as X from ...`). Import named exports individually. See AGENTS.md § React 19 & Coding Conventions.',
+                        'Do not use namespace imports (`import * as X from ...`). Import named exports individually.',
                 },
             },
             /** @param {import('@typescript-eslint/utils').TSESLint.RuleContext<string, []>} context */
@@ -2635,7 +2634,7 @@ const sourdawPlugin = {
             },
         },
 
-        // AGENTS.md L148: `as`, `as any`, or `as unknown as …` to silence compiler errors is forbidden.
+        // `as`, `as any`, or `as unknown as …` to silence compiler errors is forbidden.
         // Catches `x as any`, `x as never`, and the `x as unknown as T` double-assertion escape hatch,
         // in both the `as` form and the angle-bracket form (`<any>x`, `<never>x`, `<T>(<unknown>x)`).
         'no-type-assertion-escape': {
@@ -2643,7 +2642,7 @@ const sourdawPlugin = {
                 type: 'problem',
                 docs: {
                     description:
-                        'Disallow `as any`, `as never` and `as unknown as X` (or `<any>x`, `<never>x`, `<X>(<unknown>x)`) — forbidden soundness escapes (AGENTS.md § TypeScript — soundness).',
+                        'Disallow `as any`, `as never` and `as unknown as X` (or `<any>x`, `<never>x`, `<X>(<unknown>x)`) — forbidden soundness escapes.',
                 },
                 schema: [],
                 messages: {
