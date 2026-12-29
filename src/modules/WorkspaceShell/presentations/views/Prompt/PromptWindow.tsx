@@ -47,9 +47,9 @@ const SelectionTagChip = ({
 
 /** The chip that takes over focus from a removed one: the next in the row, if there is one. */
 const findNextChipRemover = (remover: HTMLElement): HTMLElement | null => {
-    const removers = [
-        ...(remover.closest('[data-chip-list]')?.querySelectorAll<HTMLElement>('[data-chip-remove]') ?? []),
-    ];
+    const removers = Array.from(
+        remover.closest('[data-chip-list]')?.querySelectorAll<HTMLElement>('[data-chip-remove]') ?? []
+    );
     return removers[removers.indexOf(remover) + 1] ?? null;
 };
 

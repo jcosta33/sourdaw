@@ -38,7 +38,7 @@ export const useUndoHistoryKeyboardFocus = (steps: unknown) => {
         if (focusedStep === null || openerRef.current === null || document.activeElement !== document.body) {
             return;
         }
-        const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>('[data-step-target]') ?? [])];
+        const rows = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('[data-step-target]') ?? []);
         const row = rows.find((candidate) => candidate.dataset.stepTarget === focusedStep);
         const target = row?.querySelector('button') ?? closeRef.current;
         target?.focus();

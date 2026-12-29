@@ -48,7 +48,7 @@ const formatRelativeTime = (timestamp: number): string => {
  * leads the list, so it takes the focus when the row was the only one.
  */
 const focusNeighbour = (row: Element): void => {
-    const items = [...(row.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const items = Array.from(row.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
     const index = items.findIndex((item) => item === row);
     const neighbour = items[index + 1] ?? items[index - 1];
     neighbour?.focus();

@@ -139,7 +139,7 @@ describe('PanelToggles', () => {
         openViewMenu();
         const items = screen.getByRole('menu', { name: 'View' }).querySelectorAll('[role^="menuitem"]');
 
-        expect([...items].map((item) => item.textContent)).toEqual([
+        expect(Array.from(items).map((item) => item.textContent)).toEqual([
             'Track List⌘ T',
             'Session beside Arrangement',
             'Virtual Keyboard⌘ ⇧ K',
