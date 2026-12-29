@@ -508,10 +508,11 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
         const display = screen.getByTestId('tuner-poly-display');
         expect(poly).toHaveAttribute('aria-pressed', 'true');
 
-        const low = feedPolyTone(82.41, 3).polyStrings;
+        const lowCents = 12;
+        const low = feedPolyTone(82.41 * 2 ** (lowCents / 1200), 3).polyStrings;
         expect(low).toHaveLength(6);
         expect(low[0]?.active).toBe(true);
-        expect(Math.abs(low[0]!.cents)).toBeLessThan(20);
+        expect(Math.abs(low[0]!.cents - lowCents)).toBeLessThan(5);
         expect(low[0]!.confidence).toBeGreaterThan(0.4);
         expect(low[5]?.active).toBe(false);
         const lowRow = within(display).getByText('E2').parentElement;
@@ -521,10 +522,11 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
         const lowReadout = `${low[0]!.cents >= 0 ? '+' : ''}${low[0]!.cents.toFixed(1)}c`;
         expect(within(lowRow).getByText(lowReadout)).toBeVisible();
 
-        const high = feedPolyTone(329.63, 3).polyStrings;
+        const highCents = -12;
+        const high = feedPolyTone(329.63 * 2 ** (highCents / 1200), 3).polyStrings;
         expect(high).toHaveLength(6);
         expect(high[5]?.active).toBe(true);
-        expect(Math.abs(high[5]!.cents)).toBeLessThan(20);
+        expect(Math.abs(high[5]!.cents - highCents)).toBeLessThan(5);
         expect(high[5]!.confidence).toBeGreaterThan(0.4);
         expect(high[4]?.active).toBe(false);
         const highRow = within(display).getByText('E4').parentElement;
