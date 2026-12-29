@@ -331,8 +331,7 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).toContain(activatedAdvice);
             const uppercaseWarning = 'warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent';
             expect(warning.stdout).toContain(uppercaseWarning);
-            const reactAdvice =
-                'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent';
+            const reactAdvice = 'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent';
             expect(warning.stdout).toContain(reactAdvice);
             const scriptWarning = 'warning "scripts/Task.ts": 401 source lines; warning limit 400; previous absent';
             expect(warning.stdout).toContain(scriptWarning);

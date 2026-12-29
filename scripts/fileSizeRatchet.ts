@@ -155,7 +155,9 @@ function readWorkspace(
     }
 
     const paths = cargoWorkspaceMemberManifestPaths(readSource(manifest.path, manifest.oid), manifest.path);
-    const manifestEntries = entries.filter((entry) => entry.path === 'Cargo.toml' || entry.path.endsWith('/Cargo.toml'));
+    const manifestEntries = entries.filter(
+        (entry) => entry.path === 'Cargo.toml' || entry.path.endsWith('/Cargo.toml')
+    );
     const manifests = new Set(manifestEntries.map((entry) => entry.path));
     const regular = new Set(
         manifestEntries.filter((entry) => /^100(?:644|755)$/u.test(entry.mode)).map((entry) => entry.path)
