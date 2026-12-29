@@ -166,7 +166,7 @@ describe('production file limits', () => {
 });
 
 describe('file growth advisory CLI', () => {
-    it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 310_000 }, () => {
+    it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 430_000 }, () => {
         const dir = mkdtempSync(join(tmpdir(), 'file-size-ratchet-'));
         const scriptNames = [
             'checkSizeBaselineShrinks.ts',
@@ -347,6 +347,12 @@ describe('file growth advisory CLI', () => {
             const addedAdvice = 'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent';
             expect(report.stdout).toContain(addedAdvice);
 
+            write('.git/shallow', `${base}\n`);
+            const shallow = run('--report-file-size-growth');
+            expect(shallow.status).toBe(0);
+            expect(shallow.stderr).toContain('shallow ancestry cannot establish the advisory base');
+            rmSync(join(dir, '.git/shallow'));
+
             const candidateTree = git('rev-parse', 'HEAD^{tree}').trim();
             const commitTree = (parent: string, message: string) =>
                 git(...identity, 'commit-tree', candidateTree, '-p', parent, '-m', message).trim();
@@ -359,6 +365,20 @@ describe('file growth advisory CLI', () => {
             expect(replaced.stdout).toContain(`base ${base}; candidate ${candidate}`);
             expect(replaced.stdout).toContain(addedAdvice);
             git('replace', '-d', candidate);
+            git('update-ref', 'refs/remotes/origin/main', base);
+
+            const left = commitTree(base, 'left sibling');
+            const right = commitTree(base, 'right sibling');
+            const mergeTree = (first: string, second: string, message: string) =>
+                git(...identity, 'commit-tree', candidateTree, '-p', first, '-p', second, '-m', message).trim();
+            const firstTip = mergeTree(left, right, 'first merge');
+            const secondTip = mergeTree(right, left, 'second merge');
+            git('update-ref', 'HEAD', firstTip);
+            git('update-ref', 'refs/remotes/origin/main', secondTip);
+            const ambiguous = run('--report-file-size-growth');
+            expect(ambiguous.status).toBe(0);
+            expect(ambiguous.stderr).toContain('expected exactly one complete advisory merge base');
+            git('update-ref', 'HEAD', candidate);
             git('update-ref', 'refs/remotes/origin/main', base);
 
             git('update-ref', 'refs/remotes/origin/main', 'HEAD');
