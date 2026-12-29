@@ -5,8 +5,8 @@ use std::sync::{mpsc::Sender, Arc};
 use std::time::Instant;
 
 use crate::device::{
-    CaptureFn, ClockObservations, InputBackend, InputOpenRequest, NegotiatedInput, OpenInput,
-    PreparedInput, StreamErrorFn,
+    CaptureFn, EngineClockObservation, InputBackend, InputClockObservation, InputOpenRequest,
+    NegotiatedInput, OpenInput, PreparedInput, StreamErrorFn,
 };
 use crate::{ProjectTake, ProjectTakeError, ProjectTakeRequest};
 use rtrb::{Consumer, RingBuffer};
@@ -91,14 +91,15 @@ struct SourceMapping {
     domain_id: u64,
     engine_epoch: u64,
     stream_epoch: u64,
-    engine_domain_offset: i128,
     offset: i128,
 }
 
 impl SourceMapping {
-    fn derive(observations: ClockObservations, engine_epoch: u64) -> Option<Self> {
-        let input = observations.input;
-        let engine = observations.engine;
+    fn derive(
+        input: InputClockObservation,
+        engine: EngineClockObservation,
+        engine_epoch: u64,
+    ) -> Option<Self> {
         if !input.valid
             || !engine.valid
             || input.domain_id == 0
@@ -117,7 +118,6 @@ impl SourceMapping {
             domain_id: input.domain_id,
             engine_epoch: engine.engine_epoch,
             stream_epoch: input.stream_epoch,
-            engine_domain_offset,
             offset,
         })
     }
@@ -190,14 +190,18 @@ pub(crate) struct ProjectTakeController<S> {
 
 impl<S> ProjectTakeController<S> {
     /// Report startup refusal through the same response channel as completion.
-    pub fn start_from_request<B>(pending: PendingProjectTake, sample_rate: f32) -> Option<Self>
+    pub fn start_from_request<B>(
+        pending: PendingProjectTake,
+        sample_rate: f32,
+        engine_clock: Option<EngineClockObservation>,
+    ) -> Option<Self>
     where
         B: InputBackend,
         B::Open: OpenInput<Stream = S>,
     {
         let reply = pending.result.clone();
         let active = Arc::clone(&pending.active);
-        match Self::start::<B>(pending, sample_rate) {
+        match Self::start::<B>(pending, sample_rate, engine_clock) {
             Ok(controller) => Some(controller),
             Err(error) => {
                 active.store(false, Ordering::Release);
@@ -207,7 +211,11 @@ impl<S> ProjectTakeController<S> {
         }
     }
 
-    pub fn start<B>(pending: PendingProjectTake, sample_rate: f32) -> Result<Self, ProjectTakeError>
+    pub fn start<B>(
+        pending: PendingProjectTake,
+        sample_rate: f32,
+        engine_clock: Option<EngineClockObservation>,
+    ) -> Result<Self, ProjectTakeError>
     where
         B: InputBackend,
         B::Open: OpenInput<Stream = S>,
@@ -223,7 +231,6 @@ impl<S> ProjectTakeController<S> {
         let mut streams = Vec::new();
         let mut routes = Vec::new();
         let mut domain = None;
-        let mut engine_domain_offset = None;
         let mut prepared = Vec::new();
         let mut stream_epochs = Vec::new();
         let legacy_plan;
@@ -271,12 +278,13 @@ impl<S> ProjectTakeController<S> {
             }
             let q = open
                 .qualification()
-                .and_then(|observations| SourceMapping::derive(observations, pending.engine_epoch))
+                .and_then(|input| {
+                    engine_clock.and_then(|engine| {
+                        SourceMapping::derive(input, engine, pending.engine_epoch)
+                    })
+                })
                 .ok_or(ProjectTakeError::UnqualifiedClock)?;
             if domain.is_some_and(|id| id != q.domain_id) {
-                return Err(ProjectTakeError::UnqualifiedClock);
-            }
-            if engine_domain_offset.is_some_and(|offset| offset != q.engine_domain_offset) {
                 return Err(ProjectTakeError::UnqualifiedClock);
             }
             if stream_epochs.contains(&q.stream_epoch) {
@@ -284,7 +292,6 @@ impl<S> ProjectTakeController<S> {
             }
             stream_epochs.push(q.stream_epoch);
             domain = Some(q.domain_id);
-            engine_domain_offset = Some(q.engine_domain_offset);
             prepared.push((open, format, q, endpoint.selections.clone()));
         }
         check_pending(&pending)?;
@@ -448,26 +455,24 @@ fn fault_error(fault: u8) -> Option<ProjectTakeError> {
 #[cfg(test)]
 mod layout_tests {
     use super::{translate, Frame, SourceMapping};
-    use crate::device::{ClockObservations, EngineClockObservation, InputClockObservation};
+    use crate::device::{EngineClockObservation, InputClockObservation};
 
     #[test]
     fn clock_translation_handles_negative_intermediate_and_rejects_out_of_range_frames() {
         let mapping = SourceMapping::derive(
-            ClockObservations {
-                input: InputClockObservation {
-                    domain_id: 1,
-                    domain_frame: 0,
-                    source_frame: 100,
-                    stream_epoch: 2,
-                    valid: true,
-                },
-                engine: EngineClockObservation {
-                    domain_id: 1,
-                    domain_frame: 100,
-                    engine_frame: 0,
-                    engine_epoch: 3,
-                    valid: true,
-                },
+            InputClockObservation {
+                domain_id: 1,
+                domain_frame: 0,
+                source_frame: 100,
+                stream_epoch: 2,
+                valid: true,
+            },
+            EngineClockObservation {
+                domain_id: 1,
+                domain_frame: 100,
+                engine_frame: 0,
+                engine_epoch: 3,
+                valid: true,
             },
             3,
         )

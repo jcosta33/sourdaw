@@ -1011,9 +1011,6 @@ mod tests {
             "missing",
             "degraded",
             "foreign",
-            "wrong-engine-domain",
-            "stale-engine",
-            "conflicting-anchor",
         ] {
             let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
             let state = AppState::default();
@@ -1031,6 +1028,19 @@ mod tests {
             assert_eq!(driver.fixture_start_count(), starts);
             assert!(driver.project_stream_epoch(0).is_none());
         }
+    }
+
+    #[test]
+    fn missing_owner_clock_refuses_before_start() {
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = AppState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        driver.invalidate_fixture_engine_clock();
+        let starts = driver.fixture_start_count();
+        let ticket = capture_project_take(request(), &state).unwrap();
+        driver.service_owner_commands();
+        assert_eq!(ticket.wait(), Err(ProjectTakeError::UnqualifiedClock));
+        assert_eq!(driver.fixture_start_count(), starts);
     }
 
     #[test]
