@@ -801,10 +801,16 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     await page.evaluate(async (clipId) => {
         const entryPath = '/e2e/persisted-hydration.js';
         const { command }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-        await command.executeUserAppAction({ type: 'addNotes', payload: { clipId, notes: [
-            { pitch: 60, startBeat: 1, duration: 0.25, velocity: 80 },
-            { pitch: 67, startBeat: 3, duration: 0.25, velocity: 90 },
-        ] } });
+        await command.executeUserAppAction({
+            type: 'addNotes',
+            payload: {
+                clipId,
+                notes: [
+                    { pitch: 60, startBeat: 1, duration: 0.25, velocity: 80 },
+                    { pitch: 67, startBeat: 3, duration: 0.25, velocity: 90 },
+                ],
+            },
+        });
     }, clip.id);
     await expect.poll(async () => (await observe()).notes[clip.id]?.length).toBe(2);
     const before = await observe();
@@ -831,12 +837,12 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     await expect.poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips).toEqual(
         before.tracks.find((track) => track.id === clip.trackId)?.clips
     );
+    await expect.poll(async () => (await observe()).notes).toEqual(before.notes);
     const undone = await observe();
-    expect(undone.notes).toEqual(before.notes);
     expect(undone.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect.poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips).toEqual(clips);
+    await expect.poll(async () => (await observe()).notes).toEqual(split.notes);
     const redone = await observe();
-    expect(redone.notes).toEqual(split.notes);
     expect(redone.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
 });
