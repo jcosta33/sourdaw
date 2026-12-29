@@ -14625,11 +14625,6 @@
             "count": 4
         }
     },
-    "src/modules/Transport/useCases/playheadScheduler/__tests__/punchLoopCapturePlacement.integration.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 132
-        }
-    },
     "src/modules/Transport/useCases/playheadScheduler/__tests__/punchPausePlayCommand.integration.spec.ts": {
         "vitest/expect-expect": {
             "count": 2
