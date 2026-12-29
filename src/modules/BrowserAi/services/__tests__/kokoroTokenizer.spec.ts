@@ -6,7 +6,7 @@ import { phonemize } from '../phonemizer';
 type PhonemizerModule = { phonemize: typeof phonemize };
 
 vi.mock('../phonemizer', async (importOriginal) => {
-    const actual = (await importOriginal()) as PhonemizerModule;
+    const actual = await importOriginal<PhonemizerModule>();
     return { ...actual, phonemize: vi.fn(actual.phonemize) };
 });
 

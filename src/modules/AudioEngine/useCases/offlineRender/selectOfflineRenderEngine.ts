@@ -60,9 +60,10 @@
  * omits a solo-gated track from `scheduledTracks` rather than solo-gating
  * the strip, matching the web path.
  *
- * Ahead of every content gate sits the length: an export whose frame count
- * (the clamped, post-tail figure the render will request) is past the native
- * render's ceiling (`NATIVE_OFFLINE_RENDER_MAX_FRAMES`) would be refused by it.
+ * Ahead of every content gate sits the single native limit a frame count can
+ * meet: the u32 the wire carries. There is no programme-length refusal: a long
+ * programme streams through `begin_graph_offline` and
+ * `next_graph_offline_section`.
  *
  * The gates admit conservatively: anything they cannot prove native-renderable
  * goes web, because a wrong `web-audio/offline` answer costs speed while a
@@ -78,7 +79,6 @@ import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeN
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
@@ -280,12 +280,19 @@ function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): st
     return null;
 }
 
-/** Why the export is too long for one native render, or `null` when it fits. */
+/** The largest frame count the native wire's u32 carries. */
+const NATIVE_FRAME_COUNT_MAX = 0xffff_ffff;
+
+/**
+ * The native frame-count limit: the u32 the wire carries. The one-shot reply
+ * bound is an allocation bound, not a programme-length ceiling — a longer
+ * programme streams through the sectioned render.
+ */
 function frameCountGateReason(frameCount: number): string | null {
-    if (frameCount <= NATIVE_OFFLINE_RENDER_MAX_FRAMES) {
-        return null;
+    if (frameCount > NATIVE_FRAME_COUNT_MAX) {
+        return `the export is ${frameCount} frames long, past the native renderer's u32 frame-count limit of ${NATIVE_FRAME_COUNT_MAX} frames`;
     }
-    return `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`;
+    return null;
 }
 
 /**

@@ -1049,7 +1049,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
         // t1 is already selected; clicking it removes it.
-        const guitarCheckbox = screen.getByLabelText('Guitar') as HTMLInputElement;
+        const guitarCheckbox = screen.getByLabelText<HTMLInputElement>('Guitar');
         fireEvent.click(guitarCheckbox);
         expect(findCall('setLayerAffectedTracks')).toMatchObject({
             type: 'setLayerAffectedTracks',
