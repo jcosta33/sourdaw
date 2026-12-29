@@ -51,5 +51,6 @@ export { toggleDualView } from './toggleDualView';
 
 // ── Group 3: stateful transitions ───────────────────────────────────────
 export { cycleChannelStripWidth } from './cycleChannelStripWidth';
+export { toggleMixerSection } from './toggleMixerSection';
 export { toggleTimeDisplayMode } from './toggleTimeDisplayMode';
 export { toggleWorkspaceMode } from './toggleWorkspaceMode';
