@@ -17,6 +17,7 @@ pub(super) const PENDING_PARAMETER_CAPACITY: usize = 64;
 pub(super) const PENDING_PARAMETER_EMPTY: u8 = 0;
 pub(super) const PENDING_PARAMETER_WRITING: u8 = 1;
 pub(super) const PENDING_PARAMETER_READY: u8 = 2;
+pub(super) const PENDING_PARAMETER_INITIALIZING: u8 = 3;
 
 pub(super) type PendingParameterUpdate = HostParameterUpdate;
 
@@ -102,13 +103,13 @@ impl PendingParameterQueue {
                 .state
                 .compare_exchange(
                     PENDING_PARAMETER_EMPTY,
-                    PENDING_PARAMETER_WRITING,
+                    PENDING_PARAMETER_INITIALIZING,
                     Ordering::Acquire,
                     Ordering::Relaxed,
                 )
                 .is_ok()
             {
-                slot.param_id.store(param_id, Ordering::Relaxed);
+                slot.param_id.store(param_id, Ordering::Release);
                 slot.value_bits.store(value_bits, Ordering::Relaxed);
                 slot.sample_offset.store(sample_offset, Ordering::Relaxed);
                 slot.sequence.store(sequence, Ordering::Relaxed);
@@ -342,6 +343,33 @@ impl PendingParameterQueue {
             .any(|slot| slot.state.load(Ordering::Acquire) != PENDING_PARAMETER_EMPTY)
     }
 
+    /// Control-side snapshot while the caller excludes drains, clear and
+    /// control enqueues. Audio enqueues may still claim published slots, whose
+    /// IDs stay valid through `WRITING`. Late folds move writes only to earlier
+    /// slots, so a reverse traversal that misses the source still sees its
+    /// destination. The caller must complete traversal under those exclusions.
+    pub(super) fn published_parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.slots.iter().rev().filter_map(|slot| {
+            if !matches!(
+                slot.state.load(Ordering::Acquire),
+                PENDING_PARAMETER_READY | PENDING_PARAMETER_WRITING
+            ) {
+                return None;
+            }
+
+            // Seeing a reused slot's new ID acquires its INITIALIZING claim
+            // too, so the following state read cannot accept its old READY.
+            let param_id = slot.param_id.load(Ordering::Acquire);
+            if matches!(
+                slot.state.load(Ordering::Acquire),
+                PENDING_PARAMETER_READY | PENDING_PARAMETER_WRITING
+            ) {
+                return Some(param_id);
+            }
+            None
+        })
+    }
+
     /// Move every pending write to the head of whichever block delivers it.
     /// Audio thread only, after a block the plugin was not handed.
     ///
@@ -429,9 +457,9 @@ impl PendingParameterQueue {
     /// Drop every write this queue holds, leaving any slot mid-publish to the
     /// producer that owns it.
     ///
-    /// A slot in `WRITING` belongs to whoever won the CAS into it, and storing
-    /// `EMPTY` over one hands its address to the next producer while its owner
-    /// is still writing the value: the owner's later store of the value lands
+    /// A slot in `INITIALIZING` or `WRITING` belongs to whoever won the CAS into
+    /// it, and storing `EMPTY` over one hands its address to the next producer
+    /// while its owner is still writing the value: the owner's later store lands
     /// on the id the new producer just put there, and the plugin is handed one
     /// parameter carrying another's value. Two producers reach this queue, one
     /// of them the audio thread, so the overlap is real rather than

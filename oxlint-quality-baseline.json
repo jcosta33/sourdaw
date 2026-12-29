@@ -4471,27 +4471,9 @@
     },
     "src/modules/Arrangement/presentations/hooks/useTimelineInteractions.ts": {
         "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-depth": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
             "count": 1
         },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
+        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -4870,17 +4852,6 @@
     },
     "src/modules/Arrangement/stores/timelineViewStore.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/stores/trackStore.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },
@@ -6158,14 +6129,6 @@
     "src/modules/Arrangement/useCases/timeOperations/isReKeyLaneTransition.ts": {
         "eslint/max-params": {
             "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/timeOperations/prepareTimeOperationStateRestore.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts": {

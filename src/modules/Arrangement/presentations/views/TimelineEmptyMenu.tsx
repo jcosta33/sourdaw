@@ -11,6 +11,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { AUDIO_ACCEPT_ATTRIBUTE } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS } from '../../models/ColorPalette';
@@ -44,9 +45,9 @@ const NearbyMarkerColorMenu = ({ beat, onClose }: NearbyMarkerColorMenuProps): R
         <>
             {nearby.map((marker) => (
                 <div key={marker.id}>
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuMutedRow>Marker: {marker.name}</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 pt-1 pb-1.5">
+                    <Row align="stretch" gap={1} className="pl-[26px] pr-2 pt-1 pb-1.5">
                         {MARKER_COLOR_PRESETS.map((context) => (
                             <DawSwatchButton
                                 key={context}
@@ -230,7 +231,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             >
                 Add Bus Track
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             {trackId ? (
                 <DawMenuButton
                     role="menuitem"
@@ -261,7 +262,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             >
                 Paste
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             <DawMenuButton
                 role="menuitem"
                 onClick={act(() => {
@@ -271,9 +272,11 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
                 Add Marker Here
             </DawMenuButton>
             <NearbyMarkerColorMenu beat={beat} onClose={onClose} />
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-lavender)]/60" />
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
+                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-lavender)]/60" />
+                </span>
                 AI Generate
             </DawMenuMutedRow>
             <DawMenuButton
@@ -284,8 +287,8 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
                         payload: { style: 'rock', bars: 4, trackId: trackId ?? undefined, startBeat: beat },
                     });
                 })}
+                leadingContent={<span className="text-[var(--color-accent-lavender)]">✦</span>}
             >
-                <span className="text-[var(--color-accent-lavender)] mr-1.5">✦</span>
                 Generate Drum Pattern
             </DawMenuButton>
             <DawMenuButton
@@ -303,8 +306,8 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
                         },
                     });
                 })}
+                leadingContent={<span className="text-[var(--color-accent-lavender)]">✦</span>}
             >
-                <span className="text-[var(--color-accent-lavender)] mr-1.5">✦</span>
                 Generate Chord Progression
             </DawMenuButton>
             <DawMenuButton
@@ -322,11 +325,11 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
                         },
                     });
                 })}
+                leadingContent={<span className="text-[var(--color-accent-lavender)]">✦</span>}
             >
-                <span className="text-[var(--color-accent-lavender)] mr-1.5">✦</span>
                 Generate Melody
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             <DawMenuButton role="menuitem" onClick={handleImportAudio}>
                 Import Audio…
             </DawMenuButton>
