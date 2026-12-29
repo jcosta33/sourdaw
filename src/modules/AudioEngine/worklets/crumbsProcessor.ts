@@ -194,6 +194,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         }
         switch (msg.type) {
             case 'init':
+            case 'init-sab':
                 break;
             case 'loadSample': {
                 try {

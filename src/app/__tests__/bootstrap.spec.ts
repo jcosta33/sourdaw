@@ -617,6 +617,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     initEngineDeviceCollaborators: initEngineDeviceCollaboratorsMock,
     recordNativeChainReleases: recordNativeChainReleasesMock,
     isTunerTelemetryNativelyOwned: isTunerTelemetryNativelyOwnedMock,
+    isNativeDeviceTelemetryOwned: vi.fn(() => false),
     startMainThreadLongTaskObservation: noop,
 }));
 
