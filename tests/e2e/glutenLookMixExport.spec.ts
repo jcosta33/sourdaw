@@ -83,7 +83,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     await setupWorkspace(page);
     await launch_new_project(page);
 
-    const deviceId = await page.evaluate(
+    const { deviceId, trackId } = await page.evaluate(
         async ({ entry, rate }) => {
             const { arrangement, audio, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
             const trackId = crypto.randomUUID();
@@ -99,7 +99,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                     const t = (frame - rate / 4) / rate;
                     const envelope = Math.min(1, t * 100, (0.5 - t) * 100);
                     samples[frame] =
-                        0.12 *
+                        0.3 *
+                        (t < 0.25 ? 1 : 0.08) *
                         (channel === 0 ? 1 : 0.7) *
                         envelope *
                         (Math.sin(2 * Math.PI * (channel === 0 ? 431 : 617) * t) +
@@ -121,11 +122,13 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                 vcaType: 0,
                 autoMakeup: 0,
                 autoRelease: 0,
-                threshold: 0,
-                ratio: 1,
+                threshold: -30,
+                ratio: 4,
+                attack: 1,
+                release: 25,
                 knee: 0,
-                makeup: 6,
-                lookahead: 10,
+                makeup: 0,
+                lookahead: 0,
                 mix: 0,
             })) {
                 await command.executeAppAction({
@@ -135,7 +138,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
             }
             await command.executeAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed: true } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
-            return deviceId;
+            return { deviceId, trackId };
         },
         { entry: ENTRY, rate: SAMPLE_RATE }
     );
@@ -163,6 +166,42 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         },
         { entry: ENTRY, deviceId }
     );
+    await page.getByTestId('transport-play').click();
+    try {
+        async function expectLatency(expectedMs: number) {
+            await expect
+                .poll(
+                    () =>
+                        page.evaluate(
+                            async ({ entry, trackId }) => {
+                                const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
+                                return audio.getLatencyReport().tracks.find((track) => track.trackId === trackId)
+                                    ?.deviceLatencyMs;
+                            },
+                            { entry: ENTRY, trackId }
+                        ),
+                    { timeout: 30_000 }
+                )
+                .toBeCloseTo(expectedMs, 1);
+        }
+
+        await expectLatency(0);
+        await page.evaluate(
+            async ({ entry, deviceId }) => {
+                const { command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
+                await command.executeAppAction({
+                    type: 'setDeviceParameter',
+                    payload: { deviceId, paramId: 'lookahead', value: 10, automationRecordingPolicy: 'suppressed' },
+                });
+                crdt.settlePendingProjectWritesAndCaptureRevision();
+            },
+            { entry: ENTRY, deviceId }
+        );
+        await expectLatency(10);
+    } finally {
+        await page.getByTestId('transport-play').click();
+    }
+
     const dry = await exportWav(page, testInfo.outputPath('dry.wav'));
     await setMix(0.5);
     const mixed = await exportWav(page, testInfo.outputPath('mixed.wav'));
@@ -177,7 +216,12 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         let dryEnergy = 0;
         let wetEnergy = 0;
         let mixedError = 0;
-        let alignedError = 0;
+        let highDryEnergy = 0;
+        let highWetEnergy = 0;
+        let lowDryEnergy = 0;
+        let lowWetEnergy = 0;
+        let highCross = 0;
+        let lowCross = 0;
         let timelineError = 0;
         for (let frame = 0; frame < dry[channel]!.length; frame++) {
             const d = dry[channel]![frame]!;
@@ -186,13 +230,28 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
             dryEnergy += d * d;
             wetEnergy += w * w;
             mixedError += (m - (d + w) * 0.5) ** 2;
-            alignedError += (w - d * 10 ** (6 / 20)) ** 2;
+            const time = frame / SAMPLE_RATE;
+            if (time > 0.38 && time < 0.45) {
+                highCross += d * w;
+                highDryEnergy += d * d;
+                highWetEnergy += w * w;
+            }
+            if (time > 0.65 && time < 0.70) {
+                lowCross += d * w;
+                lowDryEnergy += d * d;
+                lowWetEnergy += w * w;
+            }
             timelineError += (d - baseline[channel]![frame]!) ** 2;
         }
         expect(dryEnergy).toBeGreaterThan(1);
-        expect(wetEnergy / dryEnergy).toBeGreaterThan(2.5);
+        expect(wetEnergy).toBeGreaterThan(0.1);
         expect(Math.sqrt(timelineError / dryEnergy)).toBeLessThan(0.04);
-        expect(Math.sqrt(alignedError / wetEnergy)).toBeLessThan(0.04);
+        expect(highDryEnergy).toBeGreaterThan(0.1);
+        expect(lowDryEnergy).toBeGreaterThan(0.001);
+        expect(Math.sqrt(highWetEnergy / highDryEnergy)).toBeLessThan(0.7);
+        expect(Math.sqrt(lowWetEnergy / lowDryEnergy)).toBeGreaterThan(0.85);
+        expect(highCross / Math.sqrt(highDryEnergy * highWetEnergy)).toBeGreaterThan(0.98);
+        expect(lowCross / Math.sqrt(lowDryEnergy * lowWetEnergy)).toBeGreaterThan(0.98);
         expect(Math.sqrt(mixedError / wetEnergy)).toBeLessThan(0.02);
         energies.push(dryEnergy);
     }
