@@ -89,9 +89,8 @@ const SCHEDULER_FALLBACK_GRAIN_MS = 10;
  * whatever the live path is currently reading. A constant would be a second
  * source of truth that silently agrees only at the shipping default.
  *
- * A non-finite or non-positive grain cannot describe a tick cadence; the slew
- * treats a non-positive `tickSeconds` as "do not slew", which is the honest
- * answer for a grain that could not have driven a live tick either.
+ * A non-finite or non-positive grain falls back to the live scheduler's 10 ms
+ * tick, so the bounce still slews with the monitor.
  */
 export function automationSlewTickSecondsForGrain(scheduleGrainMs: number): number {
     if (!Number.isFinite(scheduleGrainMs) || scheduleGrainMs <= 0) {

@@ -78,9 +78,9 @@ export type BoundAutomationLaneValueInput = {
  * peak that is not in it — the monitor holds it at the declared ceiling while
  * the bounce prints the overshoot, at the same playhead position.
  *
- * A non-finite declared bound disables the law: callers and legacy fixtures may
- * construct lanes with only the fields their assertions touch, and a `NaN`
- * bound would silence the render rather than degrade gracefully.
+ * A non-finite declared bound disables the law: some callers and legacy fixtures
+ * build lanes with only the fields they exercise, and a `NaN` bound would
+ * silence the render rather than degrade gracefully.
  */
 export function boundAutomationLaneValue({
     value,

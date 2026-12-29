@@ -212,7 +212,8 @@ type ActionHandlerCommon<Action extends AppAction> = {
      * `toHandlerExecutionResult` (`no-write | written`) and can never refuse. Undo step-over
      * may advance onto an entry only when its inverse resolves to a flagged handler;
      * stepping onto an unflagged one risks silently overwriting the edit that caused the
-     * conflict. A declared capability, not a derived one. Distinct from
+     * conflict. A declared capability, not a derived one: each declared flag must be
+     * proved to genuinely refuse writes. Distinct from
      * `canReapplyAfterDivergence`, which certifies reapplication inside an atomic batch.
      */
     canReportConflict?: boolean;
