@@ -506,7 +506,6 @@
                 "src/modules/AudioEngine/useCases/offlineRender/renderInSegments.ts",
                 "src/modules/AudioEngine/useCases/offlineRender/renderOfflineWithNativeEngine.ts",
                 "src/modules/AudioEngine/useCases/offlineRender/renderTrackSubgraphOffline.ts",
-                "src/modules/AudioEngine/useCases/offlineRender/scheduleTrackClips.ts",
                 "src/modules/AudioEngine/useCases/renderOffline.ts",
                 "src/modules/AudioEngine/worklets/bacteriaProcessor.ts",
                 "src/modules/AudioEngine/worklets/bitcrusherRateProcessor.ts",
