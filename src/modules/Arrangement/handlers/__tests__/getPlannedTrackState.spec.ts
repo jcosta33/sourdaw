@@ -43,7 +43,7 @@ describe('getPlannedTrackState', () => {
     it('plans single-track creators and resolves bulk restores by id', () => {
         const none = plannedTrackByActionType.selectTrack;
         expect(plannedTrackByActionType.restoreTracks).not.toBe(none);
-        expect(trackCreationByActionType.restoreTracks).toBe('none');
+        expect(trackCreationByActionType.restoreTracks).toBe('unplanned');
         const creatingEntries = Object.entries(plannedTrackByActionType).filter(
             ([type, entry]) => type !== 'restoreTracks' && entry !== none
         );
