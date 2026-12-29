@@ -1,5 +1,3 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -46,14 +44,13 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
-import { digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { keepAsExcerpt, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
 import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
 import { type IntentResult } from '../../models/IntentResult';
-import { MeasuredPreviewAudition } from '../../presentations/views/MeasuredPreviewAudition';
 import { agentRunStore } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -926,26 +923,6 @@ function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
     return loudness;
 }
 
-/** Keeps a card's pair again as a preview of many more targets would: `seconds` of each stereo side. */
-function keepAsExcerpt(input: { confirmationId: string; targetId: string }, seconds: number): void {
-    const whole = keptPair(input);
-    const kept = agentMeasurementArtifactStore.value?.artifacts ?? [];
-    const render = (buffer: AudioBuffer) => {
-        const artifact = kept.find((candidate) => candidate.buffer === buffer);
-        if (artifact === undefined) {
-            throw new Error('The resolved buffer is not a kept artifact.');
-        }
-        return { contentAddress: artifact.contentAddress, buffer };
-    };
-    const bytes = 2 * seconds * SAMPLE_RATE * 2 * Float32Array.BYTES_PER_ELEMENT;
-    retainAgentAuditionPair({
-        candidates: [{ baseline: render(whole.baseline.buffer), preview: render(whole.preview.buffer) }],
-        sourceRevision: whole.revision,
-        pairsSharing: (256 * 1024 * 1024) / bytes,
-        readLoudness: measureAuditionLoudness,
-    });
-}
-
 async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectionId: string } = RANGE) {
     scriptMeasureThenAdoptTurns(
         captureProjectRevision(),
@@ -987,83 +964,15 @@ function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: numb
     agentMeasurementArtifactStore.set({ artifacts: cut });
 }
 
-function rewriteAuditionRange(
-    input: { confirmationId: string },
-    range: { startBeat: number; endBeat: number; sectionId: string | null },
-    changeReceipt: boolean
-): void {
-    const confirmation = getPendingActionConfirmation(input.confirmationId);
-    const goals = metricGoalStateCodec(confirmation?.approvalSnapshot.metricGoalState);
-    const run = confirmation === null ? null : agentRunLifecycle.get(confirmation.runId);
-    if (confirmation === null || goals === null || run?.plan === null || run?.plan === undefined) {
-        throw new Error('Missing genuinely admitted measurement.');
-    }
-    const plan = run.plan;
-    if (plan.applicationToolReceipts === undefined) {
-        throw new Error('Missing admitted measurement receipts.');
-    }
-    const receipts = plan.applicationToolReceipts.map((receipt) => {
-        if (!changeReceipt || receipt.toolName !== 'analysis.measure') {
-            return receipt;
-        }
-        if (typeof receipt.data !== 'object' || receipt.data === null || Array.isArray(receipt.data)) {
-            throw new Error('Expected an actual preview receipt payload.');
-        }
-        return { ...receipt, data: { ...receipt.data, range } };
-    });
-    agentRunStore.update((state) => {
-        if (state === null) {
-            throw new Error('Missing admitted run store.');
-        }
-        return {
-            ...state,
-            runs: state.runs.map((entry) => {
-                if (entry.runId !== run.runId) {
-                    return entry;
-                }
-                return { ...entry, plan: { ...plan, applicationToolReceipts: receipts } };
-            }),
-        };
-    });
-    const updated = {
-        ...goals,
-        proofs: goals.proofs.map((proof) => {
-            const receipt = receipts.find((entry) => entry.callId === proof.preview.provenance?.callId);
-            if (receipt === undefined) {
-                throw new Error('Missing canonical receipt for the admitted proof.');
-            }
-            return { ...proof, preview: { ...proof.preview, range }, receiptDigest: digest(receipt) };
-        }),
-    };
-    pendingActionConfirmationStore.update((state) => {
-        if (state === null) {
-            throw new Error('Missing admitted confirmation store.');
-        }
-        return {
-            ...state,
-            confirmations: state.confirmations.map((entry) => {
-                if (entry.id !== confirmation.id) {
-                    return entry;
-                }
-                return {
-                    ...entry,
-                    approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(updated) },
-                };
-            }),
-        };
-    });
-}
-
 describe('what a measured comparison can still play', () => {
     beforeEach(() => {
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     });
     afterEach(() => {
-        cleanup();
         vi.unstubAllGlobals();
     });
 
-    it('renders admitted context, fallback and stale approval', async () => {
+    it('projects an admitted section and its retained excerpt at the original bounds', async () => {
         markerStore.set({
             markers: [],
             sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
@@ -1077,58 +986,13 @@ describe('what a measured comparison can still play', () => {
             excerptSeconds: null,
         });
 
-        const approval = getAgentApprovalView({ confirmationId: input.confirmationId });
-        if (approval === null) {
-            throw new Error('Missing genuine admitted approval.');
-        }
-        const selectedIntentGroupIds = approval.intentGroups.map((group) => group.id);
-        expect(selectedIntentGroupIds.length).toBeGreaterThan(0);
-        const props = { confirmationId: input.confirmationId, selectedIntentGroupIds, surface: 'chat' as const };
-        render(createElement(MeasuredPreviewAudition, props));
-        const complete = 'Plays the complete Chorus (beats 4–8)';
-        expect(screen.getByText(complete)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
-        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
-
-        await act(async () => {
-            keepAsExcerpt(input, 1);
-        });
+        keepAsExcerpt(input, 1);
 
         expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
             available: true,
             measuredRange,
             excerptSeconds: 1,
         });
-        const excerpt = 'Plays an excerpt of Chorus (beats 4–8). The baseline excerpt lasts about 1 second.';
-        expect(screen.queryByText(complete)).toBeNull();
-        expect(screen.getByText(excerpt)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
-
-        await act(async () => {
-            rewriteAuditionRange(input, { startBeat: 4, endBeat: 8, sectionId: 'conflicting-section' }, false);
-        });
-
-        const fallback = 'Plays the loudest 1 seconds of the measured part';
-        expect(screen.queryByText(excerpt)).toBeNull();
-        expect(screen.getByText(fallback)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
-        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
-
-        await act(async () => {
-            rewriteAuditionRange(input, { startBeat: 4, endBeat: 8, sectionId: 'chorus' }, false);
-        });
-        expect(screen.getByText(excerpt)).toBeInTheDocument();
-
-        await act(async () => {
-            moveTrackFader('bass', 0.5);
-        });
-
-        expect(screen.queryByText(complete)).toBeNull();
-        expect(screen.queryByText(excerpt)).toBeNull();
-        expect(screen.queryByText(fallback)).toBeNull();
-        expect(screen.getByText('Measure the exact current proposal before auditioning it.')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
     });
 
     it('projects exact unnamed beats without inventing a section', async () => {
