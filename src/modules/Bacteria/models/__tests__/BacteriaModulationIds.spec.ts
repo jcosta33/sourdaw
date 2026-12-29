@@ -4,6 +4,7 @@ import {
     bacteriaModSourceId,
     bacteriaModTargetId,
     bacteriaModulationTargetChoices,
+    bacteriaModulationTargetLabel,
     mapBacteriaModAssignments,
 } from '../BacteriaModulationIds';
 import { type BacteriaModAssignment } from '../BacteriaPatch';
@@ -110,5 +111,18 @@ describe('bacteriaModulationTargetChoices', () => {
 
     it('offers nothing but mix when no band is active', () => {
         expect(bacteriaModulationTargetChoices(0).map((choice) => choice.id)).toEqual(['mix']);
+    });
+});
+
+describe('bacteriaModulationTargetLabel', () => {
+    it('names every grammared target the way the add flow does', () => {
+        expect(bacteriaModulationTargetLabel('mix')).toBe('Master Mix');
+        expect(bacteriaModulationTargetLabel('band0_drive')).toBe('Band 1 Drive');
+        expect(bacteriaModulationTargetLabel('band1_filterCutoff')).toBe('Band 2 Cutoff');
+        expect(bacteriaModulationTargetLabel('band2_gain')).toBe('Band 3 Gain');
+    });
+
+    it('keeps the raw id for a target outside the grammar', () => {
+        expect(bacteriaModulationTargetLabel('filterCutoff')).toBe('filterCutoff');
     });
 });

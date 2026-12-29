@@ -5,9 +5,8 @@ import { roundToThousandths } from '#/utils/Math/roundToThousandths';
 
 import { type MetricGoalEvaluation, type MetricNativeLiteralUse } from '../models/MetricGoalAdmission';
 import { escapeRegExp } from '../transformers/escapeRegExp';
+import { normalizePromptText } from '../transformers/normalizePromptText';
 
-import { getPromptClauses } from './agentReference/groundingStrategies/getPromptClauses';
-import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { type MetricGoal, type MetricGoalState, type MetricRequestAuthority } from './metricGoalContractTypes';
 import { readNativeLiteralCommandBinding } from './readNativeLiteralCommandBinding';
 import { readRequestMetricNumbers, type RequestMetricNumber } from './readRequestMetricNumbers';
@@ -15,6 +14,22 @@ import { readRequestMetricNumbers, type RequestMetricNumber } from './readReques
 type Envelope = Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
 type Failure = NonNullable<MetricGoalEvaluation['failure']>;
 type Refusal = { failure: Failure; reason: string };
+
+function splitSimpleClauses(text: string): Array<{ start: number; end: number; text: string }> {
+    const clauses: Array<{ start: number; end: number; text: string }> = [];
+    let cursor = 0;
+    for (const match of text.matchAll(/[.;,\n]+/gu)) {
+        const end = match.index;
+        if (end > cursor) {
+            clauses.push({ start: cursor, end, text: text.slice(cursor, end) });
+        }
+        cursor = end + match[0].length;
+    }
+    if (cursor < text.length) {
+        clauses.push({ start: cursor, end: text.length, text: text.slice(cursor) });
+    }
+    return clauses;
+}
 
 function coversToken(request: string, name: string, candidate: RequestMetricNumber): boolean {
     if (name.length === 0 || !name.toLowerCase().includes(candidate.token.toLowerCase())) {
@@ -54,7 +69,7 @@ function numericLiteralWitness(
         if (typeof newName === 'string' && coversToken(request, newName, candidate)) {
             return true;
         }
-        const clause = getPromptClauses(request, request).find(
+        const clause = splitSimpleClauses(request).find(
             (entry) => candidate.start >= entry.start && candidate.start < entry.end
         );
         const names = tracks.flatMap((track) => {
@@ -73,9 +88,9 @@ function numericLiteralWitness(
         if (clause === undefined) {
             continue;
         }
-        const normalizedClause = ` ${normalizeAgentReferenceText(clause.text)} `;
+        const normalizedClause = ` ${normalizePromptText(clause.text)} `;
         const namedTarget = names.some((name) => {
-            const normalizedName = normalizeAgentReferenceText(name);
+            const normalizedName = normalizePromptText(name);
             return normalizedName.length > 0 && normalizedClause.includes(` ${normalizedName} `);
         });
         if (!namedTarget) {
@@ -146,7 +161,7 @@ type MaskedClause = { start: number; end: number; masked: string };
 /** Each clause stating a figure, with every figure folded to its unit so only the number can differ. */
 function maskedFigureClauses(text: string): MaskedClause[] {
     const numbers = readRequestMetricNumbers(text);
-    return getPromptClauses(text, text).flatMap((clause) => {
+    return splitSimpleClauses(text).flatMap((clause) => {
         const inside = numbers.filter((candidate) => candidate.start >= clause.start && candidate.start < clause.end);
         if (inside.length === 0) {
             return [];
@@ -158,7 +173,7 @@ function maskedFigureClauses(text: string): MaskedClause[] {
             cursor = candidate.start + candidate.token.length;
         }
         masked += text.slice(cursor, clause.end);
-        return [{ start: clause.start, end: clause.end, masked: normalizeAgentReferenceText(masked) }];
+        return [{ start: clause.start, end: clause.end, masked: normalizePromptText(masked) }];
     });
 }
 

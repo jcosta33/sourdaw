@@ -1,3 +1,4 @@
+import { type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 
 import { resolveNextLoopRegion } from './resolveNextLoopRegion';
@@ -10,11 +11,14 @@ export type LoopEnableRegion = Pick<TransportState, 'loopStart' | 'loopEnd'>;
  * of the arrangement or its first bar. `null` when the loop is already on,
  * the current region can loop, or no region can be found.
  */
-export function resolveLoopEnableRegion(state: TransportState | null): LoopEnableRegion | null {
+export function resolveLoopEnableRegion(
+    state: TransportState | null,
+    changes?: readonly TimeSignatureChange[]
+): LoopEnableRegion | null {
     if (!state || state.isLooping) {
         return null;
     }
-    const next = resolveNextLoopRegion(state);
+    const next = resolveNextLoopRegion(state, changes);
     if (!next || (next.loopStart === state.loopStart && next.loopEnd === state.loopEnd)) {
         return null;
     }

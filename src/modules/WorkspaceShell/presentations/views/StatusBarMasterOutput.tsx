@@ -14,7 +14,7 @@ export const StatusBarMasterOutput = (): ReactElement => {
 
     return (
         // One item, so that a line never breaks between the word, the meter and the figure.
-        <Row aria-hidden="true" gap={2} shrink={false} className="h-5">
+        <Row aria-hidden="true" gap={2} shrink={false} className="h-4">
             <span className="@max-[770px]:hidden">Output</span>
             <MeterScale ref={scaleRef} size="status" className="w-[72px] @max-[770px]:hidden" />
             <span

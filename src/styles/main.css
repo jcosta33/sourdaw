@@ -11,6 +11,20 @@
         @apply border-border;
     }
 
+    :root {
+        --icon-stroke-width: 1.2px;
+    }
+
+    /* Lucide sets its stroke width on the svg as a presentation attribute, which a rule on the shape overrides.
+       The shapes take the stroke width directly, and non-scaling-stroke keeps it at 1.2px on the drawn size.
+       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. `icon-dot` marks a filled dot, which
+       keeps Lucide's own scaled stroke: that stroke is the dot's outer edge, and 1.2px would enlarge the dot. */
+    svg.lucide:not(.icon-dot) :is(path, line, polyline, polygon, rect, circle, ellipse),
+    svg.icon-line :is(path, line, polyline, polygon, rect, circle, ellipse) {
+        stroke-width: var(--icon-stroke-width);
+        vector-effect: non-scaling-stroke;
+    }
+
     body {
         @apply bg-background text-foreground;
         font-weight: var(--weight-small);
@@ -131,11 +145,14 @@
     display: grid;
     align-items: center;
     min-width: 0;
+    /* The plates own the bars' heights; the single row must fill that height rather than take
+     * its content's intrinsic height, so no control can push a row past its plate. */
+    grid-template-rows: minmax(0, 1fr);
 }
 
 .transport-bar__project-plate {
     flex: none;
-    height: 38px;
+    height: 28px;
 }
 
 .transport-bar__title-row {
@@ -158,7 +175,7 @@
 
 .transport-bar__action-row {
     flex: none;
-    height: 58px;
+    height: 38px;
     /* With the plate's 1px border, the drawn 12px from its edge. */
     padding-inline: 11px;
     column-gap: 18px;
@@ -430,8 +447,74 @@
     box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
+/* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
+   nearest container. Registered, it is a length from there on, so a panel's own containers do not change it. */
+@property --device-window-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* A device panel's content, on the window's inner edge. It goes on the element directly inside whatever scrolls,
+   filling its width, and the scroller has no side padding. The window's width less its own is then what stands
+   between its right end and the window's border: the room for the resize handle and a scrollbar that takes room.
+   The padding makes up the rest of the edge, and the 1px it does not go below keeps a focus outline from being
+   clipped. Outside a device window the edge is nothing, so it adds nothing. */
+@utility device-window-content {
+    padding-left: var(--device-window-inset, 0px);
+    padding-right: min(
+        var(--device-window-inset, 0px),
+        max(1px, var(--device-window-inset, 0px) - (var(--device-window-width) - 100%))
+    );
+}
+
+/* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
+   not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
+   leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
+@layer utilities {
+    .device-window-below-title {
+        display: contents;
+    }
+
+    @container device-window (height < 238px) {
+        .device-window-below-title:has(> :first-child:not(:empty)) {
+            display: block;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: none !important;
+        }
+
+        /* The body is as high as the whole area, less the margin it keeps clear of the height handle. */
+        .device-window-below-title:has(> :first-child:not(:empty)) > :last-child {
+            height: calc(100% - 5px);
+        }
+
+        /* A panel's scroller hands the wheel and touch on at its edges, which is the way back to the tabs. */
+        .device-window-below-title:has(> :first-child:not(:empty)) * {
+            overscroll-behavior-y: auto !important;
+        }
+    }
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
+}
+
+/* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
+@utility daw-groove-x {
+    background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-groove-y {
+    background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-scrollbar-thumb {
@@ -1062,17 +1145,13 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
 /* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
  * A selected row is washed with its `--track-color`, at the chroma the theme shows. */
 @layer components {
-    /* What a track row and a mixer strip derive from the track's colour. */
-    .track-row-ground,
-    .mixer-strip-ground {
+    .track-row-ground {
         /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
-        /* The shared focus colour is too dim on a selected wash; utilities and the outline read these. */
+        /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
         --color-border-focus: var(--color-track-focus);
         --color-ring: var(--color-track-focus);
-    }
 
-    .track-row-ground {
         background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);
         box-shadow: var(--track-row-light);
@@ -1124,6 +1203,11 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* A mixer strip: flush, a hairline between neighbours. The pan ring and the line along the top of the
      * name take one mark of the track's colour, held at 3:1 by the row strip's lightness bounds. */
     .mixer-strip-ground {
+        /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+        /* The shared focus colour is too dim on a selected wash; utilities and the outline read these. */
+        --color-border-focus: var(--color-track-focus);
+        --color-ring: var(--color-track-focus);
         --mixer-track-mark: oklch(
             from
                 color-mix(
@@ -1385,6 +1469,25 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* The drop mark is a border, which would take the colour of the lines between rows. */
     [role='row'][data-drop-target] {
         border-top-color: Highlight;
+    }
+
+    /* The master's key over the track list shows selection and focus as a row does. */
+    [data-master-display][aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-master-display]:focus-visible::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [data-master-display][aria-pressed='true']:focus-visible::before {
+        inset: 2px;
     }
 }
 

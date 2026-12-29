@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { loopStationCapturePort } from '#/modules/Transport/ports';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
@@ -348,9 +349,14 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser
 describe('useTimelineInteractions', () => {
     let canvas: HTMLCanvasElement;
     let canvasRef: { current: HTMLCanvasElement | null };
+    const workspaceEventBus = {
+        emit: vi.fn().mockResolvedValue(undefined),
+        on: vi.fn(() => () => {}),
+    } satisfies Parameters<typeof setWorkspaceEventBus>[0];
 
     beforeEach(() => {
         vi.clearAllMocks();
+        setWorkspaceEventBus(workspaceEventBus);
         loopStationCapturePort.configure({ isRecordingEngaged: () => false });
         canvas = document.createElement('canvas');
         vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000, height: 500 } as any);
@@ -491,7 +497,7 @@ describe('useTimelineInteractions', () => {
         });
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 80 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 80 } as any);
         });
 
         expect(mocks.inlineMidiNotePreviewRef.current).toBeNull();
@@ -525,7 +531,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 100, clientY: 100 } as any);
-            result.current.handleMouseUp({ clientX: 100, clientY: 100 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 100 } as any);
         });
 
         expect(mocks.commitInlineAutomationPaint).toHaveBeenCalledTimes(1);
@@ -583,7 +589,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: releaseClientX, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: releaseClientX, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: releaseClientX, clientY: 20 } as any);
         });
     };
 
@@ -1243,6 +1249,72 @@ describe('useTimelineInteractions', () => {
         expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
     });
 
+    it('requests the bottom dock editor when an already selected midi clip is double clicked', () => {
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.trackStoreValue.value = {
+            tracks: [{ id: 't1', clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 2 }] }],
+        };
+        mocks.clipSelectionStoreValue.value = {
+            selectedClipId: 'c1',
+            selectedClipIds: ['c1'],
+            marqueeSelection: null,
+        };
+        mocks.workspaceStoreValue.value = {
+            activeTool: 'select',
+            selectedClipIds: ['c1'],
+            automationVisibility: 'hidden',
+        };
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleDoubleClick({ clientX: 50, clientY: 50 } as any);
+        });
+
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
+        expect(workspaceEventBus.emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showEditor', undefined);
+    });
+
+    it('selects the midi clip a double click opens so its editor shows that clip', () => {
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.trackStoreValue.value = {
+            tracks: [{ id: 't1', clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 2 }] }],
+        };
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleDoubleClick({ clientX: 50, clientY: 50 } as any);
+        });
+
+        expect.soft(mocks.selectTrack).toHaveBeenCalledWith('t1');
+        expect.soft(mocks.selectClip).toHaveBeenCalledWith('c1');
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
+        expect(workspaceEventBus.emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showEditor', undefined);
+    });
+
+    it('opens an existing midi clip on a draw-mode double-click without dispatching a clip draw', () => {
+        mocks.workspaceStoreValue.value = { activeTool: 'draw', selectedClipIds: [], automationVisibility: 'hidden' };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.trackStoreValue.value = {
+            tracks: [{ id: 't1', clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 16 }] }],
+        };
+        // The fixed draw tool leaves the clip-draw ref untouched on an existing clip.
+        mocks.handleDrawTool.mockReturnValueOnce(true).mockReturnValueOnce(true);
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleDoubleClick({ clientX: 400, clientY: 50 } as any);
+        });
+
+        expect(mocks.handleDrawTool).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledOnce();
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
+    });
+
     it('opens the clip editor on an audio clip double click', () => {
         mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
         mocks.trackStoreValue.value = {
@@ -1269,7 +1341,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         // startBeat 2, endBeat ceil(5.0)=5 → length max(1, 3) = 3. The gesture
@@ -1307,7 +1379,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -1341,7 +1413,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
@@ -1363,7 +1435,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -1396,7 +1468,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 250, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 50 } as any);
         });
 
         // 150px / 100ppb = 1.5 beats delta → new offset 1.5, dispatched to the
@@ -1445,7 +1517,7 @@ describe('useTimelineInteractions', () => {
                     shiftKey: true,
                 } as any)
             );
-            act(() => result.current.handleMouseUp({ clientX: 100, clientY: 50 } as any));
+            act(() => result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 50 } as any));
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
             act(() =>
                 result.current.handleMouseDown({
@@ -1462,7 +1534,7 @@ describe('useTimelineInteractions', () => {
                 endBeat: 4,
                 audioSlipOffsetBeats: expect.closeTo(-0.05),
             });
-            act(() => result.current.handleMouseUp({ clientX: 120, clientY: 50 } as any));
+            act(() => result.current.handleMouseUp({ button: 0, clientX: 120, clientY: 50 } as any));
             expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
                 type: 'slipClipContent',
                 payload: { clipId: 'c1', clipType: 'audio', offset: expect.closeTo(-0.05) },
@@ -1495,7 +1567,7 @@ describe('useTimelineInteractions', () => {
             } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 100, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 50 } as any);
         });
 
         expect(mocks.slipClipContent).not.toHaveBeenCalled();
@@ -1536,7 +1608,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // Release at x=300 → beat 3: the dispatch carries the exact previewed
@@ -1569,7 +1641,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 0, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 0, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 0, clientY: 20 } as any);
         });
 
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
@@ -1630,7 +1702,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // One registered moveClips dispatch carries the whole group gesture;
@@ -1677,7 +1749,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 20 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -1807,7 +1879,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 250, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 50 } as any);
         });
 
         // 150px / 100ppb = 1.5 beats from a base offset of 0.
@@ -1837,7 +1909,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 50 } as any);
         });
 
         // 100px / 100ppb = 1.0 beats from a base offset of 0.
@@ -1963,7 +2035,7 @@ describe('useTimelineInteractions', () => {
             expect(clipDragPreviewRef.current?.positions.get('c1')?.endBeat).toBeCloseTo(6, 9);
 
             act(() => {
-                result.current.handleMouseUp({ clientX: 1000, clientY: 20 } as any);
+                result.current.handleMouseUp({ button: 0, clientX: 1000, clientY: 20 } as any);
             });
 
             expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -2074,7 +2146,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // Only c1 (which has an original) enters the dispatch; c2 is skipped silently.
@@ -2140,7 +2212,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 200, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 20 } as any);
         });
 
         // The gesture carries intent only: the handler plans the ripple move,

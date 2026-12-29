@@ -61,6 +61,68 @@ describe('groove template lifecycle', () => {
         expect(handleAssignGrooveTemplate.isNoop?.(action)).toBe(true);
     });
 
+    it('returns no-write without mutating store or revision when assigning Straight to an unassigned clip or Straight clip at another amount', () => {
+        const beforeUnassigned = grooveTemplateStore.value;
+        const revisionBefore = grooveTemplateProjectRevisionStore.value;
+        const unassignedInput = {
+            consumerType: 'clip' as const,
+            consumerId: 'clip-unassigned',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 0.5,
+        };
+
+        expect(assignGrooveTemplate(unassignedInput)).toEqual({
+            ok: true,
+            status: 'no-write',
+            assignment: unassignedInput,
+        });
+        expect(grooveTemplateStore.value).toBe(beforeUnassigned);
+        expect(grooveTemplateProjectRevisionStore.value).toBe(revisionBefore);
+
+        const existingAssignment = {
+            consumerType: 'clip' as const,
+            consumerId: 'clip-existing-straight',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 1,
+        };
+        grooveTemplateStore.set({
+            ...beforeUnassigned!,
+            assignments: [existingAssignment],
+        });
+        const afterSeed = grooveTemplateStore.value;
+        const revisionAfterSeed = grooveTemplateProjectRevisionStore.value;
+
+        expect(
+            assignGrooveTemplate({
+                consumerType: 'clip',
+                consumerId: 'clip-existing-straight',
+                templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+                amount: 0.5,
+            })
+        ).toEqual({
+            ok: true,
+            status: 'no-write',
+            assignment: existingAssignment,
+        });
+        expect(grooveTemplateStore.value).toBe(afterSeed);
+        expect(grooveTemplateProjectRevisionStore.value).toBe(revisionAfterSeed);
+    });
+
+    it('writes Straight when assigning to an unassigned non-clip consumer', () => {
+        const yeastInput = {
+            consumerType: 'yeast-processor' as const,
+            consumerId: 'yeast-1',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 0.5,
+        };
+
+        expect(assignGrooveTemplate(yeastInput)).toEqual({
+            ok: true,
+            status: 'written',
+            assignment: yeastInput,
+        });
+    });
+
     it('treats an identical legacy apply action as no command change', () => {
         const action = {
             type: 'applyGroove' as const,

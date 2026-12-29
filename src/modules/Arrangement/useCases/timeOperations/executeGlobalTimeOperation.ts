@@ -1,1578 +1,37 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { continuesLoopingMidiPhase, loopingMidiLengthEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
-import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
-import { type Clip, type Track } from '../../models/Track';
-import { getHeldClips } from '../../models/TrackAlternativeClips';
-import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
+import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
-import { type ClipSatelliteMigration, type ClipSatelliteTransition } from '../../stores/clipSatelliteState';
-import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
+import { markerStore } from '../../stores/markerStore';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
-import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
-import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
-import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureRetiredTakeLanes } from '../comping/captureRetiredTakeLanes';
-import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';
 import { removeTakesForClips } from '../comping/removeTakesForClips';
-import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import { createTakeLaneTransitionPlan } from './createTakeLaneTransitionPlan';
-import { deletedRightContentEntry } from './deletedRightContentEntry';
-import { insertAudioSplitHelpers, type SplitAudioInsertRecord } from './insertAudioSplitHelpers';
-import { planMidiDeleteSplit } from './planMidiDeleteSplit';
-import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
-import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
+import { globalTimeOperationClipIdentity } from './globalTimeOperationClipIdentity';
 import {
-    type MidiSplitOperation,
-    timeOperationDependencies,
-    type TimeOperationDependencies,
-} from './timeOperationDependencies';
-import { timeOperationStateCodec } from './timeOperationStateCodec';
-
-type InsertGlobalTimeOperation = {
-    type: 'insert';
-    atBeat: number;
-    durationBeats: number;
-};
-
-type DeleteGlobalTimeOperation = {
-    type: 'delete';
-    startBeat: number;
-    endBeat: number;
-};
-
-type DuplicateGlobalTimeOperation = {
-    type: 'duplicate';
-    startBeat: number;
-    endBeat: number;
-};
-
-type GlobalTimeOperation = InsertGlobalTimeOperation | DeleteGlobalTimeOperation | DuplicateGlobalTimeOperation;
-
-type ClipIdentityRole = 'insert-right' | 'delete-right' | 'delete-discard' | 'duplicate-copy';
-
-type ClipIdentityRequest = {
-    role: ClipIdentityRole;
-    sourceTrackId: string;
-    sourceClipId: string;
-};
-
-type ClipReplayIdentity = ClipIdentityRequest & {
-    targetClipId: string;
-};
-
-type MidiPreparation = ReturnType<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>;
-type MidiReplayPlan = MidiPreparation['replayPlan'];
-
-type GlobalTimeReplayPlan = {
-    version: 1;
-    operation: GlobalTimeOperation;
-    clips: readonly ClipReplayIdentity[];
-    midi: MidiReplayPlan;
-};
-
-type ExecuteGlobalTimeOperationInput = {
-    operation: GlobalTimeOperation;
-    replayPlan?: GlobalTimeReplayPlan;
-};
-
-type AppliedGlobalTimeResult = {
-    status: 'applied';
-    hasChanges: true;
-    replayPlan: GlobalTimeReplayPlan;
-    inversePlan: Record<string, unknown>;
-};
-
-type NoChangeGlobalTimeResult = {
-    status: 'no-change';
-    hasChanges: false;
-    replayPlan: GlobalTimeReplayPlan;
-    inversePlan: null;
-};
-
-type RejectedGlobalTimeResult = {
-    status: 'rejected';
-    hasChanges: false;
-    replayPlan: null;
-    inversePlan: null;
-};
-
-type GlobalTimeResult = AppliedGlobalTimeResult | NoChangeGlobalTimeResult | RejectedGlobalTimeResult;
-
-type NormalizedOwner = {
-    id: string;
-    source: Track;
-    clips: readonly {
-        id: string;
-        source: Clip;
-    }[];
-    acceptsClipUpdate: boolean;
-};
-
-type PreparedHandle = {
-    name: string;
-    hasChanges: boolean;
-    apply: () => boolean;
-    revert: () => boolean;
-};
-
-type TransactionPhase = 'prepared' | 'publishing' | 'applied' | 'closed';
-
-type PlannedLocalState = {
-    trackState: TrackState;
-    markerState: MarkerStoreState;
-    clipIdentities: readonly ClipReplayIdentity[];
-    splitAudioClips: readonly SplitAudioInsertRecord[];
-    midiOperation:
-        | InsertGlobalTimeOperation
-        | (DeleteGlobalTimeOperation & {
-              splits: readonly MidiSplitOperation[];
-              removeClipIds: readonly string[];
-          })
-        | (DuplicateGlobalTimeOperation & {
-              copies: readonly { sourceClipId: string; newClipId: string }[];
-          });
-};
-
-const INPUT_KEYS = ['operation'] as const;
-const INPUT_WITH_REPLAY_KEYS = ['operation', 'replayPlan'] as const;
-const INSERT_KEYS = ['type', 'atBeat', 'durationBeats'] as const;
-const RANGE_KEYS = ['type', 'startBeat', 'endBeat'] as const;
-const REPLAY_KEYS = ['version', 'operation', 'clips', 'midi'] as const;
-const CLIP_REPLAY_KEYS = ['role', 'sourceTrackId', 'sourceClipId', 'targetClipId'] as const;
-
-export class UnrecoveredGlobalTimeStateError extends Error {
-    readonly originalFailure: unknown;
-    readonly compensationFailures: readonly unknown[];
-
-    constructor(originalFailure: unknown, compensationFailures: readonly unknown[]) {
-        super('Global time operation left unrecovered partial state', {
-            cause: new AggregateError(
-                [originalFailure, ...compensationFailures],
-                'Global time publication and compensation both failed'
-            ),
-        });
-        this.name = 'UnrecoveredGlobalTimeStateError';
-        this.originalFailure = originalFailure;
-        this.compensationFailures = compensationFailures;
-    }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-        return false;
-    }
-
-    const prototype: unknown = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-}
-
-function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    const valueKeys = Object.keys(value);
-    return valueKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
-
-function hasExactOptionalReplayKey(value: Record<string, unknown>): boolean {
-    if (Object.hasOwn(value, 'replayPlan')) {
-        return hasExactKeys(value, INPUT_WITH_REPLAY_KEYS);
-    }
-    return hasExactKeys(value, INPUT_KEYS);
-}
-
-function isFiniteNonNegative(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function isNonEmptyId(value: unknown): value is string {
-    return typeof value === 'string' && value.trim().length > 0;
-}
-
-function validateOperation(value: unknown): GlobalTimeOperation | null {
-    if (!isPlainObject(value)) {
-        return null;
-    }
-
-    if (value.type === 'insert') {
-        if (!hasExactKeys(value, INSERT_KEYS)) {
-            return null;
-        }
-        if (!isFiniteNonNegative(value.atBeat)) {
-            return null;
-        }
-        if (typeof value.durationBeats !== 'number' || !Number.isFinite(value.durationBeats)) {
-            return null;
-        }
-        if (value.durationBeats <= 0 || !Number.isFinite(value.atBeat + value.durationBeats)) {
-            return null;
-        }
-        return {
-            type: 'insert',
-            atBeat: value.atBeat,
-            durationBeats: value.durationBeats,
-        };
-    }
-
-    if (value.type !== 'delete' && value.type !== 'duplicate') {
-        return null;
-    }
-    if (!hasExactKeys(value, RANGE_KEYS)) {
-        return null;
-    }
-    if (!isFiniteNonNegative(value.startBeat)) {
-        return null;
-    }
-    if (typeof value.endBeat !== 'number' || !Number.isFinite(value.endBeat) || value.endBeat <= value.startBeat) {
-        return null;
-    }
-
-    if (value.type === 'delete') {
-        return { type: 'delete', startBeat: value.startBeat, endBeat: value.endBeat };
-    }
-    return { type: 'duplicate', startBeat: value.startBeat, endBeat: value.endBeat };
-}
-
-function operationsMatch(left: GlobalTimeOperation, right: GlobalTimeOperation): boolean {
-    if (left.type !== right.type) {
-        return false;
-    }
-    if (left.type === 'insert' && right.type === 'insert') {
-        return left.atBeat === right.atBeat && left.durationBeats === right.durationBeats;
-    }
-    if (left.type === 'insert' || right.type === 'insert') {
-        return false;
-    }
-    return left.startBeat === right.startBeat && left.endBeat === right.endBeat;
-}
-
-function validateInput(input: unknown): {
-    operation: GlobalTimeOperation;
-    suppliedReplayPlan: unknown;
-} | null {
-    if (!isPlainObject(input) || !hasExactOptionalReplayKey(input)) {
-        return null;
-    }
-
-    const operation = validateOperation(input.operation);
-    if (!operation) {
-        return null;
-    }
-
-    return {
-        operation,
-        suppliedReplayPlan: input.replayPlan,
-    };
-}
-
-function isUnknownArray(value: unknown): value is unknown[] {
-    return Array.isArray(value);
-}
-
-function validateClip(value: unknown): value is Clip {
-    if (!isPlainObject(value)) {
-        return false;
-    }
-    if (!isNonEmptyId(value.id) || !isNonEmptyId(value.trackId)) {
-        return false;
-    }
-    if (
-        !isFiniteNonNegative(value.startBeat) ||
-        !isFiniteNonNegative(value.endBeat) ||
-        value.endBeat <= value.startBeat
-    ) {
-        return false;
-    }
-    if (value.type !== 'audio' && value.type !== 'midi') {
-        return false;
-    }
-    if (value.midiOffsetBeats !== undefined) {
-        if (typeof value.midiOffsetBeats !== 'number' || !Number.isFinite(value.midiOffsetBeats)) {
-            return false;
-        }
-    }
-    if (value.audioOffsetBeats !== undefined) {
-        if (typeof value.audioOffsetBeats !== 'number' || !Number.isFinite(value.audioOffsetBeats)) {
-            return false;
-        }
-    }
-    if (typeof value.fadeInBeats !== 'number' || typeof value.fadeOutBeats !== 'number') {
-        return false;
-    }
-    if (typeof value.gain !== 'number' || typeof value.color !== 'string') {
-        return false;
-    }
-    if (typeof value.locked !== 'boolean' || typeof value.muted !== 'boolean') {
-        return false;
-    }
-    return hasExactAudioSourceFields(value);
-}
-
-function validateOwners(state: TrackState): readonly NormalizedOwner[] | null {
-    const owners = timeOperationAlternativeOwners.normalizeTimeOperationOwners(state);
-    if (!owners) {
-        return null;
-    }
-
-    for (const owner of owners) {
-        for (const normalizedClip of owner.clips) {
-            if (!validateClip(normalizedClip.source)) {
-                return null;
-            }
-        }
-    }
-    return owners;
-}
-
-function isValidComputedTime(value: number): boolean {
-    return Number.isFinite(value) && value >= 0;
-}
-
-function isValidComputedOffset(value: number): boolean {
-    return Number.isFinite(value);
-}
-
-function hasValidInsertedClipTimes(
-    clip: Clip,
-    operation: InsertGlobalTimeOperation,
-    operationMode: GlobalTimeOperation['type']
-): boolean {
-    if (clip.endBeat <= operation.atBeat) {
-        return true;
-    }
-    if (clip.startBeat >= operation.atBeat) {
-        if (!isValidComputedTime(clip.startBeat + operation.durationBeats)) {
-            return false;
-        }
-        if (
-            clip.loopOriginBeat !== undefined &&
-            !isValidComputedOffset(clip.loopOriginBeat + operation.durationBeats)
-        ) {
-            return false;
-        }
-        if (
-            clip.audioLoopPassOriginBeat !== undefined &&
-            !isValidComputedOffset(clip.audioLoopPassOriginBeat + operation.durationBeats)
-        ) {
-            return false;
-        }
-        return isValidComputedTime(clip.endBeat + operation.durationBeats);
-    }
-    if (operationMode === 'insert' && insertAudioSplitHelpers.isStraddlingAudioClip(clip, operation.atBeat)) {
-        return insertAudioSplitHelpers.hasValidStraddlingAudioInsert(clip, operation);
-    }
-    return isValidComputedTime(clip.endBeat + operation.durationBeats);
-}
-
-function hasValidDeleteOffset(clip: Clip, operationEndBeat: number): boolean {
-    const audioOffsetBeats = clip.audioOffsetBeats ?? 0;
-    return isValidComputedOffset(audioOffsetBeats + (operationEndBeat - clip.startBeat));
-}
-
-function hasValidDeleteMidiSplitTimes(clip: Clip, splitTimelineBeat: number, discardTimelineBeat: number): boolean {
-    if (clip.type !== 'midi') {
-        return true;
-    }
-    const midiOffsetBeats = clip.midiOffsetBeats ?? 0;
-    if (!isValidComputedTime(splitTimelineBeat - clip.startBeat + midiOffsetBeats)) {
-        return false;
-    }
-    return isValidComputedTime(discardTimelineBeat - clip.startBeat + midiOffsetBeats);
-}
-
-function hasValidDeletedClipTimes(clip: Clip, operation: DeleteGlobalTimeOperation): boolean {
-    const durationBeats = operation.endBeat - operation.startBeat;
-    if (clip.endBeat <= operation.startBeat) {
-        return true;
-    }
-    if (clip.startBeat >= operation.endBeat) {
-        if (!isValidComputedTime(clip.startBeat - durationBeats)) {
-            return false;
-        }
-        return isValidComputedTime(clip.endBeat - durationBeats);
-    }
-    if (clip.startBeat >= operation.startBeat && clip.endBeat <= operation.endBeat) {
-        return true;
-    }
-    if (clip.startBeat < operation.startBeat && clip.endBeat > operation.endBeat) {
-        if (!isValidComputedTime(clip.endBeat - durationBeats)) {
-            return false;
-        }
-        if (!hasValidDeleteOffset(clip, operation.endBeat)) {
-            return false;
-        }
-        return hasValidDeleteMidiSplitTimes(clip, operation.endBeat, operation.startBeat);
-    }
-    if (clip.startBeat < operation.startBeat) {
-        return hasValidDeleteMidiSplitTimes(clip, operation.startBeat, operation.startBeat);
-    }
-    if (!isValidComputedTime(clip.endBeat - durationBeats)) {
-        return false;
-    }
-    if (!hasValidDeleteOffset(clip, operation.endBeat)) {
-        return false;
-    }
-    return hasValidDeleteMidiSplitTimes(clip, operation.endBeat, operation.endBeat);
-}
-
-function hasValidInsertedMarkerTimes(state: MarkerStoreState, operation: InsertGlobalTimeOperation): boolean {
-    for (const marker of state.markers) {
-        if (marker.beat >= operation.atBeat && !isValidComputedTime(marker.beat + operation.durationBeats)) {
-            return false;
-        }
-    }
-    for (const section of state.sections) {
-        if (section.endBeat <= operation.atBeat) {
-            continue;
-        }
-        if (section.startBeat >= operation.atBeat) {
-            if (!isValidComputedTime(section.startBeat + operation.durationBeats)) {
-                return false;
-            }
-            if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
-                return false;
-            }
-            continue;
-        }
-        if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-function hasValidDeletedMarkerTimes(state: MarkerStoreState, operation: DeleteGlobalTimeOperation): boolean {
-    const durationBeats = operation.endBeat - operation.startBeat;
-    for (const marker of state.markers) {
-        if (marker.beat >= operation.endBeat && !isValidComputedTime(marker.beat - durationBeats)) {
-            return false;
-        }
-    }
-    for (const section of state.sections) {
-        if (section.endBeat <= operation.startBeat) {
-            continue;
-        }
-        if (section.startBeat >= operation.endBeat) {
-            if (!isValidComputedTime(section.startBeat - durationBeats)) {
-                return false;
-            }
-            if (!isValidComputedTime(section.endBeat - durationBeats)) {
-                return false;
-            }
-            continue;
-        }
-        if (section.startBeat >= operation.startBeat && section.endBeat <= operation.endBeat) {
-            continue;
-        }
-        if (section.startBeat < operation.startBeat && section.endBeat > operation.endBeat) {
-            if (!isValidComputedTime(section.endBeat - durationBeats)) {
-                return false;
-            }
-            continue;
-        }
-        if (section.startBeat >= operation.startBeat && !isValidComputedTime(section.endBeat - durationBeats)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-function hasValidDuplicateCopyTimes(clip: Clip, operation: DuplicateGlobalTimeOperation): boolean {
-    if (clip.startBeat < operation.startBeat || clip.endBeat > operation.endBeat) {
-        return true;
-    }
-    const durationBeats = operation.endBeat - operation.startBeat;
-    if (!isValidComputedTime(clip.startBeat + durationBeats)) {
-        return false;
-    }
-    return isValidComputedTime(clip.endBeat + durationBeats);
-}
-
-function hasValidComputedTimes(
-    owners: readonly NormalizedOwner[],
-    markerState: MarkerStoreState,
-    operation: GlobalTimeOperation
-): boolean {
-    let insertionOperation: InsertGlobalTimeOperation | null = null;
-    if (operation.type === 'insert') {
-        insertionOperation = operation;
-    }
-    if (operation.type === 'duplicate') {
-        insertionOperation = {
-            type: 'insert',
-            atBeat: operation.endBeat,
-            durationBeats: operation.endBeat - operation.startBeat,
-        };
-    }
-
-    for (const owner of owners) {
-        if (!owner.acceptsClipUpdate) {
-            continue;
-        }
-        for (const normalizedClip of owner.clips) {
-            const clip = normalizedClip.source;
-            if (insertionOperation && !hasValidInsertedClipTimes(clip, insertionOperation, operation.type)) {
-                return false;
-            }
-            if (operation.type === 'duplicate' && !hasValidDuplicateCopyTimes(clip, operation)) {
-                return false;
-            }
-            if (operation.type === 'delete' && !hasValidDeletedClipTimes(clip, operation)) {
-                return false;
-            }
-        }
-    }
-
-    if (insertionOperation) {
-        return hasValidInsertedMarkerTimes(markerState, insertionOperation);
-    }
-    if (operation.type !== 'delete') {
-        return false;
-    }
-    return hasValidDeletedMarkerTimes(markerState, operation);
-}
-
-function validateMarkerState(state: MarkerStoreState | null): state is MarkerStoreState {
-    if (!state || !Array.isArray(state.markers) || !Array.isArray(state.sections)) {
-        return false;
-    }
-
-    const markerIds = new Set<string>();
-    for (const marker of state.markers) {
-        if (!isNonEmptyId(marker.id) || markerIds.has(marker.id) || !isFiniteNonNegative(marker.beat)) {
-            return false;
-        }
-        markerIds.add(marker.id);
-    }
-
-    const sectionIds = new Set<string>();
-    for (const section of state.sections) {
-        if (
-            !isNonEmptyId(section.id) ||
-            sectionIds.has(section.id) ||
-            !isFiniteNonNegative(section.startBeat) ||
-            !isFiniteNonNegative(section.endBeat) ||
-            section.endBeat < section.startBeat
-        ) {
-            return false;
-        }
-        sectionIds.add(section.id);
-    }
-    return true;
-}
-
-function createAutomationOwners(owners: readonly NormalizedOwner[]) {
-    return owners.map((owner) => ({
-        trackId: owner.id,
-        eligible: owner.acceptsClipUpdate,
-        clipIds: owner.clips.map((clip) => clip.id),
-    }));
-}
-
-function createMidiOwners(owners: readonly NormalizedOwner[]) {
-    return owners.map((owner) => ({
-        trackId: owner.id,
-        eligible: owner.acceptsClipUpdate,
-        clips: owner.clips.map((clip) => {
-            const source = clip.source;
-            if (source.midiOffsetBeats === undefined) {
-                return {
-                    clipId: clip.id,
-                    startBeat: source.startBeat,
-                    endBeat: source.endBeat,
-                };
-            }
-            return {
-                clipId: clip.id,
-                startBeat: source.startBeat,
-                endBeat: source.endBeat,
-                midiOffsetBeats: source.midiOffsetBeats,
-            };
-        }),
-    }));
-}
-
-function toOwnerTimeOperation(operation: GlobalTimeOperation) {
-    if (operation.type === 'insert') {
-        return operation;
-    }
-    if (operation.type === 'delete') {
-        return operation;
-    }
-    return {
-        type: 'insert' as const,
-        atBeat: operation.endBeat,
-        durationBeats: operation.endBeat - operation.startBeat,
-    };
-}
-
-function createClipIdentityRequests(
-    owners: readonly NormalizedOwner[],
-    operation: GlobalTimeOperation
-): readonly ClipIdentityRequest[] {
-    if (operation.type === 'insert') {
-        return insertAudioSplitHelpers.collectInsertClipIdentityRequests(owners, operation);
-    }
-
-    const requests: ClipIdentityRequest[] = [];
-    for (const owner of owners) {
-        if (!owner.acceptsClipUpdate) {
-            continue;
-        }
-        for (const normalizedClip of owner.clips) {
-            const clip = normalizedClip.source;
-            if (operation.type === 'duplicate') {
-                if (clip.startBeat >= operation.startBeat && clip.endBeat <= operation.endBeat) {
-                    requests.push({
-                        role: 'duplicate-copy',
-                        sourceTrackId: owner.id,
-                        sourceClipId: clip.id,
-                    });
-                }
-                continue;
-            }
-
-            if (clip.startBeat < operation.startBeat && clip.endBeat > operation.endBeat) {
-                requests.push({
-                    role: 'delete-right',
-                    sourceTrackId: owner.id,
-                    sourceClipId: clip.id,
-                });
-                continue;
-            }
-            if (clip.startBeat < operation.startBeat && clip.endBeat > operation.startBeat) {
-                if (clip.type === 'midi') {
-                    requests.push({
-                        role: 'delete-discard',
-                        sourceTrackId: owner.id,
-                        sourceClipId: clip.id,
-                    });
-                }
-                continue;
-            }
-            if (clip.startBeat < operation.endBeat && clip.endBeat > operation.endBeat) {
-                requests.push({
-                    role: 'delete-right',
-                    sourceTrackId: owner.id,
-                    sourceClipId: clip.id,
-                });
-            }
-        }
-    }
-    return requests;
-}
-
-/**
- * How this operation changes clip identity: which ids leave the arrangement for
- * good, and which survive the edit under a new id. Mirrors `prepareDeletedTracks`
- * branch for branch; the caller cross-checks the result against the prepared
- * track state before publishing.
- *
- * The distinction decides what happens to a clip's satellite data. A removed
- * clip's automation lane, gain envelope and warp state are retired with it; a
- * re-keyed clip keeps all three, because the audio is still in the arrangement
- * and non-destructive editing must not silently discard it.
- *
- * Insert never touches identity. Duplicate only mints new ids, so neither
- * removes nor re-keys one.
- */
-function collectClipIdentityTransition(
-    owners: readonly NormalizedOwner[],
-    operation: GlobalTimeOperation,
-    identities: readonly ClipReplayIdentity[]
-): ClipSatelliteTransition | null {
-    if (operation.type !== 'delete') {
-        return { removedClipIds: [], migrations: [] };
-    }
-
-    const identityIndex = indexClipIdentities(identities);
-    const removedClipIds: string[] = [];
-    const migrations: ClipSatelliteMigration[] = [];
-    for (const owner of owners) {
-        if (!owner.acceptsClipUpdate) {
-            continue;
-        }
-        for (const normalizedClip of owner.clips) {
-            const clip = normalizedClip.source;
-            if (clip.endBeat <= operation.startBeat || clip.startBeat >= operation.endBeat) {
-                continue;
-            }
-            if (clip.startBeat >= operation.startBeat && clip.endBeat <= operation.endBeat) {
-                // Fully inside the deleted range: the clip goes away.
-                removedClipIds.push(clip.id);
-                continue;
-            }
-            if (clip.startBeat < operation.startBeat) {
-                // The left fragment keeps the original id.
-                continue;
-            }
-            // Starts inside the range and outlives it: survives under a new id.
-            const identity = identityIndex.get(`delete-right:${owner.id}:${clip.id}`);
-            if (!identity) {
-                return null;
-            }
-            migrations.push({ sourceClipId: clip.id, targetClipId: identity.targetClipId });
-        }
-    }
-    return { removedClipIds, migrations };
-}
-
-function collectRetiredClipIds(transition: ClipSatelliteTransition): readonly string[] {
-    return [...transition.removedClipIds, ...transition.migrations.map((migration) => migration.sourceClipId)];
-}
-
-/**
- * The take-lane half of a delete that re-keys instead of removes (#4841): only
- * owners that accept clip updates take part, and the re-key targets come from
- * the delete-right identities, including the spanning clip's, whose own id
- * stays on the left half. Captured alongside the retirement, before any handle
- * publishes, so the inverse plan replays the exact facets — including the take
- * ids a split minted, which a replayed redo re-mints identically. The
- * projection and capture are `captureTrackTakeReKeyTransitions`.
- */
-function captureDeleteTakeReKeyTransitions(
-    owners: readonly NormalizedOwner[],
-    operation: DeleteGlobalTimeOperation,
-    nextTrackState: TrackState,
-    identities: readonly ClipReplayIdentity[],
-    removedClipIds: readonly string[]
-): readonly TakeReKeyLaneTransition[] {
-    return captureTrackTakeReKeyTransitions({
-        owners: owners.filter((owner) => owner.acceptsClipUpdate),
-        afterTracks: nextTrackState.tracks.map((track) => ({ ...track, clips: getHeldClips(track) })),
-        reKeyTargets: new Map(
-            identities
-                .filter((identity) => identity.role === 'delete-right')
-                .map((identity) => [identity.sourceClipId, identity.targetClipId])
-        ),
-        removedClipIds: new Set(removedClipIds),
-        deleteStartBeat: operation.startBeat,
-        deleteEndBeat: operation.endBeat,
-    });
-}
-
-/**
- * The retired set has to be exactly the ids the prepared track state drops, and
- * every migration target has to be an id that state newly carries. A miss in
- * either direction would strand satellite data, destroy a live clip's
- * automation, or move a record onto an id nothing owns, so the operation
- * refuses rather than guessing.
- */
-function clipIdentityTransitionMatchesPreparedState(
-    transition: ClipSatelliteTransition,
-    existingClipIds: ReadonlySet<string>,
-    nextTrackState: TrackState
-): boolean {
-    const survivingClipIds = timeOperationAlternativeOwners.collectTrackStateClipIds(nextTrackState);
-    const retiredClipIds = collectRetiredClipIds(transition);
-    const retired = new Set(retiredClipIds);
-    if (retired.size !== retiredClipIds.length) {
-        return false;
-    }
-    for (const clipId of existingClipIds) {
-        if (survivingClipIds.has(clipId) === retired.has(clipId)) {
-            return false;
-        }
-    }
-    for (const clipId of retired) {
-        if (!existingClipIds.has(clipId)) {
-            return false;
-        }
-    }
-    for (const migration of transition.migrations) {
-        if (existingClipIds.has(migration.targetClipId) || !survivingClipIds.has(migration.targetClipId)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-function clipReplayMatchesRequest(value: unknown, request: ClipIdentityRequest): value is ClipReplayIdentity {
-    if (!isPlainObject(value) || !hasExactKeys(value, CLIP_REPLAY_KEYS)) {
-        return false;
-    }
-    return (
-        value.role === request.role &&
-        value.sourceTrackId === request.sourceTrackId &&
-        value.sourceClipId === request.sourceClipId &&
-        isNonEmptyId(value.targetClipId)
-    );
-}
-
-function isValidSuppliedReplayPlan(
-    value: unknown,
-    operation: GlobalTimeOperation,
-    requests: readonly ClipIdentityRequest[],
-    existingClipIds: ReadonlySet<string>
-): value is GlobalTimeReplayPlan {
-    if (!isPlainObject(value) || !hasExactKeys(value, REPLAY_KEYS) || value.version !== 1) {
-        return false;
-    }
-    const replayOperation = validateOperation(value.operation);
-    if (!replayOperation || !operationsMatch(operation, replayOperation)) {
-        return false;
-    }
-    if (!isUnknownArray(value.clips) || value.clips.length !== requests.length) {
-        return false;
-    }
-
-    const replayClips = value.clips;
-    const targetIds = new Set<string>();
-    for (const [index, request] of requests.entries()) {
-        const replayClip = replayClips[index];
-        if (!clipReplayMatchesRequest(replayClip, request)) {
-            return false;
-        }
-        if (existingClipIds.has(replayClip.targetClipId) || targetIds.has(replayClip.targetClipId)) {
-            return false;
-        }
-        targetIds.add(replayClip.targetClipId);
-    }
-
-    return true;
-}
-
-function allocateClipReplayPlan(
-    requests: readonly ClipIdentityRequest[],
-    existingClipIds: ReadonlySet<string>
-): readonly ClipReplayIdentity[] | null {
-    const targetIds = new Set<string>();
-    const identities: ClipReplayIdentity[] = [];
-    for (const request of requests) {
-        const randomId = crypto.randomUUID();
-        let targetClipId = `clip-dt-${randomId.slice(0, 8)}`;
-        if (request.role === 'insert-right') {
-            targetClipId = `clip-it-${randomId.slice(0, 8)}`;
-        }
-        if (request.role === 'delete-discard') {
-            targetClipId = `clip-dt-discard-${randomId.slice(0, 8)}`;
-        }
-        if (request.role === 'duplicate-copy') {
-            targetClipId = `clip-dup-${randomId}`;
-        }
-        if (existingClipIds.has(targetClipId) || targetIds.has(targetClipId)) {
-            return null;
-        }
-        targetIds.add(targetClipId);
-        identities.push({ ...request, targetClipId });
-    }
-    return identities;
-}
-
-function indexClipIdentities(identities: readonly ClipReplayIdentity[]): ReadonlyMap<string, ClipReplayIdentity> {
-    const index = new Map<string, ClipReplayIdentity>();
-    for (const identity of identities) {
-        index.set(`${identity.role}:${identity.sourceTrackId}:${identity.sourceClipId}`, identity);
-    }
-    return index;
-}
-
-function getClipIdentity(
-    index: ReadonlyMap<string, ClipReplayIdentity>,
-    role: ClipIdentityRole,
-    trackId: string,
-    clipId: string
-): ClipReplayIdentity {
-    const identity = index.get(`${role}:${trackId}:${clipId}`);
-    if (!identity) {
-        throw new Error(`Missing prepared ${role} identity for clip ${clipId}`);
-    }
-    return identity;
-}
-
-function prepareDeletedTracks(
-    state: TrackState,
-    owners: readonly NormalizedOwner[],
-    operation: DeleteGlobalTimeOperation,
-    identities: readonly ClipReplayIdentity[]
-): {
-    state: TrackState;
-    splits: MidiSplitOperation[];
-    removeClipIds: string[];
-} | null {
-    const duration = operation.endBeat - operation.startBeat;
-    const identityIndex = indexClipIdentities(identities);
-    const splits: MidiSplitOperation[] = [];
-    const removeClipIds: string[] = [];
-    let changed = false;
-    const tracks: Track[] = [];
-
-    for (const owner of owners) {
-        if (!owner.acceptsClipUpdate) {
-            tracks.push(owner.source);
-            continue;
-        }
-        let trackChanged = false;
-        const clips: Clip[] = [];
-        for (const normalizedClip of owner.clips) {
-            const clip = normalizedClip.source;
-            if (clip.endBeat <= operation.startBeat) {
-                clips.push(clip);
-                continue;
-            }
-            if (clip.startBeat >= operation.endBeat) {
-                const source = prepareAudioClipCutFields(clip, clip.startBeat, -duration);
-                if (!source) {
-                    return null;
-                }
-                trackChanged = true;
-                clips.push({
-                    ...clip,
-                    startBeat: clip.startBeat - duration,
-                    endBeat: clip.endBeat - duration,
-                    // The whole clip relocates ahead of the deleted range
-                    // without touching its content offset; the loop anchor
-                    // rides the same delta (#4988). Unanchored clips keep the
-                    // key absent — the inverse plan's snapshot is compared
-                    // structurally against the normalized live state.
-                    ...shiftLoopOriginEntry(clip, -duration),
-                    ...source,
-                });
-                continue;
-            }
-            if (clip.startBeat >= operation.startBeat && clip.endBeat <= operation.endBeat) {
-                trackChanged = true;
-                removeClipIds.push(clip.id);
-                continue;
-            }
-            if (clip.startBeat < operation.startBeat && clip.endBeat > operation.endBeat) {
-                const leftSource = prepareAudioClipCutFields(clip, clip.startBeat, 0);
-                const rightSource = prepareAudioClipCutFields(clip, operation.endBeat, -duration);
-                if (!leftSource || !rightSource) {
-                    return null;
-                }
-                trackChanged = true;
-                const identity = getClipIdentity(identityIndex, 'delete-right', owner.id, clip.id);
-                // The fragment anchor follows the basis it creates (#4988):
-                // `deletedRightContentEntry`. A looping MIDI source keeps its
-                // whole loop on both fragments, each with the loop length the
-                // source played.
-                const left = {
-                    ...clip,
-                    endBeat: operation.startBeat,
-                    name: `${clip.name} (L)`,
-                    ...cutEdgeFadeEntry({ start: false, end: true }),
-                    ...loopingMidiLengthEntry(clip),
-                    ...leftSource,
-                };
-                const right = {
-                    ...clip,
-                    id: identity.targetClipId,
-                    startBeat: operation.startBeat,
-                    endBeat: clip.endBeat - duration,
-                    name: `${clip.name} (R)`,
-                    audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
-                    ...deletedRightContentEntry(clip, operation),
-                    ...rightSource,
-                };
-                clips.push(
-                    stripCutEdgeMicroFades(left, { start: false, end: true }),
-                    stripCutEdgeMicroFades(right, { start: true, end: false })
-                );
-                const midiSplit = planMidiDeleteSplit({
-                    trackId: owner.id,
-                    clip,
-                    newClipId: identity.targetClipId,
-                    splitTimelineBeat: operation.endBeat,
-                    discardBeforeTimelineBeat: operation.startBeat,
-                    retainLeftPieceEndBeat: operation.startBeat,
-                });
-                if (midiSplit) {
-                    splits.push(midiSplit);
-                }
-                continue;
-            }
-            if (clip.startBeat < operation.startBeat) {
-                const source = prepareAudioClipCutFields(clip, clip.startBeat, 0);
-                if (!source) {
-                    return null;
-                }
-                trackChanged = true;
-                const left = {
-                    ...clip,
-                    endBeat: operation.startBeat,
-                    ...cutEdgeFadeEntry({ start: false, end: true }),
-                    ...loopingMidiLengthEntry(clip),
-                    ...source,
-                };
-                clips.push(stripCutEdgeMicroFades(left, { start: false, end: true }));
-                if (continuesLoopingMidiPhase(clip) || clip.type === 'midi') {
-                    const identity = getClipIdentity(identityIndex, 'delete-discard', owner.id, clip.id);
-                    const midiSplit = planMidiDeleteSplit({
-                        trackId: owner.id,
-                        clip,
-                        newClipId: identity.targetClipId,
-                        splitTimelineBeat: operation.startBeat,
-                        discardBeforeTimelineBeat: operation.startBeat,
-                        retainLeftPieceEndBeat: operation.startBeat,
-                    });
-                    if (midiSplit) {
-                        splits.push(midiSplit);
-                    }
-                    removeClipIds.push(identity.targetClipId);
-                }
-                continue;
-            }
-
-            trackChanged = true;
-            const identity = getClipIdentity(identityIndex, 'delete-right', owner.id, clip.id);
-            const source = prepareAudioClipCutFields(clip, operation.endBeat, -duration);
-            if (!source) {
-                return null;
-            }
-            // Same per-basis law as the spanning fragment above (#4988).
-            const right = {
-                ...clip,
-                id: identity.targetClipId,
-                startBeat: operation.startBeat,
-                endBeat: clip.endBeat - duration,
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
-                ...deletedRightContentEntry(clip, operation),
-                ...source,
-            };
-            clips.push(stripCutEdgeMicroFades(right, { start: true, end: false }));
-            const midiSplit = planMidiDeleteSplit({
-                trackId: owner.id,
-                clip,
-                newClipId: identity.targetClipId,
-                splitTimelineBeat: operation.endBeat,
-                discardBeforeTimelineBeat: operation.endBeat,
-            });
-            if (midiSplit) {
-                splits.push(midiSplit);
-                removeClipIds.push(clip.id);
-            }
-        }
-        if (!trackChanged) {
-            tracks.push(owner.source);
-            continue;
-        }
-        changed = true;
-        tracks.push({ ...owner.source, clips });
-    }
-
-    if (!changed) {
-        return { state, splits, removeClipIds };
-    }
-    return {
-        state: { ...state, tracks },
-        splits,
-        removeClipIds,
-    };
-}
-
-function prepareDuplicatedTracks(
-    state: TrackState,
-    owners: readonly NormalizedOwner[],
-    operation: DuplicateGlobalTimeOperation,
-    identities: readonly ClipReplayIdentity[]
-): {
-    state: TrackState;
-    copies: Array<{ sourceClipId: string; newClipId: string }>;
-} {
-    const duration = operation.endBeat - operation.startBeat;
-    const insertOperation: InsertGlobalTimeOperation = {
-        type: 'insert',
-        atBeat: operation.endBeat,
-        durationBeats: duration,
-    };
-    const identityIndex = indexClipIdentities(identities);
-    const copies: Array<{ sourceClipId: string; newClipId: string }> = [];
-    let changed = false;
-    const tracks: Track[] = [];
-
-    for (const owner of owners) {
-        if (!owner.acceptsClipUpdate) {
-            tracks.push(owner.source);
-            continue;
-        }
-        let trackChanged = false;
-        const clips: Clip[] = [];
-        for (const normalizedClip of owner.clips) {
-            const shifted = insertAudioSplitHelpers.insertClipGeometry(normalizedClip.source, insertOperation);
-            if (shifted !== normalizedClip.source) {
-                trackChanged = true;
-            }
-            clips.push(shifted);
-        }
-        for (const normalizedClip of owner.clips) {
-            const clip = normalizedClip.source;
-            if (clip.startBeat < operation.startBeat || clip.endBeat > operation.endBeat) {
-                continue;
-            }
-            trackChanged = true;
-            const identity = getClipIdentity(identityIndex, 'duplicate-copy', owner.id, clip.id);
-            clips.push({
-                ...clip,
-                id: identity.targetClipId,
-                startBeat: clip.startBeat + duration,
-                endBeat: clip.endBeat + duration,
-                // The copy carries the source's loop anchor shifted to its own
-                // placement: a copy is the same looped clip elsewhere, so its
-                // window and pass count must read identically (#4988).
-                // Unanchored clips keep the key absent — the inverse plan's
-                // snapshot is compared structurally against the normalized
-                // live state.
-                ...shiftLoopOriginEntry(clip, duration),
-            });
-            if (clip.type === 'midi') {
-                copies.push({ sourceClipId: clip.id, newClipId: identity.targetClipId });
-            }
-        }
-        if (!trackChanged) {
-            tracks.push(owner.source);
-            continue;
-        }
-        changed = true;
-        tracks.push({ ...owner.source, clips });
-    }
-
-    if (!changed) {
-        return { state, copies };
-    }
-    return {
-        state: { ...state, tracks },
-        copies,
-    };
-}
-
-function prepareInsertedMarkerState(state: MarkerStoreState, operation: InsertGlobalTimeOperation): MarkerStoreState {
-    let changed = false;
-    const markers = [];
-    for (const marker of state.markers) {
-        if (marker.beat < operation.atBeat) {
-            markers.push(marker);
-            continue;
-        }
-        changed = true;
-        markers.push({ ...marker, beat: marker.beat + operation.durationBeats });
-    }
-    const sections = [];
-    for (const section of state.sections) {
-        if (section.endBeat <= operation.atBeat) {
-            sections.push(section);
-            continue;
-        }
-        if (section.startBeat >= operation.atBeat) {
-            changed = true;
-            sections.push({
-                ...section,
-                startBeat: section.startBeat + operation.durationBeats,
-                endBeat: section.endBeat + operation.durationBeats,
-            });
-            continue;
-        }
-        changed = true;
-        sections.push({ ...section, endBeat: section.endBeat + operation.durationBeats });
-    }
-    if (!changed) {
-        return state;
-    }
-    return { ...state, markers, sections };
-}
-
-function allocateRightSectionFragmentId(input: {
-    sourceId: string;
-    operation: DeleteGlobalTimeOperation;
-    usedIds: Set<string>;
-}): string {
-    const baseId = `${input.sourceId}:time-delete-right:${input.operation.startBeat}:${input.operation.endBeat}`;
-    let candidate = baseId;
-    let suffix = 1;
-    while (input.usedIds.has(candidate)) {
-        candidate = `${baseId}:${suffix}`;
-        suffix += 1;
-    }
-    input.usedIds.add(candidate);
-    return candidate;
-}
-
-function prepareDeletedMarkerState(state: MarkerStoreState, operation: DeleteGlobalTimeOperation): MarkerStoreState {
-    const duration = operation.endBeat - operation.startBeat;
-    let changed = false;
-    const markers = [];
-    for (const marker of state.markers) {
-        if (marker.beat >= operation.startBeat && marker.beat < operation.endBeat) {
-            changed = true;
-            continue;
-        }
-        if (marker.beat >= operation.endBeat) {
-            changed = true;
-            markers.push({ ...marker, beat: marker.beat - duration });
-            continue;
-        }
-        markers.push(marker);
-    }
-
-    const sections = [];
-    const usedSectionIds = new Set(state.sections.map((section) => section.id));
-    for (const section of state.sections) {
-        if (section.endBeat <= operation.startBeat) {
-            sections.push(section);
-            continue;
-        }
-        if (section.startBeat >= operation.endBeat) {
-            changed = true;
-            sections.push({
-                ...section,
-                startBeat: section.startBeat - duration,
-                endBeat: section.endBeat - duration,
-            });
-            continue;
-        }
-        if (section.startBeat >= operation.startBeat && section.endBeat <= operation.endBeat) {
-            changed = true;
-            continue;
-        }
-        if (section.startBeat < operation.startBeat && section.endBeat > operation.endBeat) {
-            changed = true;
-            const rightSectionId = allocateRightSectionFragmentId({
-                sourceId: section.id,
-                operation,
-                usedIds: usedSectionIds,
-            });
-            sections.push(
-                {
-                    ...section,
-                    endBeat: operation.startBeat,
-                    name: `${section.name} (L)`,
-                },
-                {
-                    ...section,
-                    id: rightSectionId,
-                    startBeat: operation.startBeat,
-                    endBeat: section.endBeat - duration,
-                    name: `${section.name} (R)`,
-                }
-            );
-            continue;
-        }
-        if (section.startBeat < operation.startBeat) {
-            changed = true;
-            sections.push({ ...section, endBeat: operation.startBeat });
-            continue;
-        }
-        changed = true;
-        sections.push({
-            ...section,
-            startBeat: operation.startBeat,
-            endBeat: section.endBeat - duration,
-        });
-    }
-
-    if (!changed) {
-        return state;
-    }
-    return { ...state, markers, sections };
-}
-
-function prepareLocalState(
-    trackState: TrackState,
-    markerState: MarkerStoreState,
-    owners: readonly NormalizedOwner[],
-    operation: GlobalTimeOperation,
-    clipIdentities: readonly ClipReplayIdentity[]
-): PlannedLocalState | null {
-    if (operation.type === 'insert') {
-        const inserted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
-            state: trackState,
-            owners,
-            run: (bucketOwners) =>
-                insertAudioSplitHelpers.prepareInsertedTracks({
-                    state: trackState,
-                    owners: bucketOwners,
-                    operation,
-                    identities: clipIdentities,
-                }),
-        });
-        if (!inserted) {
-            return null;
-        }
-        return {
-            trackState: inserted.state,
-            markerState: prepareInsertedMarkerState(markerState, operation),
-            clipIdentities,
-            splitAudioClips: inserted.splitAudioClips,
-            midiOperation: operation,
-        };
-    }
-    if (operation.type === 'duplicate') {
-        const duplicated = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
-            state: trackState,
-            owners,
-            run: (bucketOwners) => prepareDuplicatedTracks(trackState, bucketOwners, operation, clipIdentities),
-        });
-        if (!duplicated) {
-            return null;
-        }
-        const insertOperation: InsertGlobalTimeOperation = {
-            type: 'insert',
-            atBeat: operation.endBeat,
-            durationBeats: operation.endBeat - operation.startBeat,
-        };
-        return {
-            trackState: duplicated.state,
-            markerState: prepareInsertedMarkerState(markerState, insertOperation),
-            clipIdentities,
-            splitAudioClips: [],
-            midiOperation: {
-                ...operation,
-                copies: duplicated.copies,
-            },
-        };
-    }
-
-    const deleted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
-        state: trackState,
-        owners,
-        run: (bucketOwners) => prepareDeletedTracks(trackState, bucketOwners, operation, clipIdentities),
-    });
-    if (!deleted) {
-        return null;
-    }
-    return {
-        trackState: deleted.state,
-        markerState: prepareDeletedMarkerState(markerState, operation),
-        clipIdentities,
-        splitAudioClips: [],
-        midiOperation: {
-            ...operation,
-            splits: deleted.splits,
-            removeClipIds: deleted.removeClipIds,
-        },
-    };
-}
-
-function createLocalHandle<TState>(input: {
-    name: string;
-    capturedState: TState;
-    nextState: TState;
-    read: () => TState | null;
-    write: (state: TState) => void;
-}): PreparedHandle {
-    const hasChanges = input.capturedState !== input.nextState;
-    let phase: TransactionPhase = 'closed';
-    if (hasChanges) {
-        phase = 'prepared';
-    }
-
-    function apply(): boolean {
-        if (phase === 'publishing') {
-            return false;
-        }
-        if (phase !== 'prepared') {
-            phase = 'closed';
-            return false;
-        }
-        if (input.read() !== input.capturedState) {
-            phase = 'closed';
-            return false;
-        }
-
-        phase = 'publishing';
-        try {
-            input.write(input.nextState);
-        } catch (error) {
-            const publishedState = input.read();
-            if (publishedState === input.nextState) {
-                phase = 'applied';
-                const compensationFailures: unknown[] = [];
-                try {
-                    if (!revert()) {
-                        compensationFailures.push(new Error(`${input.name} compensation returned false`));
-                    }
-                } catch (error) {
-                    compensationFailures.push(error);
-                }
-                if (compensationFailures.length > 0) {
-                    throw new UnrecoveredGlobalTimeStateError(error, compensationFailures);
-                }
-                throw error;
-            }
-            phase = 'closed';
-            if (publishedState !== input.capturedState) {
-                const unsafeCompensation = new Error(
-                    `${input.name} cannot safely compensate an unexpected published reference`
-                );
-                throw new UnrecoveredGlobalTimeStateError(error, [unsafeCompensation]);
-            }
-            throw error;
-        }
-        const publishedState = input.read();
-        if (publishedState !== input.nextState) {
-            phase = 'closed';
-            if (publishedState !== input.capturedState) {
-                const verificationFailure = new Error(`${input.name} did not publish the prepared state`);
-                const unsafeCompensation = new Error(
-                    `${input.name} cannot safely compensate an unexpected published reference`
-                );
-                throw new UnrecoveredGlobalTimeStateError(verificationFailure, [unsafeCompensation]);
-            }
-            return false;
-        }
-        phase = 'applied';
-        return true;
-    }
-
-    function revert(): boolean {
-        if (phase !== 'applied') {
-            phase = 'closed';
-            return false;
-        }
-        if (input.read() !== input.nextState) {
-            phase = 'closed';
-            return false;
-        }
-
-        phase = 'publishing';
-        try {
-            input.write(input.capturedState);
-        } catch (error) {
-            phase = 'closed';
-            throw error;
-        }
-        phase = 'closed';
-        return input.read() === input.capturedState;
-    }
-
-    return {
-        name: input.name,
-        hasChanges,
-        apply,
-        revert,
-    };
-}
-
-function asPreparedHandle(
-    name: string,
-    preparation: { hasChanges: boolean; apply: () => boolean; revert: () => boolean }
-) {
-    return {
-        name,
-        hasChanges: preparation.hasChanges,
-        apply: preparation.apply,
-        revert: preparation.revert,
-    };
-}
-
-function compensateAppliedHandles(applied: readonly PreparedHandle[]): unknown[] {
-    const failures: unknown[] = [];
-    for (let index = applied.length - 1; index >= 0; index--) {
-        const handle = applied[index];
-        if (!handle) {
-            continue;
-        }
-        try {
-            if (!handle.revert()) {
-                failures.push(new Error(`${handle.name} compensation returned false`));
-            }
-        } catch (error) {
-            failures.push(error);
-        }
-    }
-    return failures;
-}
-
-function cloneOwnerInversePlan(preparation: {
-    hasChanges: boolean;
-    inversePlan: Record<string, unknown> | null;
-}): Record<string, unknown> | null | false {
-    if (!preparation.hasChanges) {
-        if (preparation.inversePlan !== null) {
-            return false;
-        }
-        return null;
-    }
-    if (preparation.inversePlan === null) {
-        return false;
-    }
-
-    const cloned = timeOperationStateCodec.cloneJsonPlan(preparation.inversePlan);
-    if (cloned) {
-        return cloned;
-    }
-    const encoded = timeOperationStateCodec.encodeOpaqueJsonPlan(preparation.inversePlan);
-    if (!encoded) {
-        return false;
-    }
-    return encoded;
-}
-
-function createCombinedInversePlan(input: {
-    expectedTrackState: TrackState;
-    replacementTrackState: TrackState;
-    expectedMarkerState: MarkerStoreState;
-    replacementMarkerState: MarkerStoreState;
-    automationPreparation: ReturnType<TimeOperationDependencies['prepareAutomationTimeOperation']>;
-    midiPreparation: ReturnType<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>;
-    timelineMapPreparation: ReturnType<TimeOperationDependencies['prepareTimelineMapTimeOperation']>;
-    clipSatellitePreparation: { hasChanges: boolean; inversePlan: Record<string, unknown> | null };
-    takeLanes: Record<string, unknown> | null;
-}): Record<string, unknown> | null {
-    const expectedTrackState = timeOperationStateCodec.encodeTrackState(input.expectedTrackState);
-    const replacementTrackState = timeOperationStateCodec.encodeTrackState(input.replacementTrackState);
-    const expectedMarkerState = timeOperationStateCodec.encodeMarkerState(input.expectedMarkerState);
-    const replacementMarkerState = timeOperationStateCodec.encodeMarkerState(input.replacementMarkerState);
-    if (!expectedTrackState || !replacementTrackState || !expectedMarkerState || !replacementMarkerState) {
-        return null;
-    }
-
-    const automation = cloneOwnerInversePlan(input.automationPreparation);
-    const midi = cloneOwnerInversePlan(input.midiPreparation);
-    const timelineMap = cloneOwnerInversePlan(input.timelineMapPreparation);
-    const clipSatellites = cloneOwnerInversePlan(input.clipSatellitePreparation);
-    if (automation === false || midi === false || timelineMap === false || clipSatellites === false) {
-        return null;
-    }
-
-    return {
-        version: 1,
-        scope: 'global',
-        local: {
-            version: 1,
-            expected: {
-                trackState: expectedTrackState,
-                markerState: expectedMarkerState,
-            },
-            replacement: {
-                trackState: replacementTrackState,
-                markerState: replacementMarkerState,
-            },
-        },
-        automation,
-        midi,
-        timelineMap,
-        clipSatellites,
-        takeLanes: input.takeLanes,
-    };
-}
-
-function collectOperationTakeReKeyTransitions(input: {
-    operation: GlobalTimeOperation;
-    owners: readonly NormalizedOwner[];
-    nextTrackState: TrackState;
-    identities: readonly ClipReplayIdentity[];
-    removedClipIds: readonly string[];
-    splitAudioClips: readonly SplitAudioInsertRecord[];
-}): readonly TakeReKeyLaneTransition[] {
-    if (input.operation.type === 'delete') {
-        return captureDeleteTakeReKeyTransitions(
-            input.owners,
-            input.operation,
-            input.nextTrackState,
-            input.identities,
-            input.removedClipIds
-        );
-    }
-    if (input.operation.type === 'insert') {
-        return insertAudioSplitHelpers.captureInsertTakeReKeyTransitions(
-            input.owners,
-            input.splitAudioClips,
-            input.operation
-        );
-    }
-    return [];
-}
+    type PreparedHandle,
+    globalTimeOperationHandles,
+    UnrecoveredGlobalTimeStateError,
+} from './globalTimeOperationHandles';
+import {
+    type ClipReplayIdentity,
+    type ExecuteGlobalTimeOperationInput,
+    type GlobalTimeResult,
+    type RejectedGlobalTimeResult,
+    globalTimeOperationInput,
+} from './globalTimeOperationInput';
+import { insertAudioSplitHelpers } from './insertAudioSplitHelpers';
+import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
+import { prepareGlobalTimeOperationState } from './prepareGlobalTimeOperationState';
+import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
+import { type TimeOperationDependencies, timeOperationDependencies } from './timeOperationDependencies';
+
+export { UnrecoveredGlobalTimeStateError };
+
+type GlobalTimeOperationPhase = 'execute' | 'prepare';
 
 function rejectResult(): RejectedGlobalTimeResult {
     return {
@@ -1583,10 +42,13 @@ function rejectResult(): RejectedGlobalTimeResult {
     };
 }
 
-export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInput): GlobalTimeResult {
+function runGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: GlobalTimeOperationPhase
+): GlobalTimeResult {
     const deps = timeOperationDependencies.read('executeGlobalTimeOperation');
 
-    const validatedInput = validateInput(input);
+    const validatedInput = globalTimeOperationInput.validateInput(input);
     if (!validatedInput) {
         return rejectResult();
     }
@@ -1595,16 +57,16 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
     if (!trackState) {
         return rejectResult();
     }
-    const owners = validateOwners(trackState);
+    const owners = globalTimeOperationInput.validateOwners(trackState);
     const markerState = markerStore.value;
-    if (!owners || !validateMarkerState(markerState)) {
+    if (!owners || !globalTimeOperationInput.validateMarkerState(markerState)) {
         return rejectResult();
     }
-    if (!hasValidComputedTimes(owners, markerState, validatedInput.operation)) {
+    if (!globalTimeOperationInput.hasValidComputedTimes(owners, markerState, validatedInput.operation)) {
         return rejectResult();
     }
 
-    const ownerOperation = toOwnerTimeOperation(validatedInput.operation);
+    const ownerOperation = globalTimeOperationInput.toOwnerTimeOperation(validatedInput.operation);
     const transportPreparation = deps.prepareTimelineMapTimeOperation({
         operation: validatedInput.operation,
     });
@@ -1613,18 +75,18 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
     }
 
     const existingClipIds = timeOperationAlternativeOwners.collectExistingClipIds(owners);
-    const clipRequests = createClipIdentityRequests(owners, validatedInput.operation);
+    const clipRequests = globalTimeOperationClipIdentity.createClipIdentityRequests(owners, validatedInput.operation);
     let clipIdentities: readonly ClipReplayIdentity[];
     let suppliedReplayPlan: GlobalTimeReplayPlan | null = null;
     if (validatedInput.suppliedReplayPlan === undefined) {
-        const allocated = allocateClipReplayPlan(clipRequests, existingClipIds);
+        const allocated = globalTimeOperationClipIdentity.allocateClipReplayPlan(clipRequests, existingClipIds);
         if (!allocated) {
             return rejectResult();
         }
         clipIdentities = allocated;
     } else {
         if (
-            !isValidSuppliedReplayPlan(
+            !globalTimeOperationClipIdentity.isValidSuppliedReplayPlan(
                 validatedInput.suppliedReplayPlan,
                 validatedInput.operation,
                 clipRequests,
@@ -1637,23 +99,37 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         clipIdentities = suppliedReplayPlan.clips;
     }
 
-    const local = prepareLocalState(trackState, markerState, owners, validatedInput.operation, clipIdentities);
+    const local = prepareGlobalTimeOperationState.prepareLocalState({
+        trackState,
+        markerState,
+        owners,
+        operation: validatedInput.operation,
+        clipIdentities,
+    });
     if (!local) {
         return rejectResult();
     }
-    const clipIdentityTransition = collectClipIdentityTransition(owners, validatedInput.operation, clipIdentities);
+    const clipIdentityTransition = globalTimeOperationClipIdentity.collectClipIdentityTransition(
+        owners,
+        validatedInput.operation,
+        clipIdentities
+    );
     if (
         !clipIdentityTransition ||
-        !clipIdentityTransitionMatchesPreparedState(clipIdentityTransition, existingClipIds, local.trackState)
+        !globalTimeOperationClipIdentity.clipIdentityTransitionMatchesPreparedState(
+            clipIdentityTransition,
+            existingClipIds,
+            local.trackState
+        )
     ) {
         return rejectResult();
     }
-    const retiredClipIds = collectRetiredClipIds(clipIdentityTransition);
+    const retiredClipIds = globalTimeOperationClipIdentity.collectRetiredClipIds(clipIdentityTransition);
 
     const preparedSatellites = insertAudioSplitHelpers.prepareOperationAutomationAndSatellites({
         operation: validatedInput.operation,
         ownerOperation,
-        automationOwners: createAutomationOwners(owners),
+        automationOwners: prepareGlobalTimeOperationState.createAutomationOwners(owners),
         splitAudioClips: local.splitAudioClips,
         clipIdentityTransition,
         prepareAutomationTimeOperation: deps.prepareAutomationTimeOperation,
@@ -1666,7 +142,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
     if (clipSatellitePreparation.status !== 'ready') {
         return rejectResult();
     }
-    const midiOwners = createMidiOwners(owners);
+    const midiOwners = prepareGlobalTimeOperationState.createMidiOwners(owners);
     let midiPreparationInput: Parameters<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>[0] = {
         operation: local.midiOperation,
         owners: midiOwners,
@@ -1697,25 +173,29 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         };
     }
 
+    if (phase === 'prepare') {
+        return { status: 'no-change', hasChanges: false, replayPlan, inversePlan: null };
+    }
+
     const handles: PreparedHandle[] = [
-        createLocalHandle({
+        globalTimeOperationHandles.createLocalHandle({
             name: 'Arrangement',
             capturedState: trackState,
             nextState: local.trackState,
             read: getTrackState,
             write: setTrackState,
         }),
-        createLocalHandle({
+        globalTimeOperationHandles.createLocalHandle({
             name: 'markers',
             capturedState: markerState,
             nextState: local.markerState,
             read: () => markerStore.value,
             write: (state) => markerStore.set(state),
         }),
-        asPreparedHandle('Automation', automationPreparation),
-        asPreparedHandle('Transport', transportPreparation),
-        asPreparedHandle('MIDI', midiPreparation),
-        asPreparedHandle('Clip satellites', clipSatellitePreparation),
+        globalTimeOperationHandles.asPreparedHandle('Automation', automationPreparation),
+        globalTimeOperationHandles.asPreparedHandle('Transport', transportPreparation),
+        globalTimeOperationHandles.asPreparedHandle('MIDI', midiPreparation),
+        globalTimeOperationHandles.asPreparedHandle('Clip satellites', clipSatellitePreparation),
     ];
     const changedHandles = handles.filter((handle) => handle.hasChanges);
     if (changedHandles.length === 0) {
@@ -1734,7 +214,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
     // A clip the delete re-keys, splits, trims, or shifts keeps its material,
     // so its takes and comp regions follow the surviving fragments instead of
     // retiring (#4841) — the other half of the same sweep.
-    const reKeyedTakeLanes = collectOperationTakeReKeyTransitions({
+    const reKeyedTakeLanes = globalTimeOperationHandles.collectOperationTakeReKeyTransitions({
         operation: validatedInput.operation,
         owners,
         nextTrackState: local.trackState,
@@ -1752,7 +232,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         };
     }
 
-    const inversePlan = createCombinedInversePlan({
+    const inversePlan = globalTimeOperationHandles.createCombinedInversePlan({
         expectedTrackState: local.trackState,
         replacementTrackState: trackState,
         expectedMarkerState: local.markerState,
@@ -1781,7 +261,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
             try {
                 appliedSuccessfully = handle.apply();
             } catch (error) {
-                const compensationFailures = compensateAppliedHandles(applied);
+                const compensationFailures = globalTimeOperationHandles.compensateAppliedHandles(applied);
                 if (compensationFailures.length > 0) {
                     throw new UnrecoveredGlobalTimeStateError(error, compensationFailures);
                 }
@@ -1790,7 +270,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
 
             if (!appliedSuccessfully) {
                 const failure = new Error(`${handle.name} publication returned false`);
-                const compensationFailures = compensateAppliedHandles(applied);
+                const compensationFailures = globalTimeOperationHandles.compensateAppliedHandles(applied);
                 if (compensationFailures.length > 0) {
                     throw new UnrecoveredGlobalTimeStateError(failure, compensationFailures);
                 }
@@ -1825,4 +305,11 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         replayPlan,
         inversePlan,
     };
+}
+
+export function executeGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: 'execute' | 'prepare' = 'execute'
+): GlobalTimeResult {
+    return runGlobalTimeOperation(input, phase);
 }

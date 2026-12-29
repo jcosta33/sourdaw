@@ -33,6 +33,10 @@ const installPointerCaptureSpy = (element: HTMLElement): PointerCaptureSpy => {
             state.events.push(`release:${pointerId}`);
         }),
     });
+    Object.defineProperty(element, 'hasPointerCapture', {
+        configurable: true,
+        value: (pointerId: number) => state.capturedPointerId === pointerId,
+    });
     return state;
 };
 

@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { readRustConstReferences, type RustConstReferences } from '#/infra/testing/__tests__/rustConstReferences';
 import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    projectBacteriaConstructionParameterIds,
+} from '#/utils/bacteriaParameterReplay';
+import {
     NATIVE_DSP_DEVICE_TYPES,
     resolveNativeDspDeviceType,
     type NativeDspDeviceType,
@@ -167,7 +171,7 @@ const ENGINE_SOURCES: Record<NativeDspDeviceType, DeviceEngines> = {
     'dutch-oven': {
         sharedSources: [PROOF_CHAMBER],
         alternatives: [
-            { engineId: 'plate', variants: ['Plate'], sources: [`${PROOF_CHAMBER}/proof_chamber.rs`] },
+            { engineId: 'plate', variants: ['Plate'], sources: [`${PROOF_CHAMBER}/proof_chamber`] },
             { engineId: 'fdn', variants: ['Fdn8', 'Fdn16'], sources: [`${PROOF_CHAMBER}/fdn.rs`] },
             { engineId: 'spring', variants: ['Spring'], sources: [`${PROOF_CHAMBER}/spring.rs`] },
             { engineId: 'reverse', variants: ['Reverse'], sources: [`${PROOF_CHAMBER}/reverse.rs`] },
@@ -213,7 +217,7 @@ const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
         source: 'src/modules/AudioEngine/models/ToasterKitParamNames.ts',
         constName: 'TOASTER_KIT_PARAM_NAMES',
     },
-    levain: { kind: 'table', source: `${WORKLETS}/levainProcessor.ts`, constName: 'PARAM_MAP' },
+    levain: { kind: 'table', source: `${WORKLETS}/levainProcessorMessages.ts`, constName: 'PARAM_MAP' },
     'builtin-crumbs': { kind: 'identity' },
     // Grand Boule's two processors share one core, and the map lives there.
     'grand-boule': { kind: 'table', source: `${WORKLETS}/grandBouleEngineCore.ts`, constName: 'PARAM_MAP' },
@@ -589,7 +593,7 @@ function readTranslationTable(sourcePath: string, constName: string): ReadonlyMa
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration));
     const entry = /([A-Za-z_]\w*)\s*:\s*'([\w-]+)'/g;
-    return new Map([...block.matchAll(entry)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(entry)).map((match) => [match[1]!, match[2]!]));
 }
 
 /**
@@ -605,7 +609,7 @@ function readCamelToSnakeOverrides(sourcePath: string, functionName: string): Re
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration)).replaceAll(/\s+/g, ' ');
     const override = /=== '(\w+)'\s*\)\s*\{\s*return '(\w+)'/g;
-    return new Map([...block.matchAll(override)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(override)).map((match) => [match[1]!, match[2]!]));
 }
 
 function buildTranslator(deviceType: NativeDspDeviceType): (paramId: string) => string {
@@ -655,7 +659,12 @@ const NATIVE_DESCRIPTORS: readonly NativeDescriptor[] = BUILTIN_PLUGINS.flatMap(
     return [
         {
             deviceType,
-            paramIds: [...descriptor.parameters.map((param) => param.id), ...internalParameterValues.keys()],
+            paramIds: [
+                ...descriptor.parameters.map((param) => param.id),
+                ...Array.from(internalParameterValues.keys()).filter(
+                    (key) => deviceType !== 'bacteria' || key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY
+                ),
+            ],
             legalSets,
             internalParameterValues,
         },
@@ -674,7 +683,7 @@ const ENGINE_PARAM_NAMES = new Map<NativeDspDeviceType, ReadonlyMap<string, Read
     NATIVE_DSP_DEVICE_TYPES.map((deviceType) => [
         deviceType,
         new Map(
-            [...ENGINE_FILES.get(deviceType)!.perEngine].map(([engineId, files]) => [
+            Array.from(ENGINE_FILES.get(deviceType)!.perEngine).map(([engineId, files]) => [
                 engineId,
                 readArmsFromFiles(files),
             ])
@@ -800,6 +809,22 @@ function isDeclaredGap(deviceType: NativeDspDeviceType, engineId: string, paramI
 }
 
 describe('descriptor parameter ids are welded to engine set_param arms', () => {
+    it('treats the Bacteria revision as a construction-only value, never an automatable scalar', () => {
+        const descriptor = NATIVE_DESCRIPTORS.find((entry) => entry.deviceType === 'bacteria');
+        expect(descriptor?.internalParameterValues.get(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(2);
+        expect(
+            isInternalDeviceParameter({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(true);
+        expect(
+            isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(false);
+        expect(SHARED_PARAM_NAMES.get('bacteria')?.has(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(false);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 2 })).toEqual([
+            'linearCrossoverRevision',
+        ]);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 3 })).toEqual([]);
+    });
+
     it('reads the Rust arms it claims to read', () => {
         // An absence assertion needs a presence pin (ADR 0015 rule 4). If the
         // repo-root walk or the arm regex went blind every device would report
@@ -846,7 +871,7 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
         const source = readSource(`${PROOF_CHAMBER}/lib.rs`);
         const armStart = source.indexOf('"fdn_damping_version" =>');
         const arm = readBalancedBlock(source, source.indexOf('{', armStart));
-        const supportedVersions = [...arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g)]
+        const supportedVersions = Array.from(arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g))
             .filter((match) => match[1] === match[2])
             .map((match) => Number(match[1]));
 

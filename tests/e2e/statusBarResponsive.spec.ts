@@ -13,13 +13,17 @@ const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 const TRANSPORT_METER_MIN_WIDTH = 1328;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
-const LINE_HEIGHT = 20;
+const LINE_HEIGHT = 16;
 /** The output meter's drawn width. */
 const METER_WIDTH = 72;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
     footer: Rect | null;
+    /** The inner row that carries the text lines; the plate border sits outside it. */
+    row: Rect;
+    /** The plate frame's drawn border, outside the 16px text line. */
+    plateBorder: { top: number; right: number; bottom: number; left: number };
     windowWidth: number;
     /** The transport meter's dB figure is on screen, inside the window. */
     transportLevel: boolean;
@@ -91,8 +95,13 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
-    // still moves focus as it goes.
+    // still moves focus as it goes. Focus return runs after Radix unmounts the content and tries, in order, the
+    // Preferences opener, the trigger of the popover that held it, then the workspace focus landmark. Slider
+    // Home visits 0.5 scale first, which switches the transport to its wide layout and unmounts that captured
+    // trigger; returning to 1, 1.25 or 2 mounts a new one, so the opener and trigger are both detached and the
+    // landmark receives focus. Wait for that restore before the next keyboard action.
     await expect(dialog).toHaveCount(0);
+    await expect(app.locator('[data-focus-landmark]')).toBeFocused();
 }
 
 async function runPaletteCommand(page: Page, app: FrameLocator, label: string): Promise<void> {
@@ -106,7 +115,7 @@ async function runPaletteCommand(page: Page, app: FrameLocator, label: string): 
 }
 
 async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
-    return frame.evaluate(() => {
+    return frame.evaluate((lineHeight) => {
         const copy = (rect: DOMRect): Rect => ({
             left: rect.left,
             top: rect.top,
@@ -167,7 +176,7 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 continue;
             }
             const rect = item.getBoundingClientRect();
-            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / 20);
+            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / lineHeight);
             lines.set(line, Math.min(lines.get(line) ?? Number.POSITIVE_INFINITY, wordsStart(item)));
         }
         const spacer = Array.from(row.children).find(
@@ -183,6 +192,13 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 collaborationEnd: collaboration.getBoundingClientRect().right - pixels(collaboration, 'padding-right'),
                 spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
             },
+            row: copy(rowRect),
+            plateBorder: {
+                top: pixels(footer, 'border-top-width'),
+                right: pixels(footer, 'border-right-width'),
+                bottom: pixels(footer, 'border-bottom-width'),
+                left: pixels(footer, 'border-left-width'),
+            },
             footer: copy(footer.getBoundingClientRect()),
             windowWidth: window.innerWidth,
             transportLevel:
@@ -197,7 +213,7 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             },
             controls,
         };
-    });
+    }, LINE_HEIGHT);
 }
 
 /**
@@ -255,15 +271,24 @@ function expectPlacement(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
     const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
 
+    // The sheet's border frames the content rows; the text line keeps its own 16px height.
+    expect(footer.height, 'plate frame height').toBeCloseTo(
+        geometry.row.height + geometry.plateBorder.top + geometry.plateBorder.bottom,
+        0
+    );
+    expect(footer.width, 'plate frame width').toBeCloseTo(
+        geometry.row.width + geometry.plateBorder.left + geometry.plateBorder.right,
+        0
+    );
     const drawn = geometry.windowWidth < TRANSPORT_METER_MIN_WIDTH && footer.width >= READOUT_FLOORS.meterDrawing;
     expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(drawn ? METER_WIDTH : 0, 0);
     // The spacer would otherwise start a line by itself and push that line's words off the left inset.
     expect(spacerBeyondGap, 'spacer cancels the gap before it').toBe(0);
-    expect(lineStarts).toHaveLength(Math.round(footer.height / LINE_HEIGHT));
+    expect(lineStarts).toHaveLength(Math.round(geometry.row.height / LINE_HEIGHT));
     for (const start of lineStarts) {
         expect(start, 'line starts at the left inset').toBeCloseTo(insetLeft, 0);
     }
-    if (Math.round(footer.height) === LINE_HEIGHT) {
+    if (Math.round(geometry.row.height) === LINE_HEIGHT) {
         expect(collaborationEnd, 'last words end at the right inset').toBeCloseTo(insetRight, 0);
     }
 }
@@ -271,9 +296,9 @@ function expectPlacement(geometry: StatusGeometry): void {
 function expectStatusLayout(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
     if (footer.width >= ONE_LINE_WIDTH) {
-        expect(footer.height).toBeCloseTo(LINE_HEIGHT, 0);
+        expect(geometry.row.height, 'one text line').toBeCloseTo(LINE_HEIGHT, 0);
     } else {
-        expect(Math.round(footer.height) % LINE_HEIGHT, 'whole lines').toBe(0);
+        expect(Math.round(geometry.row.height) % LINE_HEIGHT, 'whole lines').toBe(0);
     }
     const inTransport = geometry.windowWidth >= TRANSPORT_METER_MIN_WIDTH;
     expect(geometry.shown).toEqual({
@@ -460,7 +485,13 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
         await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
         await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
         const geometry = await statusGeometry(frame);
-        expect(requireValue(geometry.footer, 'status footer').height).toBeCloseTo(LINE_HEIGHT, 0);
+        const footer = requireValue(geometry.footer, 'status footer');
+        expect(geometry.row.height, 'idle text line').toBeCloseTo(LINE_HEIGHT, 0);
+        expect(footer.height, 'idle plate frame').toBeCloseTo(
+            LINE_HEIGHT + geometry.plateBorder.top + geometry.plateBorder.bottom,
+            0
+        );
+        expect(footer.width, 'idle footer width').toBeCloseTo(width - 12, 0);
         expect(geometry.cutOff, 'status cut off').toEqual([]);
         expectPlacement(geometry);
     }

@@ -26,7 +26,6 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
     AGENT_RUN_COMPLETION_PERSISTENCE_WARNING,
@@ -271,7 +270,8 @@ describe('submitAdmittedPromptRequest', () => {
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
                 preconditions: [],
-                commands: [{ commandId: 'command-1' }],
+                commands: [{ commandId: 'command-1', dependencyIds: [] }],
+                batchLocalBindings: [],
             },
         });
         mocks.executePromptActionGroup.mockResolvedValue({ status: 'committed' });
@@ -543,17 +543,6 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
-    it('appends the chord-omission notice on an empty unmatched batch that mentions a chord token', async () => {
-        await expect(submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' })).resolves.toEqual(
-            { status: 'no-op', runId: RUN_ID }
-        );
-
-        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
-            'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help. Note: the request mentions a chord-like term, and this batch did not add a chord.',
-            []
-        );
-    });
-
     it('reports the real planning-rejection notification from the admitted use case', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },
@@ -737,8 +726,7 @@ describe('submitAdmittedPromptRequest', () => {
     it.each([
         {
             prompt: 'Add G7 at bar 2',
-            expected:
-                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            expected: 'No command matched the request.',
         },
         {
             prompt: 'Arrange this project',
@@ -1083,7 +1071,10 @@ describe('submitAdmittedPromptRequest', () => {
             const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
             registerLiveStemAssetsOnNextCreate(stems);
             mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-            const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
+            const cleanup = vi.fn(async () => undefined);
+            const createCleanup = vi
+                .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
+                .mockReturnValue({ discard: cleanup, discardBestEffort: vi.fn(async () => undefined) });
             const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
             const release = vi.spyOn(preparedStemImportResources, 'release');
             const result = await submitAdmittedPromptRequest({
@@ -1092,6 +1083,7 @@ describe('submitAdmittedPromptRequest', () => {
                 actions: [stemAction],
                 requiresConfirmation: true,
             });
+            expect(createCleanup).toHaveBeenCalledWith(stems, expect.any(String));
             expect(release).toHaveBeenCalledExactlyOnceWith({ runId: RUN_ID, stems });
             if (sourceBytes === 64) {
                 expect(result.status).toBe('awaiting-approval');
@@ -1121,10 +1113,11 @@ describe('submitAdmittedPromptRequest', () => {
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         registerLiveStemAssetsOnNextCreate(stems);
         mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-        const cleanup = vi
-            .spyOn(preparedStemImportCleanup, 'discard')
-            .mockRejectedValueOnce(new Error('Retained lease cleanup failed'))
-            .mockResolvedValueOnce(undefined);
+        const cleanup = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('Retained lease cleanup failed'));
+        vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+            discard: cleanup,
+            discardBestEffort: vi.fn(async () => undefined),
+        });
         const result = await submitAdmittedPromptRequest({
             prompt: 'Import prepared stems',
             source: 'preset',
@@ -1160,7 +1153,10 @@ describe('submitAdmittedPromptRequest', () => {
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         registerLiveStemAssetsOnNextCreate(stems);
         mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-        const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
+        const cleanup = vi.fn(async () => undefined);
+        const createCleanup = vi
+            .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
+            .mockReturnValue({ discard: cleanup, discardBestEffort: vi.fn(async () => undefined) });
         const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         const transition = agentRunLifecycle.transitionPhase;
         vi.spyOn(agentRunLifecycle, 'transitionPhase').mockImplementation((input) => {
@@ -1177,6 +1173,7 @@ describe('submitAdmittedPromptRequest', () => {
                 requiresConfirmation: true,
             })
         ).rejects.toThrow('Waiting phase storage failed');
+        expect(createCleanup).toHaveBeenCalledWith(stems, expect.any(String));
         await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
         expect(oldDiscard).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('prompt-confirmation-00000000-0000-0000-0000-000000000001')?.status).toBe(
@@ -1463,7 +1460,7 @@ describe('submitAdmittedPromptRequest', () => {
     it.each([
         {
             prompt: 'Add G7 at bar 2 and toggle playback',
-            expectedNotice: 'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            expectedNotice: null,
         },
         {
             prompt: 'Play',
@@ -1621,12 +1618,6 @@ describe('submitAdmittedPromptRequest', () => {
         const undoWrites = vi.spyOn(undoHistoryStore, 'set');
         const tracksBefore = structuredClone(trackStore.value);
         const undoBefore = structuredClone(undoHistoryStore.value);
-        const reading = readExplicitProtections(prompt, context);
-        expect(reading).toMatchObject({
-            unresolved: [],
-            namedTrackIds: ['track-bass'],
-            protectedControls: [{ trackId: 'track-keys', actionTypes: ['setTrackPan'] }],
-        });
         const list = compileArbitraryCommandList({
             context,
             revision: 'revision-1',
@@ -1683,12 +1674,30 @@ describe('submitAdmittedPromptRequest', () => {
             transformCommands: [],
             transformTargetIds: [],
             creativeAuthority: undefined,
-            providerProposal: null,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: prompt,
+                constraints: [],
+                scope: {
+                    targetIds: ['track-drums'],
+                    targetRanges: [],
+                    protectedTargetIds: ['track-bass'],
+                    protectedRanges: [],
+                },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+            refinementProtections: {
+                protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
+                protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
+            },
         });
         if (grounded.status !== 'grounded') {
             throw new Error(`Expected a grounded protected gain list: ${JSON.stringify(grounded)}`);
         }
-        expect(grounded.groundingBasis).toBeUndefined();
         expect(grounded.protectionFacts).toEqual({
             protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
             protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
@@ -1732,7 +1741,6 @@ describe('submitAdmittedPromptRequest', () => {
         }
         const card = getPendingActionConfirmation(thread.pendingProposal.confirmationId);
         expect(card?.approvalSnapshot.protectionFacts).toEqual(grounded.protectionFacts);
-        expect(card?.approvalSnapshot.groundingBasis).toBeUndefined();
         expect(pendingActionConfirmationStore.value?.confirmations).toHaveLength(1);
         expect(agentRunLifecycle.get(RUN_ID)?.phase).toBe('waiting-for-approval');
         expect(mocks.executePromptActionGroup).not.toHaveBeenCalled();

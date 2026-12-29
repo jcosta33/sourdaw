@@ -46,14 +46,19 @@ dependencies. A reverse shell dependency can close a cycle.
 `new Worker(new URL('./x.ts', import.meta.url))` is a URL reference, not an import, so dependency-cruiser
 never draws an edge to the worker entry and the `workers-*` isolation rules reach it only by file location.
 An entry outside a `workers/` folder would run unconstrained code on another thread with no rule applying.
-The **worker spawns** gate closes this: it reads every `new Worker(...)` and `new SharedWorker(...)` and every
-import specifier whose Vite query carries `worker` or `sharedworker` (including `?worker&inline`) in production
-code under `src/`, resolves the target,
-and reports a row unless it lies under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`. A target
-that is not a string literal is a row too, since nothing can check where it points. `?worker&url` is a worklet
+The **worker spawns** gate closes this: it reads every `new Worker(...)` and `new SharedWorker(...)`, every
+import specifier whose Vite query carries `worker` or `sharedworker` (including `?worker&inline`), and every
+`import.meta.glob(pattern, { query: '?worker' })` call whose query option carries one (also `?worker&inline`
+or `?sharedworker`) in production code under `src/`, resolves the target,
+and reports a row unless it lies under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`.
+Vite turns each matched glob file into a Worker constructor, so the gate resolves the glob pattern against
+the same `workers/` rule; a glob names a set, so only its location is checked. A target
+that is not a string literal is a row too, since nothing can check where it points; that includes a
+template-literal dynamic import whose literal text carries a worker query, such as
+``import(`./${name}?worker&inline`)``. `?worker&url` is a worklet
 processor URL and is governed by `worklets/` instead. A specifier built at run time, such as `import(path)`, is
 invisible to static readers in general and stays a review matter outside the infra worker closure. For
-spawned infra workers, the gate resolves the entry and follows local imports, re-exports, type imports
+an explicitly named infra worker entry, the gate resolves it and follows local imports, re-exports, type imports
 and literal dynamic imports through helpers. It rejects unresolved dependencies, nonliteral dynamic
 imports, paths into `src/app`, `src/modules`, `src/helpers` or desktop IPC, and checkout files outside
 the source inventory. Packages resolved by
@@ -70,13 +75,15 @@ the real worker's synchronous-hang deadline in a subprocess and its cleanup thro
 
 ## The six laundering patterns
 
-1. **Type-only imports can be invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
-   not exist, so a module can import another module's private model/handler _types_ with zero
-   value-edge violations.
-   → **Closed by** the dedicated **types cruise** (`scripts/boundaries/dependency-cruiser.types.cjs`,
-   `tsPreCompilationDeps: 'specify'`), which re-runs the boundary rules against `type-only` edges as
-   `<rule>-type-only`, plus scoped Oxlint `sourdaw/no-type-only-private-module-import`. A deep type import
-   from `src/app`/`src/routes` trips `external-module-contracts-only-type-only`.
+1. **Type-only imports still need type-aware rules.** The main cruise sets
+   `tsPreCompilationDeps: 'specify'`, so `import type` edges are emitted and tagged `type-only`, and
+   its rules see them alongside value edges (for example `no-usecase-type-exports-on-index` filters
+   to `type-only`). The **types cruise**
+   (`scripts/boundaries/dependency-cruiser.types.cjs`) is a second pass that applies the selected
+   boundary rules to `dependencyTypes: ['type-only']` as type-only twins (`<rule>-type-only`, except
+   `no-usecase-type-exports-on-index` keeps its name), plus scoped Oxlint
+   `sourdaw/no-type-only-private-module-import`. A deep type import from `src/app`/`src/routes` is
+   caught by the main `external-module-contracts-only` rule and by its types-cruise twin.
 
 2. **Re-export laundering through a barrel.** A legal contract barrel (or a use-case file) can
    `export { fn } from '../repositories/Y'` and launder a private symbol out through a public

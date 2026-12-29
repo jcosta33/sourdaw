@@ -1,3 +1,5 @@
+import { isYeastProcessorActionType } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../models/ProjectContext';
 import {
     type BulkSetReplaySelector,
@@ -301,6 +303,9 @@ function resolveSelectedCommandTargets(input: CompileSelectedCommandListItemInpu
     });
     if ('status' in resolved) {
         return resolved;
+    }
+    if (isYeastProcessorActionType(input.item.name) && resolved.stableIds.length !== 1) {
+        return { status: 'rejected', reason: 'A Yeast processor command must resolve exactly one rack.' };
     }
     const targetValidation = admitCommandListTargets({
         context: input.context,

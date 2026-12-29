@@ -214,7 +214,7 @@ function areMetersUnchanged(state: ProofState, meters: ProofMeterData): boolean 
 }
 
 /**
- * RT-no-alloc exception (AGENTS.md:203): kept as positional `(deviceId, meters)`
+ * RT-no-alloc exception (AGENTS.md §Architecture): kept as positional `(deviceId, meters)`
  * rather than a single object param. This is the ~60Hz meter-update sink driven
  * by ProofNode's 16ms SAB poll (ProofNode.ts:137) via wasmDeviceRegistry.ts:535;
  * wrapping the args in a fresh `{ deviceId, meters }` object on every frame would

@@ -9,7 +9,7 @@ Two Rust crates carry those interface declarations into Sourdaw:
 
   * `vst3` 0.3.0 (with `com-scrape-types` 0.1.1), which reproduces the VST 3
     interface declarations.
-  * `clap-sys` 0.5.0, which reproduces the CLAP interface declarations.
+  * `clap-sys` 0.6.0, which reproduces the CLAP interface declarations.
 
 Both crates are published under MIT OR Apache-2.0 and ship the license texts of
 their own authors. Neither ships the interface authors' notice, so the notices
@@ -22,41 +22,50 @@ VST 3 interfaces
 Provenance of the notice below
 ..............................
 
-The interface declarations Sourdaw compiles are the ones committed in the `vst3`
-0.3.0 crate, at `src/bindings.rs`. That file states which release of the
-interfaces it was generated from: `SDKVersionString` is the string `"VST 3.8.0"`.
+The interface declarations Sourdaw compiles are `vst3` 0.3.0
+(`src/bindings.rs`, `SDKVersionString` `"VST 3.8.0"`). Upstream is
+`github.com/steinbergmedia/vst3_pluginterfaces`, tag `v3.8.0_build_66`
+(2025-10-20), resolved tag commit `31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c`.
 
-The upstream those declarations come from is the VST 3 plug-in interfaces
-repository, `github.com/steinbergmedia/vst3_pluginterfaces`, tag
-`v3.8.0_build_66` (2025-10-20), whose licence terms are in `LICENSE.txt` at the
-root of that tag. That tag and that file are the verification route: they are
-what a reader compares this notice against.
+`LICENSE.txt` was fetched over HTTPS from `raw.githubusercontent.com` at that
+immutable commit and byte-compared. Its length is 1,257 bytes (1,255 Unicode
+characters, because each of the two non-breaking spaces is two bytes in UTF-8)
+and its SHA-256 is
+`d6115b263faa1cdf8c7372d70889c833dde1cec95252e7ee93e4f7d599ec96ca`.
 
-The text reproduced below is the canonical MIT License text carrying Steinberg
-Media Technologies GmbH's copyright line, which is the form those interfaces are
-licensed under. It was not fetched from the network and has not been
-byte-compared with the upstream file named above, so this record does not
-authenticate that file; it states which release the compiled declarations
-identify themselves as, and where the authoritative text for that release lives.
+The text between the begin and end markers below is byte-identical to that
+upstream file, including non-breaking spaces (U+00A0) in the copyright line
+and the `//` comment fences. To extract the upstream bytes, take bytes
+strictly after the begin-marker line's LF and before the LF immediately
+preceding the end marker: those bytes are exactly 1,257 bytes and hash to the
+SHA-256 above.
 
+---BEGIN UPSTREAM LICENSE.txt (byte-verbatim)---
+//-----------------------------------------------------------------------------
 MIT License
 
-Copyright (c) 2025 Steinberg Media Technologies GmbH
+Copyright (c) 2025, Steinberg Media Technologies GmbH
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
-LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+//---------------------------------------------------------------------------------
+---END UPSTREAM LICENSE.txt---
 
 VST is a registered trademark of Steinberg Media Technologies GmbH. Sourdaw is
 not affiliated with, sponsored by, or endorsed by Steinberg, and ships none of

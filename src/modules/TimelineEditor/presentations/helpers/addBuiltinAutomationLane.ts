@@ -6,8 +6,8 @@ import {
     keptLinkedDeviceParameterValues,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { addAutomationLane, getSendAutomationBusId } from '#/modules/Automation/useCases';
-import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { getSendAutomationBusId } from '#/modules/Automation/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import {
     createDeviceAutomationTargetId,
     getDeviceAutomationParameterId,
@@ -140,8 +140,9 @@ function hasExistingTrackLane(trackId: string, parameterId: string, excludeLaneI
 }
 
 /**
- * Adds a track automation lane, atomically seeding a missing built-in base
- * value in the same undo group when the target device omits the own key.
+ * Adds a track automation lane as one recorded undo step, atomically seeding a
+ * missing built-in base value in the same undo group when the target device
+ * omits the own key.
  */
 export function addAutomationLaneWithBaseValue(trackId: string, parameterId: string, parameterName: string): void {
     if (hasExistingTrackLane(trackId, parameterId)) {
@@ -149,27 +150,26 @@ export function addAutomationLaneWithBaseValue(trackId: string, parameterId: str
     }
 
     const baseAction = buildMissingBuiltinBaseValueAction({ trackId, parameterId });
-    if (!baseAction) {
-        addAutomationLane(trackId, parameterId, parameterName);
+    const laneId = `auto-${crypto.randomUUID()}`;
+    const canAdd = () => !hasExistingTrackLane(trackId, parameterId, laneId);
+    const addLaneAction = {
+        type: 'addAutomationLane' as const,
+        payload: { trackId, parameterId, parameterName, laneId },
+    };
+
+    if (baseAction) {
+        void executeUserAppActionBatch([baseAction, addLaneAction], {
+            shouldExecute: canAdd,
+            groupLabel: `Add ${parameterName} automation lane`,
+        }).catch((error: unknown) => {
+            notifyUser(error instanceof Error ? error.message : 'Failed to add automation lane', 'error');
+        });
         return;
     }
 
-    const laneId = `auto-${crypto.randomUUID()}`;
-    const canAdd = () => !hasExistingTrackLane(trackId, parameterId, laneId);
-
-    void executeUserAppActionBatch(
-        [
-            baseAction,
-            {
-                type: 'addAutomationLane',
-                payload: { trackId, parameterId, parameterName, laneId },
-            },
-        ],
-        {
-            shouldExecute: canAdd,
-            groupLabel: `Add ${parameterName} automation lane`,
+    void executeUserAppAction(addLaneAction, { shouldExecute: canAdd, shouldCommit: canAdd }).catch(
+        (error: unknown) => {
+            notifyUser(error instanceof Error ? error.message : 'Failed to add automation lane', 'error');
         }
-    ).catch((error: unknown) => {
-        notifyUser(error instanceof Error ? error.message : 'Failed to add automation lane', 'error');
-    });
+    );
 }

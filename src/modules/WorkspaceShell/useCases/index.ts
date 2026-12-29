@@ -10,6 +10,7 @@ export { resetDisplayScaleForStartup } from './resetDisplayScaleForStartup';
 
 export { getScratchPadHandlers } from './getScratchPadHandlers';
 
+export { showBottomDockEditor } from './panels/bottomDock/showBottomDockEditor';
 export { showDevicePanel } from './panels/devicePanels/showDevicePanel';
 export { showDevicePanelForType } from './panels/devicePanels/showDevicePanelForType';
 
@@ -72,4 +73,5 @@ export { updateWorkspaceState } from './workspaceState';
 // ── Window Chrome ─────────────────────────────────────────────────────────────
 
 export { windowChromeControls } from './windowChrome';
+export { startWindowVisibilityObservation } from './windowVisibility';
 export { nativeApplicationMenu } from './nativeApplicationMenu';

@@ -50,6 +50,8 @@ export type Clip = {
     endBeat: number;
     type: 'audio' | 'midi';
     audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
     fileId?: string;
     assetHash?: string;
     audioOffsetSeconds?: number;

@@ -7,19 +7,14 @@ import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { ScrollArea, ScrollBar } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { timelineEditingStore } from '#/modules/Arrangement/stores';
-import {
-    getTracksShownInViews,
-    saveMixerSnapshot,
-    recallMixerSnapshot,
-    getMixerSnapshots,
-    deleteMixerSnapshot,
-    renameMixerSnapshot,
-    restoreMixerChannels,
-} from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
+import { mixerSnapshotStore, timelineEditingStore } from '#/modules/Arrangement/stores';
+import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/TrackViewTypes';
@@ -33,8 +28,8 @@ import { MixerSectionSwitches } from './Mixer/MixerSectionSwitches';
 import { MixHealthDialog } from './Mixer/MixHealthDialog';
 import { VcaChannelStrip } from './Mixer/VcaChannelStrip';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only fields used by this view.
-type MixerSnapshot = { id: string; name: string };
+type MixerSnapshotAction = Extract<AppAction, { type: 'editMixerSnapshot' | 'applyMixerSnapshot' }>;
+type SnapshotMenu = { rootIdentity: string; editingId: string | null };
 
 type MixerPanelProps = {
     style?: CSSProperties;
@@ -74,48 +69,41 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const tabStopIndex = getMixerTabStopIndex(channelTracks, masterTrack, selectedTrackId);
     const { channelStripWidth } = useWorkspaceState();
 
-    const [snapshots, setSnapshots] = useState<MixerSnapshot[]>(getMixerSnapshots);
-    const [showSnapshots, setShowSnapshots] = useState(false);
+    const snapshots = useStoreSelector(mixerSnapshotStore, (state) => state?.snapshots);
+    const rootIdentity = captureProjectRootIdentity();
+    const [snapshotMenu, setSnapshotMenu] = useState<SnapshotMenu | null>(null);
     const [showMixHealth, setShowMixHealth] = useState(false);
-    const [editingSnapshotId, setEditingSnapshotId] = useState<string | null>(null);
-    const renameInputRef = useRef<HTMLInputElement>(null);
     const snapshotsRef = useRef<HTMLDivElement>(null);
-    const isSnapshotListOpen = showSnapshots && snapshots.length > 0;
+    const activeSnapshotMenu = snapshotMenu?.rootIdentity === rootIdentity ? snapshotMenu : null;
+    const isSnapshotListOpen = activeSnapshotMenu !== null && Boolean(snapshots?.length);
 
-    useContextMenuDismiss(snapshotsRef, () => {
-        setShowSnapshots(false);
-        setEditingSnapshotId(null);
-    });
+    useContextMenuDismiss(snapshotsRef, () => setSnapshotMenu(null));
 
-    const handleSaveSnapshot = () => {
-        const name = `Snapshot ${snapshots.length + 1}`;
-        saveMixerSnapshot(name);
-        setSnapshots(getMixerSnapshots());
+    const dispatchSnapshotAction = (action: MixerSnapshotAction) => {
+        const stillInProject = () => captureProjectRootIdentity() === rootIdentity;
+        void executeUserAppAction(action, { shouldExecute: stillInProject, shouldCommit: stillInProject });
     };
 
     const handleRecallSnapshot = (id: string) => {
-        const previous = recallMixerSnapshot(id);
-        if (previous) {
-            pushUndoEntry(
-                'Recall mixer snapshot',
-                () => restoreMixerChannels(previous),
-                () => recallMixerSnapshot(id)
-            );
-        }
-        setShowSnapshots(false);
+        dispatchSnapshotAction({ type: 'applyMixerSnapshot', payload: { kind: 'recall', snapshotId: id } });
+        setSnapshotMenu(null);
     };
 
     const handleDeleteSnapshot = (id: string) => {
-        deleteMixerSnapshot(id);
-        setSnapshots(getMixerSnapshots());
+        dispatchSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'delete', snapshotId: id } });
+        if (snapshots?.length === 1) {
+            setSnapshotMenu(null);
+        }
     };
 
     const handleRenameCommit = (id: string, name: string) => {
         if (name.trim()) {
-            renameMixerSnapshot(id, name.trim());
-            setSnapshots(getMixerSnapshots());
+            dispatchSnapshotAction({
+                type: 'editMixerSnapshot',
+                payload: { kind: 'rename', snapshotId: id, name: name.trim() },
+            });
         }
-        setEditingSnapshotId(null);
+        setSnapshotMenu({ rootIdentity, editingId: null });
     };
 
     return (
@@ -164,7 +152,9 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                             aria-label="Save mixer snapshot"
                             data-testid="mixer-save-snapshot"
                             title="Save mixer snapshot"
-                            onClick={handleSaveSnapshot}
+                            onClick={() =>
+                                dispatchSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'save' } })
+                            }
                         >
                             <Save className="size-3" />
                         </Button>
@@ -189,8 +179,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 aria-label="Recall mixer snapshot"
                                 data-testid="mixer-recall-snapshot"
                                 title="Recall mixer snapshot"
-                                onClick={() => setShowSnapshots((prev) => !prev)}
-                                disabled={snapshots.length === 0}
+                                onClick={() =>
+                                    setSnapshotMenu(isSnapshotListOpen ? null : { rootIdentity, editingId: null })
+                                }
+                                disabled={!snapshots?.length}
                             >
                                 <RotateCcw className="size-3" />
                             </Button>
@@ -201,11 +193,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                     className="daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg p-1"
                                     role="menu"
                                 >
-                                    {snapshots.map((snap) => (
+                                    {snapshots?.map((snap) => (
                                         <Row key={snap.id} gap={1}>
-                                            {editingSnapshotId === snap.id ? (
+                                            {activeSnapshotMenu.editingId === snap.id ? (
                                                 <DawCompactInput
-                                                    ref={renameInputRef}
                                                     autoFocus
                                                     defaultValue={snap.name}
                                                     size="micro"
@@ -220,7 +211,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                         if (event.key === 'Enter') {
                                                             handleRenameCommit(snap.id, event.currentTarget.value);
                                                         } else if (event.key === 'Escape') {
-                                                            setEditingSnapshotId(null);
+                                                            setSnapshotMenu(null);
                                                         }
                                                     }}
                                                 />
@@ -240,7 +231,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                 size="bare"
                                                 type="button"
                                                 className="rounded px-1 py-0.5 text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                                                onClick={() => setEditingSnapshotId(snap.id)}
+                                                onClick={() => setSnapshotMenu({ rootIdentity, editingId: snap.id })}
                                                 aria-label={`Rename ${snap.name}`}
                                             >
                                                 <Pencil className="size-2.5" />
@@ -265,7 +256,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
             />
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
             {/* The padding keeps a strip that takes the focus clear of Master, which stays at the right edge. */}
-            <div className="min-h-0 flex-1 scroll-pr-24 overflow-auto">
+            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24">
                 <Row
                     role="grid"
                     aria-label="Mixer channels"
@@ -300,7 +291,8 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         isTabStop={tabStopIndex === -1}
                     />
                 </Row>
-            </div>
+                <ScrollBar orientation="horizontal" />
+            </ScrollArea>
         </DawPanelSurface>
     );
 };

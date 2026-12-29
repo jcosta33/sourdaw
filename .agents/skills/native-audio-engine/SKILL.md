@@ -84,8 +84,10 @@ The stream stops and drains before DSP bodies and plugin runtimes drop. Field or
 **Why:** a shell type in a body ties the engine to one transport, and no binding generator catches a drifted mirror.
 
 Pitch analysis consolidation must preserve carrier channel selection and contour
-semantics. Follow the [Rust backend contract](../../../docs/architecture/02-rust-backend.md#103-offline-pitch-analysis)
-and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
+semantics: first-channel selection at the carrier, 2048-sample frames, 256-sample hops and the
+existing terminal policy. Lengths at or below 2048 emit no points; a longer input emits
+`(length - 2048) / 256` points and omits the final complete window. Run
+`crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
 
 **Enforced by:** `electron/__tests__/commands.spec.ts` (exposed commands and positional argument order); does not verify shell independence or DTO field parity.
 
@@ -93,14 +95,12 @@ and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carr
 
 Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination.
 
-### 12. Verify focused, in debug
+### 12. Verify focused, in debug through PR CI
 
-```bash
-pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
-pnpm cargo:fmt --package <crate>
-```
-
-Never add `--release`: it compiles every allocation guard away. Read the `running N tests` line; a filter that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and clippy run in PR CI.
+PR CI runs the focused crate tests and formatting under the debug profile. Never add `--release`:
+it compiles every allocation guard away. Read the `running N tests` line in the CI log; a filter
+that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and
+clippy run in PR CI.
 
 **Why:** a green run that executed no guard proves nothing.
 

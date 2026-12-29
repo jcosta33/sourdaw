@@ -27,7 +27,8 @@ export function commitRecordedControllers({ clip }: CommitRecordedControllersInp
     const clipId = clip.id;
     const rows = planRecordedControllers({ clip });
     discardRecordedControllers(clipId);
-    const { openedClipIds, committedClipIds, carriedOverClips } = recordedControllerTakeState;
+    const { openedClipIds, committedClipIds, carriedOverClips, preparedCommitClipIds } = recordedControllerTakeState;
+    preparedCommitClipIds.delete(clipId);
     if (carriedOverClips.delete(clipId)) {
         openedClipIds.delete(clipId);
     } else {
