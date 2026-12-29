@@ -65,6 +65,7 @@ export const TimelineSurface = (): ReactElement => {
     const preferCanvas2dRef = useRef(false);
     const refocusCanvasRef = useRef(false);
     const [canvasGeneration, setCanvasGeneration] = useState(0);
+    const [pointerInteraction, setPointerInteraction] = useState(false);
     const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
@@ -319,6 +320,7 @@ export const TimelineSurface = (): ReactElement => {
                     lastGpuLossAtRef.current = now;
                 }
             }
+            setPointerInteraction(false);
             setCanvasGeneration((generation) => generation + 1);
         };
 
@@ -510,11 +512,15 @@ export const TimelineSurface = (): ReactElement => {
                 key={canvasGeneration}
                 ref={canvasRef}
                 // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
-                className="peer absolute inset-0 touch-none"
+                className={pointerInteraction
+                    ? 'peer absolute inset-0 touch-none outline-none'
+                    : 'peer absolute inset-0 touch-none outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:daw-forced-focus'}
                 style={{ cursor: interactions.getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
                 tabIndex={0}
+                onBlur={() => setPointerInteraction(false)}
+                onKeyDown={() => setPointerInteraction(false)}
                 onMouseDown={(e) => {
                     closeContextMenu();
                     interactions.handleMouseDown(e);
@@ -524,7 +530,10 @@ export const TimelineSurface = (): ReactElement => {
                 onMouseLeave={interactions.handleMouseLeave}
                 onDoubleClick={interactions.handleDoubleClick}
                 onContextMenu={interactions.handleContextMenu}
-                onPointerDown={interactions.handlePointerDown}
+                onPointerDown={(event) => {
+                    setPointerInteraction(true);
+                    interactions.handlePointerDown(event);
+                }}
                 onPointerMove={interactions.handlePointerMove}
                 onPointerUp={interactions.handlePointerUp}
                 onPointerCancel={interactions.handlePointerCancel}

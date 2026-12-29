@@ -345,6 +345,27 @@ describe('TimelineSurface', () => {
         expect(canvas).toHaveAttribute('aria-label', 'Timeline editor surface');
     });
 
+    it('shows keyboard focus and clears the indicator for pointer interaction without blurring', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const canvas = container.querySelector('canvas')!;
+
+        canvas.focus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'mouse' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        canvas.blur();
+        canvas.focus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+    });
+
     it('keeps the measured canvas viewport free of the Browse control', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
 
