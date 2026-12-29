@@ -158,8 +158,8 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:b1ce0bd4bdd87685490fc91d441bf90bbdf6658f092c643bafa30632ae2fb590:public/legal/DEPENDENCY-LICENSES.txt",
-                "sha256:61d94481c778fb23533cd220d446230c058adbcabc69c2b304704065274ec7bc:@curated-packages:release/dependency-license-proofs.json"
+                "sha256:28dc5e4e8b725cda3870d48dcaddc9c73ccabef24fe8edb49f35c50b09d76626:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -413,7 +413,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
+                "sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a",
                 "sha256:2bc42f7f66f12791512849662878ad86e5b4da78d9a8b4d3368a5a078a971212:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -1951,7 +1951,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532"
+            "sha256": "9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
