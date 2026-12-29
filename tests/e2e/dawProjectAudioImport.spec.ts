@@ -87,7 +87,7 @@ async function readImportedClip(page: Page) {
                       sampleRate: buffer.sampleRate,
                       frames: buffer.length,
                       firstMismatchingFrames: Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
-                          const pattern = expectedPcm[channel];
+                          const pattern = expectedPcm.at(channel);
                           if (!pattern) {
                               return 0;
                           }
