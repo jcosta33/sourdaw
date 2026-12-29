@@ -1676,7 +1676,7 @@
                 "src/modules/Gluten/models/GlutenTopologyGating.ts",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
@@ -2735,7 +2735,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]
@@ -2778,7 +2778,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]
