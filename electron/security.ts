@@ -304,6 +304,21 @@ export const trustedFrameGuard =
     (url: string | undefined): boolean =>
         url !== undefined && isNavigationAllowed(allowedOrigins(), url);
 
+/** Basenames under `public/legal/` the renderer may open in the OS default handler. */
+export const LEGAL_DOCUMENTS = [
+    'THIRD-PARTY-NOTICES.md',
+    'Llama-3.1-LICENSE.txt',
+    'Llama-3.1-ACCEPTABLE-USE-POLICY.txt',
+    'Llama-NOTICE.txt',
+    'RELINKING.md',
+    'DEPENDENCY-LICENSES.txt',
+] as const;
+
+export type LegalWindowOpenDocument = (typeof LEGAL_DOCUMENTS)[number];
+
+export const isLegalWindowOpenDocument = (value: string): value is LegalWindowOpenDocument =>
+    LEGAL_DOCUMENTS.some((document) => document === value);
+
 /**
  * What to do with a window-open request.
  *
@@ -318,7 +333,7 @@ export const trustedFrameGuard =
 export type WindowOpenDecision = {
     readonly action: 'deny';
     readonly openExternally: boolean;
-    readonly legalDocument?: 'THIRD-PARTY-NOTICES.md';
+    readonly legalDocument?: LegalWindowOpenDocument;
 };
 
 export const decideWindowOpen = (url: string): WindowOpenDecision => {
@@ -327,11 +342,15 @@ export const decideWindowOpen = (url: string): WindowOpenDecision => {
         if (
             target.protocol === 'app:' &&
             target.host === APP_HOST &&
-            target.pathname === '/legal/THIRD-PARTY-NOTICES.md' &&
             target.search === '' &&
-            target.hash === ''
+            target.hash === '' &&
+            target.pathname.startsWith('/legal/')
         ) {
-            return { action: 'deny', openExternally: false, legalDocument: 'THIRD-PARTY-NOTICES.md' };
+            const name = target.pathname.slice('/legal/'.length);
+            // Exact basename match rejects subdirectories, case variants and encoded separators.
+            if (isLegalWindowOpenDocument(name) && target.pathname === `/legal/${name}`) {
+                return { action: 'deny', openExternally: false, legalDocument: name };
+            }
         }
         return { action: 'deny', openExternally: /^https?:$/u.test(target.protocol) };
     } catch {

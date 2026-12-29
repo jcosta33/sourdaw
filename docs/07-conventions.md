@@ -766,6 +766,11 @@ file in the same change.
 
 ## Lint-aligned conventions
 
+For new work, review the complete change for production size, resulting file sizes and direct
+folder growth. Keep tests with the behavior they cover and group files by responsibility.
+Avoid reorganizing existing code solely to meet a size target. The existing lint limits and
+ceilings below remain in force. Additional proposed size guidance does not establish a gate.
+
 - **Equality and basics**: Use `===`/`!==` (no loose equality); prefer `const`; prefer template strings; no `eval`; no `debugger`.
 - **Curly braces**: Required for all conditionals and loops. ([`curly`](https://eslint.org/docs/latest/rules/curly))
 - **TypeScript**: Use `import { type MyType }`. Narrow optional values before use. Keep a type parameter when it relates input, output, or other types in the API. Use the underlying constraint or `unknown` for a parameter whose type has no relationship to preserve. ([`consistent-type-imports`](https://typescript-eslint.io/rules/consistent-type-imports), [`no-non-null-assertion`](https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-non-null-assertion), [`no-unnecessary-type-parameters`](https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-unnecessary-type-parameters))

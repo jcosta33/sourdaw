@@ -3348,9 +3348,9 @@ describe('pull-request supersession', () => {
     });
 
     it.each([
-        ['repeated', 'issue-comments-1'],
-        ['empty', ''],
-    ])('fails closed on a %s issue-comment cursor', (_case, cursor) => {
+        ['repeated', 'issue-comments-1', 2],
+        ['empty', '', 1],
+    ])('fails closed on a %s issue-comment cursor', (_case, cursor, expectedCalls) => {
         let call = 0;
         expect(() =>
             inspectIssueComments('PR_kwDOExample', () => {
@@ -3368,6 +3368,7 @@ describe('pull-request supersession', () => {
                 });
             })
         ).toThrow(/pagination/i);
+        expect(call).toBe(expectedCalls);
     });
     it('rejects a valid-looking comment page for a different subject node', () => {
         expect(() =>

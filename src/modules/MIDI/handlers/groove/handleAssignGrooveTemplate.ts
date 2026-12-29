@@ -9,6 +9,7 @@ import { getGrooveAssignment } from '../../useCases/grooveTemplates/getGrooveAss
 import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/markGrooveTemplateProjectWrite';
 
 import { findExpectedAssignmentConflict, resolveProjectedGrooveState } from './grooveConflictGuards';
+import { isAssignGrooveTemplateSessionEntry } from './validateGrooveSessionEntries';
 
 type AssignGrooveTemplateAction = Extract<AppAction, { type: 'assignGrooveTemplate' }>;
 
@@ -82,5 +83,6 @@ export const handleAssignGrooveTemplate = createHandler<'assignGrooveTemplate'>(
         };
     },
     canReportConflict: true,
+    validateSessionEntry: isAssignGrooveTemplateSessionEntry,
     undoable: true,
 });
