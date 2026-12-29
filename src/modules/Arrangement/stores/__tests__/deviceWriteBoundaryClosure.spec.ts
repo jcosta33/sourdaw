@@ -1143,7 +1143,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // through `proofParamBridge`, which is censused separately under
         // 'persistence-runtime' and guard-listed below.
         'src/modules/AudioEngine/engine/ProofNode.ts': 3,
-        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 4,
+        // The retired-Crumbs rehydration entry point adds a fifth compile call
+        // over the same immutable snapshot boundary.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 5,
         'src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts': 1,
         // Device-list admission extracts a pure compiler helper and its call.
         'src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts': 22,
