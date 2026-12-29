@@ -63,17 +63,17 @@ describe('Bacteria construction revision in project files', () => {
         });
 
         const project = {
-                version: CURRENT_PROJECT_VERSION,
-                meta: {
-                    projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
-                    name: 'Bacteria round trip',
-                    createdAt: 0,
-                    updatedAt: 0,
-                    keyRoot: 0,
-                    scaleName: 'major',
-                    tuning: { name: '12-TET', frequencies: [440] },
-                },
-                arrangement: { tracks: serializeArrangementTracks([track]) },
+            version: CURRENT_PROJECT_VERSION,
+            meta: {
+                projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+                name: 'Bacteria round trip',
+                createdAt: 0,
+                updatedAt: 0,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [440] },
+            },
+            arrangement: { tracks: serializeArrangementTracks([track]) },
         };
         const bytes = new TextEncoder().encode(JSON.stringify(project));
         const onDisk: unknown = JSON.parse(new TextDecoder().decode(bytes));
