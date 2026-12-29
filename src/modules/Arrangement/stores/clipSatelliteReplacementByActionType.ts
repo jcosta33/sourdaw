@@ -157,6 +157,7 @@ export const clipSatelliteReplacementByActionType: {
     removeShortMidiOverlaps: noReplacements,
     createDrumPreviewBranches: noReplacements,
     deleteDrumPreviewBranches: noReplacements,
+    pruneUnreachableYeastRacks: noReplacements,
     copyMidiArticulations: noReplacements,
     restoreMidiClipNotes: noReplacements,
     quantizeNoteLengths: noReplacements,

@@ -57,8 +57,8 @@ import {
 } from './grandBouleEngineCore';
 
 /**
- * The Web Audio render quantum. Restated here rather than imported: worklet code
- * stays isolated from app modules, and `offlineRender/constants.ts` is one.
+ * The Web Audio render quantum. Restated here rather than imported because
+ * worklet code stays isolated from app modules.
  */
 const RENDER_QUANTUM_FRAMES = 128;
 
