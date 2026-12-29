@@ -120,10 +120,7 @@ type TargetTrackMidiClipInput = {
     endBeat: number;
 };
 
-function findCompatibleMidiTargetTrack(
-    state: TrackStoreState | null,
-    targetTrackId: string | undefined
-): Track | null {
+function findCompatibleMidiTargetTrack(state: TrackStoreState | null, targetTrackId: string | undefined): Track | null {
     if (!state || !targetTrackId) {
         return null;
     }
@@ -172,11 +169,7 @@ function createTargetTrackMidiClip({ targetTrackId, clipId, name, endBeat }: Tar
     };
 }
 
-function canInsertClipOnTargetTrack(
-    state: TrackStoreState | null,
-    targetTrackId: string,
-    clipId: string
-): boolean {
+function canInsertClipOnTargetTrack(state: TrackStoreState | null, targetTrackId: string, clipId: string): boolean {
     if (!state || !findCompatibleMidiTargetTrack(state, targetTrackId)) {
         return false;
     }
@@ -184,11 +177,7 @@ function canInsertClipOnTargetTrack(
     return isProjectClipIdAvailable(state, clipId);
 }
 
-function withClipAppendedToTargetTrack(
-    state: TrackStoreState,
-    targetTrackId: string,
-    clip: Clip
-): TrackStoreState {
+function withClipAppendedToTargetTrack(state: TrackStoreState, targetTrackId: string, clip: Clip): TrackStoreState {
     return {
         ...state,
         tracks: state.tracks.map((track) => {
