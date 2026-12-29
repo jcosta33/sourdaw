@@ -133,9 +133,9 @@ impl ReverseReverb {
         self.output.reset();
     }
 
-    // The parameter names this engine accepts are the shared wire vocabulary
-    // of the Dutch Oven; keep them in step with the other engines and with the
-    // host that writes them.
+    // The shared DSP parameter layer owns this wire vocabulary and this crate
+    // cannot depend on it, so the names are repeated here; keep them in step
+    // with that owner and the host.
     pub fn set_param(&mut self, name: &str, value: f32) {
         if self.output.set_param(name, value) {
             return;

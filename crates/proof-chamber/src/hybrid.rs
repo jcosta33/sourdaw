@@ -48,9 +48,9 @@ impl HybridReverb {
                 };
             }
             "hybrid_blend" => self.blend = value.clamp(0.0, 1.0),
-            // `conv_mix` is the wire name forwarded to the convolution
-            // engine's `mix`; the two names must stay in step. The vocabulary
-            // is shared with the host, not owned here.
+            // `conv_mix` is the wire alias for the convolution engine's `mix`.
+            // The shared DSP parameter layer owns this vocabulary and this crate
+            // cannot depend on it, so both names are repeated here; keep them in step with that owner and the host.
             "conv_mix" => self.convolution.set_param("mix", value),
             n => {
                 //

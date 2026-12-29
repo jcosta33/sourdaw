@@ -48,7 +48,7 @@ pub(super) struct GranularShifter {
     phase1: f64,
     phase2: f64,
     /// Extra delay the grain currently in flight reads back from, drawn once
-    /// when that grain starts. See `draw_scatter`.
+    /// when that grain starts and held for that grain's lifetime.
     scatter1: f64,
     scatter2: f64,
     pub(super) pitch_ratio: f64,

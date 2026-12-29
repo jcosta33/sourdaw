@@ -110,7 +110,7 @@ impl DelayLine {
         self.buffer[pos]
     }
 
-    /// Read with allpass interpolation for fractional delay (unity gain at all frequencies).
+    /// Read a fractional delay with a two-tap linear blend; it is not all-pass and its high end dips between samples.
     #[inline]
     pub(super) fn read_allpass_interp(&self, delay_frac: f32) -> f32 {
         let delay_int = delay_frac as usize;
@@ -119,10 +119,10 @@ impl DelayLine {
         let d0 = self.read(delay_int);
         let d1 = self.read(delay_int + 1);
 
-        // First-order Thiran allpass approximation. Unlike a linear blend, an
-        // allpass keeps unity gain at every frequency while shifting the
-        // interpolation phase; a linear blend would roll off the high end.
-        // The coefficient is `a = (1 - frac) / (1 + frac)`.
+        // Two-tap fractional-delay blend: `d1 + a * (d0 - d1)` with
+        // `a = (1 - frac) / (1 + frac)`. It is not an allpass and has no feedback;
+        // the amplitude dips between samples, reaching a Nyquist gain of
+        // `|2a - 1|` (1/3 at `frac = 0.5`), the trade-off of this cheap blend.
         let a = (1.0 - frac) / (1.0 + frac);
         d1 + a * (d0 - d1)
     }

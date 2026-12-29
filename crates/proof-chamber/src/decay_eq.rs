@@ -406,7 +406,7 @@ pub enum BandType {
     HighShelf,
 }
 
-/// The six band centres, in ascending order.
+/// The six band centres shared with the panel overlay, in ascending order; keep both in step.
 pub fn default_bands() -> [DecayEqBand; NUM_BANDS] {
     [
         DecayEqBand {

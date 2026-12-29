@@ -157,12 +157,12 @@ const MAX_CACHED_NAME_LEN: usize = 32;
 
 /// How many distinct forwarded names the cache holds.
 ///
-/// The union of every exposed engine's `get_param_names` is 24, of which 22
-/// are cacheable once `algorithm` and `vintage` are excluded. The headroom
-/// covers the engine-native aliases that are accepted but not advertised
-/// (`rt60`, `rt60_hf`, `feedback`, `reverse_time`, `dispersion`,
-/// `ir_stretch`, the six `ir_eq_*`, `hybrid_mode`, `hybrid_blend`,
-/// `conv_mix`) and anything a preset or a model-emitted write invents.
+/// The capacity covers the advertised-name union of every exposed engine,
+/// the engine-native aliases that are accepted but not advertised (`rt60`,
+/// `rt60_hf`, `feedback`, `reverse_time`, `dispersion`, `ir_stretch`, the six
+/// `ir_eq_*`, `hybrid_mode`, `hybrid_blend`, `conv_mix`), and anything a
+/// preset or a model-emitted write invents. The aliases matter because the
+/// cache must remember names the active engine drops.
 ///
 /// The limit is a bound, not a policy: it exists because growing the backing
 /// store would allocate on the audio thread. Past it `record` evicts the
@@ -309,13 +309,13 @@ impl ParameterCache {
         // touched for longest. Entries are already held in recency order, so
         // the victim is the front.
         //
-        // Unreachable through any writer that exists: `ProofChamberNode`
-        // sends descriptor ids, the `dutch-oven` descriptor declares 22
-        // forwarded ids, and the accepted aliases take the union to the low
-        // thirties against a limit of 64. The arm is here because
-        // `handleSetDeviceParameter` does no descriptor validation and
-        // `parameterValues` is an unvalidated string-keyed CRDT map, so the
-        // limit is reachable in principle by something that invents names.
+        // Unreachable through any writer that exists: `ProofChamberNode` sends
+        // descriptor ids, and the accepted aliases also fit under the limit. The
+        // arm is here because `handleSetDeviceParameter` does no descriptor
+        // validation and `parameterValues` is an unvalidated string-keyed CRDT
+        // map, so the limit is reachable in principle by something that invents
+        // names. The eviction keeps that invented name rather than the oldest
+        // one.
         if self.entries.len() >= PARAMETER_CACHE_CAPACITY {
             self.entries.remove(0);
         }
@@ -371,8 +371,8 @@ impl ProofChamberInstance {
         sanitize_block(&mut self.out_right[..size]);
 
         // One match on the active discriminant per block: dispatch is per
-        // block, not per sample, so the engine variants cost no per-sample
-        // branch and the hot loop stays a single branch per block.
+        // block, not per sample, so the match adds no per-sample dispatch
+        // branch; the engines' own internal branches remain.
         match &mut self.active {
             ReverbEngine::Plate => self
                 .engines
@@ -512,9 +512,9 @@ impl ProofChamberInstance {
     }
 
     pub fn set_param_by_id(&mut self, param_id: u32, value: f32) {
-        // The numeric ids map onto the shared wire vocabulary of the Dutch
-        // Oven; keep the names in step with the other engines and with the
-        // host that writes them.
+        // The numeric ids map onto the shared DSP parameter layer's wire
+        // vocabulary; this crate cannot depend on it, so the names are repeated
+        // here and must stay in step with that owner and the host.
         let name = match param_id {
             0 => "mix",
             1 => "decay",
