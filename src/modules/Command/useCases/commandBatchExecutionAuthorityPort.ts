@@ -4,7 +4,7 @@ let registeredProvider: CommandBatchExecutionAuthorityProvider | null = null;
 
 /**
  * Filled from inside Command by `configureCommandBatchIdempotency`, which the
- * composition root (`#/app/bootstrap`) calls once at boot.
+ * composition root calls once at boot.
  */
 export const commandBatchExecutionAuthorityPort = {
     setProvider(nextProvider: CommandBatchExecutionAuthorityProvider): void {
