@@ -1,9 +1,10 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { markerStore, sanitizeTrackSnapshot, takeLaneStore } from '#/modules/Arrangement/stores';
+import { markerStore, sanitizeTrackSnapshot, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { restoreArrangementMetadataSnapshot, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import { restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { setMidiStoreState } from '#/modules/MIDI/useCases';
+import { arrangementStore } from '#/modules/Project/stores';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { restoreTimelineMapSnapshot, restoreTransportSnapshot } from '#/modules/Transport/useCases';
@@ -24,11 +25,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-function targetTracksKeepLoopOwners(targetTracks: unknown, currentSlots: readonly CommittedLoopSlot[]): boolean {
-    const target = sanitizeTrackSnapshot(targetTracks);
-    return currentSlots.every((slot) =>
-        target.tracks.some((track) => track.id === slot.trackId && track.kind === 'audio')
+function hasAudioTrack(tracks: readonly { id: string; kind: string }[], trackId: string): boolean {
+    return tracks.some((track) => track.id === trackId && track.kind === 'audio');
+}
+
+function loopOwnerTrackSurvivesRestore(target: Record<string, unknown>, trackId: string): boolean {
+    let activeTracks = trackStore.value?.tracks ?? [];
+    if (target.tracks) {
+        activeTracks = sanitizeTrackSnapshot(target.tracks).tracks;
+    }
+    if (hasAudioTrack(activeTracks, trackId)) {
+        return true;
+    }
+    const state = arrangementStore.value;
+    if (!state) {
+        return false;
+    }
+    return state.arrangements.some(
+        (arrangement) =>
+            arrangement.id !== state.activeArrangementId &&
+            hasAudioTrack(arrangement.tracks.tracks, trackId)
     );
+}
+
+function loopGuardApplies(parsed: Record<string, unknown>, currentSlots: readonly CommittedLoopSlot[]): boolean {
+    return currentSlots.length > 0 || Object.hasOwn(parsed, 'tracks');
 }
 
 function committedLoopsSurviveRestore(
@@ -51,7 +72,7 @@ function committedLoopsSurviveRestore(
             return false;
         }
     }
-    return targetTracksKeepLoopOwners(target.tracks, currentSlots);
+    return currentSlots.every((slot) => loopOwnerTrackSurvivesRestore(target, slot.trackId));
 }
 
 function readSnapshot(value: unknown): SnapshotRecord | null {
@@ -142,9 +163,10 @@ export const restoreSnapshot = inject({ logger })(
                 return false;
             }
 
+            const currentLoopSlots = committedLoopStationStore.value?.slots ?? [];
             if (
-                Object.hasOwn(parsed, 'tracks') &&
-                !committedLoopsSurviveRestore(parsed, committedLoopStationStore.value?.slots ?? [])
+                loopGuardApplies(parsed, currentLoopSlots) &&
+                !committedLoopsSurviveRestore(parsed, currentLoopSlots)
             ) {
                 logger.warn('Refusing version restore: it would drop or orphan committed Loop Station loops.');
                 notifyUser(LOOP_RESTORE_REFUSAL, 'warning');

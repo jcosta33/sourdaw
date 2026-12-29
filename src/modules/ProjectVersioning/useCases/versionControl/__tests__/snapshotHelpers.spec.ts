@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
     const markerStoreValue: { value: unknown } = { value: { markers: [], sections: [] } };
     const takeLaneStoreValue: { value: unknown } = { value: { lanes: [] } };
     const trackStoreValue: { value: unknown } = { value: { tracks: [], selectedTrackId: null } };
+    const arrangementStoreValue: { value: unknown } = { value: { arrangements: [], activeArrangementId: 'active' } };
     const timeSignatureMapStoreValue: { value: unknown } = { value: { changes: [] } };
     const automationStoreValue: { value: unknown } = { value: { lanes: [] } };
     const midiStoreValue: { value: unknown } = { value: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} } };
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => {
         markerStoreValue,
         takeLaneStoreValue,
         trackStoreValue,
+        arrangementStoreValue,
         timeSignatureMapStoreValue,
         automationStoreValue,
         midiStoreValue,
@@ -122,6 +124,11 @@ vi.mock('#/modules/Transport/useCases', () => ({
     restoreTimelineMapSnapshot: mocks.restoreTimelineMapSnapshot,
 }));
 vi.mock('#/modules/Project/stores', () => ({
+    arrangementStore: {
+        get value() {
+            return mocks.arrangementStoreValue.value;
+        },
+    },
     getSettledProjectId: () => mocks.settledProjectId.value,
     projectStore: {
         get value() {
@@ -182,6 +189,7 @@ describe('restoreSnapshot', () => {
         mocks.markerStoreValue.value = { markers: [], sections: [] };
         mocks.takeLaneStoreValue.value = { lanes: [] };
         mocks.trackStoreValue.value = { tracks: [], selectedTrackId: null };
+        mocks.arrangementStoreValue.value = { arrangements: [], activeArrangementId: 'active' };
         mocks.timeSignatureMapStoreValue.value = { changes: [] };
         mocks.automationStoreValue.value = { lanes: [] };
         mocks.midiStoreValue.value = { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
@@ -309,6 +317,65 @@ describe('restoreSnapshot', () => {
         expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
     });
 
+    it('allows a loop owner track that survives only in an inactive arrangement', () => {
+        const loop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [loop] };
+        mocks.trackStoreValue.value = audioTracks('track-b');
+        mocks.arrangementStoreValue.value = {
+            arrangements: [
+                { id: 'active', name: 'Active', tracks: audioTracks('track-b') },
+                { id: 'inactive', name: 'Inactive', tracks: audioTracks('track-a') },
+            ],
+            activeArrangementId: 'active',
+        };
+        const payload = {
+            tracks: audioTracks('track-b'),
+            loopStation: { slots: [loop] },
+            tempoMap: { changes: [] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(true);
+
+        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(payload.tracks, {
+            settleInterruptedFreezes: true,
+        });
+        expect(mocks.restoreTimelineMapSnapshot).toHaveBeenCalled();
+        expect(mocks.logger.warn).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a loop owner found only as a non-audio track in an inactive arrangement', () => {
+        const loop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [loop] };
+        mocks.trackStoreValue.value = audioTracks('track-b');
+        mocks.arrangementStoreValue.value = {
+            arrangements: [
+                { id: 'active', name: 'Active', tracks: audioTracks('track-b') },
+                {
+                    id: 'inactive',
+                    name: 'Inactive',
+                    tracks: { tracks: [{ id: 'track-a', kind: 'midi' }], selectedTrackId: null },
+                },
+            ],
+            activeArrangementId: 'active',
+        };
+        const payload = {
+            tracks: audioTracks('track-b'),
+            loopStation: { slots: [loop] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+    });
+
     it('refuses a version whose captured loop content changed since it was captured', () => {
         const loop = makeLoop('track-a');
         mocks.loopStationValue.value = { slots: [{ ...loop, volume: 0.5 }] };
@@ -363,6 +430,78 @@ describe('restoreSnapshot', () => {
         mocks.loopStationValue.value = { slots: [] };
         expect(restoreSnapshot(snapshot({ tracks }))).toBe(true);
         expect(mocks.restoreTrackSnapshot).toHaveBeenCalled();
+    });
+
+    it('refuses a no-tracks payload with missing loopStation while current loops exist', () => {
+        const loop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [loop] };
+        mocks.trackStoreValue.value = audioTracks('track-a');
+        const payload = {
+            tempoMap: { changes: [] },
+            markers: { markers: [], sections: [] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTimelineMapSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreArrangementMetadataSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTransportSnapshot).not.toHaveBeenCalled();
+        expect(mocks.setMidiStoreState).not.toHaveBeenCalled();
+        expect(mocks.restoreAutomationSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('refuses a no-tracks payload with invalid loopStation while current loops exist', () => {
+        const loop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [loop] };
+        mocks.trackStoreValue.value = audioTracks('track-a');
+        const payload = {
+            tempoMap: { changes: [] },
+            markers: { markers: [], sections: [] },
+            loopStation: { slots: [{ ...loop, layers: [] }] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTimelineMapSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreArrangementMetadataSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTransportSnapshot).not.toHaveBeenCalled();
+        expect(mocks.setMidiStoreState).not.toHaveBeenCalled();
+        expect(mocks.restoreAutomationSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('restores a no-tracks payload that preserves current loop metadata and active owners', () => {
+        const loop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [loop] };
+        mocks.trackStoreValue.value = audioTracks('track-a');
+        const payload = {
+            tempoMap: { changes: [] },
+            markers: { markers: [], sections: [] },
+            loopStation: { slots: [loop] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(true);
+
+        expect(mocks.restoreTimelineMapSnapshot).toHaveBeenCalled();
+        expect(mocks.restoreArrangementMetadataSnapshot).toHaveBeenCalled();
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+        expect(mocks.logger.warn).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('round-trips a captured committed loop station snapshot through restore', () => {
