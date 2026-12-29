@@ -106,6 +106,13 @@ export function isSupportedProjectVersion(version: unknown): version is number {
     );
 }
 
+type ProjectMixerSnapshot = {
+    id: string;
+    name: string;
+    createdAt: number;
+    channels: Extract<Extract<AppAction, { type: 'applyMixerSnapshot' }>['payload'], { kind: 'replay' }>['replacement'];
+};
+
 export type ProjectData = {
     version: number;
     meta: ProjectMeta;
@@ -115,6 +122,7 @@ export type ProjectData = {
     midi: ProjectMidi;
     chordTrack?: ProjectChordTrackState;
     grooves?: ProjectGrooveState;
+    mixerSnapshots?: { snapshots: ProjectMixerSnapshot[] };
     /** Device-keyed racks on write; the legacy flat form is read-tolerated. */
     yeast?: ProjectYeastState | ProjectYeastFlatState;
     /**

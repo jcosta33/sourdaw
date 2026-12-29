@@ -121,7 +121,7 @@ async function setShortLoop(page: Page, app: FrameLocator): Promise<void> {
     // Raw page coordinates share getBeat's border-box origin; locator click
     // positions would add the ruler's border before the pixel-to-beat mapping.
     await page.mouse.click(seekBox.x + loopStart * pixelsPerBeat, seekBox.y + seekBox.height / 2);
-    await expect(app.getByTestId('transport-playhead')).toHaveText(/^Bars\s*27\s*\.\s*1\s*\.\s*000$/);
+    await expect(app.getByTestId('transport-playhead')).toHaveText(/^27\s*\.\s*1\s*\.\s*000$/);
 }
 
 async function openBakery(app: FrameLocator): Promise<Locator> {

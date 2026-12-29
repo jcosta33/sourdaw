@@ -106,6 +106,7 @@ export type ExecuteAppActionBatch = (
 export type PreparedBatchAction = {
     action: AppAction;
     requestedAction: AppAction;
+    recordedRedo?: HandlerValidationContext['recordedRedo'];
     afterAbort: HandlerAfterCommit | null;
     afterCommit: HandlerAfterCommit | null;
     afterAmbiguousCommit: HandlerAfterCommit | null;

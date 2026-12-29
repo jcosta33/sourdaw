@@ -131,7 +131,7 @@ fn stage_bank_of(instance: &mut LevainInstance, instrument_id: &str, samples: u3
             1.0,
             0.3,
         );
-        instance.add_legato_transition((index % 12) as i8, 0, 3, sample_id, 20.0);
+        instance.add_legato_transition((index % 12) as i8, 0, 3, sample_id, 20.0, None);
     }
     assert!(instance.build_zone_map(1, 1));
 }

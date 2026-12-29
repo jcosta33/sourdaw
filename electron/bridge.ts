@@ -35,6 +35,8 @@ import {
     VOICE_DICTATION_STOP_CHANNEL,
     VOICE_DICTATION_TERMINAL_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_HIDDEN_CHANGED_CHANNEL,
+    WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
@@ -234,6 +236,7 @@ export const createSourdawBridge = (
     const streamListeners = new Map<string, (payload: unknown) => void>();
     const voiceTerminalListeners = new Map<string, Set<(event: string, payload: unknown) => void>>();
     const maximizedListeners = new Set<(maximized: boolean) => void>();
+    const hiddenListeners = new Set<(hidden: boolean) => void>();
     const nativeMenuListeners = new Set<(intent: NativeMenuIntent) => void>();
     const rendererSessionListeners = new Set<(requestId: number) => void>();
     const rendererSessionCancelListeners = new Set<(requestId: number) => void>();
@@ -292,6 +295,16 @@ export const createSourdawBridge = (
         }
         for (const listener of [...maximizedListeners]) {
             listener(maximized);
+        }
+    });
+
+    ipc.on(WINDOW_HIDDEN_CHANGED_CHANNEL, (_event, ...args) => {
+        const [hidden] = args;
+        if (typeof hidden !== 'boolean') {
+            return;
+        }
+        for (const listener of [...hiddenListeners]) {
+            listener(hidden);
         }
     });
 
@@ -506,10 +519,23 @@ export const createSourdawBridge = (
                 }
                 return result;
             },
+            isHidden: async () => {
+                const result = await ipc.invoke(WINDOW_IS_HIDDEN_CHANNEL);
+                if (typeof result !== 'boolean') {
+                    throw new TypeError('window.isHidden returned a non-boolean payload');
+                }
+                return result;
+            },
             listenMaximized: (callback) => {
                 maximizedListeners.add(callback);
                 return () => {
                     maximizedListeners.delete(callback);
+                };
+            },
+            listenHidden: (callback) => {
+                hiddenListeners.add(callback);
+                return () => {
+                    hiddenListeners.delete(callback);
                 };
             },
         },

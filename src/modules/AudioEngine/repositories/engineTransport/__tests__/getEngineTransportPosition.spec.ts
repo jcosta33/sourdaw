@@ -39,6 +39,14 @@ const NATIVE_PAYLOAD = {
             midiNote: 69,
         },
     },
+    fermenterTelemetry: {
+        'd-fermenter': {
+            activeVoices: 3,
+            peakL: 0.5,
+            peakR: 0.25,
+            scope: Array.from({ length: 128 }, (_, index) => index / 128),
+        },
+    },
 };
 
 describe('getEngineTransportPosition', () => {
@@ -541,6 +549,87 @@ describe('getEngineTransportPosition', () => {
         const position = await getEngineTransportPosition();
 
         expect(position.tunerTelemetry).toEqual({});
+    });
+
+    it('keeps a well-formed fermenter reading with its 128-sample scope', async () => {
+        const scope = Array.from({ length: 128 }, (_, index) => index / 128);
+        vi.mocked(desktopInvoke).mockResolvedValue({
+            running: true,
+            playing: true,
+            fermenterTelemetry: {
+                'd-fermenter': {
+                    activeVoices: 3,
+                    peakL: 0.5,
+                    peakR: 'Infinity',
+                    scope,
+                },
+            },
+        });
+
+        const position = await getEngineTransportPosition();
+
+        expect(position.fermenterTelemetry).toEqual({
+            'd-fermenter': {
+                activeVoices: 3,
+                peakL: 0.5,
+                peakR: Number.POSITIVE_INFINITY,
+                scope,
+            },
+        });
+    });
+
+    it('drops a malformed fermenter reading whole rather than coercing it', async () => {
+        const scope = Array.from({ length: 128 }, (_, index) => index / 128);
+        const reading = { activeVoices: 3, peakL: 0.5, peakR: 0.25, scope };
+        vi.mocked(desktopInvoke).mockResolvedValue({
+            running: true,
+            playing: true,
+            fermenterTelemetry: {
+                'd-ok': reading,
+                'd-missing-scope': { activeVoices: 3, peakL: 0.5, peakR: 0.25 },
+                'd-short-scope': { ...reading, scope: scope.slice(0, 127) },
+                'd-long-scope': { ...reading, scope: [...scope, 1] },
+                'd-nan-scope': { ...reading, scope: scope.map((sample, index) => (index === 4 ? Number.NaN : sample)) },
+                'd-infinite-scope': {
+                    ...reading,
+                    scope: scope.map((sample, index) => (index === 4 ? Number.POSITIVE_INFINITY : sample)),
+                },
+                'd-negative-voices': { ...reading, activeVoices: -1 },
+                'd-fractional-voices': { ...reading, activeVoices: 1.5 },
+                'd-unsafe-voices': { ...reading, activeVoices: Number.MAX_SAFE_INTEGER + 1 },
+                'd-string-voices': { ...reading, activeVoices: '3' },
+                'd-negative-peak': { ...reading, peakL: -0.5 },
+                'd-nan-peak': { ...reading, peakR: Number.NaN },
+                'd-not-an-object': 3,
+            },
+        });
+
+        const position = await getEngineTransportPosition();
+
+        expect(position.fermenterTelemetry).toEqual({ 'd-ok': reading });
+    });
+
+    it.each([undefined, 'not-an-object', null])(
+        'reports no fermenter readings when the field is %j',
+        async (fermenterTelemetry) => {
+            vi.mocked(desktopInvoke).mockResolvedValue({
+                running: true,
+                playing: true,
+                fermenterTelemetry,
+            });
+
+            const position = await getEngineTransportPosition();
+
+            expect(position.fermenterTelemetry).toEqual({});
+        }
+    );
+
+    it('reports an empty fermenter map in the stopped shape', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+
+        const position = await getEngineTransportPosition();
+
+        expect(position.fermenterTelemetry).toEqual({});
     });
 });
 

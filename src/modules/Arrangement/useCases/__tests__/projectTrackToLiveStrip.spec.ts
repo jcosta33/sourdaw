@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
+import {
+    engineParameterAdmissionRegistry,
+    type initializeTrackStripFromSnapshot,
+} from '#/modules/AudioEngine/useCases';
 import { type activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { type getAllSidechainRoutes } from '#/modules/Routing/useCases';
 
@@ -63,9 +66,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        hostsPadOutputs: actual.hostsPadOutputs,
-        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        ...actual,
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         ensureTrackStrip: mocks.ensureTrackStrip,
@@ -81,8 +82,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveToasterPadBinding: mocks.resolveToasterPadBinding,
         reportLatency: mocks.reportLatency,
         createRuntimeGraphTopologyFingerprint: vi.fn(),
-        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
-        isDrumDevice: actual.isDrumDevice,
     };
 });
 
@@ -120,6 +119,38 @@ const initializationFailureResults = [
         runtimeRevision: 1,
     },
 ] satisfies readonly ReturnType<typeof initializeTrackStripFromSnapshot>[];
+
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        oscEngine: 0,
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        delayFeedback: 0.35,
+        chorusRate: 1.2,
+        chorusDepth: 0.4,
+        phaserRate: 0.5,
+        compThreshold: -20,
+        unisonDetune: 15,
+        unisonSpread: 0.7,
+        ksBrightness: 0.7,
+        fmRatio1: 1,
+        fmRatio2: 2,
+        fmRatio3: 3,
+        fmRatio4: 4,
+        fmLevel1: 1,
+        fmLevel2: 0.8,
+        fmLevel3: 0.5,
+        fmLevel4: 0.3,
+        macro0: 0.5,
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('projectTrackToLiveStrip', () => {
     beforeEach(() => {
@@ -337,6 +368,104 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.setSend).not.toHaveBeenCalled();
         expect(mocks.wireSidechainRoutes).not.toHaveBeenCalled();
         expect(trackStore.value?.tracks).toEqual([track]);
+    });
+
+    it('replays a Fermenter without stored values from the panel defaults', () => {
+        const track = createTrack({ id: 'midi-1', name: 'Synth', kind: 'midi' });
+        track.devices = [
+            {
+                id: 'fermenter-1',
+                name: 'Fermenter',
+                type: 'fermenter',
+                bypassed: false,
+                parameterValues: {},
+            },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: null });
+
+        projectTrackToLiveStrip({ trackId: track.id });
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe(track.id);
+            expect(call[1]).toBe('fermenter-1');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('oscEngine')).toBe(0);
+        expect(replayed.get('eqLowFreq')).toBe(100);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+        expect(replayed.get('delayTime')).toBe(375);
+        expect(replayed.get('delayFeedback')).toBe(0.35);
+        expect(replayed.get('chorusRate')).toBe(1.2);
+        expect(replayed.get('chorusDepth')).toBe(0.4);
+        expect(replayed.get('phaserRate')).toBe(0.5);
+        expect(replayed.get('compThreshold')).toBe(-20);
+        expect(replayed.get('unisonDetune')).toBe(15);
+        expect(replayed.get('unisonSpread')).toBe(0.7);
+        expect(replayed.get('ksBrightness')).toBe(0.7);
+        expect(replayed.get('fmRatio1')).toBe(1);
+        expect(replayed.get('fmRatio2')).toBe(2);
+        expect(replayed.get('fmRatio3')).toBe(3);
+        expect(replayed.get('fmRatio4')).toBe(4);
+        expect(replayed.get('fmLevel1')).toBe(1);
+        expect(replayed.get('fmLevel2')).toBe(0.8);
+        expect(replayed.get('fmLevel3')).toBe(0.5);
+        expect(replayed.get('fmLevel4')).toBe(0.3);
+        expect(replayed.get('macro0')).toBe(0.5);
+    });
+
+    it('replays explicit stored Fermenter values over the panel defaults', () => {
+        const track = createTrack({ id: 'midi-1', name: 'Synth', kind: 'midi' });
+        track.devices = [
+            {
+                id: 'fermenter-1',
+                name: 'Fermenter',
+                type: 'fermenter',
+                bypassed: false,
+                parameterValues: { eqLowFreq: 240, delayTime: 500, macro2: 0.75 },
+            },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: null });
+
+        projectTrackToLiveStrip({ trackId: track.id });
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe(track.id);
+            expect(call[1]).toBe('fermenter-1');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('delayTime')).toBe(500);
+        expect(replayed.get('macro2')).toBe(0.75);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', () => {
+        const track = createTrack({ id: 'midi-1', name: 'Synth', kind: 'midi' });
+        track.devices = [
+            {
+                id: 'fermenter-1',
+                name: 'Fermenter',
+                type: 'fermenter',
+                bypassed: false,
+                parameterValues: { eqLowFreq: 240 },
+                deviceState: { version: 1, data: { patch: { version: 1 } } },
+            },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: null });
+
+        projectTrackToLiveStrip({ trackId: track.id });
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe(track.id);
+            expect(call[1]).toBe('fermenter-1');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 
     it.each([

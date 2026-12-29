@@ -283,6 +283,8 @@ const controllerRestoresByActionType: {
     restoreClipLoopLength: noControllerRestores,
     createGrooveTemplate: noControllerRestores,
     renameGrooveTemplate: noControllerRestores,
+    editMixerSnapshot: noControllerRestores,
+    applyMixerSnapshot: noControllerRestores,
     restoreGrooveTemplateName: noControllerRestores,
     deleteGrooveTemplate: noControllerRestores,
     restoreDeletedGrooveTemplate: noControllerRestores,

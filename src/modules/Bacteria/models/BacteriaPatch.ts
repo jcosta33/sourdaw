@@ -140,7 +140,9 @@ export type BacteriaModAssignment = {
  * A stored corner of the XY morph pad.
  *
  * Morphing resolves in the XYMorphPad and only sends the scalar parameters
- * it interpolates to the engine. The snapshot itself is UI metadata.
+ * it interpolates to the engine. The snapshot itself is non-audio UI/morph
+ * metadata that persists in project truth via `deviceState`
+ * (`BacteriaSnapshotsState.ts`), hydrated alongside `modAssignments`.
  */
 export type BacteriaSnapshot = {
     id: 'A' | 'B' | 'C' | 'D';
@@ -195,7 +197,7 @@ export type BacteriaPatch = {
     modAssignments: BacteriaModAssignment[];
 
     // Snapshots for XY morphing.
-    // Non-audio metadata — see BacteriaSnapshot for the rationale.
+    // Non-audio metadata persisted in `deviceState` — see BacteriaSnapshot.
     snapshots: BacteriaSnapshot[];
 
     // Global modulation sources

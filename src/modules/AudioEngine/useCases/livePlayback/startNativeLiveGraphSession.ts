@@ -112,6 +112,7 @@ import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { notifyPartialHostedBusProcessing } from './notifyPartialHostedBusProcessing';
 import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { programmeEndSeconds } from './programmeEndSeconds';
@@ -300,15 +301,14 @@ function notifySilentHostedPlugins(input: {
  * notice is what tells a musician why the plugin on a strip that stayed behind
  * produces nothing.
  */
-function claimCarriersOf(input: {
-    commands: readonly AudioGraphCommand[];
-    stripTracks: readonly Track[];
-    projectTracks: readonly Track[];
-    attachedInstanceIds: ReadonlySet<string>;
-    programme: LiveGraphProgramme;
-    inputMonitoredTrackIds: ReadonlySet<string>;
-}): void {
+function claimCarriersOf(
+    input: PreparedSession['topology'] & {
+        commands: readonly AudioGraphCommand[];
+        programme: LiveGraphProgramme;
+    }
+): void {
     claimCarriedStrips(carriedStripIds(input.commands), input.commands);
+    notifyPartialHostedBusProcessing(input);
     notifySilentHostedPlugins({
         stripTracks: input.stripTracks,
         carriers: projectStripCarriers({

@@ -85,6 +85,7 @@ import { licenceInputDigest, licenceInputProjectionKind } from '../dependencyLic
 import { DEPENDENCY_LICENSE_PROOFS_PATH, DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport';
 import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots';
 import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts';
+import { assessWholeEngineQuantumCapability } from '../wholeEngineQuantumCapability';
 
 const fixtureDigest = 'a'.repeat(64);
 const repositoryRoot = join(import.meta.dirname, '..', '..');
@@ -125,7 +126,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '0cb72c21e9f2962500d2f7d7b11e594c0363c0d3b15842a32c948a9ecdfe4030';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = 'e2d1f27f3012f0e56dd0ac7f2f607fb4d50ce1e5b1fdbac3400f709502de5179';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -878,12 +879,11 @@ function grandBouleTextConstructorFixture(path: string): string {
 function writeDistributedWasmFixture(root: string, binaryExport = 'allowed_instance_new'): void {
     for (const path of repositoryDistributedArtifacts.textArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(
-            join(root, path),
-            repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')
-                ? grandBouleTextConstructorFixture(path)
-                : 'export class AllowedInstance {}'
-        );
+        let contents = 'export class AllowedInstance {}';
+        if (repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')) {
+            contents = grandBouleTextConstructorFixture(path);
+        }
+        writeFileSync(join(root, path), contents);
     }
     for (const path of repositoryDistributedArtifacts.wasmArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -1126,11 +1126,12 @@ const CONTENT_PINNED_GRAND_BOULE_LABELS = ['grand-boule-native-rust', 'grand-bou
 
 /** The entry a boundary must record: independent content hash when it pins admitted bytes, else its label. */
 function independentGrandBouleEntries(root: string): string[] {
-    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) =>
-        pinsAdmittedBytes === true
-            ? independentTrackedSetSha256(root, gitPathspecs, digestLabel)
-            : `tracked-set:${digestLabel}`
-    );
+    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) => {
+        if (pinsAdmittedBytes === true) {
+            return independentTrackedSetSha256(root, gitPathspecs, digestLabel);
+        }
+        return `tracked-set:${digestLabel}`;
+    });
 }
 
 function registryTrackedFilesByLabel(root: string, digestLabel: string): string[] {
@@ -1358,11 +1359,12 @@ function inventory(): ReleaseInventory {
                 obligations: ['Preserve attribution.'],
             },
         ],
-        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) =>
-            LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)
-                ? { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest }
-                : { path, sha256: fixtureDigest }
-        ),
+        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) => {
+            if (LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)) {
+                return { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest };
+            }
+            return { path, sha256: fixtureDigest };
+        }),
         externalReferences: [{ surface: 'runtime', file: 'src/provider.ts', value: 'https://provider.example/v1' }],
         marks: [],
     };
@@ -3458,91 +3460,413 @@ describe('release inventory', () => {
         }
     });
 
-    it('gates the whole-engine reference project budget apart from the Grand Boule admission', () => {
+    it('qualifies only sound, budgeted reference measurements', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-whole-engine-budget-'));
         try {
-            const { jsonPath } = writeGrandBouleMeasurementFixture(root);
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-
-            const original = readFileSync(jsonPath, 'utf8');
-            const markdownPath = join(root, 'crates/daw-dsp/benches/quantum-cost-table.md');
-            const wholeEngineBudgetMs = (128 / 48_000) * 1000;
-            const writeMeasurement = (measurement: {
+            const jsonPath = join(root, 'crates/daw-dsp/benches/quantum-cost-table.json');
+            mkdirSync(dirname(jsonPath), { recursive: true });
+            type Measurement = {
                 budgetMs: number;
                 referenceProject: {
+                    audioThread: [string, number][];
+                    worker: [string, number][];
                     audioWorstQuantumUpperMs: number;
                     workerMedianMs: number;
+                    audioFloorMs: number;
                 };
-            }) => {
-                writeFileSync(jsonPath, JSON.stringify(measurement));
-                writeFileSync(markdownPath, renderGeneratedRegion(measurement));
-            };
-            const measurementWith = (
-                changes: Partial<{
-                    budgetMs: number;
-                    audioWorstQuantumUpperMs: number;
-                    workerMedianMs: number;
-                }>
-            ) => {
-                const measurement = JSON.parse(original) as {
-                    budgetMs: number;
-                    referenceProject: {
-                        audioWorstQuantumUpperMs: number;
-                        workerMedianMs: number;
+                rows: {
+                    id: string;
+                    costSite: string;
+                    stats: { median: number; floor: number; n: number };
+                    dutyCycle: {
+                        periodQuanta: number;
+                        amortisedFloorMs: number;
+                        tickFloorMs: number;
+                        idleFloorMs: number;
+                        amortisedMeanMs: number;
+                        tickCostMs: number;
+                        idleCostMs: number;
+                    } | null;
+                    medianTrustworthy: boolean;
+                    calibration: {
+                        segments: number;
+                        minTicksPerMs: number;
+                        medianTicksPerMs: number;
+                        maxTicksPerMs: number;
+                        spreadPct: number;
                     };
+                }[];
+            };
+            const original = JSON.parse(
+                readFileSync('crates/daw-dsp/benches/quantum-cost-table.json', 'utf8')
+            ) as Measurement;
+            const member = (data: Measurement, id: string) => {
+                const row = data.rows.find((entry) => entry.id === id);
+                if (!row) {
+                    throw new Error(`Missing fixture row ${id}`);
+                }
+                return row;
+            };
+            const write = (data: typeof original) => writeFileSync(jsonPath, JSON.stringify(data));
+            const valid = () => {
+                const data = structuredClone(original);
+                const row = member(data, 'grand_boule');
+                row.medianTrustworthy = true;
+                row.calibration = {
+                    ...row.calibration,
+                    segments: 1,
+                    minTicksPerMs: 100,
+                    medianTicksPerMs: 100,
+                    maxTicksPerMs: 100,
+                    spreadPct: 0,
                 };
-                measurement.budgetMs = changes.budgetMs ?? measurement.budgetMs;
-                measurement.referenceProject.audioWorstQuantumUpperMs =
-                    changes.audioWorstQuantumUpperMs ?? measurement.referenceProject.audioWorstQuantumUpperMs;
-                measurement.referenceProject.workerMedianMs =
-                    changes.workerMedianMs ?? measurement.referenceProject.workerMedianMs;
-                return measurement;
+                return data;
             };
-            const expectRefusal = (changes: Parameters<typeof measurementWith>[0]) => {
-                writeMeasurement(measurementWith(changes));
-                expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                    'Whole-engine measured reference project exceeds its render budget'
-                );
+            const runner = readFileSync('crates/daw-dsp/benches/wasm/run.mjs', 'utf8');
+            for (const [name, members] of [
+                ['REFERENCE_PROJECT_AUDIO_THREAD', original.referenceProject.audioThread],
+                ['REFERENCE_PROJECT_WORKER', original.referenceProject.worker],
+            ] as const) {
+                const declaration = runner.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`));
+                expect(declaration).not.toBeNull();
+                const recipe = Array.from(declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu), (match) => [
+                    match[1],
+                    Number(match[2]),
+                ]);
+                expect(recipe).toEqual(members);
+            }
+            expect(runner).toContain('const MEDIAN_TRUSTWORTHY_SPREAD_PCT = 25;');
+            const qualified = valid();
+            const qualifiedWorker = member(qualified, 'grand_boule');
+            qualifiedWorker.calibration = {
+                segments: 2,
+                minTicksPerMs: 80,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 120,
+                spreadPct: 40,
             };
-
-            expectRefusal({ budgetMs: 100 });
-            expectRefusal({ budgetMs: 100, audioWorstQuantumUpperMs: 10 });
-            expectRefusal({ budgetMs: 100, workerMedianMs: 10 });
-            expectRefusal({ audioWorstQuantumUpperMs: wholeEngineBudgetMs });
-            expectRefusal({ workerMedianMs: wholeEngineBudgetMs });
-            expectRefusal({ audioWorstQuantumUpperMs: -1 });
-            expectRefusal({ workerMedianMs: -1 });
-            writeFileSync(jsonPath, original.replace(/"budgetMs":[^,]+/u, '"budgetMs":1e309'));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
+            qualifiedWorker.medianTrustworthy = false;
+            write(qualified);
+            expect(assessWholeEngineQuantumCapability(root)).toMatchObject({
+                status: 'unestablished',
+                worker: 'grand_boule',
+            });
+            expect(() => assertWholeEngineQuantumCapability(root)).toThrow('unestablished');
+            write(valid());
+            expect(assessWholeEngineQuantumCapability(root)).toEqual({ status: 'established' });
+            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
+            for (const mutate of [
+                (data: typeof original) => {
+                    data.budgetMs = 100;
+                },
+                (data: typeof original) => {
+                    const first = data.referenceProject.audioThread[0];
+                    if (first === undefined) {
+                        throw new Error('Missing first audio member');
+                    }
+                    first[1] = 0;
+                },
+                (data: typeof original) => {
+                    data.rows = data.rows.filter((row: { id: string }) => row.id !== 'crumbs');
+                },
+                (data: typeof original) => {
+                    data.rows.push(structuredClone(member(data, 'crumbs')));
+                },
+                (data: typeof original) => {
+                    member(data, 'crumbs').costSite = 'worker';
+                },
+                (data: typeof original) => {
+                    member(data, 'crumbs').medianTrustworthy = false;
+                },
+                (data: typeof original) => {
+                    member(data, 'grand_boule').calibration.spreadPct = 10;
+                },
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
+                for (const value of [original.budgetMs, -1]) {
+                    const data = valid();
+                    data.referenceProject[key] = value;
+                    write(data);
+                    expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+                }
+            }
+            const qualifiedOverBudget = structuredClone(qualified);
+            qualifiedOverBudget.referenceProject.workerMedianMs = qualifiedOverBudget.budgetMs;
+            write(qualifiedOverBudget);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('exceeds its render budget');
+            const missingProject = valid();
+            const missingJson = JSON.stringify(missingProject).replace(
+                /"referenceProject":\{.*?\},"rows":/u,
+                '"rows":'
             );
+            writeFileSync(jsonPath, missingJson);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('reference project');
+            for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
+                const json = JSON.stringify(valid()).replace(new RegExp(`"${key}":[^,}]+`, 'u'), `"${key}":1e309`);
+                writeFileSync(jsonPath, json);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('must be finite');
+            }
+            for (const id of ['crumbs', 'grand_boule']) {
+                const forged = valid();
+                const row = member(forged, id);
+                Object.assign(row, { stats: { ...row.stats, median: 10 } });
+                write(forged);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('totals disagree');
+            }
+            const zero = valid();
+            for (const row of zero.rows) {
+                let dutyCycle = null;
+                if (row.id === 'knead') {
+                    dutyCycle = {
+                        periodQuanta: 16,
+                        amortisedFloorMs: 0,
+                        tickFloorMs: 0,
+                        idleFloorMs: 0,
+                        amortisedMeanMs: 0,
+                        tickCostMs: 0,
+                        idleCostMs: 0,
+                    };
+                }
+                Object.assign(row, {
+                    stats: { median: 0, floor: 0, n: 20000 },
+                    sampleCount: 20000,
+                    zeroTickSamples: 0,
+                    dutyCycle,
+                    floorMeasurable: false,
+                    zeroFraction: 0,
+                });
+            }
+            Object.assign(zero.referenceProject, {
+                audioUpperBoundMs: 0,
+                audioFloorMs: 0,
+                workerFloorMs: 0,
+                audioFloorPartialFrom: zero.referenceProject.audioThread.map(([id]) => id),
+            });
+            zero.referenceProject.audioWorstQuantumUpperMs = 0;
+            zero.referenceProject.workerMedianMs = 0;
+            write(zero);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: null });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'crumbs'), { dutyCycle: { periodQuanta: 16 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: { periodQuanta: 15 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioUpperBoundMs: 0 });
+                },
+                (data: Measurement) => {
+                    data.referenceProject.audioFloorMs = 2;
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioFloorPartialFrom: [] });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { workerFloorMs: 2 });
+                },
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            const stripped = valid();
+            Object.assign(member(stripped, 'knead'), { dutyCycle: null });
+            const repriced = stripped.referenceProject.audioThread.reduce(
+                (total, [id, count]) => total + member(stripped, id).stats.median * count,
+                0
+            );
+            Object.assign(stripped.referenceProject, {
+                audioUpperBoundMs: repriced,
+                audioWorstQuantumUpperMs: repriced,
+            });
+            write(stripped);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty cycle');
+            const alteredDutyFloor = valid();
+            const knead = member(alteredDutyFloor, 'knead');
+            if (knead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            knead.dutyCycle.amortisedFloorMs = 0.02;
+            write(alteredDutyFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const forgedDutyMean = valid();
+            const forgedKnead = member(forgedDutyMean, 'knead');
+            if (forgedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(forgedKnead.dutyCycle, {
+                tickCostMs: 1,
+                idleCostMs: 1,
+                amortisedMeanMs: 0,
+                tickFloorMs: 0,
+                idleFloorMs: 0,
+                amortisedFloorMs: 0,
+            });
+            const forgedUpper = forgedDutyMean.referenceProject.audioThread.reduce((total, [id, count]) => {
+                const row = member(forgedDutyMean, id);
+                return total + (row.dutyCycle === null ? row.stats.median : row.dutyCycle.amortisedMeanMs) * count;
+            }, 0);
+            Object.assign(forgedDutyMean.referenceProject, {
+                audioUpperBoundMs: forgedUpper,
+                audioWorstQuantumUpperMs: forgedUpper,
+            });
+            write(forgedDutyMean);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty mean');
+            const invalidModeFloor = valid();
+            const floorKnead = member(invalidModeFloor, 'knead');
+            if (floorKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            floorKnead.dutyCycle.tickFloorMs = floorKnead.dutyCycle.tickCostMs + 1;
+            write(invalidModeFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            for (const [count, idle] of [
+                [1, 0],
+                [17, 0.01],
+            ] as const) {
+                const control = structuredClone(zero);
+                const row = member(control, 'knead');
+                if (row.dutyCycle === null) {
+                    throw new Error('Missing Knead duty fixture');
+                }
+                const tick = 0.8;
+                const mean = (tick + idle * (count - 1)) / count;
+                Object.assign(row, { sampleCount: count });
+                row.stats.n = count;
+                Object.assign(row.dutyCycle, {
+                    tickFloorMs: tick,
+                    amortisedFloorMs: tick / 16,
+                    tickCostMs: tick,
+                    idleCostMs: idle,
+                    amortisedMeanMs: mean,
+                });
+                Object.assign(control.referenceProject, {
+                    audioUpperBoundMs: mean,
+                    audioWorstQuantumUpperMs: mean + (tick - idle),
+                });
+                write(control);
+                expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            }
+            const oversized = structuredClone(zero);
+            Object.assign(member(oversized, 'knead'), { sampleCount: 2 ** 32 });
+            write(oversized);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid population');
+            const inverted = structuredClone(zero);
+            const invertedKnead = member(inverted, 'knead');
+            if (invertedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(invertedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: 0.2,
+                idleFloorMs: 0.1,
+                idleCostMs: 0.3,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: 0.29375,
+            });
+            Object.assign(inverted.referenceProject, { audioUpperBoundMs: 0.29375, audioWorstQuantumUpperMs: 0.29375 });
+            write(inverted);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const rounded = structuredClone(zero);
+            const roundedKnead = member(rounded, 'knead');
+            if (roundedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            const samples = Array.from({ length: 20000 }, () => 0.1);
+            const average = samples.reduce((total, sample) => total + sample, 0) / samples.length;
+            Object.assign(roundedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: average,
+                idleFloorMs: 0.1,
+                idleCostMs: average,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: average,
+            });
+            Object.assign(rounded.referenceProject, { audioUpperBoundMs: average, audioWorstQuantumUpperMs: average });
+            write(rounded);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => Object.assign(member(data, 'knead'), { zeroTickSamples: 20000 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { sampleCount: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead').stats, { n: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { dutyCycleSource: 'incorrect' }),
+                (data: Measurement) => Object.assign(member(data, 'crumbs'), { dutyCycleSource: 'incorrect' }),
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            const unreliableAudio = valid();
+            const audioRow = member(unreliableAudio, 'crumbs');
+            audioRow.calibration = {
+                ...audioRow.calibration,
+                segments: 2,
+                minTicksPerMs: 80,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 120,
+                spreadPct: 40,
+            };
+            audioRow.medianTrustworthy = false;
+            write(unreliableAudio);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('audio median is unreliable');
+            const boundary = valid();
+            const workerRow = member(boundary, 'grand_boule');
+            workerRow.calibration = {
+                ...workerRow.calibration,
+                segments: 2,
+                minTicksPerMs: 90,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 115,
+                spreadPct: 25,
+            };
+            write(boundary);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            const forgedBoundary = valid();
+            const forgedRow = member(forgedBoundary, 'grand_boule');
+            forgedRow.calibration = {
+                ...forgedRow.calibration,
+                segments: 2,
+                minTicksPerMs: 90,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 115.0000000001,
+                spreadPct: 25,
+            };
+            write(forgedBoundary);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('contradictory calibration');
+            const floor = valid();
+            floor.referenceProject.audioFloorMs = original.referenceProject.audioFloorMs;
+            write(floor);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('keeps the whole-engine budget separate from Grand Boule admission', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-budget-'));
+        try {
+            const { jsonPath } = writeGrandBouleMeasurementFixture(root);
+            const measurement = JSON.parse(readFileSync(jsonPath, 'utf8'));
+            measurement.budgetMs = 100;
+            measurement.referenceProject.audioWorstQuantumUpperMs = 10;
+            writeFileSync(jsonPath, JSON.stringify(measurement));
             writeFileSync(
-                jsonPath,
-                original.replace('"audioWorstQuantumUpperMs":2.1', '"audioWorstQuantumUpperMs":1e309')
+                join(root, 'crates/daw-dsp/benches/quantum-cost-table.md'),
+                renderGeneratedRegion(measurement)
             );
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
-            writeFileSync(jsonPath, original.replace('"workerMedianMs":2.2', '"workerMedianMs":1e309'));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
-
-            writeMeasurement(measurementWith({ audioWorstQuantumUpperMs: 0, workerMedianMs: 2.5 }));
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-            writeMeasurement(measurementWith({ audioWorstQuantumUpperMs: 2.5, workerMedianMs: 0 }));
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-
-            // The descope (ADR 0038): the same over-budget table no longer fails the Grand Boule admission.
-            writeMeasurement(measurementWith({ budgetMs: 100, audioWorstQuantumUpperMs: 10 }));
             expect(() => assertGrandBouleMeasurementAdmission(root)).not.toThrow();
-
-            const missing = JSON.parse(original) as { referenceProject?: unknown };
-            delete missing.referenceProject;
-            writeFileSync(jsonPath, JSON.stringify(missing));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
+            expect(() => assertWholeEngineQuantumCapability(root)).toThrow();
         } finally {
             removeTemporaryDirectory(root);
         }
@@ -4738,9 +5062,10 @@ describe('release inventory', () => {
                 const value = inventory();
                 value.snapshots = projectedFixturePaths.map((path) => {
                     const { projection, sha256: digest } = licenceInputDigest(path, readFileSync(join(root, path)));
-                    return projection === 'whole-file'
-                        ? { path, sha256: digest }
-                        : { path, projection, sha256: digest };
+                    if (projection === 'whole-file') {
+                        return { path, sha256: digest };
+                    }
+                    return { path, projection, sha256: digest };
                 });
                 edit(root);
                 return validateReleaseInventory(

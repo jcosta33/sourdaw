@@ -902,6 +902,7 @@ function createBacteriaConflictFixture(): DivergedFixture {
                     label: 'Load Bitcrush Cascade',
                     before: { name: 'Bitcrush Cascade', deviceState: null, parameterValues: { band2_bitDepth: 4 } },
                     after: { name: 'Init', deviceState: null, parameterValues: { band2_bitDepth: null } },
+                    deviceStateDataKeys: ['modAssignments'],
                 },
             } satisfies AppAction;
             expect(getCommandHandler(inverse)?.validate?.(inverse, { actions: [inverse], actionIndex: 0 })).toBe(true);
@@ -1995,6 +1996,20 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
     ...CLIP_LIFECYCLE_CONFLICT_FIXTURES,
     ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
+    {
+        title: 'applyMixerSnapshot refuses a replay after a matched track changes',
+        actionType: 'applyMixerSnapshot',
+        divergedAction: {
+            type: 'applyMixerSnapshot',
+            payload: {
+                kind: 'replay',
+                expected: [{ trackId: 'track-live', gain: 0.4, pan: 0, muted: false, soloed: false }],
+                replacement: [{ trackId: 'track-live', gain: 0.6, pan: 0, muted: true, soloed: false }],
+            },
+        },
+        reason: 'Mixer channels changed after the snapshot was recalled',
+        verifyRefusalNonEffects: () => expect(getAllTracks().find(({ id }) => id === 'track-live')?.gain).toBe(0.8),
+    },
     ...TRACK_STATE_FREEZE_CONFLICT_FIXTURES,
     ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,

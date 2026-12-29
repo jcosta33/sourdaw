@@ -43,6 +43,7 @@ import {
 import { rustStringLiterals, stringLiterals } from './releaseInventoryStringLiterals.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 import { wasmArtifacts, type WasmManifest } from './wasm-artifacts.ts';
+import { assessWholeEngineQuantumCapability, type WholeEngineCapability } from './wholeEngineQuantumCapability.ts';
 
 type OwnerInflateResult = { buffer: Buffer; engine: { bytesWritten: number } };
 
@@ -278,6 +279,7 @@ const repositorySnapshotFileReader: RepositorySnapshotFileReader = {
 
 export type ReleaseInventoryCheckReceipt = {
     validatedSurfaceIds: string[];
+    wholeEngineCapability: WholeEngineCapability;
 };
 
 type ProjectLicensePreflight = (root: string, inventoryContents?: string) => void;
@@ -1461,28 +1463,11 @@ export function assertGrandBouleMeasurementAdmission(root: string): void {
  * there claims provenance over bytes the narrowed census no longer pins.
  */
 export function assertWholeEngineQuantumCapability(root: string): void {
-    const trustedWholeEngineQuantumBudgetMs = (128 / 48_000) * 1000;
-    const data = JSON.parse(readFileSync(resolve(root, 'crates/daw-dsp/benches/quantum-cost-table.json'), 'utf8')) as {
-        budgetMs?: number;
-        referenceProject?: { audioWorstQuantumUpperMs?: number; workerMedianMs?: number };
-    };
-    const budgetMs = data.budgetMs;
-    const audioWorstQuantumUpperMs = data.referenceProject?.audioWorstQuantumUpperMs;
-    const workerMedianMs = data.referenceProject?.workerMedianMs;
-    if (
-        typeof budgetMs !== 'number' ||
-        !Number.isFinite(budgetMs) ||
-        budgetMs !== trustedWholeEngineQuantumBudgetMs ||
-        typeof audioWorstQuantumUpperMs !== 'number' ||
-        !Number.isFinite(audioWorstQuantumUpperMs) ||
-        audioWorstQuantumUpperMs < 0 ||
-        audioWorstQuantumUpperMs >= trustedWholeEngineQuantumBudgetMs ||
-        typeof workerMedianMs !== 'number' ||
-        !Number.isFinite(workerMedianMs) ||
-        workerMedianMs < 0 ||
-        workerMedianMs >= trustedWholeEngineQuantumBudgetMs
-    ) {
-        throw new Error('Whole-engine measured reference project exceeds its render budget');
+    const result = assessWholeEngineQuantumCapability(root);
+    if (result.status === 'unestablished') {
+        throw new Error(
+            `Whole-engine capability is unestablished: ${result.worker} spread ${result.spreadPct}% exceeds ${result.thresholdPct}%`
+        );
     }
 }
 
@@ -2869,7 +2854,7 @@ function isExternalUrl(value: string): boolean {
 
 function externalReferences(path: string, contents: string): Array<Omit<ExternalReference, 'file'>> {
     const references: Array<Omit<ExternalReference, 'file'>> = [];
-    const literals = extname(path) === '.rs' ? rustStringLiterals(contents) : stringLiterals(contents);
+    const literals = extname(path) === '.rs' ? rustStringLiterals(contents) : stringLiterals(contents, path);
     for (const literal of literals) {
         const body = literal.replaceAll('\\/', '/');
         const canonical = canonicalizeTemplate(body);
@@ -3287,7 +3272,7 @@ export function checkReleaseInventory(
     assertGrandBouleDesignAroundSource(root);
     assertGrandBouleReleasedInWasm(root);
     assertGrandBouleMeasurementAdmission(root);
-    assertWholeEngineQuantumCapability(root);
+    const wholeEngineCapability = assessWholeEngineQuantumCapability(root);
     const wasmSurface = currentInventory.surfaces.find((surface) => surface.id === 'project-wasm');
     validateSurface('project-wasm', () =>
         assertSurfaceContract(wasmSurface, wasmReleaseInventoryContract(root, wasmArtifacts.readManifest()), 'WASM')
@@ -3351,7 +3336,14 @@ export function checkReleaseInventory(
     process.stdout.write(
         `release inventory valid: ${String(currentInventory.surfaces.length)} surfaces, ${String(snapshot.releaseFiles.length)} files, ${String(snapshot.externalReferences.length)} external references, ${String(levain.samples.length)} Levain samples, ${String(levain.generatedFiles.length)} generated Levain files\n`
     );
-    return { validatedSurfaceIds };
+    if (wholeEngineCapability.status === 'unestablished') {
+        process.stdout.write(
+            `whole-engine capability unestablished: ${wholeEngineCapability.worker} spread ${wholeEngineCapability.spreadPct}% exceeds ${wholeEngineCapability.thresholdPct}%\n`
+        );
+    } else {
+        process.stdout.write('whole-engine reference project capability established\n');
+    }
+    return { validatedSurfaceIds, wholeEngineCapability };
 }
 
 const entry = process.argv[1];

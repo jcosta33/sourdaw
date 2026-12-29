@@ -6,7 +6,7 @@ status: superseded by 0013
 date: 2026-07-16
 owner: The Sourdaw team
 sources:
-  - .agents/findings/inventory-decisions-backlog.md
+    - .agents/findings/inventory-decisions-backlog.md
 ---
 
 # 0008 — Recent-projects load uses flat-JSON snapshots (Option A)
@@ -14,7 +14,7 @@ sources:
 > **Superseded by [0013](0013-retire-the-flat-json-project-snapshot.md) on 2026-08-01.** The bridge
 > this ADR adopted became a silent data-loss path: the localStorage snapshot write fails past quota
 > at roughly ten seconds of stereo audio, `setItem` throws before mutating so the undersized copy
-> survives, and `readNamedProjectJson` prefers the localStorage copy whenever it is *present* rather
+> survives, and `readNamedProjectJson` prefers the localStorage copy whenever it is _present_ rather
 > than when it is current — so the frozen snapshot loads and is then written back over good CRDT
 > state. The diagnosis in this ADR was sound and the bridge was labelled honestly; the blast radius
 > was larger than its cost table anticipated. Option B (per-project addressing) is carried forward
@@ -26,7 +26,7 @@ The recent-projects UI (`RecentProjectsMenu.tsx`, `LaunchScreen.tsx`) calls
 `loadRecentProject(key)`, which reads a flat-JSON `ProjectData` blob via
 `readNamedProjectJson` under a `sourdaw:project:*` key. No producer wrote any
 such key — `writeNamedProjectJson` had zero production callers — and the app
-persisted only the single *active* project to CRDT (`loadProject()` takes no
+persisted only the single _active_ project to CRDT (`loadProject()` takes no
 id). Selecting a recent project therefore loaded nothing.
 
 Fixing this required a persistence-model call between two options:
@@ -62,7 +62,7 @@ loads a save-time snapshot that drifts from the CRDT doc after the next edit).
 
 ## Open questions
 
-- **Option B migration.** Per-project CRDT docs make the recent list load *live*
+- **Option B migration.** Per-project CRDT docs make the recent list load _live_
   project state from the single source of truth instead of a drifting snapshot,
   and would retire the parallel localStorage/IDB named-JSON persistence surface
   entirely (one persistence model, not two). This remains the likely long-term
@@ -76,11 +76,11 @@ loads a save-time snapshot that drifts from the CRDT doc after the next edit).
 
 ## Alternatives considered
 
-| Alternative | Why rejected (as the near-term fix) |
-|---|---|
-| Option B — per-project CRDT docs now | Larger change touching CRDT lifecycle and the recent-entry data model; not warranted as an immediate unbreak, kept as the long-term direction. |
-| Leave `loadRecentProject` broken / hide the recent list | Removes a shipped feature surface rather than fixing it; the backend the UI already expects only needed a producer. |
-| Point the recent entry at the single active CRDT doc | All recent entries would resolve to the same active project; there is no per-id CRDT addressing without Option B. |
+| Alternative                                             | Why rejected (as the near-term fix)                                                                                                            |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Option B — per-project CRDT docs now                    | Larger change touching CRDT lifecycle and the recent-entry data model; not warranted as an immediate unbreak, kept as the long-term direction. |
+| Leave `loadRecentProject` broken / hide the recent list | Removes a shipped feature surface rather than fixing it; the backend the UI already expects only needed a producer.                            |
+| Point the recent entry at the single active CRDT doc    | All recent entries would resolve to the same active project; there is no per-id CRDT addressing without Option B.                              |
 
 ## Consequences
 
@@ -94,7 +94,7 @@ loads a save-time snapshot that drifts from the CRDT doc after the next edit).
 
 ## Status
 
-accepted
+superseded by 0013
 
 Records Option A as shipped in commit `b8a9cb3f`; Option B remains the likely
 long-term direction (open).

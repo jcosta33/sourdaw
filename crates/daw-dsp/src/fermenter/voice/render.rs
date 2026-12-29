@@ -1,6 +1,6 @@
 //! The per-sample Voice render path.
 
-use super::super::filter::{fast_tanh, FilterMode};
+use super::super::filter::{fast_tanh, formant_morph_from_cutoff, FilterMode};
 use super::super::lfo::LfoShape;
 use super::super::modulation::ModSourceValues;
 use super::{note_frequency, Voice, VoiceParams, MIN_BALANCE_SUM};
@@ -179,6 +179,17 @@ impl Voice {
                 freq_before_drift
             };
 
+            // Engines from FM upward have no single oscillator whose phase
+            // could drive the time-domain warp (FM sums four operators;
+            // String, Granular, Additive and Sampler synthesize without one).
+            // Their Sync and Formant therefore follow the played fundamental
+            // here. It advances even while those engines are silent so that
+            // enabling warp mid-note does not restart the phase.
+            self.warp_phase += freq / p.sample_rate;
+            if self.warp_phase >= 1.0 {
+                self.warp_phase -= 1.0;
+            }
+
             // Oscillator.
             //
             // The third element is the branch's own statement of whether it
@@ -273,21 +284,20 @@ impl Voice {
                 (s, s, false)
             };
 
-            // Time-domain warp — apply to oscillator output using current phase
+            // Time-domain warp — apply to oscillator output using current phase.
+            // Sync and Formant must read the phase of the oscillator the branch
+            // above actually rendered: Wavetable and Analog read that
+            // oscillator's live phase (the unison bank when it is playing),
+            // while engines from FM upward read the per-voice fundamental.
             if has_warp {
-                let phase = match self.engine {
-                    1 => self.polyblep_osc.phase(),
-                    // FM reads the single-oscillator phase exactly as the
-                    // Voices=1 path does: the unison bank is idle under FM
-                    // (see the render branch above), so its phase is frozen.
-                    2 => self.osc.phase(),
-                    _ => {
-                        if has_unison {
-                            self.unison_osc.phase()
-                        } else {
-                            self.osc.phase()
-                        }
-                    }
+                let phase = if self.engine >= 2 {
+                    self.warp_phase
+                } else if has_unison {
+                    self.unison_osc.phase()
+                } else if self.engine == 1 {
+                    self.polyblep_osc.phase()
+                } else {
+                    self.osc.phase()
                 };
                 osc_l = self.spectral_warp.process(osc_l, phase);
                 osc_r = self.spectral_warp.process(osc_r, phase);
@@ -345,8 +355,7 @@ impl Voice {
                 1 => self.moog_filter.process(mono, cutoff, res, p.sample_rate),
                 2 => self.diode_filter.process(mono, cutoff, res, p.sample_rate),
                 3 => {
-                    // Map cutoff knob (20–20000 Hz) to vowel morph (0–4)
-                    let morph = cutoff / 5000.0 * 4.0;
+                    let morph = formant_morph_from_cutoff(cutoff);
                     self.formant_filter.process(mono, morph, res, p.sample_rate)
                 }
                 4 => self.ms20_filter.process(mono, cutoff, res, p.sample_rate),
