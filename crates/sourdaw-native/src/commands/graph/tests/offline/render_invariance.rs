@@ -22,7 +22,8 @@ mod helpers;
 use self::helpers::{
     block_size_disagreements, clip, correlation_lag, device, first_difference, latency_case_graph,
     max_abs_difference, pool_of, probe_material, ramp, render, renderer_for, rich_graph_with,
-    rich_pool, sine, single_strip_left, strip, upward_crossings, ALL_STAMPS, RATES, REFERENCE_BLOCK,
+    rich_pool, sine, single_strip_left, strip, upward_crossings, ALL_STAMPS, RATES,
+    REFERENCE_BLOCK,
 };
 use crate::commands::graph::registry::*;
 use crate::commands::graph::tests::support::{batch, latency_declarations, map_unbound_batch};
