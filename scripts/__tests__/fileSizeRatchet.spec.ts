@@ -33,8 +33,8 @@ describe('production line counting', () => {
     });
 
     it('names a quoted path when parsing fails', () => {
-        expect(() => countJavaScriptSourceLines('src/odd\"name.ts', 'const = ;')).toThrow(
-            'Cannot parse source "src/odd\\\"name.ts"'
+        expect(() => countJavaScriptSourceLines('src/odd"name.ts', 'const = ;')).toThrow(
+            'Cannot parse source "src/odd\\"name.ts"'
         );
     });
 
@@ -87,7 +87,7 @@ describe('production file limits', () => {
 });
 
 describe('file growth advisory CLI', () => {
-    it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 240_000 }, () => {
+    it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 310_000 }, () => {
         const dir = mkdtempSync(join(tmpdir(), 'file-size-ratchet-'));
         const scriptNames = [
             'checkSizeBaselineShrinks.ts',
@@ -149,6 +149,7 @@ describe('file growth advisory CLI', () => {
             write('oxlint-quality-baseline.json', '{}\n');
             write('src/Reduced.tsx', 'export {};\n'.repeat(401));
             commit('base');
+            const base = git('rev-parse', 'HEAD').trim();
             git('update-ref', 'refs/remotes/origin/main', 'HEAD');
             write('src/Added.ts', 'export {};\n'.repeat(301));
             write('src/Reduced.tsx', 'export {};\n'.repeat(375));
@@ -199,6 +200,26 @@ describe('file growth advisory CLI', () => {
             expect(report.stdout).toContain(
                 'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent'
             );
+
+            const candidateTree = git('rev-parse', 'HEAD^{tree}').trim();
+            const syntheticBase = git(
+                '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                'commit-tree', candidateTree, '-p', base, '-m', 'synthetic base'
+            ).trim();
+            const replacement = git(
+                '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                'commit-tree', candidateTree, '-p', syntheticBase, '-m', 'replacement candidate'
+            ).trim();
+            git('update-ref', 'refs/remotes/origin/main', syntheticBase);
+            git('replace', candidate, replacement);
+            const replaced = run('--report-file-size-growth');
+            expect(replaced.status).toBe(0);
+            expect(replaced.stdout).toContain(`base ${base}; candidate ${candidate}`);
+            expect(replaced.stdout).toContain(
+                'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent'
+            );
+            git('replace', '-d', candidate);
+            git('update-ref', 'refs/remotes/origin/main', base);
 
             git('update-ref', 'refs/remotes/origin/main', 'HEAD');
             write('src/Reduced.tsx', 'export {};\n'.repeat(376));
