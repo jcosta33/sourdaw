@@ -33,7 +33,7 @@ function eq(name: string, params: Record<string, number>): DevicePreset {
 
 function distortion(name: string, params: Record<string, number>): DevicePreset {
     return {
-        type: 'builtin-distortion',
+        type: 'builtin-distortion', // Keeping builtin until Faust distortion is added
         name,
         parameterValues: { 'dist-drive': 20, 'dist-tone': 4000, 'dist-output': 0, 'dist-mix': 0.5, ...params },
     };
@@ -62,7 +62,7 @@ function delay(name: string, params: Record<string, number>): DevicePreset {
 
 function chorus(name: string, params: Record<string, number>): DevicePreset {
     return {
-        type: 'builtin-chorus',
+        type: 'builtin-chorus', // Keeping builtin until Faust Chorus is added
         name,
         parameterValues: {
             'chorus-rate': 1.5,

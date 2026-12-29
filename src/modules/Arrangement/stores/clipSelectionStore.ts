@@ -1,8 +1,8 @@
 import { createStore } from '#/infra/store/createStore';
 
 // Clip selection is arrangement truth (which clips / time range the user has
-// selected), not layout state. It owns its own store so Arrangement carries no
-// layout-module dependency. Runtime-only and memory-backed: selection is never
+// selected), not layout state. It owns its own store so clip selection carries
+// no layout-module dependency. Runtime-only and memory-backed: selection is never
 // persisted.
 
 export type MarqueeSelection = {

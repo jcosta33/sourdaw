@@ -179,6 +179,8 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         parameters: [
             // -36..36, which is what the DSP's `gain` slider implements.
             fp('gain', 'faust-gain-utility', 'Gain', -36, 36, 0, 0.1, 'dB'),
+            // `hasCustomUI` is false, so the declared list IS the UI. A compiled
+            // control must be declared here or it never reaches the inspector.
             fp('invert_phase', 'faust-gain-utility', 'Invert Phase', 0, 1, 0, 1),
             fp('width', 'faust-gain-utility', 'Width', 0, 2, 1, 0.01),
         ],
