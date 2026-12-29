@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import { clampDeviceParameterValue, isDeviceParameterAutomatable, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Device } from '../../../models/TrackViewTypes';
@@ -221,16 +225,23 @@ describe('FaustDeviceStrategy.resolveOfflineAutomation', () => {
     ] as const)('schedules binary %s/%s values on the Faust AudioParam', (deviceType, paramId, address) => {
         const { strategy, params } = make_faust_strategy([address]);
         const param = params.get(address);
-        if (!param) throw new Error('Missing Faust parameter');
+        if (!param) {
+            throw new Error('Missing Faust parameter');
+        }
 
         scheduleTrackAutomationFixture({
-            lanes: [make_lane({
-                parameterId: `faust-1:${paramId}`,
-                maxValue: 1,
-                points: [0.49, 0.5, 0.99, 1].map((value, beat) => ({
-                    beat, value, curve: 'step' as const, tension: 0,
-                })),
-            })],
+            lanes: [
+                make_lane({
+                    parameterId: `faust-1:${paramId}`,
+                    maxValue: 1,
+                    points: [0.49, 0.5, 0.99, 1].map((value, beat) => ({
+                        beat,
+                        value,
+                        curve: 'step' as const,
+                        tension: 0,
+                    })),
+                }),
+            ],
             trackId: 'track-1',
             trackGainNode: { gain: make_faust_param() } as unknown as GainNode,
             trackPanNode: { pan: make_faust_param() } as unknown as StereoPannerNode,
