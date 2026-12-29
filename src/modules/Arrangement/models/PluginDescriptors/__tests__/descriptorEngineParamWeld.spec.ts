@@ -50,7 +50,7 @@ import { isDeviceParameterAutomatable, isInternalDeviceParameter } from '../../D
  * different arm sets. Unioning them says "some algorithm handles this", which
  * is not the claim a user's knob makes. A unioned census passed `early_late`
  * because one FDN arm answered it while the default plate engine dropped it,
- * so every project heard a dead knob.
+ * so a fresh project heard a dead knob on its default plate.
  *
  * So the population here is (device, engine, parameter), and the load-bearing
  * assertion is the one about the *default* engine: whatever a freshly
@@ -933,7 +933,8 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
         // The assertion that stops a dead knob on the default engine.
         // `early_late` was welded by the FDN while `ProofChamber::set_param`
         // dropped it, and the plate is what a freshly constructed Dutch Oven is
-        // — so every project heard a dead knob while the census stayed green.
+        // — so a fresh project heard a dead knob on its default plate while the
+        // census stayed green.
         // No exemption table stands in front of this one.
         const orphans: string[] = [];
         for (const { deviceType, paramIds } of NATIVE_DESCRIPTORS) {
