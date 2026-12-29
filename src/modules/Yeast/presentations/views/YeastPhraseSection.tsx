@@ -227,11 +227,7 @@ export function YeastPhraseSection({ panel }: { panel: YeastPanelModel }): React
     if (!arp) {
         return (
             <section className="yeast-window rounded-lg p-2">
-                <Button
-                    type="button"
-                    ref={addArpeggiatorRef}
-                    onClick={() => dispatchAddYeastProcessor('arpeggiator')}
-                >
+                <Button type="button" ref={addArpeggiatorRef} onClick={() => dispatchAddYeastProcessor('arpeggiator')}>
                     Add Arpeggiator
                 </Button>
             </section>
