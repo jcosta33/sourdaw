@@ -90,7 +90,10 @@ fn parallel_mix_blends_sample_aligned_dry_and_compressed_stereo_with_lookahead()
             wet_energy += wet_sample * wet_sample;
             cross_product += dry_sample * wet_sample;
         }
-        assert!(dry_energy > 1.0, "channel {channel}: insufficient dry signal");
+        assert!(
+            dry_energy > 1.0,
+            "channel {channel}: insufficient dry signal"
+        );
         assert!(
             wet_energy > dry_energy * 0.001 && wet_energy < dry_energy * 0.81,
             "channel {channel}: expected sustained attenuation, dry energy {dry_energy}, wet energy {wet_energy}"
@@ -121,9 +124,15 @@ fn wet_lookahead_preserves_stereo_channel_identity() {
             } else {
                 (right, left)
             };
-            assert!(inactive.abs() <= TOLERANCE, "inactive channel {active_channel}");
+            assert!(
+                inactive.abs() <= TOLERANCE,
+                "inactive channel {active_channel}"
+            );
             active_peak = active_peak.max(active.abs());
         }
-        assert!(active_peak > 0.01, "active channel {active_channel} is silent");
+        assert!(
+            active_peak > 0.01,
+            "active channel {active_channel} is silent"
+        );
     }
 }
