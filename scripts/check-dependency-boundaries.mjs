@@ -2781,7 +2781,17 @@ function writeBaseline(name, gate, cruise) {
     console.log(`Wrote ${rows.length} ${name} baseline row(s) to ${gate.baseline}`);
 }
 
-const warningReferenceRoots = ['src', 'tests', 'electron', 'scripts', 'server'];
+// Scan only the checked-in ui-scripts source under `.agents`, never other lanes or worktrees.
+const warningReferenceRoots = [
+    'src',
+    'tests',
+    'electron',
+    'scripts',
+    'server',
+    'crates',
+    'public',
+    '.agents/ui-scripts',
+];
 const warningReferenceNodeModules = /(?:^|\/)node_modules(?:\/|$)/;
 
 function warningReferenceSourceFiles(repositoryRoot) {
@@ -2816,10 +2826,12 @@ function warningReferenceFallback(repositoryRoot, specifier, fromRepoPath) {
         baseRepoPath = posix.normalize(posix.join(posix.dirname(fromRepoPath), specifier));
     } else if (specifier.startsWith('#/')) {
         baseRepoPath = posix.normalize(`src/${specifier.slice(2)}`);
+    } else if (specifier.startsWith('/')) {
+        baseRepoPath = posix.normalize(specifier.slice(1));
     } else {
         return null;
     }
-    if (baseRepoPath.startsWith('..')) {
+    if (baseRepoPath.startsWith('..') || posix.isAbsolute(baseRepoPath)) {
         return null;
     }
     const base = resolve(repositoryRoot, baseRepoPath);
@@ -2907,7 +2919,7 @@ function printWarningCensusRows(rows) {
     }
 }
 
-function validateWarningCensus(mainCruise, repositoryRoot = root) {
+export function validateWarningCensus(mainCruise, repositoryRoot = root) {
     if (mainCruise === null) {
         throw new Error('The main gate did not produce a warning census cruise');
     }

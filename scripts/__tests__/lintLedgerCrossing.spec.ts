@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { gates, runCruise } from '../check-dependency-boundaries.mjs';
+import { LEDGER_READERS } from '../ledgerMeasurementWorkflowContract.ts';
 import {
     DEPENDENCY_BOUNDARY_BASELINE_FILES,
     REACHABILITY_CRUISE_EXCLUDE,
@@ -52,6 +53,19 @@ function sizeBaseline(...paths: string[]): string {
 function pluginSizeWarnings(files: string[], rule: unknown = 'warn'): string {
     return JSON.stringify({ rules: { eqeqeq: 'error' }, overrides: [{ files, rules: { 'max-lines': rule } }] });
 }
+
+describe('ledger reader classification', () => {
+    it('classifies the warning census helper and its spec as excluded because they open no ledger', () => {
+        expect(LEDGER_READERS['scripts/boundaries/dependency-warning-census.mjs']).toEqual({
+            kind: 'excluded',
+            reason: 'defines the census path and row parsing/text helpers but opens no ledger; the boundary step opens it',
+        });
+        expect(LEDGER_READERS['scripts/__tests__/dependency-warning-census.spec.ts']).toEqual({
+            kind: 'excluded',
+            reason: 'exercises pure classifier/gate functions over fixtures and opens no repository ledger',
+        });
+    });
+});
 
 describe('lint ledger crossing decision', () => {
     const cases: Array<{

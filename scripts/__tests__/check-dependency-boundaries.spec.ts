@@ -28,8 +28,9 @@ import {
     ScriptTarget,
     sys,
 } from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { warningCensusText, type WarningCensusRow, type WarningRow } from '../boundaries/dependency-warning-census.mjs';
 import {
     collectCausalEdges,
     compareRows,
@@ -49,6 +50,7 @@ import {
     moduleTiersVerdict,
     refusesBaselineWrite,
     runCruise,
+    validateWarningCensus,
 } from '../check-dependency-boundaries.mjs';
 
 const [mainConfig, reachabilityConfig, testConfig, typeConfig] = await Promise.all([
@@ -109,6 +111,65 @@ type CommonJsStaticGuardFixture = {
 function writeFixtureFiles(directory: string, fixtures: Record<string, FixtureContents>): void {
     for (const [fileName, contents] of Object.entries(fixtures)) {
         writeFileSync(join(directory, fileName), typeof contents === 'string' ? contents : `${contents.join('\n')}\n`);
+    }
+}
+
+const warningCensusPath = '.dependency-cruiser-warning-census.json';
+
+function orphanWarning(target: string): WarningRow {
+    return {
+        type: 'module',
+        from: target,
+        to: target,
+        rule: { severity: 'warn', name: 'no-orphans' },
+    };
+}
+
+function warningCensusRow(
+    target: string,
+    classification: WarningCensusRow['classification'],
+    evidence: WarningCensusRow['evidence']
+): WarningCensusRow {
+    return {
+        type: 'module',
+        from: target,
+        to: target,
+        rule: { severity: 'warn', name: 'no-orphans' },
+        classification,
+        evidence,
+    };
+}
+
+function withWarningCensusFixture(files: Record<string, FixtureContents>, run: (repositoryRoot: string) => void): void {
+    const repositoryRoot = mkdtempSync(join(tmpdir(), 'check-dependency-boundaries-warning-census-'));
+    try {
+        for (const [repoPath, contents] of Object.entries(files)) {
+            mkdirSync(dirname(join(repositoryRoot, repoPath)), { recursive: true });
+            writeFixtureFiles(repositoryRoot, { [repoPath]: contents });
+        }
+        run(repositoryRoot);
+    } finally {
+        rmSync(repositoryRoot, { force: true, recursive: true });
+    }
+}
+
+function runWarningCensus(
+    cruise: Parameters<typeof validateWarningCensus>[0],
+    repositoryRoot: string
+): { valid: boolean; stdout: string[]; stderr: string[] } {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((message: string) => {
+        stdout.push(message);
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation((message: string) => {
+        stderr.push(message);
+    });
+    try {
+        return { valid: validateWarningCensus(cruise, repositoryRoot), stdout, stderr };
+    } finally {
+        log.mockRestore();
+        error.mockRestore();
     }
 }
 
@@ -2677,6 +2738,228 @@ describe('check-dependency-boundaries', () => {
                 expect(refusesBaselineWrite(name)).toBe(true);
             }
             expect(refusesBaselineWrite('contractReexports')).toBe(false);
+        });
+    });
+
+    describe('warning census validation', () => {
+        const runtimeFiles: Record<string, FixtureContents> = {
+            'src/legacy.ts': 'export const legacy = 1;',
+            'src/use.ts': "import { legacy } from './legacy.ts';",
+        };
+        const runtimeWarning = orphanWarning('src/legacy.ts');
+        const runtimeRow = warningCensusRow('src/legacy.ts', 'runtime', [{ file: 'src/use.ts', reference: 'import' }]);
+        const runtimeStdout = [
+            'warning census: 1 warning row(s) classified from direct references',
+            '  warning: src/legacy.ts (no-orphans) — runtime: src/use.ts (import)',
+        ];
+
+        it('accepts an exact census over the production source roots and origins', () => {
+            const files: Record<string, FixtureContents> = {
+                'src/absent.ts': 'export const absent = 1;',
+                'src/crate-orphan.ts': 'export const crateOrphan = 1;',
+                'src/legacy.ts': 'export const legacy = 1;',
+                'src/public-orphan.ts': 'export const publicOrphan = 1;',
+                'src/use.ts': "import { legacy } from './legacy.ts';",
+                'crates/daw-dsp/tests/fermenter_native_wasm_parity.mjs': "import '/src/crate-orphan.ts';",
+                'public/entry.js': "import '/src/public-orphan.ts';",
+                '.agents/ui-scripts/tool.ts': "import '/src/public-orphan.ts';",
+            };
+            const warnings = [
+                orphanWarning('src/absent.ts'),
+                orphanWarning('src/crate-orphan.ts'),
+                orphanWarning('src/legacy.ts'),
+                orphanWarning('src/public-orphan.ts'),
+            ];
+            const expectedRows: WarningCensusRow[] = [
+                warningCensusRow('src/absent.ts', 'truly-absent', []),
+                warningCensusRow('src/crate-orphan.ts', 'test-only', [
+                    { file: 'crates/daw-dsp/tests/fermenter_native_wasm_parity.mjs', reference: 'import' },
+                ]),
+                warningCensusRow('src/legacy.ts', 'runtime', [{ file: 'src/use.ts', reference: 'import' }]),
+                warningCensusRow('src/public-orphan.ts', 'runtime', [
+                    { file: '.agents/ui-scripts/tool.ts', reference: 'import' },
+                    { file: 'public/entry.js', reference: 'import' },
+                ]),
+            ];
+
+            withWarningCensusFixture(files, (repositoryRoot) => {
+                writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText(expectedRows));
+                const result = runWarningCensus({ summary: { violations: warnings } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: true,
+                    stdout: [
+                        'warning census: 4 warning row(s) classified from direct references',
+                        '  warning: src/absent.ts (no-orphans) — truly-absent: no reference found',
+                        '  warning: src/crate-orphan.ts (no-orphans) — test-only: crates/daw-dsp/tests/fermenter_native_wasm_parity.mjs (import)',
+                        '  warning: src/legacy.ts (no-orphans) — runtime: src/use.ts (import)',
+                        '  warning: src/public-orphan.ts (no-orphans) — runtime: .agents/ui-scripts/tool.ts (import), public/entry.js (import)',
+                        '✔ warnings: 4 exact census row(s), each classified from direct references',
+                    ],
+                    stderr: [],
+                });
+            });
+        });
+
+        it('resolves repository-root-absolute references with extensions, index directories and Vite queries', () => {
+            const files: Record<string, FixtureContents> = {
+                'src/use-absolute.ts': [
+                    "import '/src/with-extension.ts';",
+                    "import '/src/without-extension';",
+                    "import '/src/modules/Foo';",
+                    "import '/src/vite-query.ts?url';",
+                ],
+                'src/with-extension.ts': 'export const withExtension = 1;',
+                'src/without-extension.ts': 'export const withoutExtension = 1;',
+                'src/modules/Foo/index.ts': 'export const foo = 1;',
+                'src/vite-query.ts': 'export const viteQuery = 1;',
+            };
+            const warnings = [
+                orphanWarning('src/with-extension.ts'),
+                orphanWarning('src/without-extension.ts'),
+                orphanWarning('src/modules/Foo/index.ts'),
+                orphanWarning('src/vite-query.ts'),
+            ];
+            const expectedRows: WarningCensusRow[] = [
+                warningCensusRow('src/modules/Foo/index.ts', 'runtime', [
+                    { file: 'src/use-absolute.ts', reference: 'import' },
+                ]),
+                warningCensusRow('src/vite-query.ts', 'runtime', [
+                    { file: 'src/use-absolute.ts', reference: 'vite-query' },
+                ]),
+                warningCensusRow('src/with-extension.ts', 'runtime', [
+                    { file: 'src/use-absolute.ts', reference: 'import' },
+                ]),
+                warningCensusRow('src/without-extension.ts', 'runtime', [
+                    { file: 'src/use-absolute.ts', reference: 'import' },
+                ]),
+            ];
+
+            withWarningCensusFixture(files, (repositoryRoot) => {
+                writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText(expectedRows));
+                const result = runWarningCensus({ summary: { violations: warnings } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: true,
+                    stdout: [
+                        'warning census: 4 warning row(s) classified from direct references',
+                        '  warning: src/modules/Foo/index.ts (no-orphans) — runtime: src/use-absolute.ts (import)',
+                        '  warning: src/vite-query.ts (no-orphans) — runtime: src/use-absolute.ts (vite-query)',
+                        '  warning: src/with-extension.ts (no-orphans) — runtime: src/use-absolute.ts (import)',
+                        '  warning: src/without-extension.ts (no-orphans) — runtime: src/use-absolute.ts (import)',
+                        '✔ warnings: 4 exact census row(s), each classified from direct references',
+                    ],
+                    stderr: [],
+                });
+            });
+        });
+
+        it('rejects references outside the repository and from non-repository roots', () => {
+            const parent = mkdtempSync(join(tmpdir(), 'check-dependency-boundaries-warning-census-'));
+            const repositoryRoot = join(parent, 'repository');
+            mkdirSync(join(repositoryRoot, 'src'), { recursive: true });
+            mkdirSync(join(repositoryRoot, 'node_modules/pkg'), { recursive: true });
+            writeFileSync(join(parent, 'outside.ts'), 'export const outside = 1;\n');
+            writeFixtureFiles(repositoryRoot, {
+                'src/use.ts': ["import '/../outside.ts';", "import '/node_modules/pkg/index.ts';"],
+                'node_modules/pkg/index.ts': 'export const pkg = 1;\n',
+            });
+            const warnings = [orphanWarning('../outside.ts'), orphanWarning('node_modules/pkg/index.ts')];
+            const expectedRows: WarningCensusRow[] = [
+                warningCensusRow('../outside.ts', 'truly-absent', []),
+                warningCensusRow('node_modules/pkg/index.ts', 'truly-absent', []),
+            ];
+
+            try {
+                writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText(expectedRows));
+                const result = runWarningCensus({ summary: { violations: warnings } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: true,
+                    stdout: [
+                        'warning census: 2 warning row(s) classified from direct references',
+                        '  warning: ../outside.ts (no-orphans) — truly-absent: no reference found',
+                        '  warning: node_modules/pkg/index.ts (no-orphans) — truly-absent: no reference found',
+                        '✔ warnings: 2 exact census row(s), each classified from direct references',
+                    ],
+                    stderr: [],
+                });
+            } finally {
+                rmSync(parent, { force: true, recursive: true });
+            }
+        });
+
+        it('fails with generation guidance and the complete current census JSON when the census is missing', () => {
+            withWarningCensusFixture(runtimeFiles, (repositoryRoot) => {
+                const result = runWarningCensus({ summary: { violations: [runtimeWarning] } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: false,
+                    stdout: runtimeStdout,
+                    stderr: [
+                        'Missing warning census .dependency-cruiser-warning-census.json. Generate it with: node scripts/check-dependency-boundaries.mjs --write-warning-census',
+                        `warning census rows (current):\n${warningCensusText([runtimeRow])}`,
+                    ],
+                });
+            });
+        });
+
+        it('fails on a novel warning row and prints the current rows and census JSON', () => {
+            withWarningCensusFixture(runtimeFiles, (repositoryRoot) => {
+                writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText([]));
+                const result = runWarningCensus({ summary: { violations: [runtimeWarning] } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: false,
+                    stdout: runtimeStdout,
+                    stderr: [
+                        '  NEW warning: src/legacy.ts (no-orphans) — runtime',
+                        `warning census rows (current):\n${warningCensusText([runtimeRow])}`,
+                        'warning census: 1 novel, 0 stale, 0 changed row(s). Update .dependency-cruiser-warning-census.json with node scripts/check-dependency-boundaries.mjs --write-warning-census, or restore the warning.',
+                    ],
+                });
+            });
+        });
+
+        it('fails on a stale warning row and prints the current rows and census JSON', () => {
+            const staleRow = warningCensusRow('src/stale.ts', 'truly-absent', []);
+            withWarningCensusFixture(runtimeFiles, (repositoryRoot) => {
+                writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText([runtimeRow, staleRow]));
+                const result = runWarningCensus({ summary: { violations: [runtimeWarning] } }, repositoryRoot);
+
+                expect(result).toEqual({
+                    valid: false,
+                    stdout: runtimeStdout,
+                    stderr: [
+                        '  STALE warning: src/stale.ts (no-orphans) — truly-absent',
+                        `warning census rows (current):\n${warningCensusText([runtimeRow])}`,
+                        'warning census: 0 novel, 1 stale, 0 changed row(s). Update .dependency-cruiser-warning-census.json with node scripts/check-dependency-boundaries.mjs --write-warning-census, or restore the warning.',
+                    ],
+                });
+            });
+        });
+
+        it('fails when classification or evidence changed for the same warning', () => {
+            const changedRows: WarningCensusRow[] = [
+                { ...runtimeRow, classification: 'test-only' },
+                { ...runtimeRow, evidence: [{ file: 'src/other.ts', reference: 'import' }] },
+            ];
+            withWarningCensusFixture(runtimeFiles, (repositoryRoot) => {
+                for (const changedRow of changedRows) {
+                    writeFileSync(join(repositoryRoot, warningCensusPath), warningCensusText([changedRow]));
+                    const result = runWarningCensus({ summary: { violations: [runtimeWarning] } }, repositoryRoot);
+
+                    expect(result).toEqual({
+                        valid: false,
+                        stdout: runtimeStdout,
+                        stderr: [
+                            '  CHANGED warning: src/legacy.ts (no-orphans)',
+                            `warning census rows (current):\n${warningCensusText([runtimeRow])}`,
+                            'warning census: 0 novel, 0 stale, 1 changed row(s). Update .dependency-cruiser-warning-census.json with node scripts/check-dependency-boundaries.mjs --write-warning-census, or restore the warning.',
+                        ],
+                    });
+                }
+            });
         });
     });
 
