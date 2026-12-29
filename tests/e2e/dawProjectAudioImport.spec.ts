@@ -76,17 +76,19 @@ async function readImportedClip(page: Page) {
         const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
         const track = arrangement.trackStore.value?.tracks.find((item) => item.name === trackName);
         const clip = track?.clips.find((item) => item.name === clipName);
+        if (!clip) {
+            return { clipCount: track?.clips.length, clip: null, bufferId: null, source: null };
+        }
+
         const clipState = {
             clipCount: track?.clips.length,
-            clip: clip
-                ? {
-                      name: clip.name,
-                      type: clip.type,
-                      startBeat: clip.startBeat,
-                      endBeat: clip.endBeat,
-                  }
-                : null,
-            bufferId: clip?.audioBufferId ?? null,
+            clip: {
+                name: clip.name,
+                type: clip.type,
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+            },
+            bufferId: clip.audioBufferId ?? null,
         };
         if (!clipState.bufferId) {
             return { ...clipState, source: null };
@@ -138,10 +140,11 @@ for (const withAudio of [true, false]) {
         await page.getByRole('button', { name: /^Notification history/ }).click();
         const history = page.getByRole('list', { name: 'Notifications' });
         await expect(history.getByText(`Imported ${TITLE} (2 tracks)`, { exact: true })).toBeVisible();
-        await expect.poll(() => readImportedClip(page)).toMatchObject({
+        const expectedClip = {
             clipCount: 1,
             clip: { name: CLIP, type: 'audio', startBeat: 2, endBeat: 3 },
-        });
+        };
+        await expect.poll(() => readImportedClip(page)).toMatchObject(expectedClip);
 
         const imported = await readImportedClip(page);
         if (withAudio) {
