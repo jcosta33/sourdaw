@@ -226,7 +226,7 @@ describe('active root installations', () => {
         expect(notifications).toEqual([1]);
     });
 
-    it('marks a root install as preserving live playback only when the caller declares it', async () => {
+    it('marks a root install as preserving live playback only for declared continuity content', async () => {
         ControlledWorker.onPostMessage = (worker, request) => {
             if (request.type === 'loadBundle') {
                 queueMicrotask(() => respondToLoad(worker, request));
@@ -251,9 +251,22 @@ describe('active root installations', () => {
             repository.loadAll({
                 bundle: new Map([['root', save(loaded)]]),
                 preservesLivePlayback: true,
+                preservedRoot: loaded,
             })
         ).resolves.toBe(true);
         expect(observed.at(-1)).toBe(true);
+
+        const foreign = change(init<{ value?: number }>(), (document) => {
+            document.value = 4;
+        });
+        await expect(
+            repository.loadAll({
+                bundle: new Map([['root', save(foreign)]]),
+                preservesLivePlayback: true,
+                preservedRoot: loaded,
+            })
+        ).resolves.toBe(true);
+        expect(observed.at(-1)).toBe(false);
     });
 
     it('reports a changed existing root installed before a later worker entry fails', async () => {

@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type RootInstallation =
+    | { kind: 'installed'; preservesLivePlayback?: boolean }
+    | { kind: 'reset' };
+
 const mocks = vi.hoisted(() => ({
     subscribe: vi.fn((_listener: (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void) =>
         vi.fn()
     ),
-    subscribeRoot: vi.fn((_listener: () => void) => vi.fn()),
+    subscribeRoot: vi.fn((_listener: (installation: RootInstallation) => void) => vi.fn()),
     subscribeProjections: vi.fn((_listener: () => void) => vi.fn()),
     retire: vi.fn(),
     retireWorklets: vi.fn(() => ({ token: Symbol('root'), trackIds: ['track-1'], diagnostics: [] })),
@@ -60,6 +64,10 @@ function documentOriginListener(): (docId?: string, hint?: { readonly localSlots
         throw new Error('subscription was not registered');
     }
     return listener;
+}
+
+function installedRoot(preservesLivePlayback = false): RootInstallation {
+    return { kind: 'installed', preservesLivePlayback };
 }
 
 function completeProjection(): void {
@@ -138,24 +146,24 @@ describe('initDeviceStateReconciliation', () => {
         if (!listener || !dispose) {
             throw new Error('Expected the root installation subscription');
         }
-        listener();
+        listener(installedRoot());
         expect(mocks.retire).not.toHaveBeenCalled();
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
-        listener();
+        listener(installedRoot());
+        listener(installedRoot());
         expect(mocks.retire).toHaveBeenCalledOnce();
         stop?.();
         stop = undefined;
         expect(dispose).toHaveBeenCalledOnce();
     });
 
-    it('retires worklets synchronously and projects the latest root after the sweep', async () => {
+    it('retires worklets synchronously for a reset installation and projects the latest root after the sweep', async () => {
         const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
         if (!listener) {
             throw new Error('Expected the root installation listener');
         }
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
+        listener({ kind: 'reset' });
         expect(mocks.retireWorklets).toHaveBeenCalledOnce();
         expect(mocks.project).not.toHaveBeenCalled();
         documentOriginListener()('root');
@@ -175,10 +183,10 @@ describe('initDeviceStateReconciliation', () => {
             throw new Error('Expected the root installation listener');
         }
         mocks.captureRootIdentity.mockReturnValue('root-B');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         mocks.captureRootIdentity.mockReturnValue('root-C');
-        listener();
+        listener(installedRoot());
         await flushSweep();
         expect(mocks.project).not.toHaveBeenCalled();
         completeProjection();
@@ -195,12 +203,12 @@ describe('initDeviceStateReconciliation', () => {
         mocks.retireWorklets
             .mockImplementationOnce(() => {
                 mocks.captureRootIdentity.mockReturnValue('root-C');
-                listener();
+                listener(installedRoot());
                 return { token: Symbol('old'), trackIds: ['old'], diagnostics: [] };
             })
             .mockImplementationOnce(() => ({ token: newestToken, trackIds: ['new'], diagnostics: [] }));
         mocks.captureRootIdentity.mockReturnValue('root-B');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         completeProjection();
         await flushSweep();
@@ -234,7 +242,7 @@ describe('initDeviceStateReconciliation', () => {
             return { status: 'rehydrated' };
         });
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         completeProjection();
         await flushSweep();
@@ -249,6 +257,41 @@ describe('initDeviceStateReconciliation', () => {
         documentOriginListener()('root');
         await flushSweep();
         expect(mocks.project).toHaveBeenCalledTimes(4);
+    });
+
+    it('retries a pending retirement after a content-preserving fork advances the root', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected root listener');
+        }
+        const token = Symbol('retired');
+        mocks.retireWorklets.mockReturnValueOnce({
+            token,
+            trackIds: ['blocked'],
+            diagnostics: [],
+        });
+        mocks.project.mockImplementation((input) => {
+            const attempts = mocks.project.mock.calls.filter(([call]) => call.trackId === input.trackId).length;
+            return attempts === 1 ? { status: 'retry' } : { status: 'rehydrated' };
+        });
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener(installedRoot());
+        documentOriginListener()('root');
+        completeProjection();
+        await flushSweep();
+        expect(mocks.project).toHaveBeenCalledOnce();
+
+        mocks.captureRootIdentity.mockReturnValue('root-2');
+        listener(installedRoot(true));
+        completeProjection();
+        documentOriginListener()('root');
+        await flushSweep();
+
+        expect(mocks.retireWorklets).toHaveBeenCalledOnce();
+        expect(mocks.project.mock.calls.map(([input]) => input)).toEqual([
+            { mode: 'retired-crumbs', trackId: 'blocked', token },
+            { mode: 'retired-crumbs', trackId: 'blocked', token },
+        ]);
     });
 
     it('continues other current tracks when a projection throws and does not retry the thrown track', () => {
@@ -272,7 +315,7 @@ describe('initDeviceStateReconciliation', () => {
                 })
                 .mockReturnValue({ status: 'rehydrated' });
             mocks.captureRootIdentity.mockReturnValue('root-1');
-            listener();
+            listener(installedRoot());
             completeProjection();
             documentOriginListener()('root');
             const sweep = queued.shift();
@@ -295,7 +338,7 @@ describe('initDeviceStateReconciliation', () => {
             throw new Error('Expected root listener');
         }
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
+        listener(installedRoot());
         completeProjection();
         documentOriginListener()('root');
         stop?.();
@@ -314,11 +357,11 @@ describe('initDeviceStateReconciliation', () => {
             .mockReturnValueOnce({ token: Symbol('C'), trackIds: ['new'], diagnostics: [] });
         mocks.project.mockImplementationOnce(() => {
             mocks.captureRootIdentity.mockReturnValue('root-C');
-            listener();
+            listener(installedRoot());
             return { status: 'retry' };
         });
         mocks.captureRootIdentity.mockReturnValue('root-B');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         completeProjection();
         await flushSweep();
@@ -357,7 +400,7 @@ describe('initDeviceStateReconciliation', () => {
             throw new Error('Expected the root installation listener');
         }
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         await flushSweep();
 
@@ -383,7 +426,7 @@ describe('initDeviceStateReconciliation', () => {
         }
         completeProjection();
         mocks.captureRootIdentity.mockReturnValue('root-1');
-        listener();
+        listener(installedRoot());
         documentOriginListener()('root');
         await flushSweep();
 

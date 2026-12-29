@@ -1,4 +1,4 @@
-import { type Doc, type Heads, getHeads, load, merge, save } from '@automerge/automerge';
+import { type Doc, type Heads, clone, getHeads, load, merge, save } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 
@@ -20,6 +20,11 @@ export type LoadAllInput = {
     onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
     allowUnreadableNonRoot?: boolean;
     preservesLivePlayback?: boolean;
+    /**
+     * When paired with preservesLivePlayback, continuity is reported only when
+     * the installed root's history is contained in this captured root's history.
+     */
+    preservedRoot?: Doc<unknown>;
 };
 
 type PersistenceDependencies = {
@@ -31,6 +36,18 @@ type LoadContext = {
     readonly state: RepositoryState;
     readonly persistence: PersistenceDependencies;
 };
+
+type InstallPreparedOptions = {
+    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
+    preservesLivePlayback?: boolean;
+    preservedRoot?: Doc<unknown>;
+};
+
+function rootIsWithinPreservedHistory(root: Doc<unknown>, capturedRoot: Doc<unknown>): boolean {
+    const capturedHeads = getHeads(capturedRoot);
+    const mergedHeads = getHeads(merge(clone(capturedRoot), clone(root)));
+    return mergedHeads.length === capturedHeads.length && mergedHeads.every((head) => capturedHeads.includes(head));
+}
 
 type WorkerMergeResult = {
     readonly compacted: [string, Uint8Array][];
@@ -289,8 +306,7 @@ async function prepareLoad({ bundle }: { bundle: DocumentBundle }): Promise<Deco
 function installPrepared(
     context: LoadContext,
     decoded: DecodedBundle,
-    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void,
-    preservesLivePlayback?: boolean
+    { onInstalled, preservesLivePlayback, preservedRoot }: InstallPreparedOptions = {}
 ): void {
     if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
         throw createMissingRootError();
@@ -311,10 +327,16 @@ function installPrepared(
             decoded.unreadableDocIds
         );
     }
-    if (preservesLivePlayback) {
+    const root = context.state.docs.get(context.state.rootId);
+    const preserves =
+        preservesLivePlayback === true &&
+        root !== undefined &&
+        preservedRoot !== undefined &&
+        rootIsWithinPreservedHistory(root, preservedRoot);
+    if (preserves) {
         repositoryState.notifyRootInstallation(context.state, {
             kind: 'installed',
-            document: context.state.docs.get(context.state.rootId),
+            document: root,
             preservesLivePlayback: true,
         });
     } else {
@@ -325,7 +347,7 @@ function installPrepared(
 
 /** Load all documents from a bundle, replacing current state. */
 async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boolean> {
-    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot, preservesLivePlayback } = input;
+    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot, preservesLivePlayback, preservedRoot } = input;
     if (bundle.size === 0) {
         return false;
     }
@@ -349,7 +371,7 @@ async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boole
     ) {
         throw createRepositoryChangedDuringLoadError();
     }
-    installPrepared(context, decoded, onInstalled, preservesLivePlayback);
+    installPrepared(context, decoded, { onInstalled, preservesLivePlayback, preservedRoot });
     return true;
 }
 
@@ -464,7 +486,7 @@ export function createLoadMerge(state: RepositoryState, persistence: Persistence
             decoded: DecodedBundle,
             onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void,
             preservesLivePlayback?: boolean
-        ): void => installPrepared(context, decoded, onInstalled, preservesLivePlayback),
+        ): void => installPrepared(context, decoded, { onInstalled, preservesLivePlayback }),
         loadAll: (input: LoadAllInput): Promise<boolean> => loadAll(context, input),
         mergeBundle: (bundle: DocumentBundle, options: MergeBundleOptions = {}): Promise<MergeResult> =>
             mergeBundle(context, bundle, options),

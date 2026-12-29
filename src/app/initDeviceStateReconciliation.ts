@@ -167,6 +167,11 @@ export function initDeviceStateReconciliation(): () => void {
         }
         root = installed;
         if (installation.kind === 'installed' && installation.preservesLivePlayback) {
+            if (state.retired) {
+                // A preserving fork advances root identity without retiring live
+                // Crumbs, so a still-pending retry must follow that new identity.
+                state.retired.root = installed;
+            }
             return;
         }
         const retirement = retireCrumbsWorkletsForRootReplacement();
