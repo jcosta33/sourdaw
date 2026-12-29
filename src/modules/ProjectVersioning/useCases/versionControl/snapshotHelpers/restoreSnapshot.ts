@@ -43,8 +43,7 @@ function loopOwnerTrackSurvivesRestore(target: Record<string, unknown>, trackId:
     }
     return state.arrangements.some(
         (arrangement) =>
-            arrangement.id !== state.activeArrangementId &&
-            hasAudioTrack(arrangement.tracks.tracks, trackId)
+            arrangement.id !== state.activeArrangementId && hasAudioTrack(arrangement.tracks.tracks, trackId)
     );
 }
 
