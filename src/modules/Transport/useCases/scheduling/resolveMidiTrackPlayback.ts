@@ -18,6 +18,7 @@ import { type automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat, isRecordingAutomation } from '#/modules/Automation/useCases';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
 
+import { findWithheldNoteVoicingDevice } from './findWithheldNoteVoicingDevice';
 import { kitSwing } from './kitSwing';
 import { resolveDrumKit } from './resolveDrumKit';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
@@ -37,6 +38,7 @@ type WorkletSynthEntry = NonNullable<ReturnType<typeof resolveLiveNoteControls>>
 type WorkletSynthControls = NonNullable<SchedulerTrackStripNode[WorkletSynthEntry['controlsKey']]>;
 
 export type ToasterControls = {
+    ready: boolean;
     noteOn: (pad: number, velocity: number, pitchNote: number, sampleFrame?: number) => void;
 };
 
@@ -79,7 +81,12 @@ export type MidiNoteRoute =
     | (MidiNoteRouteBase & { family: 'drumKitDef'; kitDef: DrumKitDef; synthParams: null })
     | (MidiNoteRouteBase & { family: 'drumKit'; kit: FactoryDrumKit; synthParams: null })
     | (MidiNoteRouteBase & { family: 'workletSynth'; worklet: WorkletSynthRoute; synthParams: SynthParams | null })
-    | (MidiNoteRouteBase & { family: 'faust'; faustDevice: SchedulerTrackDevice; synthParams: SynthParams | null })
+    | (MidiNoteRouteBase & {
+          family: 'faust';
+          faustDevice: SchedulerTrackDevice;
+          faustVoicesNote: boolean;
+          synthParams: SynthParams | null;
+      })
     | (MidiNoteRouteBase & { family: 'withheld'; synthParams: null })
     | (MidiNoteRouteBase & { family: 'builtin'; synthParams: SynthParams });
 
@@ -117,12 +124,6 @@ type WorkletLookup = {
     entry: WorkletSynthEntry | null;
     node: SchedulerTrackStripNode | null;
     controls: WorkletSynthControls | null;
-};
-
-type NoteVoicingLookupTrack = {
-    id: string;
-    parentId?: string | null;
-    devices: readonly { type: string }[];
 };
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
@@ -200,109 +201,6 @@ function resolveToasterTarget(
         return null;
     }
     return { ownerTrack, device: toasterDevice, pad, controls: node.toasterControls };
-}
-
-/**
- * The node-backed device on this rack that would voice the track's notes.
- *
- * It is the track's receiving instrument (`resolvePlaybackNoteReceiver`, the
- * first note-accepting instrument in chain order) when that instrument needs a
- * node: a Toaster, a worklet synth or a Faust instrument. A device further back
- * is never in the note's signal path, so it must not answer questions about the
- * device it does not stand in for.
- *
- * Effects never answer. A MIDI track whose rack holds only effects is *supposed*
- * to reach the builtin fallback synth, so letting an effect answer would invent
- * a new defect rather than fix one — the same MD-4 shape `acceptsNotes` prevents
- * offline.
- *
- * A drum kit or built-in synth receiver answers nothing: both are voiced without
- * a node, so admission of a node never decides whether they sound. Whether
- * admission should gate sample kits at all is a separate question about a
- * separate mechanism.
- *
- * Resolved without consulting `strip.deviceNodes`, which is what keeps this
- * answerable for a device that has no node. When the receiver's node is missing
- * for an environment reason, the note loop reaches the fallback synth, which is
- * the behaviour we intend to keep.
- */
-function resolveNoteVoicingDevice<TDevice extends { type: string }>(devices: readonly TDevice[]): TDevice | undefined {
-    const receiver = resolvePlaybackNoteReceiver(devices);
-    if (!receiver || receiver.kind === 'drum' || receiver.kind === 'builtin-synth') {
-        return undefined;
-    }
-    return receiver.device;
-}
-
-/**
- * The device that would voice this track's notes, when the build refuses to
- * provide it.
- *
- * Asked of release admission rather than of `strip.deviceNodes`, and the
- * difference is the whole point. A node can be missing because the device is
- * withheld or because it failed to construct for an environment reason — a
- * missing wasm asset, an unavailable worklet — and those two must not share an
- * outcome. A runtime failure keeps the behaviour it has always had, including
- * the fallback synth, because the device was supposed to work and the user can
- * fix it. A withheld device is never going to work in this build, so voicing
- * its part on a sawtooth misrepresents the project every time it is played.
- *
- * It takes the track rather than a device list because for one topology the
- * voicing device is not on the track at all. A toaster child's notes are
- * dispatched to the *parent's* toaster device — the note loop reassigns
- * `toasterOwnerTrack` to `track.parentId` — so a lookup over `track.devices`
- * alone would answer "nothing withheld" for a child under a withheld toaster
- * and hand its part straight to the fallback synth. That is the defect this
- * whole guard exists to close, so it must not survive in a corner of it.
- *
- * The track's own devices are asked first, and the parent only if they answer
- * nothing.
- *
- * **A result here is not a claim that the track is silent.** It names the
- * withheld device the track would otherwise have been voiced on, and its only
- * sanctioned use is the terminal fallback branch: suppressing the builtin synth
- * and the `getSynthParamsForTrack` call that configures it. Do not read it as
- * audibility anywhere else, because for one topology the track sounds with this
- * set — a child whose own rack holds a withheld instrument, under a parent
- * carrying an *admitted* toaster with a live node. The own arm returns the
- * child's device, but the dispatch gives the parent's toaster precedence over
- * the child's whole rack: the parent branch reassigns `toasterDevice`, and both
- * the worklet and Faust categories are gated on `!toasterRoute`. So the notes
- * audibly reach the toaster while this reports a withheld device.
- *
- * That is the right sound — the toaster is what the dispatch selects — and it is
- * harmless today only because both consumers sit on a branch the toaster route
- * preempts. A second consumer that treats this as "the track is silent", a
- * warning or a freeze refusal, would be wrong about exactly that track. Such a
- * consumer needs the dispatch's precedence, not this flag.
- */
-function findWithheldNoteVoicingDevice(
-    track: NoteVoicingLookupTrack,
-    tracks: readonly NoteVoicingLookupTrack[]
-): { type: string } | undefined {
-    // The device the dispatch would actually select — not whichever withheld
-    // device happens to be findable. Asking the second question suppresses the
-    // fallback over a device that was never going to be reached, which takes an
-    // admitted instrument that merely failed to construct and strips it of the
-    // fallback this guard exists to preserve for it.
-    const own = resolveNoteVoicingDevice(track.devices);
-    if (own && !isDeviceReleaseAdmitted(own.type)) {
-        return own;
-    }
-    if (!track.parentId) {
-        return undefined;
-    }
-    // Mirrors the note loop's own parent resolution: a parent counts as the
-    // owner only when it actually carries a toaster device.
-    const parentTrack = tracks.find((candidate) => candidate.id === track.parentId);
-    let parentToaster: { type: string } | undefined;
-    if (parentTrack) {
-        parentToaster = findToasterDevice(parentTrack.devices);
-    }
-    if (!parentToaster || isDeviceReleaseAdmitted(parentToaster.type)) {
-        return undefined;
-    }
-    return parentToaster;
 }
 
 function readTrackPlaybackFacts(input: MidiTrackPlaybackInput): MidiTrackPlaybackFacts {
@@ -445,6 +343,50 @@ function resolveFaustDevice(
     return findReceiverOfKind(track.devices, 'faust') ?? null;
 }
 
+/** The Faust receiver when it can sound a note through its loaded node, else null. */
+function resolveFaustVoicingDevice(
+    faustDevice: SchedulerTrackDevice | null,
+    deviceNodes: SchedulerTrackStrip['deviceNodes']
+): SchedulerTrackDevice | null {
+    if (!faustDevice) {
+        return null;
+    }
+    const faustNode = deviceNodes.find((data) => data.deviceId === faustDevice.id);
+    if (!isDeviceReleaseAdmitted(faustDevice.type)) {
+        return null;
+    }
+    if (!faustNode) {
+        return null;
+    }
+    const controller = faustNode.controller;
+    if (!controller) {
+        return null;
+    }
+    if (controller.ready !== true || typeof controller.keyOn !== 'function') {
+        return null;
+    }
+    return faustDevice;
+}
+
+/** A bypassed receiver or a loading worklet synth takes no note from this window. */
+function receiverCannotVoiceNote(
+    receiverBypassed: boolean,
+    workletSynthControls: { ready: boolean } | null,
+    workletSynthEntry: WorkletSynthEntry | null
+): boolean {
+    const workletSynthNotReady =
+        workletSynthControls !== null && workletSynthEntry !== null && !workletSynthControls.ready;
+    return receiverBypassed || workletSynthNotReady;
+}
+
+/** The built-in synth voices a note without a Faust receiver and without a withheld voicing device. */
+function shouldUseBuiltinSynthFallback(
+    faustDevice: SchedulerTrackDevice | null,
+    withheldNoteVoicingDevice: MidiTrackPlaybackFacts['withheldNoteVoicingDevice']
+): boolean {
+    return !faustDevice && !withheldNoteVoicingDevice;
+}
+
 function toWorkletRoute(worklet: WorkletLookup | null): WorkletSynthRoute | null {
     if (!worklet || !worklet.entry || !worklet.node || !worklet.controls) {
         return null;
@@ -463,20 +405,22 @@ function selectRouteFamily({
     input,
     facts,
     base,
-    receiverBypassed,
+    receiverCannotVoice,
     toasterRoute,
     worklet,
     faustDevice,
+    faustVoicesNote,
 }: {
     input: MidiTrackPlaybackInput;
     facts: MidiTrackPlaybackFacts;
     base: MidiNoteRouteBase;
-    receiverBypassed: boolean;
+    receiverCannotVoice: boolean;
     toasterRoute: ToasterRoute | null;
     worklet: WorkletLookup | null;
     faustDevice: SchedulerTrackDevice | null;
+    faustVoicesNote: boolean;
 }): MidiNoteRoute {
-    if (receiverBypassed) {
+    if (receiverCannotVoice) {
         return { ...base, family: 'silent', synthParams: readSynthParams(facts, input.track) };
     }
     if (toasterRoute) {
@@ -498,12 +442,18 @@ function selectRouteFamily({
         };
     }
     if (faustDevice) {
-        return { ...base, family: 'faust', faustDevice, synthParams: readSynthParams(facts, input.track) };
+        return {
+            ...base,
+            family: 'faust',
+            faustDevice,
+            faustVoicesNote,
+            synthParams: readSynthParams(facts, input.track),
+        };
     }
-    if (facts.withheldNoteVoicingDevice) {
-        return { ...base, family: 'withheld', synthParams: null };
+    if (shouldUseBuiltinSynthFallback(faustDevice, facts.withheldNoteVoicingDevice)) {
+        return { ...base, family: 'builtin', synthParams: getSynthParamsForTrack(input.track.id) };
     }
-    return { ...base, family: 'builtin', synthParams: getSynthParamsForTrack(input.track.id) };
+    return { ...base, family: 'withheld', synthParams: null };
 }
 
 function resolveRoute(
@@ -522,15 +472,30 @@ function resolveRoute(
     const receiverBypassed = isReceiverBypassedForTrack(input.track, toasterTarget);
     const worklet = readWorkletLookup(input.track, strip, toasterRoute);
     const faustDevice = resolveFaustDevice(input.track, toasterRoute, facts, worklet);
+    const receiverCannotVoice = receiverCannotVoiceNote(
+        receiverBypassed,
+        worklet?.controls ?? null,
+        worklet?.entry ?? null
+    );
+    const faustVoicesNote = resolveFaustVoicingDevice(faustDevice, strip.deviceNodes) !== null;
     const base: MidiNoteRouteBase = {
         playbackReceiverId: facts.playbackReceiverId,
         drumKitGain: facts.drumKitGain,
         storedControllerTarget,
-        channelBendEligible: !receiverBypassed && readChannelBendEligible(worklet, facts.hasYeastTransform),
+        channelBendEligible: !receiverCannotVoice && readChannelBendEligible(worklet, facts.hasYeastTransform),
         admissionSwingOffsetBeats: toasterRoute?.getSwingOffsetBeats,
         chordTranspositionAllowed: !facts.drumKitDef && !facts.drumKit && !toasterRoute,
     };
-    return selectRouteFamily({ input, facts, base, receiverBypassed, toasterRoute, worklet, faustDevice });
+    return selectRouteFamily({
+        input,
+        facts,
+        base,
+        receiverCannotVoice,
+        toasterRoute,
+        worklet,
+        faustDevice,
+        faustVoicesNote,
+    });
 }
 
 /**

@@ -1,7 +1,8 @@
-//! Nightly render-invariance suite for the native offline renderer.
+//! Native offline return-tail coverage and Nightly render invariance.
 //!
-//! Every case here is `#[ignore]`d and named `render_invariance_*`, so PR CI
-//! never pays for it and the nightly job selects the lot with
+//! The short send-fed delay decay case runs in ordinary PR CI. The broader
+//! invariance cases are `#[ignore]`d and named `render_invariance_*`, so the
+//! nightly job selects them with
 //! `cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
 //!
 //! The graph is built through the same JSON command surface the app sends and
@@ -286,6 +287,101 @@ fn max_abs_difference(reference: &[f32], other: &[f32]) -> f32 {
         .zip(other)
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_send_fed_wet_delay_decays_after_the_feeder_clip_ends() {
+    let rate = 48_000.0;
+    let source_frames = 480;
+    let delay_frames = 960;
+    let frames = 8 * delay_frames;
+    let material = sine(rate, 1_000.0, 0.25, source_frames)
+        .into_iter()
+        .enumerate()
+        .map(|(frame, sample)| {
+            let phase = std::f64::consts::TAU * frame as f64 / (source_frames - 1) as f64;
+            sample * (0.5 * (1.0 - phase.cos())) as f32
+        })
+        .collect();
+    let samples = pool_of(rate, &[("burst", material)]);
+    let graph = |send_level: f64| {
+        json!([
+            strip("create-track-strip", "feeder", 1.0, json!([])),
+            strip(
+                "create-bus-strip",
+                "return",
+                1.0,
+                json!([device(
+                    "echo",
+                    "builtin-delay",
+                    json!({ "time_ms": 20.0, "feedback": 0.5, "mix": 1.0 })
+                )])
+            ),
+            json!({ "kind": "add-send", "trackId": "feeder", "busId": "return",
+                    "tap": "post-fader", "level": send_level }),
+            clip(
+                "feeder",
+                "burst",
+                0.0,
+                source_frames as f64 / f64::from(rate)
+            ),
+        ])
+    };
+    let enabled = render(&graph(1.0), &samples, rate, frames, REFERENCE_BLOCK);
+    let control = render(&graph(0.0), &samples, rate, frames, REFERENCE_BLOCK);
+    let rms = |window: &[f32]| {
+        (window
+            .iter()
+            .map(|sample| f64::from(*sample).powi(2))
+            .sum::<f64>()
+            / window.len() as f64)
+            .sqrt()
+    };
+
+    for (channel, (wet, dry)) in [(&enabled.0, &control.0), (&enabled.1, &control.1)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(
+            wet.iter().chain(dry).all(|sample| sample.is_finite()),
+            "channel {channel}: both prints must remain finite"
+        );
+        let source_rms = rms(&dry[..source_frames]);
+        assert!(
+            source_rms > 0.01,
+            "channel {channel}: the feeder must sound"
+        );
+        assert_eq!(
+            &wet[..delay_frames],
+            &dry[..delay_frames],
+            "channel {channel}: a fully wet return adds no undelayed source"
+        );
+        assert!(
+            dry[source_frames..].iter().all(|sample| *sample == 0.0),
+            "channel {channel}: the zero-send control must be silent after the clip ends"
+        );
+
+        let first_echo = rms(&wet[delay_frames..delay_frames + source_frames]);
+        let second_echo = rms(&wet[2 * delay_frames..2 * delay_frames + source_frames]);
+        assert!(
+            (0.9..1.1).contains(&(first_echo / source_rms)),
+            "channel {channel}: the first post-source echo must retain the burst level, \
+             source RMS {source_rms}, first echo RMS {first_echo}"
+        );
+        // The delay filters its feedback, so the second echo's level is near,
+        // rather than exactly, the configured 0.5 feedback at this frequency.
+        let decay = second_echo / first_echo;
+        assert!(
+            (0.4..0.6).contains(&decay),
+            "channel {channel}: the feedback echo must persist and attenuate, ratio {decay}"
+        );
+        let late_echo = rms(&wet[7 * delay_frames..7 * delay_frames + source_frames]);
+        assert!(
+            late_echo < first_echo * 0.05,
+            "channel {channel}: the later return must keep decaying, \
+             first echo RMS {first_echo}, late echo RMS {late_echo}"
+        );
+    }
 }
 
 #[test]

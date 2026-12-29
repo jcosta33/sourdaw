@@ -401,5 +401,9 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };

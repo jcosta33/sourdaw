@@ -40,19 +40,21 @@ function resolveToasterPad(event: PlannedToasterNote): number | null {
     return resolveToasterPadIndex(event.pitch);
 }
 
-function emitToasterNote(event: PlannedToasterNote): void {
+function emitToasterNote(event: PlannedToasterNote): boolean {
     const pad = resolveToasterPad(event);
-    if (pad !== null) {
-        event.toaster.controls.noteOn(pad, event.velocity, TOASTER_NEUTRAL_MIDI_NOTE, event.sampleFrame);
+    if (pad === null || !event.toaster.controls.ready) {
+        return false;
     }
+    event.toaster.controls.noteOn(pad, event.velocity, TOASTER_NEUTRAL_MIDI_NOTE, event.sampleFrame);
+    return true;
 }
 
 function emitDrumKitDefNote(
     event: PlannedDrumKitDefNote,
     voice: BuiltinSynthVoicePort,
     strip: SchedulerTrackStrip
-): void {
-    voice.scheduleDrumKitNote(
+): boolean {
+    return voice.scheduleDrumKitNote(
         getAudioContext(),
         strip.gainNode,
         event.kitDef,
@@ -64,7 +66,7 @@ function emitDrumKitDefNote(
     );
 }
 
-function emitDrumKitNote(event: PlannedDrumKitNote, voice: BuiltinSynthVoicePort, strip: SchedulerTrackStrip): void {
+function emitDrumKitNote(event: PlannedDrumKitNote, voice: BuiltinSynthVoicePort, strip: SchedulerTrackStrip): boolean {
     const kitVoice = voice.scheduleKitNote(
         getAudioContext(),
         strip.gainNode,
@@ -76,13 +78,18 @@ function emitDrumKitNote(event: PlannedDrumKitNote, voice: BuiltinSynthVoicePort
         event.noteGain,
         event.drumKitGain
     );
-    if (kitVoice) {
-        registerScheduledSource(kitVoice);
+    if (!kitVoice) {
+        return false;
     }
+    registerScheduledSource(kitVoice);
+    return true;
 }
 
-function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEventInput): void {
+function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEventInput): boolean {
     const worklet = event.worklet;
+    if (!worklet.controls.ready) {
+        return false;
+    }
     const posts = input.posts;
     // The note's posts wait for the window's queue: a frame's events must reach
     // the engine release, controller, note-on, expression whichever clip or
@@ -142,9 +149,10 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
             worklet.controls.noteOff(event.pitch, event.endSampleFrame, event.noteChannel)
         );
     }
+    return true;
 }
 
-function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): void {
+function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): boolean {
     scheduleFaustNote(
         track.id,
         event.faustDevice.id,
@@ -154,9 +162,10 @@ function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): void {
         event.velocity,
         event.noteGain
     );
+    return event.voicesNote;
 }
 
-function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventInput): void {
+function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventInput): boolean {
     const synthVoice = input.synthAutomation.startNote({
         track: input.track,
         startBeat: event.noteStartBeat,
@@ -175,6 +184,7 @@ function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventIn
     // their handle, so without this a stop or a panic leaves them ringing for
     // the rest of their programmed duration (MD-6).
     registerScheduledSource(synthVoice);
+    return true;
 }
 
 /**
@@ -182,26 +192,22 @@ function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventIn
  * chosen the family, so this never resolves or re-selects an instrument, and it
  * posts worklet notes through the window's queue in the same-frame order.
  */
-export function emitMidiWindowEvent(input: EmitMidiWindowEventInput): void {
+export function emitMidiWindowEvent(input: EmitMidiWindowEventInput): boolean {
     const event = input.event;
     switch (event.family) {
         case 'toaster':
-            emitToasterNote(event);
-            return;
+            return emitToasterNote(event);
         case 'drumKitDef':
-            emitDrumKitDefNote(event, input.voice, input.strip);
-            return;
+            return emitDrumKitDefNote(event, input.voice, input.strip);
         case 'drumKit':
-            emitDrumKitNote(event, input.voice, input.strip);
-            return;
+            return emitDrumKitNote(event, input.voice, input.strip);
         case 'workletSynth':
-            emitWorkletNote(event, input);
-            return;
+            return emitWorkletNote(event, input);
         case 'faust':
-            emitFaustNote(event, input.track);
-            return;
+            return emitFaustNote(event, input.track);
         case 'builtin':
-            emitBuiltinNote(event, input);
-            return;
+            return emitBuiltinNote(event, input);
     }
+    const unhandled: never = event;
+    throw new Error(`Unhandled MIDI emission family: ${JSON.stringify(unhandled)}`);
 }

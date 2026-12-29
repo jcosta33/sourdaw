@@ -3,7 +3,7 @@ import { getBarBeatAtPosition, getTimeSignatureAtBeat, type TimeSignatureChange 
 import { type TransportState } from '../../models/TransportState';
 
 import { assembleLiveYeastNotes } from './assembleLiveYeastNotes';
-import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { liveMidiProcessor, type BrowserPlayStartup, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
 import { createLiveYeastRackPlanner, type LiveYeastBlock, type LiveYeastRackPlanner } from './planLiveYeastRackEvents';
 
@@ -22,11 +22,17 @@ type ProcessLiveYeastTrackBlockInput = {
     discontinuityEpoch?: number;
     isCurrent: () => boolean;
     routeLineage?: ReadonlyMap<string, LiveYeastIteration>;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 type ProcessLiveYeastTrackBlockOutput = {
     notesByRoute: Map<string, LiveYeastNote[]>;
     generatedNotes: LiveYeastNote[];
+    processedEvents: LiveMidiProcessorEvent[];
+    /** For each produced live Yeast note, its processed note-on and the note-offs paired to it. */
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>;
+    /** The startup witness whose prepared outputs these events are. */
+    preparedStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup'];
 };
 
 type ProcessLiveYeastBlockInput = {
@@ -40,6 +46,7 @@ type ProcessLiveYeastBlockInput = {
     timeSignatureChanges: TimeSignatureChange[];
     transport: TransportState;
     discontinuityEpoch: number | undefined;
+    browserPlayStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup'];
     sampleRate: number;
     tempoMap: {
         defaultTempo: number;
@@ -58,6 +65,7 @@ async function processLiveYeastBlock({
     timeSignatureChanges,
     transport,
     discontinuityEpoch,
+    browserPlayStartup,
     sampleRate,
     tempoMap,
 }: ProcessLiveYeastBlockInput): Promise<LiveMidiProcessorEvent[]> {
@@ -75,7 +83,7 @@ async function processLiveYeastBlock({
         transport.timeSignatureDenominator
     );
     const inputEvents = planner.planBlock(block);
-    return processor.processBlock({
+    const blockInput: Parameters<typeof processor.processBlock>[0] = {
         context,
         rackId,
         routeId: trackId,
@@ -99,7 +107,19 @@ async function processLiveYeastBlock({
             tempoMap,
         },
         preserveInputTrackIds: true,
-    });
+    };
+    return processLiveBlock(processor, blockInput, browserPlayStartup);
+}
+
+function processLiveBlock(
+    processor: ReturnType<typeof liveMidiProcessor.read>,
+    input: Parameters<typeof processor.processBlock>[0],
+    browserPlayStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup']
+) {
+    if (browserPlayStartup) {
+        input.browserPlayStartup = browserPlayStartup;
+    }
+    return processor.processBlock(input);
 }
 
 export async function processLiveYeastTrackBlock({
@@ -115,6 +135,7 @@ export async function processLiveYeastTrackBlock({
     discontinuityEpoch,
     isCurrent,
     routeLineage,
+    browserPlayStartup,
 }: ProcessLiveYeastTrackBlockInput): Promise<ProcessLiveYeastTrackBlockOutput | null> {
     const sampleRate = context.sampleRate;
     const tempoMap = {
@@ -142,6 +163,7 @@ export async function processLiveYeastTrackBlock({
             timeSignatureChanges,
             transport,
             discontinuityEpoch,
+            browserPlayStartup,
             sampleRate,
             tempoMap,
         });
@@ -152,7 +174,7 @@ export async function processLiveYeastTrackBlock({
     }
 
     const instanceRecords = planner.instanceRecords();
-    return assembleLiveYeastNotes({
+    const assembledNotes = assembleLiveYeastNotes({
         trackId,
         iterations,
         processedEvents,
@@ -163,4 +185,9 @@ export async function processLiveYeastTrackBlock({
         headCutBeatsByInstance: instanceRecords.headCutBeatsByInstance,
         sequencerGroovedInstances: instanceRecords.sequencerGroovedInstances,
     });
+    return {
+        ...assembledNotes,
+        processedEvents,
+        preparedStartup: browserPlayStartup,
+    };
 }

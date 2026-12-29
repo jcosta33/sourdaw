@@ -4,6 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 import { modulationStore } from '../../stores/modulationStore';
 import { removeModulator } from '../../useCases/modulation/removeModulator';
 
+import { isRemoveModulatorSessionEntry } from './isModulationSessionEntries';
 import {
     cloneModulatorData,
     cloneModulatorSnapshot,
@@ -74,5 +75,6 @@ export const handleRemoveModulator = createHandler<'removeModulator'>({
             },
         };
     },
+    validateSessionEntry: isRemoveModulatorSessionEntry,
     undoable: true,
 });

@@ -31,6 +31,7 @@ liveMidiProcessor.configure({
     readRackProcessors: (rackId) => {
         throw new Error(`scheduleMidiNotes read the rack of ${rackId}`);
     },
+    acceptPreparedOutputNotes: () => {},
 });
 kitSwing.configure({ currentSwing: (deviceId) => toasterStore.value?.[deviceId]?.kit.swing });
 

@@ -10,12 +10,15 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { decodeTrackSnapshot, type Clip } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Clip } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { isSetClipGainSessionEntry } from './clipValueSessionEntryValidators';
 
 type SetClipGainAction = Extract<AppAction, { type: 'setClipGain' }>;
 
@@ -195,4 +198,5 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetClipGainSessionEntry,
 });

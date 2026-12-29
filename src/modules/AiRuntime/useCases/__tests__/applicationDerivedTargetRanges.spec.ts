@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -10,15 +11,30 @@ import { markerStore, timelineEditingStore, trackStore, type Clip, type Track } 
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
+    clearUndoHistory,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import { subscribeToProjectIdentityChanges } from '#/modules/CrdtDocument/stores';
+import {
+    captureProjectIdentity,
     createCrdtDoc,
+    getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { chordTrackStore, defaultChordTrackState, midiStore } from '#/modules/MIDI/stores';
+import {
+    chordTrackStore,
+    defaultChordTrackState,
+    defaultMidiStoreState,
+    midiStore,
+    type MidiStoreState,
+} from '#/modules/MIDI/stores';
 import { getChordTrackHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -31,7 +47,9 @@ import {
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getPendingMidiClipPreviewSource } from '../getPendingMidiClipPreviewSource';
 import { getProjectContext } from '../getProjectContext';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { sendChatMessage } from '../sendChatMessage';
@@ -200,6 +218,7 @@ function resetProject(): void {
     });
     markerStore.set({ ...markerStore.value!, markers: [], sections: [] });
     chordTrackStore.set(defaultChordTrackState);
+    midiStore.set(defaultMidiStoreState);
     transportStore.set(defaultTransportState);
     chatStore.set({ messages: [], isGenerating: false, enableReasoning: true, chatMode: 'prompt' });
 }
@@ -378,6 +397,191 @@ const dipSpan = () => [Math.min(...dipBeats()), Math.max(...dipBeats())];
 
 describe('application-derived plan target ranges', () => {
     beforeEach(resetProject);
+
+    async function proposeMidiPreview() {
+        await ask('Add a MIDI clip named Melody to Bass from beat 32 to 36 and add C4 and G4.', {
+            calls: [
+                call('addClip', {
+                    trackId: 'track-bass',
+                    startBeat: 32,
+                    endBeat: 36,
+                    name: 'Melody',
+                    binding: 'melody',
+                }),
+                call('addNotes', {
+                    clipId: '$melody',
+                    notes: [
+                        { pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
+                        { pitch: 67, startBeat: 1, duration: 1, velocity: 92 },
+                    ],
+                }),
+            ],
+            targetIds: ['track-bass'],
+            targetRanges: [...span(32, 36), ...span(0, 1)],
+        });
+        expect(lastReply()?.error).toBeUndefined();
+        const preview = getPendingMidiClipPreviewSource().getSnapshot();
+        expect(preview).toMatchObject({
+            trackId: 'track-bass',
+            name: 'Melody',
+            startBeat: 32,
+            endBeat: 36,
+            midiNotes: [
+                { pitch: 60, startBeat: 0, duration: 1 },
+                { pitch: 67, startBeat: 1, duration: 1 },
+            ],
+        });
+        if (preview === null) {
+            throw new Error('Expected the live Chat MIDI proposal');
+        }
+        return preview;
+    }
+
+    it('projects the live proposal without writes, removes it on Cancel, and retains a stable snapshot', async () => {
+        flushAutomergeStorageWrites();
+        const before = readProject();
+        const history = structuredClone(undoHistoryStore.value);
+        const authority = readMidiAuthority();
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        expect(source.getSnapshot()).toBe(preview);
+        expect(readMidiAuthority()).toEqual(authority);
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        expect(readProject()).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+        await cancelPendingChatActions({ confirmationId: preview.confirmationId });
+        expect(source.getSnapshot()).toBeNull();
+        expect(readProject()).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(readMidiAuthority()).toEqual(authority);
+        expect(observed).toContain(null);
+        unsubscribe();
+    });
+
+    function readMidiAuthority() {
+        flushAutomergeStorageWrites();
+        const root = getCrdtDoc<{ tracks?: { tracks: Track[] }; midi?: MidiStoreState }>('root');
+        return { tracks: root?.tracks?.tracks, notes: root?.midi?.notesByClipId };
+    }
+
+    it('commits only through Confirm and restores the original project with grouped Undo', async () => {
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [...trackStore.value!.tracks, storeTrack('other-midi', 'Countermelody', 'midi', [])],
+        });
+        flushAutomergeStorageWrites();
+        const before = readProject();
+        const beforeAuthority = readMidiAuthority();
+        const preview = await proposeMidiPreview();
+        expect(await confirmPendingChatActions({ confirmationId: preview.confirmationId })).toEqual({
+            status: 'executed',
+        });
+        expect(getPendingMidiClipPreviewSource().getSnapshot()).toBeNull();
+        expect(trackStore.value?.tracks[0]?.clips.find((clip) => clip.id === preview.clipId)).toMatchObject({
+            type: 'midi',
+            name: 'Melody',
+            startBeat: 32,
+            endBeat: 36,
+        });
+        expect(midiStore.value?.notesByClipId[preview.clipId]).toMatchObject(
+            preview.midiNotes.map(({ id: _id, ...note }) => note)
+        );
+        expect(trackStore.value?.tracks[1]).toEqual(before.tracks?.[1]);
+        expect(readMidiAuthority().tracks?.[1]).toEqual(beforeAuthority.tracks?.[1]);
+        expect(readMidiAuthority().notes?.[preview.clipId]).toHaveLength(2);
+        const entries = undoHistoryStore.value?.past ?? [];
+        expect(entries).toHaveLength(2);
+        expect(entries[0]?.groupId).toEqual(expect.any(String));
+        expect(entries[1]?.groupId).toBe(entries[0]?.groupId);
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(readProject()).toEqual(before);
+        expect(readMidiAuthority()).toEqual(beforeAuthority);
+        expect(getPendingMidiClipPreviewSource().getSnapshot()).toBeNull();
+    });
+
+    it('removes a proposal when its Chat association is removed', async () => {
+        await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        const chat = chatStore.value!;
+        chatStore.set({ ...chat, messages: [] });
+        expect(source.getSnapshot()).toBeNull();
+        chatStore.set(chat);
+        expect(source.getSnapshot()).not.toBeNull();
+    });
+
+    it('notifies preview subscribers when authoritative root content changes without a track-store event', async () => {
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        expect(source.getSnapshot()).toBe(preview);
+        const identity = captureProjectIdentity();
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        const trackChanges = vi.fn();
+        const unsubscribeTracks = trackStore.subscribe(trackChanges);
+        try {
+            expect(observed).toEqual([]);
+            mutateCrdtDoc<Record<string, unknown>>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.previewContentWitness = 'edited after proposal';
+                },
+            });
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).toBe(identity);
+            expect(trackChanges).not.toHaveBeenCalled();
+        } finally {
+            unsubscribeTracks();
+            unsubscribe();
+        }
+    });
+
+    it('notifies preview subscribers on project replacement from a live pending preview', async () => {
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        expect(source.getSnapshot()).toBe(preview);
+        const identity = captureProjectIdentity();
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        try {
+            expect(observed).toEqual([]);
+            resetCrdtProjectAuthority('another project');
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).not.toBe(identity);
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('notifies preview subscribers on non-root removal even when another identity observer fails', async () => {
+        const childId = 'pending-midi-preview-child';
+        createCrdtDoc(childId);
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        const identity = captureProjectIdentity();
+        expect(source.getSnapshot()).toBe(preview);
+        expect(getCrdtDoc(childId)).toBeDefined();
+        const failure = new Error('Identity observer failure fixture');
+        const warning = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const unsubscribeFailure = subscribeToProjectIdentityChanges(() => {
+            throw failure;
+        });
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        try {
+            expect(observed).toEqual([]);
+            removeCrdtDoc(childId);
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).not.toBe(identity);
+            expect(getCrdtDoc(childId)).toBeUndefined();
+            expect(warning).toHaveBeenCalledWith('[CrdtDocument] Project identity listener error:', failure);
+        } finally {
+            unsubscribe();
+            unsubscribeFailure();
+            warning.mockRestore();
+            removeCrdtDoc(childId);
+        }
+    });
 
     afterEach(() => {
         clearHandlerRegistry();

@@ -29,6 +29,8 @@ import {
 } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 
+import { ModelLegalLinks } from './ModelLegalLinks';
+
 type MachineMemoryReading = Parameters<typeof listOfferedLocalModels>[0];
 
 type LlmStatusBadgeProps = {
@@ -515,15 +517,7 @@ const ModelSetupPanel = ({
                             </p>
                         ) : null}
                         {backend === 'webllm' && !nothingFits && licenceNotice !== undefined ? (
-                            <Button
-                                variant="link"
-                                size="xs"
-                                type="button"
-                                className="h-auto justify-start px-1"
-                                onClick={() => window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank')}
-                            >
-                                Legal notices
-                            </Button>
+                            <ModelLegalLinks />
                         ) : null}
                         {nothingFits ? null : (
                             <Button

@@ -41,6 +41,7 @@ export type AssembleLiveYeastNotesInput = {
 export type AssembledLiveYeastNotes = {
     notesByRoute: Map<string, LiveYeastNote[]>;
     generatedNotes: LiveYeastNote[];
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>;
 };
 
 type LiveYeastAssemblyState = {
@@ -56,6 +57,7 @@ type LiveYeastAssemblyState = {
     generatedNotes: LiveYeastNote[];
     pendingByRouteAndPitch: Map<string, PendingLiveYeastNote>;
     pendingByInstance: Map<string, PendingIdentifiedLiveYeastNote>;
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>;
 };
 
 function createAssemblyState(input: AssembleLiveYeastNotesInput): LiveYeastAssemblyState {
@@ -72,6 +74,7 @@ function createAssemblyState(input: AssembleLiveYeastNotesInput): LiveYeastAssem
         generatedNotes: [],
         pendingByRouteAndPitch: new Map(),
         pendingByInstance: new Map(),
+        processedEventsByNoteId: new Map(),
     };
 }
 
@@ -191,6 +194,7 @@ function handleNoteOn(
         startBeat: eventPpq,
         duration,
     };
+    state.processedEventsByNoteId.set(outputNote.id, [event]);
     if (event.noteInstanceId) {
         const headCutBeats = state.headCutBeatsByInstance.get(event.noteInstanceId);
         if (headCutBeats !== undefined) {
@@ -240,6 +244,7 @@ function handleNoteOff(state: LiveYeastAssemblyState, event: LiveMidiProcessorEv
         noteIndex = takePendingNoteIndex(pending);
     }
     const note = requireLiveYeastNote(noteTarget, noteIndex);
+    state.processedEventsByNoteId.get(note.id)?.push(event);
     const eventPpq =
         event.timePpq ?? samplesToBeat(state.changes, event.timeSamples, state.transport.tempo, state.sampleRate);
     noteTarget[noteIndex] = {
@@ -260,5 +265,9 @@ export function assembleLiveYeastNotes(input: AssembleLiveYeastNotesInput): Asse
             handleNoteOff(state, event, kind);
         }
     }
-    return { notesByRoute: state.notesByRoute, generatedNotes: state.generatedNotes };
+    return {
+        notesByRoute: state.notesByRoute,
+        generatedNotes: state.generatedNotes,
+        processedEventsByNoteId: state.processedEventsByNoteId,
+    };
 }

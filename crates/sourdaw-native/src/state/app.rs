@@ -139,7 +139,15 @@ impl AppState {
     /// then would write a dead session's punch back over its successor's
     /// startup disarm (#4752).
     pub fn begin_renderer_session(&self) -> u64 {
-        self.session_generation.fetch_add(1, Ordering::AcqRel) + 1
+        let generation = self.session_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        // The replacement renderer never learns the old renderer's offline
+        // render ids, so nothing it can send would wake a retained sectioned
+        // worker. Cancel those sessions here: their workers wake, release
+        // their renderers, plugin instances and admission slots, and the new
+        // renderer can begin fresh exports under its new ids. This does not
+        // close admission — that stays quit's `cancel_all`.
+        locked_or_poisoned(&self.offline_renders).cancel_sessions();
+        generation
     }
 
     /// Set the main-document witness supplied by the shell for hosted activation and restore.

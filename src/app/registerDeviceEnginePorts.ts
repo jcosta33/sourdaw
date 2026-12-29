@@ -1,3 +1,4 @@
+import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
@@ -10,7 +11,7 @@ import {
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
+import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -66,7 +67,13 @@ import {
     readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
-import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
+import {
+    acceptYeastPreparedOutputNotes,
+    addYeastProcessor,
+    processYeastMidi,
+    setYeastProcessorParam,
+    yeastPanic,
+} from '#/modules/Yeast/useCases';
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
@@ -132,6 +139,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+            acceptPreparedOutputNotes: acceptYeastPreparedOutputNotes,
         },
         notePanicParticipants: {
             settleGeneratedNotes: yeastPanic,
@@ -211,6 +219,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    bacteriaModAssignmentsProjectionPort.configure(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);

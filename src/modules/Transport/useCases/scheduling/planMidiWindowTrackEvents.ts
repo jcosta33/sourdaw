@@ -422,6 +422,7 @@ function buildPlannedEvent({
     timing: PlannedTiming;
 }): PlannedMidiNote | null {
     const base: PlannedNoteBase = {
+        noteId: admission.note.id,
         pitch: timing.pitch,
         velocity: admission.projectedNote.velocity,
         noteStartBeat: admission.noteStartBeat,
@@ -459,7 +460,7 @@ function buildPlannedEvent({
                 }),
             };
         case 'faust':
-            return { ...base, family: 'faust', faustDevice: route.faustDevice };
+            return { ...base, family: 'faust', faustDevice: route.faustDevice, voicesNote: route.faustVoicesNote };
         case 'builtin':
             return {
                 ...base,

@@ -55,16 +55,10 @@ describe('AppearanceSection', () => {
         expect(update).toHaveBeenCalledWith({ theme: 'system' });
     });
 
-    it('reflects colorblindMode in the ToggleRow and calls update on toggle', () => {
-        const update = vi.fn();
-        render(<AppearanceSection prefs={{ ...defaultPreferences, colorblindMode: false }} update={update} />);
+    it('hides the inactive colorblind mode even when saved as enabled', () => {
+        render(<AppearanceSection prefs={{ ...defaultPreferences, colorblindMode: true }} update={vi.fn()} />);
 
-        const toggle = screen.getByRole('switch');
-        expect(toggle).toHaveAttribute('aria-checked', 'false');
-
-        fireEvent.click(toggle);
-
-        expect(update).toHaveBeenCalledWith({ colorblindMode: true });
+        expect(screen.queryByRole('switch', { name: 'Colorblind Mode' })).not.toBeInTheDocument();
     });
 
     it('shows the current UI scale as a rounded percentage', () => {

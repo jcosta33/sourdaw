@@ -149,6 +149,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,
@@ -431,6 +432,25 @@ const TEMPO_MAP_CASES: readonly {
     },
 ];
 
+/** A printed-head export's sectioned render, answering the same zero PCM as the one-shot stub. */
+function sectionedZeroTransport(): Pick<NativeGraphTransport, 'beginGraphOffline' | 'nextGraphOfflineSection'> {
+    let frames = 0;
+    let delivered = 0;
+    const sectionFrames = 4_096;
+    return {
+        beginGraphOffline: (input) => {
+            frames = input.frames;
+            delivered = 0;
+            return Promise.resolve({ frames });
+        },
+        nextGraphOfflineSection: () => {
+            const count = Math.min(sectionFrames, frames - delivered);
+            delivered += count;
+            return Promise.resolve(new Uint8Array(count * 8));
+        },
+    };
+}
+
 describe('renderOffline — graph construction and lifecycle', () => {
     beforeEach(() => {
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -501,7 +521,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         restoreTransportSnapshot({ ...defaultTransportState, scheduleGrainMs: 10 });
         try {
             await renderOffline({ durationBeats: 8 });
-            expect(mocks.scheduleTrackClips.mock.calls[0]?.[0].projections?.beatAtSecondsFromAnchor).toBe(inverse);
+            expect(mocks.scheduleTrackClips.mock.calls[0]?.[0].projections.beatAtSecondsFromAnchor).toBe(inverse);
             expect(inverse).toHaveBeenCalledWith(changes, 0, 0.01, 120);
             const beat = (100 * Math.exp(0.01 / 4.8) - 100) / 12.5;
             expect(strip.faderNode.gain.setValueAtTime).toHaveBeenCalledWith(
@@ -874,6 +894,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);
@@ -985,6 +1006,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);
@@ -1095,6 +1117,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 commitLevainBank: unexpected,
                 releaseLevainBank: unexpected,
                 applyGraphCommands: unexpected,
+                ...sectionedZeroTransport(),
                 renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
                 mapGraphBatch: ({ batch }) => {
                     commands.push(...batch.commands);
@@ -1146,6 +1169,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             commitLevainBank: unexpected,
             releaseLevainBank: unexpected,
             applyGraphCommands: unexpected,
+            ...sectionedZeroTransport(),
             renderGraphOffline: ({ frames }) => Promise.resolve(new Uint8Array(frames * 8)),
             mapGraphBatch: ({ batch }) => {
                 commands.push(...batch.commands);

@@ -8,7 +8,8 @@ import { getRuntimeActionTypes } from '#/modules/AiRuntime/useCases';
 import { createTrack } from '../../models/Track';
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { getTrackEligibility } from '../trackEligibility';
-import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { defaultTrackState, trackStore } from '../trackStore';
 import { defaultVcaGroupState, vcaGroupStore } from '../vcaGroupStore';
 
 function source(path: string): string {

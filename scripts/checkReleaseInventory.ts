@@ -2864,7 +2864,7 @@ function isExternalUrl(value: string): boolean {
 
 function externalReferences(path: string, contents: string): Array<Omit<ExternalReference, 'file'>> {
     const references: Array<Omit<ExternalReference, 'file'>> = [];
-    const literals = extname(path) === '.rs' ? rustStringLiterals(contents) : stringLiterals(contents);
+    const literals = extname(path) === '.rs' ? rustStringLiterals(contents) : stringLiterals(contents, path);
     for (const literal of literals) {
         const body = literal.replaceAll('\\/', '/');
         const canonical = canonicalizeTemplate(body);

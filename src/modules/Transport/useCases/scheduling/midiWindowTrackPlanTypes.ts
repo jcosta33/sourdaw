@@ -63,6 +63,7 @@ export type MidiProjectedNoteAdmission = {
 };
 
 export type PlannedNoteBase = {
+    noteId: string;
     pitch: number;
     velocity: number;
     noteStartBeat: number;
@@ -97,7 +98,11 @@ export type PlannedWorkletSynthNote = PlannedNoteBase & {
     startExpression: ReturnType<typeof startNoteExpression> | undefined;
     followsChannelBend: boolean;
 };
-export type PlannedFaustNote = PlannedNoteBase & { family: 'faust'; faustDevice: SchedulerTrackDevice };
+export type PlannedFaustNote = PlannedNoteBase & {
+    family: 'faust';
+    faustDevice: SchedulerTrackDevice;
+    voicesNote: boolean;
+};
 export type PlannedBuiltinNote = PlannedNoteBase & {
     family: 'builtin';
     mpe: ScheduledMpeParams | undefined;

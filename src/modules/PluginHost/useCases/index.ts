@@ -2,6 +2,7 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 export { registerBuiltinFaustDSP } from './faustEngine/builtinDSP';
+export { HAMMOND_B3_DRAWBAR_FOOTAGES } from './faustEngine/hammondB3DrawbarFootages';
 
 export { registerFaustDSP } from './faustEngine/registerFaustDSP';
 export { compileFaustDSP } from './faustEngine/compileFaustDSP';
@@ -36,6 +37,7 @@ export { formatExternalPluginParameterValue } from './pluginLifecycle/formatExte
 export { refreshExternalPluginTails } from './pluginLifecycle/refreshExternalPluginTails';
 export { setPluginBypass } from './pluginLifecycle/setPluginBypass';
 export { readPluginState } from './pluginLifecycle/readPluginState';
+export { captureExternalPluginAttachment } from './pluginLifecycle/captureExternalPluginAttachment';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';

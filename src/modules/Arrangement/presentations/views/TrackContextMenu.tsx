@@ -422,25 +422,27 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         );
     } else if (showColorPicker) {
         menuInnerContent = (
-            <div className="p-2">
-                <DawMenuMutedRow className="mb-1.5 px-0 py-0">Track Color</DawMenuMutedRow>
-                <DawSwatchRow
-                    colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
-                    value={track.color}
-                    onChange={(color) => {
-                        void executeUserAppAction({
-                            type: 'setTrackColor',
-                            payload: { trackId: track.id, color },
-                        });
-                        close();
-                    }}
-                />
+            <div className="pb-1">
+                <DawMenuMutedRow>Track Color</DawMenuMutedRow>
+                <div className="pl-[26px] pr-2">
+                    <DawSwatchRow
+                        colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                        value={track.color}
+                        onChange={(color) => {
+                            void executeUserAppAction({
+                                type: 'setTrackColor',
+                                payload: { trackId: track.id, color },
+                            });
+                            close();
+                        }}
+                    />
+                </div>
             </div>
         );
     } else if (showInputMon) {
         menuInnerContent = (
-            <div className="p-1">
-                <DawMenuMutedRow className="mb-1 px-2 py-0">Input Monitoring</DawMenuMutedRow>
+            <div>
+                <DawMenuMutedRow>Input Monitoring</DawMenuMutedRow>
                 {INPUT_MON_OPTIONS.map((opt) => (
                     <DawMenuButton
                         key={opt.value}
@@ -459,8 +461,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         );
     } else if (showAudioInputs) {
         menuInnerContent = (
-            <div className="p-1">
-                <DawMenuMutedRow className="mb-1 px-2 py-0">Audio Input</DawMenuMutedRow>
+            <div>
+                <DawMenuMutedRow>Audio Input</DawMenuMutedRow>
                 {inputChoices.map((device) => (
                     <DawMenuButton
                         key={device.id ?? ''}
@@ -476,7 +478,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                     </DawMenuButton>
                 ))}
                 {inputDevices !== null && inputDevices.length === 0 ? (
-                    <DawMenuMutedRow className="mt-1 px-2 py-0">No audio inputs found</DawMenuMutedRow>
+                    <DawMenuMutedRow>No audio inputs found</DawMenuMutedRow>
                 ) : null}
             </div>
         );
@@ -499,7 +501,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
 
         menuInnerContent = (
             <>
-                <DawMenuMutedRow className="truncate px-2">
+                <DawMenuMutedRow className="truncate">
                     {track.name} · {TRACK_KIND_NAME[track.kind]}
                 </DawMenuMutedRow>
                 {items}

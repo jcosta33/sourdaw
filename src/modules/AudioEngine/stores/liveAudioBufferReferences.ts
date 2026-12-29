@@ -18,10 +18,10 @@
  * storage before it applies.
  *
  * The references live in the arrangement, the undo history and the agent runs,
- * none of which this store imports, so the composition root
- * (`#/app/initAudioBufferCacheAccess`) fills both readers before the first
- * render. Reading one before it is filled throws rather than answering an
- * empty set, which would let the LRU evict a buffer a clip still plays.
+ * none of which this store imports, so the composition root fills both readers
+ * before the first render. Reading one before it is filled throws rather than
+ * answering an empty set, which would let the LRU evict a buffer a clip still
+ * plays.
  */
 export type LiveAudioBufferReferenceReader = () => Iterable<string>;
 

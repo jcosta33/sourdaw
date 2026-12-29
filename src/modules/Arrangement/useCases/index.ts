@@ -40,6 +40,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -176,6 +177,9 @@ export { restoreAdjustmentLayerSnapshot } from './adjustmentLayer/restoreAdjustm
 export { getActiveLayersAtBeat } from './adjustmentLayer/getActiveLayersAtBeat';
 export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
+// Engine-only transient preview (never mutates trackStore).
+export { previewMidiFxParam } from './device/previewMidiFxParam';
+
 // Mutation writers stay private to the registered handlers so every public edit
 // passes through the atomic freeze-staleness and undo boundary.
 
@@ -186,10 +190,6 @@ export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
 export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
-export { addMidiFx } from './device/addMidiFx';
-export { removeMidiFx } from './device/removeMidiFx';
-export { bypassMidiFx } from './device/bypassMidiFx';
-export { updateMidiFxParam } from './device/updateMidiFxParam';
 export { bypassDevice } from './device/bypassDevice';
 export { compileReorderDevicesAction } from './device/compileReorderDevicesAction';
 export { compileSendLevelAction } from './device/sendManagement/compileSendLevelAction';
@@ -354,6 +354,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';

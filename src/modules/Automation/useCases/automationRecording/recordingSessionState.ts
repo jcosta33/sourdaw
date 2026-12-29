@@ -12,7 +12,7 @@
  */
 
 import { type AutomationPoint } from '../../models/Automation';
-// Automation-local enum (AGENTS.md §95 — model isolation). Mirrors Arrangement's AutomationMode.
+// Automation-local enum. Mirrors Arrangement's AutomationMode.
 type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 
 export type GesturePointProvenance =
@@ -80,7 +80,6 @@ export type RecordingSession = {
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
 
-/** The mutable per-session recording state, grouped under the single holder. */
 type RecordingSessionState = {
     /** Active recording sessions keyed by `makeKey(trackId, parameterId)`. */
     activeRecording: Map<string, RecordingSession>;
@@ -117,13 +116,8 @@ function createRecordingSessionState(): RecordingSessionState {
     };
 }
 
-// The single source of truth for recording-session state. Holder identity is
-// fixed for the module's lifetime; the collections below are mutated in place,
-// never reseated, so every consumer observes the same Map/Set.
 const sessionState: RecordingSessionState = createRecordingSessionState();
 
-// Named bindings onto the single holder — the canonical collections the
-// recording use-cases mutate directly (`.clear()`/`.set()`/`.get()`/`.add()`).
 export const activeRecording = sessionState.activeRecording;
 export const pendingPoints = sessionState.pendingPoints;
 export const pendingOwners = sessionState.pendingOwners;

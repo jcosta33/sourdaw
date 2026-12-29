@@ -9,6 +9,7 @@ import { type MidiStoredControllerWindow } from './createMidiStoredControllerWin
 import { type MidiWindowClock } from './createMidiWindowClock';
 import { type createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { emitMidiWindowEvent } from './emitMidiWindowEvent';
+import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 import { type LiveYeastNote } from './liveYeastNoteContract';
 import {
     type MidiWindowClip,
@@ -66,6 +67,38 @@ export type MidiTrackWindowContext = {
 function completeTrack(context: MidiTrackWindowContext, track: SchedulerTrack): void {
     if (context.isCurrent()) {
         context.onTrackComplete?.(track.id);
+    }
+}
+
+function markVoicedPreparedYeastNote(
+    voicedPreparedYeastNoteIds: Set<string>,
+    yeastNotes: PreparedYeastTrackNotes | null | undefined,
+    noteId: string,
+    voicesNote: boolean
+): void {
+    if (voicesNote && yeastNotes?.processedEventsByNoteId.has(noteId)) {
+        voicedPreparedYeastNoteIds.add(noteId);
+    }
+}
+
+/** Accepts the prepared outputs of the notes this window voiced, when the window is still current. */
+function acceptVoicedPreparedYeastNoteEvents(
+    yeastNotes: PreparedYeastTrackNotes | null | undefined,
+    voicedPreparedYeastNoteIds: ReadonlySet<string>,
+    trackId: string,
+    isCurrent: () => boolean
+): void {
+    if (isCurrent() && yeastNotes?.preparedStartup) {
+        const voicedEvents = new Set<LiveMidiProcessorEvent>();
+        for (const noteId of voicedPreparedYeastNoteIds) {
+            for (const event of yeastNotes.processedEventsByNoteId.get(noteId) ?? []) {
+                voicedEvents.add(event);
+            }
+        }
+        const acceptedEvents = yeastNotes.processedEvents.filter((event) => voicedEvents.has(event));
+        liveMidiProcessor
+            .read('scheduleMidiNotes')
+            .acceptPreparedOutputNotes(acceptedEvents, trackId, yeastNotes.preparedStartup);
     }
 }
 
@@ -146,12 +179,16 @@ function runCandidateProjections({
     candidate,
     posts,
     strip,
+    yeastNotes,
+    voicedPreparedYeastNoteIds,
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
     candidate: PlannedMidiCandidate;
     posts: SameFramePostQueue;
     strip: ReturnType<typeof ensureTrackStrip>;
+    yeastNotes: PreparedYeastTrackNotes | null | undefined;
+    voicedPreparedYeastNoteIds: Set<string>;
 }): boolean {
     for (const projectedNote of candidate.projectedNotes) {
         const admission = candidate.admitProjected(projectedNote);
@@ -165,7 +202,7 @@ function runCandidateProjections({
         if (!planned) {
             continue;
         }
-        emitMidiWindowEvent({
+        const voicesNote = emitMidiWindowEvent({
             event: planned,
             posts,
             voice: context.voice,
@@ -174,6 +211,7 @@ function runCandidateProjections({
             expression: context.expressions,
             strip,
         });
+        markVoicedPreparedYeastNote(voicedPreparedYeastNoteIds, yeastNotes, planned.noteId, voicesNote);
     }
     return true;
 }
@@ -186,6 +224,8 @@ function runTrackClips({
     clips,
     posts,
     strip,
+    yeastNotes,
+    voicedPreparedYeastNoteIds,
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
@@ -194,6 +234,8 @@ function runTrackClips({
     clips: readonly MidiWindowClip[];
     posts: SameFramePostQueue;
     strip: ReturnType<typeof ensureTrackStrip>;
+    yeastNotes: PreparedYeastTrackNotes | null | undefined;
+    voicedPreparedYeastNoteIds: Set<string>;
 }): boolean {
     for (const clip of clips) {
         const clipPlan = planner.planClip(clip);
@@ -210,7 +252,15 @@ function runTrackClips({
                 return false;
             }
             const iterationPlan = clipPlan.planIteration(iteration);
-            const reached = runIterationNotes({ context, track, iterationPlan, posts, strip });
+            const reached = runIterationNotes({
+                context,
+                track,
+                iterationPlan,
+                posts,
+                strip,
+                yeastNotes,
+                voicedPreparedYeastNoteIds,
+            });
             if (!reached) {
                 return false;
             }
@@ -225,12 +275,16 @@ function runIterationNotes({
     iterationPlan,
     posts,
     strip,
+    yeastNotes,
+    voicedPreparedYeastNoteIds,
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
     iterationPlan: PlannedMidiIteration;
     posts: SameFramePostQueue;
     strip: ReturnType<typeof ensureTrackStrip>;
+    yeastNotes: PreparedYeastTrackNotes | null | undefined;
+    voicedPreparedYeastNoteIds: Set<string>;
 }): boolean {
     for (const note of iterationPlan.notes) {
         if (!context.isCurrent()) {
@@ -240,7 +294,15 @@ function runIterationNotes({
         if (!candidate) {
             continue;
         }
-        const reached = runCandidateProjections({ context, track, candidate, posts, strip });
+        const reached = runCandidateProjections({
+            context,
+            track,
+            candidate,
+            posts,
+            strip,
+            yeastNotes,
+            voicedPreparedYeastNoteIds,
+        });
         if (!reached) {
             return false;
         }
@@ -295,6 +357,7 @@ export async function scheduleMidiTrackWindow(
     }
     const liveYeastNotesByRoute = yeastNotes?.liveYeastNotesByRoute ?? new Map<string, LiveYeastNote[]>();
     const trackScopedYeastNoteIds = yeastNotes?.trackScopedYeastNoteIds ?? new Set<string>();
+    const voicedPreparedYeastNoteIds = new Set<string>();
 
     const posts = createSameFramePostQueue();
     const strip = ensureTrackStrip(track.id);
@@ -321,7 +384,17 @@ export async function scheduleMidiTrackWindow(
         readChannelBend,
         resolveScheduledMpeParams: context.expressions.resolveScheduledMpeParams,
     });
-    const reached = runTrackClips({ context, track, route, planner, clips: activeMidiClips, posts, strip });
+    const reached = runTrackClips({
+        context,
+        track,
+        route,
+        planner,
+        clips: activeMidiClips,
+        posts,
+        strip,
+        yeastNotes,
+        voicedPreparedYeastNoteIds,
+    });
     if (!reached) {
         return false;
     }
@@ -333,6 +406,7 @@ export async function scheduleMidiTrackWindow(
         queue: posts,
     });
     posts.flush(context.isCurrent);
+    acceptVoicedPreparedYeastNoteEvents(yeastNotes, voicedPreparedYeastNoteIds, track.id, context.isCurrent);
     completeTrack(context, track);
     return true;
 }
