@@ -89,9 +89,9 @@ describe('getAutomationParameterOptions', () => {
                 expect.objectContaining({ id: 'send:bus-1', name: 'Send: Hall' })
             );
             setTrackStoreState({ ...defaultTrackState, tracks: [{ ...track, sends: [] }, bus] });
-            expect(getAutomationParameterOptions(track.id, []).some((option) => option.id.startsWith('send:'))).toBe(
-                false
-            );
+            expect(
+                getAutomationParameterOptions(track.id, []).some((option) => option.id.startsWith('send:'))
+            ).toBe(false);
         } finally {
             setTrackStoreState(previous ?? defaultTrackState);
         }
