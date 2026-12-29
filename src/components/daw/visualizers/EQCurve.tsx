@@ -314,6 +314,9 @@ const drawEQLabels = (
     ctx.fillText('+12', 6, plus12Y + 3);
     ctx.fillText('-12', 6, minus12Y + 3);
     if (height >= 100) {
+        ctx.fillStyle = palette.bgTop;
+        ctx.fillRect(4, zeroY - 7, 27, 13);
+        ctx.fillStyle = palette.labelColor;
         ctx.fillText('0 dB', 6, zeroY + 3);
     }
 
