@@ -6,6 +6,8 @@ import { drumPatterns } from './Patterns/DrumPatterns';
 import { melodyPatterns } from './Patterns/MelodyPatterns';
 import { filterTemplates as filterTemplatesImpl } from './scaleTheory';
 
+// This file owns the service-side aggregation; re-exports the type and helper
+// surfaces so existing in-module consumers keep their import paths.
 export {
     ALL_KEYS,
     SCALE_TYPES,
