@@ -4,7 +4,9 @@ import { type PluginParameterEvent, type PluginParameterEventKind, type PluginPa
 
 const PARAMETER_EVENT_KINDS: readonly PluginParameterEventKind[] = ['gesture_begin', 'value', 'gesture_end'];
 
-function hasValidProvenance(candidate: Partial<PluginParameterEvent>): boolean {
+type UntrustedParameterEvent = { [Key in keyof PluginParameterEvent]?: unknown };
+
+function hasValidProvenance(candidate: UntrustedParameterEvent): boolean {
     if (candidate.editor !== undefined && candidate.editor !== true) {
         return false;
     }
@@ -15,7 +17,7 @@ function isPluginParameterEvent(value: unknown): value is PluginParameterEvent {
     if (typeof value !== 'object' || value === null) {
         return false;
     }
-    const candidate = value as Partial<PluginParameterEvent>;
+    const candidate = value as UntrustedParameterEvent;
     if (typeof candidate.param_id !== 'number' || !Number.isInteger(candidate.param_id)) {
         return false;
     }

@@ -358,7 +358,13 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
             }
         }
         disposed = true;
-        await Promise.all(Array.from(actors.values(), (actor) => actor.draining));
+        const drains: Promise<void>[] = [];
+        for (const actor of actors.values()) {
+            if (actor.draining) {
+                drains.push(actor.draining);
+            }
+        }
+        await Promise.all(drains);
         for (const actor of actors.values()) {
             if (actor.current) {
                 await terminate(actor.current, false);

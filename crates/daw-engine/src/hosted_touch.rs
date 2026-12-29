@@ -122,7 +122,7 @@ impl TouchReceipt {
 
     pub fn read(&self) -> Option<TouchResult> {
         let status = self.status.load(Ordering::Acquire);
-        if status == 0 {
+        if !(1..=4).contains(&status) {
             return None;
         }
         let refusal = if status == 1 {
@@ -136,7 +136,7 @@ impl TouchReceipt {
                 5 => TouchRefusal::NoOwner,
                 6 => TouchRefusal::ClockUnavailable,
                 7 => TouchRefusal::Unserved,
-                _ => unreachable!("callback receipt carries a defined refusal"),
+                _ => return None,
             })
         };
         Some(TouchResult {
@@ -206,10 +206,10 @@ impl HostedTouchOwners {
                 owner.effect_id == effect_id && owner.parameter_id == request.parameter_id
             })
         });
-        let existing = index.and_then(|index| self.targets[index]);
+        let existing = index.and_then(|index| self.targets[index].map(|owner| (index, owner)));
         let ownership = match existing {
             None => TouchOwnership::None,
-            Some(owner) if owner.identity == request.identity => TouchOwnership::Matching,
+            Some((_, owner)) if owner.identity == request.identity => TouchOwnership::Matching,
             Some(_) => TouchOwnership::Different,
         };
         let refused = |reason| TouchResult {
@@ -227,10 +227,10 @@ impl HostedTouchOwners {
             };
         };
         if plugin.parameter_event_generation() != Some(request.identity.generation) {
-            if existing.is_some_and(|owner| {
+            if let Some((index, _)) = existing.filter(|(_, owner)| {
                 Some(owner.identity.generation) != plugin.parameter_event_generation()
             }) {
-                self.targets[index.expect("existing owner has an index")] = None;
+                self.targets[index] = None;
             }
             let ownership = if self.holds(effect_id, request.parameter_id) {
                 TouchOwnership::Different
@@ -243,14 +243,16 @@ impl HostedTouchOwners {
             };
         }
         if request.operation == TouchOperation::Release {
-            if ownership != TouchOwnership::Matching {
-                return refused(TouchRefusal::NoOwner);
-            }
-            self.targets[index.expect("matching owner has an index")] = None;
-            return TouchResult {
-                refusal: None,
-                ownership: TouchOwnership::None,
-                placement,
+            return match existing {
+                Some((index, owner)) if owner.identity == request.identity => {
+                    self.targets[index] = None;
+                    TouchResult {
+                        refusal: None,
+                        ownership: TouchOwnership::None,
+                        placement,
+                    }
+                }
+                _ => refused(TouchRefusal::NoOwner),
             };
         }
         if !clock_available {
@@ -267,7 +269,7 @@ impl HostedTouchOwners {
                 return refused(TouchRefusal::Busy);
             }
         } else {
-            if existing.is_some_and(|owner| {
+            if existing.is_some_and(|(_, owner)| {
                 owner.identity.generation == request.identity.generation
                     && owner.identity.gesture >= request.identity.gesture
             }) {
@@ -290,6 +292,28 @@ impl HostedTouchOwners {
             refusal: None,
             ownership: TouchOwnership::Matching,
             placement,
+        }
+    }
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::TouchReceipt;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn unrecognized_receipt_bytes_never_grant_callback_authority() {
+        let receipt = TouchReceipt::default();
+        for status in [0, 5, u8::MAX] {
+            receipt.status.store(status, Ordering::Release);
+            assert!(receipt.read().is_none());
+        }
+        for status in [2, 3, 4] {
+            receipt.status.store(status, Ordering::Release);
+            for reason in [0, 8, u8::MAX] {
+                receipt.reason.store(reason, Ordering::Relaxed);
+                assert!(receipt.read().is_none());
+            }
         }
     }
 }
