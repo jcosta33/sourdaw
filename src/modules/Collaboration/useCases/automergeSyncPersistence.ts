@@ -175,7 +175,10 @@ export class AutomergeSyncPersistence {
             failures.push(
                 this.lastPersistenceFailure?.error ?? new Error('Current project root is unavailable for teardown')
             );
-            throwSyncRetryFailuresIfAny(failures, 'Durable collaboration teardown failed');
+            if (failures.length === 1) {
+                throw failures[0];
+            }
+            throw new AggregateError(failures, 'Durable collaboration teardown failed');
         }
         return root;
     }
@@ -519,7 +522,7 @@ export class AutomergeSyncPersistence {
         this.retainReportedTransition(request, execution);
         this.retainReportedFailure(barrier, execution, failure);
         logger.warn(request.failureLabel, failure);
-        this.reportPersistenceFailureHook(request, execution, failure);
+        this.reportPersistenceFailureHook(execution, failure);
     }
 
     private isDeclinedRootBarrier(
@@ -553,7 +556,6 @@ export class AutomergeSyncPersistence {
     }
 
     private reportPersistenceFailureHook(
-        request: RootPersistenceRequest,
         execution: RootPersistenceExecutionResult | undefined,
         failure: Error
     ): void {

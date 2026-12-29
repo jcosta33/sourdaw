@@ -66,9 +66,9 @@ type PreparedSetPlanBase<TData, TWriteMetadata> = {
     originalDoc: AutomergeStorageReadableDoc;
     value: TData;
     valueJson: string;
-    baseValue: TData;
+    baseValue: TData | null;
     baseJson: string;
-    presence: CrdtSlotPresence;
+    presence: CrdtSlotPresence | undefined;
     presenceJson: string;
     revision: number;
     previousCachedRevision: number;
