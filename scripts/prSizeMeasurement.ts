@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -41,7 +41,12 @@ const regularMode = /^100(?:644|755)$/u;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 export function classifySizePath(path: string): Category {
-    if (/(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path) || /\.(?:md|mdx|rst)$/iu.test(path)) {
+    return classifyPath(path, true);
+}
+
+function classifyPath(path: string, regular: boolean): Category {
+    const source = sourceExtension.test(path);
+    if (/\.(?:md|mdx|rst)$/iu.test(path) || ((!source || !regular) && /(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path))) {
         return 'docs';
     }
     if (
@@ -50,7 +55,7 @@ export function classifySizePath(path: string): Category {
     ) {
         return 'test';
     }
-    if (/^(?:src|scripts|electron|crates|server|public)\//u.test(path) && sourceExtension.test(path)) {
+    if (source) {
         return 'production';
     }
     return 'other';
@@ -115,9 +120,15 @@ function assertNativeEvidence(git: Git): void {
     for (const flag of ['--git-common-dir', '--absolute-git-dir']) {
         const directory = line(git(['rev-parse', '--path-format=absolute', flag]));
         for (const name of ['attributes', 'grafts']) {
-            if (existsSync(join(directory, 'info', name))) {
-                throw new Error(`unsupported native info/${name} overlay`);
+            const metadata = lstatSync(join(directory, 'info', name), { throwIfNoEntry: false });
+            if (metadata === undefined) {
+                continue;
             }
+            if (name === 'attributes' && metadata.isFile() && metadata.size === 0) {
+                accessSync(join(directory, 'info', name), constants.R_OK);
+                continue;
+            }
+            throw new Error(`unsupported native info/${name} overlay`);
         }
     }
     for (const entry of fields(git(['config', '--includes', '--null', '--list']))) {
@@ -157,7 +168,7 @@ function tree(id: string, git: Git): { id: string; commit?: string; tree: string
             throw new Error('invalid tree evidence');
         }
         const mode = header[1]!;
-        const category = classifySizePath(path);
+        const category = classifyPath(path, regularMode.test(mode));
         entries.push({
             path,
             mode,
@@ -229,6 +240,8 @@ function baselineGenerated(entries: readonly TreeEntry[], git: Git): Map<string,
     return result;
 }
 
+// Callers verify baseline authority. measure uses its merge base for comparison,
+// trusted attributes and generated proof.
 export function readSizeTrees(trustedBaseId: string, candidateId: string, cwd = process.cwd()) {
     const git = reader(cwd);
     assertNativeEvidence(git);
@@ -295,13 +308,22 @@ function changes(
         if ((added !== null && !Number.isSafeInteger(added)) || (deleted !== null && !Number.isSafeInteger(deleted))) {
             throw new Error('invalid line count');
         }
+        const old = oldEntries.get(path);
+        const next = nextEntries.get(path);
+        let category = next?.category ?? old?.category;
+        if (old?.source) {
+            category = old.category;
+        }
+        if (category === undefined) {
+            throw new Error('diff path absent from endpoint categories');
+        }
         result.push({
             path,
-            category: classifySizePath(path),
+            category,
             added,
             deleted,
-            old: oldEntries.get(path),
-            next: nextEntries.get(path),
+            old,
+            next,
         });
     }
     if (expected.size !== 0) {

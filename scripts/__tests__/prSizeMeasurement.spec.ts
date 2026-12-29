@@ -1,6 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    accessSync,
+    chmodSync,
+    constants,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +19,11 @@ import { classifySizePath, measure, readSizeTrees } from '../prSizeMeasurement';
 import { artifactStorageRootFor } from '../resourceGuardDisk';
 
 const script = resolve('scripts/prSizeMeasurement.ts');
+const fixtureGitTimeoutMs = 5_000;
+const cliTimeoutMs = 10_000;
+const fixtureCleanupHeadroomMs = 5_000;
+const cliCaseDeadlineMs = 7 * fixtureGitTimeoutMs + 2 * cliTimeoutMs + fixtureCleanupHeadroomMs;
+const attributesCaseDeadlineMs = 6 * fixtureGitTimeoutMs + cliTimeoutMs + fixtureCleanupHeadroomMs;
 const fixtureRoots: string[] = [];
 const primary = dirname(git(process.cwd(), ['rev-parse', '--path-format=absolute', '--git-common-dir']));
 const artifactRoot = artifactStorageRootFor(primary, '');
@@ -28,7 +43,12 @@ function git(root: string, args: string[]): string {
             'user.email=size-fixture@example.invalid',
             ...args,
         ],
-        { cwd: root, env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' }
+        {
+            cwd: root,
+            env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+            encoding: 'utf8',
+            timeout: fixtureGitTimeoutMs,
+        }
     ).trim();
 }
 
@@ -107,14 +127,22 @@ describe('PR size source classification', () => {
         'server/start.ts',
         'src/editor.jsx',
         'public/client.cts',
+        'vite.config.ts',
+        'eslint.config.mjs',
+        'index.html',
+        'src/synth/docs/filter.ts',
+        '.agents/tool.sh',
     ])('counts supported production source %s', (path) => {
         expect(classifySizePath(path)).toBe('production');
     });
 
     it.each([
-        ['docs/tests/example.ts', 'docs'],
+        ['docs/tests/example.ts', 'test'],
         ['src/example.md', 'docs'],
-        ['.agents/fixtures/example.ts', 'docs'],
+        ['.agents/fixtures/example.ts', 'test'],
+        ['.agents/tool.test.sh', 'test'],
+        ['.agents/example.md', 'docs'],
+        ['docs/assets/image.png', 'docs'],
         ['crates/engine/tests/audio.rs', 'test'],
         ['scripts/__tests__/size.spec.ts', 'test'],
         ['tests/e2e/workflow.ts', 'test'],
@@ -234,6 +262,107 @@ describe('immutable PR size evidence', () => {
         expect(result.categories.other).toMatchObject({ files: 1, added: 1 });
     });
 
+    it('includes recognized root code in snapshot source facts and production measurement', () => {
+        const { root, base } = fixture();
+        write(root, 'vite.config.ts', 'typescript\n');
+        write(root, 'eslint.config.mjs', 'javascript\n');
+        write(root, 'index.html', 'html\n');
+        write(root, 'package.json', '{}\n');
+        const head = commit(root);
+        const trees = readSizeTrees(base, head, root);
+        const source = trees.candidate.entries.filter((entry) => entry.source).map((entry) => entry.path);
+
+        expect(source).toEqual(['eslint.config.mjs', 'index.html', 'vite.config.ts']);
+        expect(measure(base, head, root).categories.production).toMatchObject({ files: 3, added: 3 });
+        expect(trees.candidate.entries.find((entry) => entry.path === 'package.json')).toMatchObject({
+            category: 'other',
+            source: false,
+        });
+    });
+
+    it('counts supported source inside documentation paths while retaining docs and asset categories', () => {
+        const { root, base } = fixture();
+        write(root, 'src/synth/docs/filter.ts', 'filter\n');
+        write(root, '.agents/tool.sh', 'tool\n');
+        write(root, '.agents/tool.test.sh', 'test\n');
+        write(root, '.agents/example.md', 'example\n');
+        write(root, 'docs/assets/image.png', 'asset\n');
+        write(root, 'package.json', '{}\n');
+        const head = commit(root);
+        const trees = readSizeTrees(base, head, root);
+
+        expect(trees.candidate.entries.filter((entry) => entry.source).map((entry) => entry.path)).toEqual([
+            '.agents/tool.sh',
+            '.agents/tool.test.sh',
+            'src/synth/docs/filter.ts',
+        ]);
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/tool.test.sh')).toMatchObject({
+            category: 'test',
+            source: true,
+        });
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/example.md')).toMatchObject({
+            category: 'docs',
+            source: false,
+        });
+        const result = measure(base, head, root);
+        expect(result.categories.production).toMatchObject({ files: 2, added: 2 });
+        expect(result.categories.test).toMatchObject({ files: 1, added: 1 });
+        expect(result.categories.other).toMatchObject({ files: 1, added: 1 });
+    });
+
+    it.each([
+        ['src/synth/docs/filter.ts', 'docs', 0],
+        ['.agents/tool.test.sh', 'docs', 0],
+        ['src/filter.ts', 'production', 1],
+        ['tests/filter.test.ts', 'test', 0],
+    ] as const)(
+        'preserves nonregular category accounting for %s',
+        (path, category, productionFiles) => {
+            const { root, base } = fixture();
+            const absolute = join(root, path);
+            mkdirSync(dirname(absolute), { recursive: true });
+            symlinkSync('target', absolute);
+            const head = commit(root);
+            const trees = readSizeTrees(base, head, root);
+            const result = measure(base, head, root);
+
+            expect(trees.candidate.entries.find((entry) => entry.path === path)).toMatchObject({
+                mode: '120000',
+                category,
+                source: false,
+            });
+            expect(result.rows).toEqual([expect.objectContaining({ path, category })]);
+            expect(result.raw.files).toBe(1);
+            expect(result.categories.production.files).toBe(productionFiles);
+        },
+        7 * fixtureGitTimeoutMs + fixtureCleanupHeadroomMs
+    );
+
+    it(
+        'keeps removed production lines visible when a regular documentation-path source becomes a symlink',
+        () => {
+            const { root } = fixture();
+            const path = 'src/synth/docs/filter.ts';
+            write(root, path, 'first\nsecond\n');
+            const base = commit(root);
+            rmSync(join(root, path));
+            symlinkSync('target', join(root, path));
+            const result = measure(base, commit(root), root);
+
+            expect(result.rows).toEqual([
+                expect.objectContaining({
+                    path,
+                    category: 'production',
+                    deleted: 2,
+                    old: expect.objectContaining({ mode: '100644', source: true }),
+                    next: expect.objectContaining({ mode: '120000', source: false }),
+                }),
+            ]);
+            expect(result.categories.production).toMatchObject({ files: 1, deleted: 2 });
+        },
+        10 * fixtureGitTimeoutMs + fixtureCleanupHeadroomMs
+    );
+
     it.each(['exact', 'copy', 'duplicate', 'edited', 'mode', 'category'])('qualifies the %s move case', (kind) => {
         const { root } = fixture();
         write(root, 'src/old.ts', 'unique\ncontent\n');
@@ -290,10 +419,79 @@ describe('immutable PR size evidence', () => {
         expect(measure(base, base, root).productionLines).toEqual({ known: 0, complete: true });
     });
 
-    it.each(['attributes', 'grafts'])('refuses native info/%s overlays', (name) => {
+    it(
+        'accepts a regular empty native attributes file in common and linked Git directories',
+        () => {
+            const { root, base } = fixture();
+            write(root, '.git/info/attributes', '');
+            const linked = join(root, 'linked');
+            git(root, ['worktree', 'add', '--detach', linked, base]);
+            const linkedGit = git(linked, ['rev-parse', '--absolute-git-dir']);
+            write(linkedGit, 'info/attributes', '');
+
+            expect(measure(base, base, linked).productionLines).toEqual({ known: 0, complete: true });
+            const result = spawnSync(process.execPath, [script, base, base], {
+                cwd: linked,
+                encoding: 'utf8',
+                timeout: cliTimeoutMs,
+            });
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(0);
+            expect(JSON.parse(result.stdout)).toMatchObject({ base, head: base });
+        },
+        attributesCaseDeadlineMs
+    );
+
+    it('refuses nonempty native attributes that can hide source diffs', () => {
         const { root, base } = fixture();
-        write(root, `.git/info/${name}`, '');
-        expect(() => measure(base, base, root)).toThrow(`unsupported native info/${name}`);
+        write(root, '.git/info/attributes', '*.ts -diff\n');
+        expect(() => measure(base, base, root)).toThrow('unsupported native info/attributes');
+    });
+
+    it.each(['symlink', 'directory', 'broken-symlink'])('refuses a %s native attributes overlay', (kind) => {
+        const { root, base } = fixture();
+        const attributes = join(root, '.git/info/attributes');
+        if (kind === 'directory') {
+            mkdirSync(attributes);
+        } else {
+            const target = join(root, 'empty-attributes');
+            if (kind === 'symlink') {
+                writeFileSync(target, '');
+            }
+            symlinkSync(target, attributes);
+        }
+        expect(() => measure(base, base, root)).toThrow('unsupported native info/attributes');
+    });
+
+    it('refuses empty native graft evidence', () => {
+        const { root, base } = fixture();
+        write(root, '.git/info/grafts', '');
+        expect(() => measure(base, base, root)).toThrow('unsupported native info/grafts');
+    });
+
+    it('fails closed when native attribute metadata cannot be read', () => {
+        const { root, base } = fixture();
+        const info = join(root, '.git/info');
+        write(root, '.git/info/attributes', '');
+        chmodSync(info, 0o000);
+        try {
+            expect(() => measure(base, base, root)).toThrow();
+        } finally {
+            chmodSync(info, 0o755);
+        }
+    });
+
+    it('refuses an empty native attributes file without read access', () => {
+        const { root, base } = fixture();
+        const attributes = join(root, '.git/info/attributes');
+        write(root, '.git/info/attributes', '');
+        chmodSync(attributes, 0o000);
+        try {
+            expect(() => accessSync(attributes, constants.R_OK)).toThrow(/EACCES/u);
+            expect(() => measure(base, base, root)).toThrow(/EACCES/u);
+        } finally {
+            chmodSync(attributes, 0o644);
+        }
     });
 
     it('refuses configured binary diff drivers', () => {
@@ -460,18 +658,30 @@ describe('advisory boundaries and incomplete evidence', () => {
         expect(result.advisory).toEqual({ overTarget: true, warn: true, candidateBlock: true });
     });
 
-    it('runs the native CLI successfully for threshold advice and rejects malformed arguments', () => {
-        const { root, base } = fixture();
-        write(root, 'src/change.ts', 'line\n'.repeat(1601));
-        const head = commit(root);
-        const success = spawnSync(process.execPath, [script, base, head], { cwd: root, encoding: 'utf8' });
-        expect(success.error).toBeUndefined();
-        expect(success.status).toBe(0);
-        expect(JSON.parse(success.stdout)).toMatchObject({ head, advisory: { candidateBlock: true } });
+    it(
+        'runs the native CLI successfully for threshold advice and rejects malformed arguments',
+        () => {
+            const { root, base } = fixture();
+            write(root, 'src/change.ts', 'line\n'.repeat(1601));
+            const head = commit(root);
+            const success = spawnSync(process.execPath, [script, base, head], {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: cliTimeoutMs,
+            });
+            expect(success.error).toBeUndefined();
+            expect(success.status).toBe(0);
+            expect(JSON.parse(success.stdout)).toMatchObject({ head, advisory: { candidateBlock: true } });
 
-        const failure = spawnSync(process.execPath, [script, 'HEAD', head], { cwd: root, encoding: 'utf8' });
-        expect(failure.error).toBeUndefined();
-        expect(failure.status).toBe(1);
-        expect(failure.stderr).toContain('full lowercase commit ID');
-    });
+            const failure = spawnSync(process.execPath, [script, 'HEAD', head], {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: cliTimeoutMs,
+            });
+            expect(failure.error).toBeUndefined();
+            expect(failure.status).toBe(1);
+            expect(failure.stderr).toContain('full lowercase commit ID');
+        },
+        cliCaseDeadlineMs
+    );
 });
