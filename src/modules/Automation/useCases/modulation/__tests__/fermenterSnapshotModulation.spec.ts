@@ -36,7 +36,12 @@ describe('Fermenter snapshot modulation', () => {
             deviceState: { version: 1, data: { patch } },
         };
         const track = { ...createTrack({ id: 'track', name: 'Synth', kind: 'midi' }), devices: [device] };
-        const mapping = { targetTrackId: 'track', targetDeviceId: 'ferm', targetParamId: 'eqLowFreq', amount: 0.5 };
+        const mapping = {
+            targetTrackId: 'track',
+            targetDeviceId: 'ferm',
+            targetParamId: 'eqLowFreq',
+            amount: 0.5,
+        };
         const modulator = {
             id: 'lfo',
             name: 'LFO',
@@ -50,7 +55,8 @@ describe('Fermenter snapshot modulation', () => {
                 phase: 0,
                 depth: 1,
             },
-            mappings: [mapping], enabled: true,
+            mappings: [mapping],
+            enabled: true,
         };
         const original = trackStore.value;
         try {
