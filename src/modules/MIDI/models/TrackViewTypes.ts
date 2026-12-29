@@ -1,6 +1,5 @@
 /**
- * MIDI-local view shape of Arrangement's Clip model
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * MIDI-local view shape of Arrangement's Clip model.
  * MIDI writes clip objects for MIDI imports and pattern
  * instances; it duplicates only the fields it populates.
  */

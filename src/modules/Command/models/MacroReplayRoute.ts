@@ -447,5 +447,9 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     discardRecording: replayRoute,
     restoreRecording: replayRoute,
     appendOverdubControllers: replayRoute,
+    addMidiFx: replayRoute,
+    removeMidiFx: replayRoute,
+    bypassMidiFx: replayRoute,
+    updateMidiFxParam: replayRoute,
     removeOverdubControllers: replayRoute,
 };

@@ -401,6 +401,10 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
 
