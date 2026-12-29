@@ -2,10 +2,9 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-
-import ts from 'typescript';
 
 import { parseQualityReport, QUALITY_CONFIG, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { FULL_ESLINT_PASS_TARGETS, FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS } from './lintTargets.ts';
@@ -320,7 +319,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+    // The unit-isolation bootstrap imports this module through the PR lint scope before the
+    // workspace has dependencies; load the JSONC parser only when ignore patterns are read.
+    const load = createRequire(import.meta.url);
+    const ts = load('typescript') as typeof import('typescript');
     const parsed = ts.parseConfigFileTextToJson(configFile, readFileSync(resolve(rootDir, configFile), 'utf8'));
     const config: unknown = parsed.config;
     const patterns: unknown = isRecord(config) ? config.ignorePatterns : undefined;

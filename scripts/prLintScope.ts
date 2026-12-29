@@ -1,17 +1,29 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
+import { isIgnoredByPattern, readIgnorePatterns } from './runLint.ts';
+
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
-const PRODUCT_SOURCE = /^src\/(?:app|components|helpers|infra|modules|routes|utils)\/(?:[\w-]+\/)*[\w-]+\.ts$/u;
-const NON_PRODUCT_DIRECTORY =
-    /\/(?:__\w+__|tests?|testing|mocks?|fixtures?|generated|vendor|wasm|build|dist|node_modules|public|coverage|storybook-static)\//iu;
-export const MAX_FILES = 20;
+export const LINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
+export const LINT_FULL_REASON = 'lint-rule-config-or-baseline' as const;
 export const FULL = { mode: 'full' } as const;
 
+const LINT_IGNORE_CONFIGS = ['.oxlintrc.json', '.oxlint-plugins.json', '.oxlint-quality.json'] as const;
+const CHANGE_STATUS = /^(?:[AMDUT]|[RC]\d+)$/u;
+const CHECKOUT_SHA = /^[a-f0-9]{40}$/u;
+const UNSAFE_LINT_TARGET_CHARACTERS = '*?[]{}!\\:';
+
+export type LintChange = { path: string; status: string };
+export type LintSkipReason = 'deleted' | 'not-a-lint-target';
+export type LintSkip = { path: string; reason: LintSkipReason };
 export type LintPlan =
-    typeof FULL | { mode: 'rust-only'; checkout: string } | { mode: 'files'; checkout: string; files: string[] };
+    | typeof FULL
+    | { mode: 'full'; reason: typeof LINT_FULL_REASON }
+    | { mode: 'files'; checkout: string; changes: LintChange[]; files: string[]; skipped: LintSkip[] }
+    | { mode: 'skipped'; checkout: string; changes: LintChange[]; skipped: LintSkip[] };
 
 export function git(root: string, args: string[]): string {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -21,66 +33,262 @@ export function isRegularFile(root: string, path: string): boolean {
     return lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true;
 }
 
-export function isLintTargetPath(path: string): boolean {
+export function isUnsafeLintTargetPath(path: string): boolean {
+    return [...path].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_LINT_TARGET_CHARACTERS.includes(character);
+    });
+}
+
+const ignorePatternsByRoot = new Map<string, readonly (readonly string[])[] | undefined>();
+
+function lintIgnorePatterns(root: string): readonly (readonly string[])[] | undefined {
+    const key = resolve(root);
+    if (ignorePatternsByRoot.has(key)) {
+        return ignorePatternsByRoot.get(key);
+    }
+    const configsPresent = LINT_IGNORE_CONFIGS.every((config) => existsSync(resolve(root, config)));
+    let passes: readonly (readonly string[])[] | undefined;
+    if (configsPresent) {
+        passes = LINT_IGNORE_CONFIGS.map((config) => readIgnorePatterns(root, config));
+    }
+    ignorePatternsByRoot.set(key, passes);
+    return passes;
+}
+
+function isUnderLintRoot(path: string): boolean {
+    return FULL_OXLINT_TARGETS.some((target) => path.startsWith(`${target}/`));
+}
+
+export function isLintTargetPath(root: string, path: string): boolean {
+    if (!LINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
+        return false;
+    }
+    const passes = lintIgnorePatterns(root);
+    if (passes === undefined) {
+        return true;
+    }
+    return passes.some((ignorePatterns) => !ignorePatterns.some((pattern) => isIgnoredByPattern(path, pattern)));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+    return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isRelativePath(value: unknown): value is string {
+    return typeof value === 'string' && value !== '' && !value.startsWith('/') && !value.split('/').includes('..');
+}
+
+function isLintChange(value: unknown): value is LintChange {
     return (
-        UNIT_SPEC.test(path) ||
-        (PRODUCT_SOURCE.test(path) && !NON_PRODUCT_DIRECTORY.test(path) && !path.endsWith('/setupTests.ts'))
+        isRecord(value) &&
+        hasExactKeys(value, ['path', 'status']) &&
+        isRelativePath(value.path) &&
+        typeof value.status === 'string' &&
+        CHANGE_STATUS.test(value.status)
     );
 }
 
-function validTargetPaths(root: string, paths: unknown[]): paths is string[] {
-    const isTarget = (path: unknown): path is string =>
-        typeof path === 'string' && isLintTargetPath(path) && isRegularFile(root, path);
+function areValidChanges(value: unknown): value is LintChange[] {
     return (
-        paths.length > 0 && paths.length <= MAX_FILES && new Set(paths).size === paths.length && paths.every(isTarget)
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.every(isLintChange) &&
+        new Set(value.map(({ path }) => path)).size === value.length
     );
 }
 
-function readPlan(root: string, value: string | undefined, expectedCheckout: string | undefined): LintPlan {
-    if (!value || !expectedCheckout || !/^[a-f0-9]{40}$/u.test(expectedCheckout)) {
+function isLintSkip(value: unknown): value is LintSkip {
+    return (
+        isRecord(value) &&
+        hasExactKeys(value, ['path', 'reason']) &&
+        isRelativePath(value.path) &&
+        (value.reason === 'deleted' || value.reason === 'not-a-lint-target')
+    );
+}
+
+function areValidSkips(value: unknown): value is LintSkip[] {
+    return (
+        Array.isArray(value) && value.every(isLintSkip) && new Set(value.map(({ path }) => path)).size === value.length
+    );
+}
+
+function validRelativePaths(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(isRelativePath);
+}
+
+function compareText(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    return left > right ? 1 : 0;
+}
+
+type ExpectedLint = { files: string[]; skipped: LintSkip[] };
+
+function expectedLintPlan(root: string, changes: readonly LintChange[]): ExpectedLint | undefined {
+    const files: string[] = [];
+    const skipped: LintSkip[] = [];
+    for (const { path, status } of changes) {
+        if (status === 'D') {
+            if (isRegularFile(root, path)) {
+                return undefined;
+            }
+            skipped.push({ path, reason: 'deleted' });
+            continue;
+        }
+        if (!isRegularFile(root, path)) {
+            if (!status.startsWith('R')) {
+                return undefined;
+            }
+            skipped.push({ path, reason: 'deleted' });
+            continue;
+        }
+        if (isLintTargetPath(root, path)) {
+            if (isUnsafeLintTargetPath(path)) {
+                return undefined;
+            }
+            files.push(path);
+            continue;
+        }
+        skipped.push({ path, reason: 'not-a-lint-target' });
+    }
+    files.sort(compareText);
+    skipped.sort((left, right) => compareText(left.path, right.path));
+    return { files, skipped };
+}
+
+function sameStrings(actual: readonly string[], expected: readonly string[]): boolean {
+    return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+}
+
+function sameSkips(actual: readonly LintSkip[], expected: readonly LintSkip[]): boolean {
+    return (
+        actual.length === expected.length &&
+        actual.every((entry, index) => {
+            const other = expected[index];
+            return other !== undefined && entry.path === other.path && entry.reason === other.reason;
+        })
+    );
+}
+
+function readFocusedPlan(
+    root: string,
+    mode: 'files' | 'skipped',
+    plan: Record<string, unknown>,
+    expectedCheckout: string | undefined
+): LintPlan {
+    const keys = ['mode', 'checkout', 'changes', 'skipped'];
+    if (mode === 'files') {
+        keys.push('files');
+    }
+    if (!hasExactKeys(plan, keys)) {
         return FULL;
     }
+    const { checkout, changes, skipped } = plan;
+    if (
+        typeof checkout !== 'string' ||
+        expectedCheckout === undefined ||
+        !CHECKOUT_SHA.test(expectedCheckout) ||
+        checkout !== expectedCheckout ||
+        !areValidChanges(changes) ||
+        !areValidSkips(skipped)
+    ) {
+        return FULL;
+    }
+    let files: string[] | undefined;
+    if (mode === 'files') {
+        const declared = plan.files;
+        if (!validRelativePaths(declared) || declared.length === 0 || new Set(declared).size !== declared.length) {
+            return FULL;
+        }
+        files = declared;
+    }
     try {
-        const plan: unknown = JSON.parse(value);
+        if (git(root, ['rev-parse', 'HEAD']).trim() !== expectedCheckout) {
+            return FULL;
+        }
+        const expected = expectedLintPlan(root, changes);
+        if (expected === undefined) {
+            return FULL;
+        }
+        if (files === undefined) {
+            if (expected.files.length > 0 || !sameSkips(skipped, expected.skipped)) {
+                return FULL;
+            }
+            return { mode: 'skipped', checkout, changes, skipped };
+        }
         if (
-            !plan ||
-            typeof plan !== 'object' ||
-            !('mode' in plan) ||
-            !('checkout' in plan) ||
-            plan.checkout !== expectedCheckout ||
-            git(root, ['rev-parse', 'HEAD']).trim() !== expectedCheckout
+            expected.files.length === 0 ||
+            !sameStrings(files, expected.files) ||
+            !sameSkips(skipped, expected.skipped)
         ) {
             return FULL;
         }
-        const keyCount = Object.keys(plan).length;
-        if (plan.mode === 'rust-only' && keyCount === 2) {
-            return { mode: 'rust-only', checkout: expectedCheckout };
-        }
-        if (plan.mode === 'files' && keyCount === 3 && 'files' in plan && Array.isArray(plan.files)) {
-            if (validTargetPaths(root, plan.files)) {
-                return { mode: 'files', checkout: expectedCheckout, files: plan.files };
-            }
-        }
+        return { mode: 'files', checkout, changes, files, skipped };
     } catch {
         return FULL;
     }
-    return FULL;
 }
 
-function runPrLint(root: string): number {
-    const plan = readPlan(root, process.env.PR_LINT_PLAN, process.env.GITHUB_SHA);
-    if (plan.mode === 'rust-only') {
-        console.log(
-            'lint: the verified merge changes only Rust source; no JavaScript or TypeScript lint inputs changed'
-        );
-        return 0;
+function readPlan(root: string, value: string | undefined, expectedCheckout: string | undefined): LintPlan {
+    if (!value) {
+        return FULL;
     }
-    const args = plan.mode === 'files' ? ['lint', '--', ...plan.files] : ['lint:full'];
+    let plan: unknown;
+    try {
+        plan = JSON.parse(value);
+    } catch {
+        return FULL;
+    }
+    if (!isRecord(plan) || typeof plan.mode !== 'string') {
+        return FULL;
+    }
+    if (plan.mode === 'full') {
+        if (hasExactKeys(plan, ['mode', 'reason']) && plan.reason === LINT_FULL_REASON) {
+            return { mode: 'full', reason: LINT_FULL_REASON };
+        }
+        return FULL;
+    }
+    if (plan.mode !== 'files' && plan.mode !== 'skipped') {
+        return FULL;
+    }
+    return readFocusedPlan(root, plan.mode, plan, expectedCheckout);
+}
+
+function logSkips(skipped: readonly LintSkip[]): void {
+    for (const { path, reason } of skipped) {
+        console.log(`lint: skip ${path} (${reason})`);
+    }
+}
+
+function runPnpm(root: string, args: string[]): number {
     const result = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit' });
     if (result.error) {
         throw result.error;
     }
     return result.status ?? 1;
+}
+
+function runPrLint(root: string): number {
+    const plan = readPlan(root, process.env.PR_LINT_PLAN, process.env.GITHUB_SHA);
+    if (plan.mode === 'skipped') {
+        logSkips(plan.skipped);
+        console.log('lint: no changed or added lint targets');
+        return 0;
+    }
+    if (plan.mode === 'files') {
+        logSkips(plan.skipped);
+        return runPnpm(root, ['lint', '--', ...plan.files]);
+    }
+    if ('reason' in plan) {
+        console.log(`lint: full repository lint required: ${plan.reason}`);
+    }
+    return runPnpm(root, ['lint:full']);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
