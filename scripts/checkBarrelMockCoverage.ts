@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 /**
- * `pnpm check:barrel-mocks` — proves that no spec mocks a contract barrel while
- * omitting an export that spec's own module graph imports from it.
+ * Proves that no spec mocks a contract barrel while omitting an export that
+ * spec's own module graph imports from it.
  *
  * Why this exists. A `vi.mock` of a contract barrel whose factory lists every
  * export by hand — no `...(await importOriginal())` — resolves any export added
  * to that barrel *later* to `undefined`. When the consumer renders it, every test
- * in the mocking spec file throws. #1392 is the worked example: `MissingMediaPanel`
- * was added to `Project/presentations/views` and mounted in `TransportBar`, and the
- * red landed in `TransportBar.spec.tsx` — a WorkspaceShell failure for a diff that
- * only touched Project. Focused specs on the changed files stay green, so nothing
+ * in the mocking spec file throws. Focused specs on the changed files stay green, so nothing
  * short of the full suite catches it, and the full suite is exactly what an author
  * mid-change does not run.
  *
@@ -19,7 +16,7 @@
  * mocks are not traversed — their real imports never happen — unless the factory
  * itself loads the real module: awaiting `importOriginal` (or a `vi.importActual`
  * call) without spreading it still makes vitest evaluate the real module and its
- * graph (#3825), so the imports that graph makes from other mocked barrels are
+ * graph, so the imports that graph makes from other mocked barrels are
  * required too. A spread factory is additive by construction and is not checked.
  *
  * This is the static twin of what vitest raises at runtime ("No X export is defined
@@ -27,21 +24,20 @@
  * some unrelated spec renders it, and it names both sides: the barrel that grew and
  * the spec that did not follow.
  *
- * How it can fail (ADR 0015).
+ * How it can fail.
  *
  *  1. **Mutation.** Delete any key from an exhaustive barrel-mock factory whose
- *     name the consumer imports — e.g. `MissingMediaPanel` in
- *     `WorkspaceShell/presentations/views/__tests__/TransportBar.spec.tsx` — and
- *     this reports it. Equivalently: add an export to a barrel, use it in a
+ *     name the consumer imports — and this reports it. Equivalently: add an
+ *     export to a barrel, use it in a
  *     consumer, and every exhaustive mock of that barrel in that consumer's specs
  *     is reported.
  *  2. **Population from a registry, not a list.** The population is every `vi.mock`
- *     call parsed out of every spec under `src/`, and the required names come from
+ *     call parsed out of every spec in the source tree, and the required names come from
  *     the real import statements. Neither side is hand-maintained here, so a spec
  *     added tomorrow is covered without editing this file.
- *  3. **Planted broken fixtures.** `scripts/__tests__/checkBarrelMockCoverage.spec.ts`
- *     runs the analyzer against in-memory graphs that are deliberately wrong, so the
- *     "no violations" verdict is never reached by an extraction that has gone blind.
+ *  3. **Planted broken fixtures.** The guard tests run the analyzer against in-memory
+ *     graphs that are deliberately wrong, so the "no violations" verdict is never
+ *     reached by an extraction that has gone blind.
  *  4. **It cannot pass by deriving nothing.** Every way of producing an empty
  *     analysis — a resolver that resolves nothing, a reader that returns nothing, a
  *     parser whose tree is truncated, a glob that matches nothing — reports zero
@@ -71,7 +67,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(repoRoot, 'src');
 
 /**
- * The five contract-folder barrels (ADR 0006, ADR 0075). A module's public surface
+ * The five contract-folder barrels. A module's public surface
  * is only ever one of these, so this list is the population definition, not a sample.
  */
 export const allBarrelKinds = ['useCases', 'stores', 'events', 'ports', 'presentations/views'] as const;
@@ -82,7 +78,7 @@ export const allBarrelKinds = ['useCases', 'stores', 'events', 'ports', 'present
  * export still fails immediately instead of inheriting a pair-wide baseline.
  *
  * Events currently have no exhaustive mocks; that kind remains a pre-commitment.
- * Exported so the guard spec pins every enforced kind explicitly.
+ * Exported so the guard tests pin every enforced kind explicitly.
  */
 export const gatedBarrelKinds: ReadonlyArray<(typeof allBarrelKinds)[number]> = [
     'presentations/views',
@@ -128,23 +124,19 @@ export type ExemptionRow = {
  * keys the graph walk no longer finds missing is reported rather than left to
  * quietly outlive the debt it was written for.
  *
- * This is a documented exit, not evasion, and the failure output and
- * `docs/06-testing.md` §5 both name it — a knob nobody can find from the error is
- * the same as no knob, and `AGENTS.md` rightly tells people that editing a checker
- * is cheating. Adding a row with a real reason is not that; deleting the check, or
- * adding a row because the gate was inconvenient, is.
+ * This is a documented exit, not evasion, and the failure output names it — a knob
+ * nobody can find from the error is the same as no knob. Adding a row with a real
+ * reason is not cheating; deleting the check, or adding a row because the gate was
+ * inconvenient, is.
  */
 const exemptions: ReadonlyArray<ExemptionRow> = [
-    // Pre-existing `stores` debt, surfaced (not caused) by gating `stores` in this
-    // change — the same shape as the three specs fixed alongside this gate
-    // (persistDeviceParam), but the fix for these eight was out of scope for that
-    // patch. Each row is evidenced, not assumed: `pnpm test:run <spec>` passes
-    // today, proving every listed name is read only inside a function body none of
-    // that spec's tests ever call — the graph walk treats reachable-via-import as
-    // required, with no way to tell that apart from reachable-and-executed short
-    // of running the code. Follow-up: replace each row with a real fix (stub the
-    // missing keys, same as the three specs above) rather than carrying it here
-    // indefinitely.
+    // Existing `stores` debt, surfaced (not caused) by gating `stores`, with the same
+    // shape as the shallow specs fixed alongside this gate. Each row is evidenced, not
+    // assumed: the spec passes today, proving every listed name is read only inside a
+    // function body none of that spec's tests ever call — the graph walk treats
+    // reachable-via-import as required, with no way to tell that apart from
+    // reachable-and-executed short of running the code. Replace each row with a real
+    // fix (stub the missing keys) rather than carrying it here indefinitely.
     {
         spec: 'src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.spec.tsx',
         barrel: '#/modules/MIDI/stores',
@@ -282,7 +274,7 @@ export type MockedBarrel = {
      * `importOriginal` parameter (directly or through a local alias) or makes a
      * `vi.importActual` call. Broader than `spreadsOriginal`: awaiting the original
      * without spreading it into the returned object still makes vitest evaluate the
-     * real module and its import graph (#3825), so such a factory does not cut the
+     * real module and its import graph, so such a factory does not cut the
      * mocked module out of the graph either.
      */
     loadsOriginal: boolean;
@@ -295,11 +287,11 @@ export type FileFacts = {
     mocks: MockedBarrel[];
     /**
      * Mock calls the scanner saw, and mock calls the parser produced — including
-     * the argument-less `vi.mock('./x')` form, which carries no factory and so
+     * the argument-less form, which carries no factory and so
      * never reaches `mocks`. `ts.createSourceFile` never throws: a syntactically
      * broken file yields a partial tree and therefore zero mocks, which reads
      * identically to "this file has none". Two independently-sourced counts are
-     * what tells those apart (ADR 0015 rule 3).
+     * what tells those apart.
      */
     scannedMockCalls: number;
     parsedMockCalls: number;
@@ -338,7 +330,7 @@ export type StaleExemption = {
  * open in every direction that produces an empty analysis — a resolver that
  * resolves nothing, a reader that returns nothing, a parser that parses nothing,
  * a glob that matches nothing — and "no violations" looks identical in all four.
- * These counts are what `main` and the guard spec assert a floor on.
+ * These counts are what `main` and the guard tests assert a floor on.
  */
 export type AnalysisResult = {
     violations: Violation[];
@@ -370,7 +362,7 @@ export type AnalysisResult = {
 
 /**
  * Reads and parses one file into the facts the analysis needs. Injected so the
- * spec can plant in-memory graphs, including broken ones.
+ * test can plant in-memory graphs, including broken ones.
  */
 export type ReadFacts = (absolutePath: string) => FileFacts | null;
 
@@ -388,8 +380,8 @@ function unwrapParenthesized(expression: ts.Expression): ts.Expression {
  * e.g. `const trackStore = { value: … }; return { ...mod, trackStore };`, has an
  * object literal in that local well before the `return`; a walk that stops at the
  * first match reads the local's keys (`value`) instead of the real ones, and misses
- * a real `...mod` spread entirely — `applyAutomation.spec.ts` false-flagged this way
- * despite already spreading `importOriginal`. Nested functions (getters, a
+ * a real `...mod` spread entirely — a factory that already spread `importOriginal`
+ * was false-flagged this way. Nested functions (getters, a
  * `vi.fn(() => …)` callback) are not descended into: their return value is not this
  * factory's.
  */
@@ -420,8 +412,8 @@ function findReturnedObjectLiteral(factory: ts.Node): ts.ObjectLiteralExpression
         return found;
     }
 
-    // Fallback for a non-function factory argument — kept permissive, matching
-    // this parser's previous behaviour for a shape it has not seen in practice.
+    // Fallback for a non-function factory argument — kept permissive for a shape not
+    // seen in practice.
     let found: ts.ObjectLiteralExpression | null = null;
     const walk = (node: ts.Node): void => {
         if (found !== null) {
@@ -536,7 +528,7 @@ function collectOriginalModuleNames(factory: ts.ArrowFunction | ts.FunctionExpre
  * the returned object: `const actual = await importOriginal(); return { A, B }`
  * spreads nothing, yet vitest still evaluates the real module and its import
  * graph, so the real graph's own imports from other mocked barrels are demanded at
- * runtime (#3825). A parameter merely declared, or the word in a comment, is not a
+ * runtime. A parameter merely declared, or the word in a comment, is not a
  * call.
  */
 function factoryLoadsOriginalModule(factory: ts.Node): boolean {
@@ -702,11 +694,11 @@ function collectThenCallbackProperties(call: ts.CallExpression, names: Set<strin
     walk(callback.body);
 }
 
-/** Parses one source file. Exported so the analyzer and its spec share the parser. */
+/** Parses one source file. Exported so the analyzer and its test share the parser. */
 export function readFileFacts(absolutePath: string, contents: string): FileFacts {
-    // Script kind must follow the extension. Parsing a `.ts` file as TSX makes
+    // Script kind must follow the extension. Parsing TypeScript as TSX makes
     // `<T>value` casts and generic arrows parse as JSX, and the tree is silently
-    // truncated from there: `persistCrdtProject.spec.ts` yielded 3 of its 12 mock
+    // truncated from there: a spec yielded only some of its mock
     // calls until the scanner cross-check below disagreed with the parser.
     const scriptKind = absolutePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
     const sourceFile = ts.createSourceFile(absolutePath, contents, ts.ScriptTarget.Latest, true, scriptKind);
@@ -806,9 +798,9 @@ export function readFileFacts(absolutePath: string, contents: string): FileFacts
 }
 
 /**
- * Resolves a module specifier the way `vite.config.ts` does: `#/…` is `src/…`,
- * relative paths are relative to the importer, everything else is a package and
- * is not part of the graph.
+ * Resolves a module specifier the way the Vite configuration does: a `#/…`
+ * alias is the source tree, relative paths are relative to the importer,
+ * everything else is a package and is not part of the graph.
  */
 export function resolveSpecifier(
     specifier: string,
@@ -857,8 +849,8 @@ export type AnalyzeInput = {
     exemptions?: ReadonlyArray<ExemptionRow>;
 };
 
-/** `#/modules/Foo/presentations/views` → `presentations/views`. No kind
- * is a suffix of another, so the suffix test partitions unambiguously. */
+/** Maps a contract-barrel specifier to its kind. No kind is a suffix of
+ * another, so the suffix test partitions unambiguously. */
 function kindOfSpecifier(specifier: string): string | undefined {
     return allBarrelKinds.find((kind) => specifier.endsWith(`/${kind}`));
 }
@@ -944,10 +936,10 @@ export function analyzeSpecs({
             // Only a factory that never loads the real module cuts it out of the
             // graph. A spread factory loads it, so its own imports do execute and
             // can still hit another barrel this spec mocks exhaustively — which
-            // means applying the spread repair to one mock used to shrink the
+            // means applying the spread repair to one mock would shrink the
             // gate's coverage of every other barrel in the same file. A factory
             // that awaits `importOriginal` (or calls `vi.importActual`) without
-            // spreading it loads the real module too (#3825): the real graph
+            // spreading it loads the real module too: the real graph
             // evaluates, so its imports of other mocked barrels are demanded at
             // runtime and must be walked the same way.
             if (!mock.spreadsOriginal && !mock.loadsOriginal) {
@@ -1175,16 +1167,16 @@ function checkDerivation(result: AnalysisResult): string[] {
 }
 
 /**
- * Human-readable report for one violation; shared by the CLI and the guard spec.
+ * Human-readable report for one violation; shared by the CLI and the guard tests.
  *
- * Remedy order matters, and it used to be wrong. The violation is "this factory
- * omits X", and adding a stub for X costs nothing; spreading the barrel loads the
+ * Remedy order matters. The violation is "this factory omits X", and adding a
+ * stub for X costs nothing; spreading the barrel loads the
  * real module and everything behind it. Printing only the spread sent developers
- * to the expensive fix with no hint that the cheap one exists — on
- * `src/app/__tests__/App.spec.tsx`, whose exhaustive mock exists precisely so the
- * composition root does not load the whole DAW, that trade is 573ms → 20.89s.
- * Cheapest first, then the spread, then the exemption table, which is a real exit
- * and must be findable from the failure rather than only from this source file.
+ * to the expensive fix with no hint that the cheap one exists — a composition-root
+ * spec whose exhaustive mock exists precisely so the composition root does not load
+ * the whole DAW paid seconds instead of milliseconds for that trade. Cheapest
+ * first, then the spread, then the exemption table, which is a real exit and must
+ * be findable from the failure rather than only from the checker.
  */
 export function formatViolation(violation: Violation): string {
     const spec = relative(repoRoot, violation.spec).split(sep).join('/');
@@ -1270,13 +1262,13 @@ function main(): number {
         return 1;
     }
 
-    // Say what was actually analysed, not what was globbed. "3370 spec files
-    // scanned" was true and misleading: 3370 is the glob, and it stays 3370 when
-    // resolution is broken and nothing at all is checked. Naming the kinds here
-    // matters just as much: printing "barrel" with no qualifier is how a reader
-    // mistakes this for full coverage — the kinds outside the gate carry debt this
-    // run did not look at (`--all` measures it), and this line is the only place
-    // that scope is stated at the moment someone reads the result.
+    // Say what was actually analysed, not what was globbed: the spec count is the
+    // glob, and it stays the same when resolution is broken and nothing at all is
+    // checked. Naming the kinds here matters just as much: printing "barrel" with no
+    // qualifier is how a reader mistakes this for full coverage — the kinds outside
+    // the gate carry debt this run did not look at (`--all` measures it), and this
+    // line is the only place that scope is stated at the moment someone reads the
+    // result.
     console.log(
         `barrel mock coverage (${kinds.join(', ')}): OK — ${String(result.analyzedSpecCount)} of ` +
             `${String(result.specCount)} spec files mock one of these barrel kinds without a spread; ` +

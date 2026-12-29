@@ -25,6 +25,8 @@ import { sessionPeerRoster } from './sessionPeerRoster';
 import { sessionPresence } from './sessionPresence';
 import { sessionRuntimeComposition } from './sessionRuntimeComposition';
 
+import type { PeerId, PeerMessage } from '../../models/CollaborationTypes';
+
 /** Outcomes that leave the session record durable, so a retry can still finish it. */
 const RETRYABLE_BRANCH_SESSION_END: readonly BranchSessionEndOutcome[] = [
     'write-failed',
@@ -95,6 +97,7 @@ const sessionState: SessionState = {
     lastProjectedBranchesJson: null,
     projectingBranchesJson: [],
     sessionEndedByHostDeparture: false,
+    openedSharedProject: null,
     synchronizeAssetOwner: null,
     assetOwnershipTask: Promise.resolve(),
 };
@@ -110,9 +113,12 @@ function cleanupSubsystems(
         return false;
     }
     if (!targetOwner) {
+        sessionState.openedSharedProject = null;
         return true;
     }
     retireSessionOwner(targetOwner);
+    targetOwner.receiver = null;
+    sessionState.openedSharedProject = null;
     sessionState.synchronizeAssetOwner = null;
     sessionState.pendingInviteId = null;
     sessionState.sessionSecret = null;
@@ -230,7 +236,9 @@ function settleRetainedSessionTeardown(): Promise<void> {
             }
         }
 
-        if (failures.length === 0) {
+        // A joiner that never went live accepted nothing into the open project,
+        // so there is nothing of this session's to persist.
+        if (failures.length === 0 && retained.automergeSync !== null) {
             const root = getCrdtDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
             if (!root) {
                 recordFailure(new Error('Current project root is unavailable for collaboration teardown'));
@@ -296,20 +304,23 @@ const sessionRuntimeLifecycle: SessionRuntimeLifecycle = {
     settleRetainedTeardown: () => settleRetainedSessionTeardown(),
 };
 
+const sessionRuntimeContext = {
+    state: sessionState,
+    liveness: sessionOwnerLiveness,
+    lifecycle: sessionRuntimeLifecycle,
+};
+
 /** Shared state and runtime primitives used by the focused use cases. */
 export const sessionRuntimePrimitives = {
     state: sessionState,
     presenceListeners: sessionPresence.listeners,
     initialize: (assetOwnerId: string, options?: InitializeSessionRuntimeOptions) =>
-        sessionRuntimeComposition.initializeSessionRuntime(
-            assetOwnerId,
-            {
-                state: sessionState,
-                liveness: sessionOwnerLiveness,
-                lifecycle: sessionRuntimeLifecycle,
-            },
-            options
-        ),
+        sessionRuntimeComposition.initializeSessionRuntime(assetOwnerId, sessionRuntimeContext, options),
+    initializeReceiving: () => sessionRuntimeComposition.initializeReceivingRuntime(sessionRuntimeContext),
+    startSubsystems: (owner: InstalledSessionOwner, assetOwnerId: string) =>
+        sessionRuntimeComposition.startSessionSubsystems(sessionRuntimeContext, owner, assetOwnerId),
+    handlePeerMessage: (owner: InstalledSessionOwner, input: { peerId: PeerId; message: PeerMessage }) =>
+        sessionPeerRoster.handlePeerMessage(owner, sessionState, input),
     captureOwner: captureInstalledSessionOwner,
     isInstalled: isInstalledSessionOwner,
     canWrite: canSessionOwnerWrite,
@@ -322,6 +333,7 @@ export const sessionRuntimePrimitives = {
         sessionBranchSync.startBranchSync(sessionOwnerLiveness.capture(), sessionState, sessionOwnerLiveness, isHost),
     startPlayheadBroadcast: () =>
         sessionPresence.startPlayheadBroadcast(sessionOwnerLiveness.capture(), sessionState, sessionOwnerLiveness),
+    endSessionAfterHostDeparture: () => sessionPeerRoster.endSessionAfterHostDeparture(sessionState),
     generatePeerId: sessionIdentity.generatePeerId,
     generateSessionId: sessionIdentity.generateSessionId,
     generateSessionSecret: sessionIdentity.generateSessionSecret,

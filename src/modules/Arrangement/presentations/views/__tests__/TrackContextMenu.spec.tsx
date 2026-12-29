@@ -1083,7 +1083,10 @@ describe('TrackContextMenu', () => {
         Object.defineProperty(midiInput, 'files', { value: [file], configurable: true });
         fireEvent.change(midiInput);
         await vi.waitFor(() => {
-            expect(vi.mocked(importMidiFile)).toHaveBeenCalledWith(file, { shouldContinue: expect.any(Function) });
+            expect(vi.mocked(importMidiFile)).toHaveBeenCalledWith(file, {
+                shouldContinue: expect.any(Function),
+                targetTrackId: mockTrack.id,
+            });
         });
         const originalOptions = vi.mocked(importMidiFile).mock.calls[0]?.[1];
         expect(originalOptions?.shouldContinue()).toBe(true);

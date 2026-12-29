@@ -8,8 +8,8 @@
  * sample of both output channels on every call. It never feeds a speaker: its
  * host node terminates in an inaudible analysis bus behind a gain-0 sink.
  *
- * SAB layout (mirrored by `repositories/engineTransport/createNativeMasterPcmRing.ts`
- * and deliberately duplicated here because worklets import nothing):
+ * SAB layout mirrored by the main-thread ring writer and deliberately duplicated
+ * here because worklets import nothing:
  * - bytes 0..15: Int32[4] control words — [0] write frame cursor, [1] generation,
  *   [2] last integer read cursor published by this processor, [3] flush start
  *   cursor (the write position at the last generation bump).

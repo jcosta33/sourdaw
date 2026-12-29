@@ -5,8 +5,7 @@
  * and on an operator cancelling the run.
  *
  * Both drivers that speak to the shipped artefact use this: the latency
- * measurement (`desktopLatencyProcess.ts`) and the agent-workspace proof
- * (`proveDesktopAgentWorkspace.ts`). A second copy of the spawn and teardown
+ * measurement and the agent-workspace proof. A second copy of the spawn and teardown
  * would let the two drift onto different profiles, different override
  * stripping, or different signal handling, and a harness that launches the
  * app differently than the measurement did is no longer measuring the same
@@ -15,7 +14,7 @@
  * Most of this file spawns a real process and drives a live `Page`, so — like
  * the drivers themselves — it is not unit-testable without Playwright.
  * `stripPayloadOverrides` is pure and `removeProfileDir` is testable because
- * its file-system call is injectable; both carry their own specs.
+ * its file-system call is injectable; both carry their own tests.
  */
 
 import assert from 'node:assert/strict';
@@ -40,26 +39,23 @@ const APP_URL_PREFIX = 'app://sourdaw/';
 export const STEP_TIMEOUT_MS = 15_000;
 
 /**
- * `electron/main.ts`'s own default window size. The runner's screen can clamp
+ * The packaged app's own default window size. The runner's screen can clamp
  * the window Electron asks for, and a renderer laid out narrower than the app
  * ever ships collapses responsive surfaces into compact variants no driver
- * here is written against — the exact way the nightly job silently dropped the
- * app into the status bar's compact layout on 2026-09-09. Viewport emulation
- * over CDP changes only what the renderer lays out; it does not touch the
- * native engine's audio rendering or the OS audio device stream.
+ * here is written against. Viewport emulation over CDP changes only what the
+ * renderer lays out; it does not touch the native engine's audio rendering or
+ * the OS audio device stream.
  */
 const DEFAULT_WINDOW_VIEWPORT = { width: 1440, height: 900 } as const;
 
 /**
  * The env vars that redirect the packaged app to files
- * `readPayloadIdentity` (`desktopLatencyRecord.ts`) never hashed:
- * `electron/native.ts`'s `NATIVE_ADDON_PATH_ENV` and
+ * `readPayloadIdentity` never hashed: `NATIVE_ADDON_PATH_ENV` and
  * `NATIVE_SCAN_HELPER_PATH_ENV` override where the native addon and the
- * plugin-scan helper are loaded from, and `electron/scanWorker.ts`'s
- * `SCAN_WORKER_COMMAND_ENV` carries a leaf-launch command that can itself
- * name a different scan helper binary. A run that inherited any of these
- * from the operator's own shell would drive a binary the record's payload
- * identity says nothing about.
+ * plugin-scan helper are loaded from, and `SCAN_WORKER_COMMAND_ENV` carries a
+ * leaf-launch command that can itself name a different scan helper binary. A run
+ * that inherited any of these from the operator's own shell would drive a binary
+ * the record's payload identity says nothing about.
  */
 const PAYLOAD_OVERRIDE_ENV_KEYS = [
     'SOURDAW_NATIVE_ADDON',
@@ -78,7 +74,7 @@ export type StrippedEnv = { env: NodeJS.ProcessEnv; dropped: string[] };
  * than silently driving a different binary than the one it printed.
  *
  * Pure — takes the environment as an argument and returns a copy rather than
- * mutating `process.env` in place, which is what lets a spec exercise it
+ * mutating `process.env` in place, which is what lets a test exercise it
  * without touching the real process environment.
  */
 export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
@@ -110,7 +106,7 @@ export function packagedLaunchCommand(
     };
 }
 
-/** `commandLine` and `environment` are a process's `/proc` files as read. */
+/** `commandLine` and `environment` are a process's command line and environment as the OS reports them. */
 export function verifyLaunchReachedBrowser(
     launch: PackagedLaunchOptions,
     observed: { commandLine: string; environment: string }
@@ -136,7 +132,7 @@ export type ProfileRemoval = { removed: true } | { removed: false; reason: strin
  * `ENOTEMPTY`, and `EPERM`, which is enough for a process that is already
  * exiting to finish clearing its own files. Node 24's `fs.rmSync` sleeps
  * `i * retryDelay / 1000` whole seconds between retries on POSIX (integer
- * division in `src/node_file.cc`), so `retryDelay` only takes effect in
+ * division in Node's implementation), so `retryDelay` only takes effect in
  * whole-second increments; the values below give two attempts, at 0 s and
  * after a 1 s sleep, then a 2 s sleep before the throw, so a removal that
  * never succeeds costs 3 s.
@@ -213,9 +209,9 @@ async function quitApp(child: ChildProcess, timeoutMs?: number): Promise<void> {
  * An operator cancelling a run sends the driver SIGINT or SIGTERM. Node
  * installs no default handler for either that also tears down what the
  * driver itself started: with none registered here, the signal's default
- * action terminates the driver immediately, leaving `Sourdaw.app` holding
- * the audio device and the temporary profile directory behind in
- * `$TMPDIR`. The handler removes itself and re-raises the same signal once
+ * action terminates the driver immediately, leaving the packaged app holding
+ * the audio device and the temporary profile directory behind. The handler
+ * removes itself and re-raises the same signal once
  * `quitApp` and the profile removal have run, so the process still ends the
  * way the operator asked — the default terminating behaviour is restored,
  * never swallowed.

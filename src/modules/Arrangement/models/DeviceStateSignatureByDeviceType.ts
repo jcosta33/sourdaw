@@ -16,7 +16,7 @@ export type DeviceStateSignatureKind = 'grand-boule-projection' | 'bacteria-proj
 /**
  * The signature kind of every built-in device type. Exhaustive over the
  * vocabulary, so a new built-in id fails to compile here until someone decides
- * how its state chunk is signed (ADR 0063). Two base ids select a decoding
+ * how its state chunk is signed. Two base ids select a decoding
  * projection: `grand-boule` selects `grand-boule-projection` and `bacteria`
  * selects `bacteria-projection`. A generated variant family resolves to its
  * own base id, never to either row.
