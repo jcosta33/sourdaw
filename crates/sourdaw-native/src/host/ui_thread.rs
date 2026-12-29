@@ -25,8 +25,8 @@
 //! The audio access seam is the other way round: it does not cross the wait at
 //! all. The worker hops holding only the gate, and the call claims the seam
 //! when it lands on the UI thread, for as long as the plugin call itself
-//! (`ControlVisit::on_ui_thread` in `native_bridge.rs`). The seam is the one
-//! claim the audio thread competes for, and a hop can wait for as long as the
+//! (`ControlVisit::on_ui_thread`). The seam is the one claim the audio thread
+//! competes for, and a hop can wait for as long as the
 //! shell's thread is busy; held across that wait, it skips the plugin's blocks
 //! for the whole of it. Landed, the call makes a single non-blocking try at the
 //! seam and the UI thread never waits for it: a plugin whose block hangs holds
@@ -511,8 +511,8 @@ impl<Value: ?Sized + Sync> LentRef<Value> {
 ///
 /// Not for a call into a registered runtime's editor: the `&mut` comes from the
 /// audio access seam, which this would hold across the wait. Those go through
-/// `ControlVisit::on_ui_thread` (`native_bridge.rs`), which claims the seam only
-/// once the call has landed, with one try and no wait.
+/// `ControlVisit::on_ui_thread`, which claims the seam only once the call has
+/// landed, with one try and no wait.
 pub fn lend_on_ui_thread<Ui, Target, Produced>(
     ui: &Ui,
     target: &mut Target,

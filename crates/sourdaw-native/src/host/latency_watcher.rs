@@ -1,4 +1,4 @@
-//! Push path for CLAP runtime latency changes (PH-4).
+//! Push path for CLAP runtime latency changes.
 //!
 //! A hosted plugin announces a latency change by calling
 //! `clap_host_latency.changed()` or `clap_host.request_restart()`. Those
@@ -11,22 +11,22 @@
 //! channel wake, which allocates. `request_restart()` is `[thread-safe]` — a
 //! plugin may call it from inside `process()` — so its callback raises a
 //! wait-free hint and records only the instance's own dirty flag; sending on
-//! the channel from there was the #3745 allocation. This thread services both:
-//! the channel through `recv`, and the hint by an idle-interval sweep that
-//! visits every engine-owned instance and lets each answer whether it was the
-//! one that flagged.
+//! the channel from there would allocate. This thread services both: the
+//! channel through `recv`, and the hint by an idle-interval sweep that visits
+//! every engine-owned instance and lets each answer whether it was the one that
+//! flagged.
 //!
 //! The watcher is a dedicated non-RT thread that takes the instance's control
 //! gate and carries the deactivate / reactivate / re-query to the shell's UI
 //! thread, emits `plugin-latency-changed` to the webview and aims the graph's
 //! compensation at the new figure. The restart crosses because both formats
 //! bind it there: CLAP marks `activate` and `deactivate` `[main-thread]`, and
-//! VST3 binds `setActive` to the UI thread. The gate stays on the watcher, the
-//! rule `host/ui_thread.rs` keeps the carry acyclic by; the audio access seam,
-//! which the restart must hold to exclude `process`, is claimed only once the
-//! restart has landed, so the plugin's blocks are served while the hop waits.
-//! With no UI thread registered the restart is refused and reported, never run
-//! here and never parked.
+//! VST3 binds `setActive` to the UI thread. The gate stays on the watcher —
+//! that is what keeps the carry acyclic. The audio access seam, which the
+//! restart must hold to exclude `process`, is claimed only once the restart has
+//! landed, so the plugin's blocks are served while the hop waits. With no UI
+//! thread registered the restart is refused and reported, never run here and
+//! never parked.
 
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::native_bridge::{
@@ -45,13 +45,13 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-/// Wire event name. The TS listener mirrors this string verbatim — never rename.
+/// Wire event name. The renderer's listener mirrors this string verbatim —
+/// never rename.
 pub const PLUGIN_LATENCY_CHANGED_EVENT: &str = "plugin-latency-changed";
 
 /// How long a latency re-query may wait for the RT path to release the plugin.
 /// The visit first waits up to the control gate deadline
-/// (`CONTROL_GATE_DEADLINE` in `native_bridge`), then up to this long for the
-/// RT seam.
+/// (`CONTROL_GATE_DEADLINE`), then up to this long for the RT seam.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long a hint-driven sweep's visit may hold one instance. Sized for the
@@ -600,8 +600,6 @@ mod tests {
         notify_latency_change("never-started");
     }
 
-    // ── Servicing the wait-free restart hint (#3745) ───────────────────────
-    //
     // A `request_restart` raised from the audio thread costs no channel send,
     // so something on the control path must eventually act on the flag it
     // leaves behind. The sweep is that something; these tests fail if the
@@ -817,8 +815,6 @@ mod tests {
         );
     }
 
-    // ── The restart runs on the UI thread (#6640) ──────────────────────────
-
     /// A UI thread that is never the caller's, and runs what it is handed
     /// inline while counting it.
     #[derive(Default)]
@@ -979,8 +975,6 @@ mod tests {
             "the refused sweep ran nothing and left the flag for the next one"
         );
     }
-
-    // ── The audio keeps the plugin while the restart waits (#7196) ─────────
 
     /// A UI thread that announces each task it is handed and holds it until
     /// the test lets it run: a shell busy with something else.
