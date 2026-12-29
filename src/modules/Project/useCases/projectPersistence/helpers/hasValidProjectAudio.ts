@@ -118,8 +118,7 @@ export function hasValidProjectAudio({
 }): boolean {
     if (
         loopStation !== undefined &&
-        (!isCommittedLoopStation(loopStation) ||
-            hasCommittedLoopOnNonAudioTrack(loopStation, tracks, arrangements))
+        (!isCommittedLoopStation(loopStation) || hasCommittedLoopOnNonAudioTrack(loopStation, tracks, arrangements))
     ) {
         return false;
     }

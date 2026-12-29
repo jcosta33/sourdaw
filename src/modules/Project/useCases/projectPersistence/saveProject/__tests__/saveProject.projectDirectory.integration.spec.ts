@@ -1315,8 +1315,9 @@ describe('project directory save and cold Recent open', () => {
         const runtime = await createSavedDirectoryProject();
         const { arrangementStores, automerge, audio, command, crdt, helpers, project, projectStores } = runtime;
         const id = crdt.DOC_PREFIX_ROOT;
-        const importedTrack =
-            arrangementStores.trackStore.value?.tracks.find((candidate) => candidate.id === runtime.clip.trackId);
+        const importedTrack = arrangementStores.trackStore.value?.tracks.find(
+            (candidate) => candidate.id === runtime.clip.trackId
+        );
         if (!importedTrack || importedTrack.kind !== 'audio') {
             throw new Error('Expected the imported audio track');
         }
