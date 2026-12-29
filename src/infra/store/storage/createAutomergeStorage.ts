@@ -2524,9 +2524,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const current = getPending();
                 const durableValue = narrowToCrdt(current.value);
                 const durableBase = narrowToCrdt(current.baseValue);
-                return automergeStorageValueRules.sameDurableValue(durableValue, durableBase)
-                    ? null
-                    : canonicalProjectionKey(durableValue);
+                if (automergeStorageValueRules.sameDurableValue(durableValue, durableBase)) {
+                    return null;
+                }
+                return canonicalProjectionKey(durableValue);
             },
             // Audit CC-5 — the deferred terminal. The write is dropped but
             // its value stays visible: the value is retained as the effective
