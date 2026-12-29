@@ -342,6 +342,14 @@ describe('buildReviewDossier', () => {
         expect(serializeReviewDossier(parseReviewDossier(JSON.parse(result.canonical)))).toBe(result.canonical);
     });
 
+    it('persists no exhaustion or fallback limitation when a same-model build supplies no reason', () => {
+        const result = build({ authorMatchedModels: ['model-one'] });
+
+        expect(completedStances(result.dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+        expect(result.dossier.limitations).toEqual([]);
+        expect(result.canonical).not.toContain('same-model reviewer fallback:');
+    });
+
     it('keeps a blind-session draw free of the exhaustion reason and its private session receipt', () => {
         const draws = DRAWS.map((draw, index) => ({
             ...draw,
