@@ -95,8 +95,8 @@ export type ClipSatelliteGainEnvelopeSnapshot = {
     readonly enabled: boolean;
 };
 /** A clip's gain envelope and warp state — the per-clip satellites owned by
- *  the `clipSatelliteState` store pair. Kept structural, not the store's model,
- *  because models never cross the module boundary. */
+ *  the per-clip satellite stores. Kept structural, not their model, because
+ *  models never cross the module boundary. */
 export type ClipSatelliteEntrySnapshot = {
     readonly clipId: string;
     readonly gainEnvelope: ClipSatelliteGainEnvelopeSnapshot | null;

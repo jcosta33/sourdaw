@@ -10,7 +10,6 @@ import { type SoundPreset, type DevicePreset } from '../../models/SoundPreset';
 
 const AUTHOR = 'Sourdaw';
 
-
 function faust(moduleId: string, name: string, params: Record<string, number>): DevicePreset {
     return { type: moduleId, name, parameterValues: params };
 }
@@ -39,7 +38,6 @@ function distortion(name: string, params: Record<string, number>): DevicePreset 
         parameterValues: { 'dist-drive': 20, 'dist-tone': 4000, 'dist-output': 0, 'dist-mix': 0.5, ...params },
     };
 }
-
 
 function reverb(name: string, params: Record<string, number>): DevicePreset {
     return {
@@ -89,7 +87,6 @@ function comp(name: string, params: Record<string, number>): DevicePreset {
         },
     };
 }
-
 
 export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
 
@@ -254,7 +251,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-
     {
         id: 'factory-faust-rhodes-warm',
         name: 'Warm Rhodes',
@@ -366,7 +362,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         author: AUTHOR,
         isFactory: true,
     },
-
 
     {
         id: 'factory-faust-moog-classic-lead',
@@ -508,7 +503,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         author: AUTHOR,
         isFactory: true,
     },
-
 
     {
         id: 'factory-faust-fm-dx-bells',
@@ -769,7 +763,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-
     {
         id: 'factory-faust-acid-classic',
         name: 'Classic Acid',
@@ -891,7 +884,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-
     {
         id: 'factory-faust-supersaw-trance',
         name: 'Supersaw Trance Lead',
@@ -993,7 +985,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-
     {
         id: 'factory-faust-morphing-pad',
         name: 'Morph Pad',
@@ -1064,7 +1055,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-
     // The additive DSP hardcodes its envelope, so presets author only the
     // compiled node's real controls — rolloff, gain, freq, gate.
     {
@@ -1123,7 +1113,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         author: AUTHOR,
         isFactory: true,
     },
-
 
     {
         id: 'factory-faust-pm-pluck',

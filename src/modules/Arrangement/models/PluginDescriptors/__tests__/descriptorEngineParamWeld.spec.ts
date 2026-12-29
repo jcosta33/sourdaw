@@ -337,7 +337,6 @@ const ENGINE_PARAM_ALIASES: readonly EngineAlias[] = [
  */
 const KNOWN_ENGINE_GAPS = NATIVE_DSP_ENGINE_GAPS;
 
-
 /** Strip line and block comments so neither brace matching nor scanning sees prose. */
 function stripComments(source: string): string {
     return source.replaceAll(/\/\*[\S\s]*?\*\//g, ' ').replaceAll(/\/\/[^\n]*/g, ' ');
@@ -388,7 +387,6 @@ function readBalancedBlock(source: string, openIndex: number): string {
 function readSource(relativePath: string): string {
     return stripComments(readFileSync(join(REPO_ROOT, relativePath), 'utf8'));
 }
-
 
 /** Absolute Rust source files under `path`, which may itself be a file. */
 function collectRustSources(path: string): string[] {
@@ -553,7 +551,6 @@ function readSelectorWireValues(deviceType: NativeDspDeviceType): ReadonlyMap<nu
     return wire;
 }
 
-
 function readTranslationTable(sourcePath: string, constName: string): ReadonlyMap<string, string> {
     const source = readSource(sourcePath);
     const declaration = source.indexOf(`const ${constName}`);
@@ -603,7 +600,6 @@ function buildTranslator(deviceType: NativeDspDeviceType): (paramId: string) => 
         return overrides.get(snake) ?? snake;
     };
 }
-
 
 type NativeDescriptor = {
     readonly deviceType: NativeDspDeviceType;

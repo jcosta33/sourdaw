@@ -420,8 +420,8 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for the save-written
- * fields (`SaveWrittenDeviceFields`).
+ * The devices to write, which is the snapshot's devices except for the device
+ * fields a save writes with no undo entry.
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
  * rule: `deviceMatches` does not compare these fields, so the write must not replace

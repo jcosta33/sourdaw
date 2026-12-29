@@ -147,7 +147,9 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * as everywhere else here — rounding on a persistence path silently rewrites
  * project data — and it is why `restoreAutomationBaseValue` quantises: the
  * fractional base has to be caught where it *leaves*, not where it is stored.
- * MIDI-FX parameters are not covered either.
+ * MIDI-FX parameters are not covered either: they are not automation targets.
+ * The note transforms read their stored values once per clip pass, never a
+ * moving value, so a curve driving one would write nothing.
  *
  * **Why integer quantisation and not a step grid.** `step` is declared on
  * `PluginParamDef` and is consumed by the descriptor builders to *derive* the
