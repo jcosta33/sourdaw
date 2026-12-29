@@ -708,7 +708,7 @@ describe('LibraryBrowser', () => {
         topFolder.unmount();
 
         state.currentFolder = null;
-        render(<LibraryBrowser preview={mocks.preview} />);
+        const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
 
         expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
         const samplesHeader = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
@@ -717,12 +717,14 @@ describe('LibraryBrowser', () => {
         const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
-        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
         const afterFolderListBack = libraryStore.value;
         if (!afterFolderListBack) {
             throw new Error('library store is empty after folder list back navigation');
         }
         expect(afterFolderListBack.activeRootId).toBeNull();
+        mocks.libraryState = { ...state, activeRootId: afterFolderListBack.activeRootId };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
     });
 
     it('should not show the browser risky-format warning in the native runtime', async () => {
