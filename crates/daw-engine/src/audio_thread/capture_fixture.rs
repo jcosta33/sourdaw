@@ -119,8 +119,14 @@ impl InputBackend for FixtureInput {
         let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
         let (domain_frame, source_frame) = match endpoint {
             "first" | "wide-first" => (950, 50),
-            "second" | "wide-second" | "missing" | "degraded" | "foreign"
-            | "wrong-engine-domain" | "stale-engine" | "conflicting-anchor" => (1060, 260),
+            "second"
+            | "wide-second"
+            | "missing"
+            | "degraded"
+            | "foreign"
+            | "wrong-engine-domain"
+            | "stale-engine"
+            | "conflicting-anchor" => (1060, 260),
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
         FIXTURE_OPENS.with(|count| count.set(count.get() + 1));

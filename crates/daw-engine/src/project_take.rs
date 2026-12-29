@@ -109,9 +109,10 @@ impl SourceMapping {
         {
             return None;
         }
-        let engine_domain_offset = i128::from(engine.engine_frame) - i128::from(engine.domain_frame);
-        let offset = i128::from(input.domain_frame) - i128::from(input.source_frame)
-            + engine_domain_offset;
+        let engine_domain_offset =
+            i128::from(engine.engine_frame) - i128::from(engine.domain_frame);
+        let offset =
+            i128::from(input.domain_frame) - i128::from(input.source_frame) + engine_domain_offset;
         Some(Self {
             domain_id: input.domain_id,
             engine_epoch: engine.engine_epoch,
