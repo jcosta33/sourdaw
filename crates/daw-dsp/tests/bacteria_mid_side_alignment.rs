@@ -730,6 +730,7 @@ fn parallel_mix_render(corrected: bool, linear: bool, mix: f32, frequency: f32) 
         instance.set_param(&format!("band{band}_distortionEnabled"), 0.0);
     }
     instance.set_param("mix", mix);
+    assert_eq!(instance.get_latency_samples(), if linear { 63 } else { 0 });
     render(&mut instance, &vec![(0.0, 0.0); 8192], BLOCK);
     let input: Vec<_> = (0..9600)
         .map(|n| {
@@ -761,6 +762,25 @@ fn parallel_mix_at_crossover_observes_lr4_phase_and_linear_reconstruction() {
                 let dry = &dry[4800..];
                 let wet = &wet[4800..];
                 let mixed = &mixed[4800..];
+                for (frame, (&(dl, dr), &(wl, wr))) in dry.iter().zip(wet).enumerate() {
+                    let delay = if linear { 63 } else { 0 };
+                    let input_frame = frame + 4800 - delay;
+                    let phase =
+                        2.0 * std::f32::consts::PI * frequency * input_frame as f32 / SAMPLE_RATE;
+                    let expected_left = 0.5 * phase.sin();
+                    let expected_right = -0.6 * expected_left;
+                    // Allow the f32 residual of the settled mix and complementary FIR sum.
+                    assert!(
+                        (dl - expected_left).abs() < 1e-5 && (dr - expected_right).abs() < 1e-5,
+                        "dry corrected {corrected}, linear {linear}, {frequency} Hz, frame {frame}: {dl}/{dr} vs {expected_left}/{expected_right}"
+                    );
+                    if linear {
+                        assert!(
+                            (wl - expected_left).abs() < 1e-5 && (wr - expected_right).abs() < 1e-5,
+                            "wet corrected {corrected}, {frequency} Hz, frame {frame}: {wl}/{wr} vs {expected_left}/{expected_right}"
+                        );
+                    }
+                }
                 for ((&(dl, dr), &(wl, wr)), &(ml, mr)) in dry.iter().zip(wet).zip(mixed) {
                     // The smoothed mix retains an f32 settling residual after 8192 frames.
                     assert!(
