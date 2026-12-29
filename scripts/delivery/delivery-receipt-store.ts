@@ -244,7 +244,7 @@ function classifyDeliveryRefPath(primaryRoot: string, ref: string, number: numbe
         fail(`PR #${number} ${label} cannot be verified`);
     }
     const exactRefPath = resolve(primaryRoot, refPath.stdout.trim());
-    let refStats: ReturnType<typeof lstatSync> | undefined;
+    let refStats: ReturnType<typeof lstatSync>;
     try {
         refStats = lstatSync(exactRefPath);
     } catch (error) {
@@ -253,16 +253,13 @@ function classifyDeliveryRefPath(primaryRoot: string, ref: string, number: numbe
         }
         return 'missing';
     }
-    if (refStats !== undefined) {
-        if (refStats.isDirectory()) {
-            return 'directory';
-        }
-        if (refStats.isFile()) {
-            return 'regular';
-        }
-        fail(`PR #${number} ${label} cannot be verified`);
+    if (refStats.isDirectory()) {
+        return 'directory';
     }
-    return 'missing';
+    if (refStats.isFile()) {
+        return 'regular';
+    }
+    fail(`PR #${number} ${label} cannot be verified`);
 }
 
 function readDeliveryRefEntry(

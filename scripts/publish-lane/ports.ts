@@ -271,7 +271,7 @@ function createGitWritePort(
             // Exit 1 is `merge-tree` reporting conflicts, and only that status writes the path
             // block. A clean merge or a failed command names no path, and the report says exactly
             // that rather than inventing one.
-            return result.status === 1 ? conflictingPathsFromMergeTree(result.stdout ?? '') : [];
+            return result.status === 1 ? conflictingPathsFromMergeTree(result.stdout) : [];
         },
     };
 }

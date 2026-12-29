@@ -165,12 +165,14 @@ export function laneIdentity(
 export function assertLocalRemovalState(target: string, expected: LocatedLane, port: LaneRemovalPort): void {
     const worktrees = port.worktrees();
     const current = matchingWorktrees(target, worktrees);
+    const currentWorktree = current[0];
     if (
         current.length !== 1 ||
-        current[0]?.head !== expected.head ||
-        current[0]?.branch !== expected.branch ||
-        current[0]?.detached !== expected.detached ||
-        current[0]?.path !== expected.path ||
+        currentWorktree === undefined ||
+        currentWorktree.head !== expected.head ||
+        currentWorktree.branch !== expected.branch ||
+        currentWorktree.detached !== expected.detached ||
+        currentWorktree.path !== expected.path ||
         !customLaneStillBound(expected, worktrees)
     ) {
         refuse('worktree identity changed during removal');

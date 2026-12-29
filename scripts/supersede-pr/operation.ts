@@ -125,7 +125,7 @@ export async function serializedPullRequestClosure(
     serialize: PullRequestMutationSerialization = withPullRequestMutationLock
 ): Promise<string> {
     let attemptedOwner: string | undefined;
-    let unsafeFailure = false;
+    const failureState: { unsafe: boolean } = { unsafe: false };
     let outcome: SupersessionOutcome;
     try {
         outcome = await serialize(primaryRoot, number, (boundary): Promise<SupersessionOutcome> => {
@@ -160,13 +160,13 @@ export async function serializedPullRequestClosure(
                         resolve({ compensated: error });
                         return;
                     }
-                    unsafeFailure = true;
+                    failureState.unsafe = true;
                     throw error;
                 }
             });
         });
     } catch (error) {
-        if (unsafeFailure && attemptedOwner !== undefined) {
+        if (failureState.unsafe && attemptedOwner !== undefined) {
             throw new Error(
                 `${errorMessage(error)}; PR #${number} ${operation} preserved lock owner ${attemptedOwner}: ` +
                     `pnpm deliver --recover-lock ${number} --owner ${attemptedOwner}`,
