@@ -20,6 +20,31 @@
  * would vanish (or, for an instrument, come back as the fallback synth) in the
  * file.
  *
+ * ## What the offline coverage guard checks
+ *
+ * The offline coverage guard reads this same table, so the runtime gate and the
+ * guard share one source rather than two hand-maintained lists. The guard pins
+ * it from both sides against real product data — but the strength of the outward
+ * side differs by device family, and it is worth being exact about that rather
+ * than claiming a uniform "everything is built for real":
+ *
+ * - **WebAudio builtins** not listed here are built for real against a capable
+ *   mock context and must hand back a node. This is a full check.
+ * - **Native DSP devices** cannot be built off a real audio device (their
+ *   `create` fetches wasm). The guard instead requires each to resolve in both
+ *   `NATIVE_DSP_DEVICE_FACTORIES` and the live wasm descriptor registry, so a
+ *   device claimed by one and not the other cannot pass. It does not prove the
+ *   wasm loads.
+ * - **Faust devices** cannot be compiled under Node. The guard requires the
+ *   catalog id to be registered in the Faust engine the app primes at startup.
+ *   It does not prove the DSP compiles.
+ *
+ * A new catalog device wired to no factory at all, or to a WebAudio factory that
+ * does not build, turns the guard red immediately. A new native or Faust device
+ * whose engine is broken at runtime does not — that class degrades with a
+ * warning rather than refusing, and is caught by the cross-registry checks only
+ * to the extent that it shows up as a missing claim on one side.
+ *
  * Every id listed here must still be a real catalog id and must still raise
  * `UnsupportedDeviceTypeError`. That error is raised purely on type dispatch —
  * a registry miss, or a `builtin-` prefix match that resolves to no node — so

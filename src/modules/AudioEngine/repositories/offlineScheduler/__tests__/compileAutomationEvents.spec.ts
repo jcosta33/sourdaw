@@ -302,7 +302,8 @@ describe('compileAutomationEvents — device-param slew (AU-2)', () => {
     // A one-point device lane above its declared range must still export
     // the clamped value — live plays every write through
     // clampDeviceParameterValue regardless of whether there is anything to
-    // smooth, and the `events.length <= 1` early return skipped that clamp.
+    // smooth; the `events.length <= 1` early return skips the IIR, never the
+    // clamp/quantise pair.
     it('clamps a single-point lane above its declared range (#4598)', () => {
         const clampStep = (value: number): number => Math.min(12, Math.max(0, value));
         const events = compileAutomationEvents([point(0, 20)], 1, [], 0, FLAT_TEMPO_PROJECTOR, {

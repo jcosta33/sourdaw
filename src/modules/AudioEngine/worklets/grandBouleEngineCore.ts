@@ -23,6 +23,11 @@
  * no app module graph; the other is a Worker under the same rule. An import
  * added here that reaches into app, helper or module code breaks both.
  *
+ * The isolated worklet and worker layers may import each other, but a Worker
+ * cannot import the services layer; the shared core therefore lives in the
+ * worklet layer so one implementation can serve both hosts without crossing that
+ * boundary.
+ *
  * ## What compile-time enforcement buys
  *
  * `dispatch` switches exhaustively over `GrandBouleDispatchMsg` and ends in a
@@ -194,8 +199,8 @@ export type GrandBouleBlockViews = {
  * fresh each block and pass it in.
  *
  * This is the same contract as the other processors' `WasmView`, restated rather
- * than imported because this module has to load in both the AudioWorklet and
- * Worker hosts; the two caches share the blind spot below.
+ * than imported because this module's isolation contract admits only the
+ * generated wasm-bindgen glue; the two caches share the blind spot below.
  *
  * **Shared blind spot, inherited deliberately.** Buffer *identity* is the growth
  * signal, and that only holds for a non-shared `WebAssembly.Memory`, where

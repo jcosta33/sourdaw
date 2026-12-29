@@ -407,8 +407,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             case 'reorder': {
                 // Indexing a missing or null `order` would throw a TypeError
                 // into the onmessage catch and fault the device permanently. A
-                // present `order` must still be a module-index permutation before
-                // the reorder call.
+                // present `order` must still be the module-index permutation the
+                // live reorder path validates before the reorder call.
                 const order = msg.order;
                 if (isModuleOrder(order)) {
                     inst.reorder(order[0], order[1], order[2], order[3], order[4]);
