@@ -34,8 +34,8 @@ import {
     triggerLiveNoteOff,
     triggerLiveNoteOn,
 } from '#/modules/MIDI/useCases';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
     fillPunchLoopCapturePorts,
