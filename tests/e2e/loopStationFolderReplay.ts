@@ -27,8 +27,12 @@ export async function observeFolderLoopMonitor(page: Page): Promise<void> {
     await page.evaluate(async () => {
         const { getAudioContext }: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
-        const { audioEngineInternals }: { audioEngineInternals: { monitorDimNode: GainNode } } =
+        const { Container }: typeof import('../../src/infra/di/Container') = await import('/src/infra/di/Container.ts');
+        const {
+            AudioEngineInternalsToken,
+        }: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
             await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+        const audioEngineInternals = Container.get(AudioEngineInternalsToken);
         const context = getAudioContext();
         const capacity = 2 ** 18;
         const monitor = {
