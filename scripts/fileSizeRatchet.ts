@@ -24,7 +24,7 @@ export function countJavaScriptSourceLines(path: string, source: string): number
     for (const comment of ast.comments) {
         const [start, end] = comment.range;
         withoutComments += source.slice(cursor, start);
-        withoutComments += source.slice(start, end).replace(/[^\r\n\u2028\u2029]/g, ' ');
+        withoutComments += source.slice(start, end).replaceAll(/[^\r\n\u2028\u2029]/g, ' ');
         cursor = end;
     }
     withoutComments += source.slice(cursor);
