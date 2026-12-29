@@ -199,7 +199,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "scripts/checkElectronRuntimeProvenance.ts",
                 "scripts/electronRuntimeContract.ts",
-                "scripts/flipElectronFuses.ts"
+                "scripts/flipElectronFuses.ts",
+                "scripts/patentFreeElectronFfmpeg.ts"
             ],
             "sources": [
                 "https://github.com/electron/electron",
@@ -2336,6 +2337,12 @@
             "surface": "project-source",
             "file": "scripts/linkVercelCliProject.ts",
             "value": "https://api.vercel.com/v9/projects"
+        },
+        {
+            "surface": "desktop-shell",
+            "file": "scripts/patentFreeElectronFfmpeg.ts",
+            "value": "https://github.com/electron/electron/releases/download/v${slot}/${slot}",
+            "templateSha256": "52a3785745bed7ff083b2712c77eee4d15ceeffc3e8b96d1c86c983748dcb644"
         },
         {
             "surface": "project-source",
