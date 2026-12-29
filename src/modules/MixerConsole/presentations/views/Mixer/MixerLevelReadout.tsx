@@ -93,7 +93,9 @@ export const MixerLevelReadout = ({
                     onClick={reset}
                     className="absolute inset-y-0 left-[calc(50%+8px)] w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:outline-[CanvasText]"
                 />
-                <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">{UNMEASURED_TITLE}</span>
+                <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">
+                    {UNMEASURED_TITLE}
+                </span>
             </Row>
             {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
             <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
