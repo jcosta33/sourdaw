@@ -492,9 +492,9 @@ describe('clip metadata handler replay', () => {
         const action = { type: 'trimClipEnd', payload: { clipId: 'missing', newEndBeat: 16 } } as const;
 
         expect(handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction: null })).toBe(true);
-        expect(
-            handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction: null, redoAction: action })
-        ).toBe(false);
+        expect(handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction: null, redoAction: action })).toBe(
+            false
+        );
     });
 
     it('accepts inverse-only legacy trims but rejects a loop change without its redo', () => {

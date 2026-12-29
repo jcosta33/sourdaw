@@ -172,6 +172,26 @@ function readLoopChangeState(
         : 'invalid';
 }
 
+function matchesTrimClipEndLegs(
+    action: TrimClipEndPayload,
+    inverse: TrimClipEndPayload,
+    redo: TrimClipEndPayload
+): boolean {
+    const inverseExpected = inverse.expectedEndBeat;
+    const redoExpected = redo.expectedEndBeat;
+    if (inverseExpected === undefined || redoExpected === undefined) {
+        return false;
+    }
+    const writtenMatches =
+        Object.is(inverseExpected, action.newEndBeat) || Object.is(inverseExpected, inverse.newEndBeat);
+    return (
+        Object.is(inverse.newEndBeat, redoExpected) &&
+        Object.is(redo.newEndBeat, action.newEndBeat) &&
+        writtenMatches &&
+        (action.expectedEndBeat === undefined || Object.is(inverse.newEndBeat, action.expectedEndBeat))
+    );
+}
+
 function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTransition): boolean {
     if (inverse.clipId !== action.clipId || (redo !== undefined && redo.clipId !== action.clipId)) {
         return false;
@@ -183,23 +203,10 @@ function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTran
     if (redo === undefined) {
         // Only an unguarded inverse from legacy history may arrive without its redo.
         return (
-            loopChangeState === 'none' &&
-            action.expectedEndBeat === undefined &&
-            inverse.expectedEndBeat === undefined
+            loopChangeState === 'none' && action.expectedEndBeat === undefined && inverse.expectedEndBeat === undefined
         );
     }
-    if (inverse.expectedEndBeat === undefined || redo.expectedEndBeat === undefined) {
-        return false;
-    }
-    const writtenMatches =
-        Object.is(inverse.expectedEndBeat, action.newEndBeat) ||
-        Object.is(inverse.expectedEndBeat, inverse.newEndBeat);
-    return (
-        Object.is(inverse.newEndBeat, redo.expectedEndBeat) &&
-        Object.is(redo.newEndBeat, action.newEndBeat) &&
-        writtenMatches &&
-        (action.expectedEndBeat === undefined || Object.is(inverse.newEndBeat, action.expectedEndBeat))
-    );
+    return matchesTrimClipEndLegs(action, inverse, redo);
 }
 
 /**
