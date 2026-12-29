@@ -290,9 +290,7 @@ describe('DawContextMenuSurface', () => {
                 <DawMenuButton role="menuitem" leadingContent={<span>✦</span>}>
                     Normalize
                 </DawMenuButton>
-                <DawMenuButton role="menuitem">
-                    Reverse
-                </DawMenuButton>
+                <DawMenuButton role="menuitem">Reverse</DawMenuButton>
             </DawContextMenuSurface>
         );
 

@@ -5,6 +5,7 @@ import {
     type KeyboardEvent,
     type ReactElement,
     type ReactNode,
+    type RefObject,
     useEffect,
     useRef,
 } from 'react';
@@ -95,7 +96,7 @@ const readVisibleText = (node: Node): string => {
 };
 
 const getEntryLabel = (entry: HTMLElement): string => {
-    const visibleText = readVisibleText(entry).replace(/\s+/g, ' ').trim();
+    const visibleText = readVisibleText(entry).replaceAll(/\s+/g, ' ').trim();
     if (visibleText.length > 0) {
         return visibleText;
     }
@@ -144,27 +145,94 @@ const resetTypeahead = (state: TypeaheadState): void => {
     state.lastCharacter = '';
 };
 
-export const DawContextMenuSurface = ({
-    x,
-    y,
-    children,
-    xClampOffset = 200,
-    yClampOffset = 400,
-    anchorY = 'down',
-    backdrop = false,
-    portal = true,
-    onClose,
-    onBlur,
-    onKeyDown,
-    className,
-    style,
-    ref,
-    ...props
-}: DawContextMenuSurfaceProps): ReactElement => {
-    const surfaceRef = useRef<HTMLDivElement | null>(null);
+const isNavigationKey = (key: string): boolean =>
+    key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+
+const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>, entries: HTMLElement[], currentIndex: number): void => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (entries.length === 0) {
+        return;
+    }
+
+    let nextIndex: number;
+    if (event.key === 'Home') {
+        nextIndex = 0;
+    } else if (event.key === 'End') {
+        nextIndex = entries.length - 1;
+    } else if (currentIndex < 0) {
+        nextIndex = event.key === 'ArrowDown' ? 0 : entries.length - 1;
+    } else {
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        nextIndex = (currentIndex + direction + entries.length) % entries.length;
+    }
+
+    entries[nextIndex]?.focus({ preventScroll: true });
+};
+
+const handleTypeaheadKey = (
+    event: KeyboardEvent<HTMLDivElement>,
+    entries: HTMLElement[],
+    currentIndex: number,
+    typeahead: TypeaheadState
+): void => {
+    if (!isTypeaheadCharacter(event)) {
+        return;
+    }
+
+    clearTypeaheadTimeout(typeahead);
+
+    // Repeating a character cycles matches; other characters refine the prefix.
+    const character = event.key.toLowerCase();
+    const prefix = character === typeahead.lastCharacter ? character : `${typeahead.prefix}${character}`;
+    const startIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    const wrappingEntries = entries.slice(startIndex).concat(entries.slice(0, startIndex));
+    const match = wrappingEntries.find((entry) => getEntryLabel(entry).toLowerCase().startsWith(prefix));
+
+    if (!match) {
+        resetTypeahead(typeahead);
+        return;
+    }
+
+    typeahead.prefix = prefix;
+    typeahead.lastCharacter = character;
+    typeahead.timeoutId = window.setTimeout(() => {
+        resetTypeahead(typeahead);
+    }, TYPEAHEAD_TIMEOUT_MS);
+
+    event.preventDefault();
+    event.stopPropagation();
+    match.focus({ preventScroll: true });
+};
+
+const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: TypeaheadState): void => {
+    const surface = event.currentTarget;
+    const activeElement = document.activeElement;
+    const entries = getEnabledMenuEntries(surface);
+    const currentIndex = entries.findIndex((entry) => entry === activeElement);
+    const surfaceIsFocused = activeElement === surface;
+
+    if (!surfaceIsFocused && currentIndex < 0) {
+        return;
+    }
+
+    if (isNavigationKey(event.key)) {
+        resetTypeahead(typeahead);
+        moveMenuFocus(event, entries, currentIndex);
+        return;
+    }
+
+    handleTypeaheadKey(event, entries, currentIndex, typeahead);
+};
+
+const useMenuFocus = (
+    surfaceRef: RefObject<HTMLDivElement | null>,
+    typeaheadRef: RefObject<TypeaheadState>,
+    hasCustomKeyDown: boolean
+): void => {
+    const hasCustomKeyDownRef = useRef(hasCustomKeyDown);
     const returnFocusRef = useRef<HTMLElement | null>(null);
-    const hasCustomKeyDownRef = useRef(onKeyDown !== undefined);
-    const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
 
     // Focus has to move into the menu, or the keydown never originates inside
     // the gated surface: the global shortcut layer classifies keydowns by their
@@ -190,7 +258,31 @@ export const DawContextMenuSurface = ({
             returnFocusRef.current?.focus({ preventScroll: true });
             returnFocusRef.current = null;
         };
-    }, []);
+    }, [surfaceRef, typeaheadRef]);
+};
+
+export const DawContextMenuSurface = ({
+    x,
+    y,
+    children,
+    xClampOffset = 200,
+    yClampOffset = 400,
+    anchorY = 'down',
+    backdrop = false,
+    portal = true,
+    role = 'menu',
+    onClose,
+    onBlur,
+    onKeyDown,
+    className,
+    style,
+    ref,
+    ...props
+}: DawContextMenuSurfaceProps): ReactElement => {
+    const surfaceRef = useRef<HTMLDivElement | null>(null);
+    const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
+
+    useMenuFocus(surfaceRef, typeaheadRef, onKeyDown !== undefined);
 
     const setSurfaceRef = (node: HTMLDivElement | null): void => {
         surfaceRef.current = node;
@@ -217,75 +309,7 @@ export const DawContextMenuSurface = ({
             return;
         }
 
-        const surface = event.currentTarget;
-        const activeElement = document.activeElement;
-        const entries = getEnabledMenuEntries(surface);
-        const currentIndex = entries.findIndex((entry) => entry === activeElement);
-        const surfaceIsFocused = activeElement === surface;
-
-        if (!surfaceIsFocused && currentIndex < 0) {
-            return;
-        }
-
-        const isNavigationKey =
-            event.key === 'ArrowDown' ||
-            event.key === 'ArrowUp' ||
-            event.key === 'Home' ||
-            event.key === 'End';
-
-        if (isNavigationKey) {
-            resetTypeahead(typeaheadRef.current);
-            event.preventDefault();
-            event.stopPropagation();
-
-            if (entries.length === 0) {
-                return;
-            }
-
-            let nextIndex: number;
-            if (event.key === 'Home') {
-                nextIndex = 0;
-            } else if (event.key === 'End') {
-                nextIndex = entries.length - 1;
-            } else if (currentIndex < 0) {
-                nextIndex = event.key === 'ArrowDown' ? 0 : entries.length - 1;
-            } else {
-                const direction = event.key === 'ArrowDown' ? 1 : -1;
-                nextIndex = (currentIndex + direction + entries.length) % entries.length;
-            }
-
-            entries[nextIndex]?.focus({ preventScroll: true });
-            return;
-        }
-
-        if (!isTypeaheadCharacter(event)) {
-            return;
-        }
-
-        const typeahead = typeaheadRef.current;
-        clearTypeaheadTimeout(typeahead);
-
-        // Repeating a character cycles matches; other characters refine the prefix.
-        const character = event.key.toLowerCase();
-        const prefix = character === typeahead.lastCharacter ? character : `${typeahead.prefix}${character}`;
-        const startIndex = currentIndex < 0 ? 0 : currentIndex + 1;
-        const wrappingEntries = entries.slice(startIndex).concat(entries.slice(0, startIndex));
-        const match = wrappingEntries.find((entry) => getEntryLabel(entry).toLowerCase().startsWith(prefix));
-
-        if (!match) {
-            resetTypeahead(typeahead);
-            return;
-        }
-
-        typeahead.prefix = prefix;
-        typeahead.lastCharacter = character;
-        typeahead.timeoutId = window.setTimeout(() => {
-            resetTypeahead(typeaheadRef.current);
-        }, TYPEAHEAD_TIMEOUT_MS);
-
-        event.preventDefault();
-        event.stopPropagation();
-        match.focus({ preventScroll: true });
+        handleMenuKeyDown(event, typeaheadRef.current);
     };
 
     const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY });
@@ -302,6 +326,7 @@ export const DawContextMenuSurface = ({
             ) : null}
             <div
                 ref={setSurfaceRef}
+                role={role}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
                 onKeyDown={handleSurfaceKeyDown}
