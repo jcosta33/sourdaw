@@ -11,10 +11,10 @@ release = hslider("release", 0.1, 0.01, 1, 0.001);
 
 peak(l, r) = max(abs(l), abs(r)) : si.smooth(ba.tau2pole(0.005));
 
-// Linked stereo noise gate. This toolchain's compressors.lib has no
+// Linked stereo noise gate. The standard compressor library has no
 // co.gate_stereo, so the gate is built from a SUSTAINING ASR follower —
 // en.ar is a one-shot envelope whose release retriggers at the peak and
-// would close the gate under a sustained signal (review #563).
+// would close the gate under a sustained signal.
 // Open flag, peak-held for `hold` seconds: the counter re-arms while the
 // peak is above threshold and counts down afterwards.
 open_held(p) = max(raw, ba.if(counter > 0, 1.0, 0.0))

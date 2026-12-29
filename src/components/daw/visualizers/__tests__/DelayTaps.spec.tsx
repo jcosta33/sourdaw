@@ -48,7 +48,7 @@ const getCanvas = (container: HTMLElement): HTMLCanvasElement => {
 };
 
 // Props: time=250ms, feedback=0.5, mix=0.5, width=200 (default), height=50 (default).
-// pad=6, plotW=188, plotH=38 (see DelayTaps.tsx lines 67-102):
+// pad=6, plotW=188, plotH=38:
 //   maxTaps = min(12, max(2, floor(2000/250))) = 8
 //   firstTapX = pad + plotW/maxTaps = 6 + 188/8 = 29.5
 //   firstTapAmplitude = mix = 0.5

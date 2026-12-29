@@ -10,7 +10,7 @@ export type ProjectToasterKitToNativePatchInput = {
 
 /**
  * A Toaster's kit as the flat numeric record its native body applies to the
- * chain (#3124).
+ * chain.
  *
  * The native engine's `ToasterBody` has no worklet in front of it — unlike the
  * web path, which posts `projectToasterKitToEngineMessages`' control writes at
@@ -26,10 +26,10 @@ export type ProjectToasterKitToNativePatchInput = {
  *
  * `delay_time` is left in milliseconds, exactly as the message projection
  * states it. The worklet converts to seconds at its own door
- * (`toEngineKitParamValue`, `worklets/toasterProcessor.ts`) because
- * `StereoDelay::set_param` there consumes seconds; the native `ToasterBody`
- * accepts milliseconds directly at its own door instead, so this projection
- * must not perform that conversion a second time.
+ * (`toEngineKitParamValue`) because `StereoDelay::set_param` there consumes
+ * seconds; the native `ToasterBody` accepts milliseconds directly at its own
+ * door instead, so this projection must not perform that conversion a second
+ * time.
  */
 export function projectToasterKitToNativePatch({
     deviceState,

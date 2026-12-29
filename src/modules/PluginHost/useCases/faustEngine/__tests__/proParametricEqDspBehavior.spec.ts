@@ -12,13 +12,13 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for pro-parametric-eq.dsp (#3729):
+ * Behavior proof for the parametric EQ:
  * Faust's fi.peak_eq(Lfx, fx, B) expects bandwidth B in Hertz.
  * Passing the dimensionless Q slider mf_q directly to fi.peak_eq inverted Q
  * semantics: Q=1 produced a 1 Hz bandwidth resonance instead of a broad bell,
  * and higher Q widened the filter rather than narrowing it.
  *
- * The fix switches to fi.peak_eq_cq(Lfx, fx, Q), which implements constant-Q
+ * The filter uses fi.peak_eq_cq(Lfx, fx, Q), which implements constant-Q
  * peaking equalization where B = fx / Q.
  */
 
@@ -128,7 +128,6 @@ describe('pro-parametric-eq.dsp behavior (offline render)', () => {
             hf_gain: 0,
         });
 
-        // Magnitude response is perfectly flat at unity gain
         const outRms = rms(output, fromSample, toSample);
         const inRms = rms(input, fromSample, toSample);
         expect(Math.abs(outRms - inRms)).toBeLessThan(1e-5);
