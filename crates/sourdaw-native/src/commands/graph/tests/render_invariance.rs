@@ -319,13 +319,21 @@ fn a_send_fed_wet_delay_decays_after_the_feeder_clip_ends() {
             ),
             json!({ "kind": "add-send", "trackId": "feeder", "busId": "return",
                     "tap": "post-fader", "level": send_level }),
-            clip("feeder", "burst", 0.0, source_frames as f64 / f64::from(rate)),
+            clip(
+                "feeder",
+                "burst",
+                0.0,
+                source_frames as f64 / f64::from(rate)
+            ),
         ])
     };
     let enabled = render(&graph(1.0), &samples, rate, frames, REFERENCE_BLOCK);
     let control = render(&graph(0.0), &samples, rate, frames, REFERENCE_BLOCK);
     let rms = |window: &[f32]| {
-        (window.iter().map(|sample| f64::from(*sample).powi(2)).sum::<f64>()
+        (window
+            .iter()
+            .map(|sample| f64::from(*sample).powi(2))
+            .sum::<f64>()
             / window.len() as f64)
             .sqrt()
     };
@@ -339,7 +347,10 @@ fn a_send_fed_wet_delay_decays_after_the_feeder_clip_ends() {
             "channel {channel}: both prints must remain finite"
         );
         let source_rms = rms(&dry[..source_frames]);
-        assert!(source_rms > 0.01, "channel {channel}: the feeder must sound");
+        assert!(
+            source_rms > 0.01,
+            "channel {channel}: the feeder must sound"
+        );
         assert_eq!(
             &wet[..delay_frames],
             &dry[..delay_frames],
