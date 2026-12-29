@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../captureBacteriaDeviceIncarnation', () => ({
     captureBacteriaDeviceIncarnation: () => {
         const incarnation = mocks.incarnation.current;
-        return { matchesCommittedParameters: () => incarnation === mocks.incarnation.current };
+        return { isSameIncarnation: () => incarnation === mocks.incarnation.current };
     },
 }));
 

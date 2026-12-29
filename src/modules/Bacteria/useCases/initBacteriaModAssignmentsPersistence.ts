@@ -53,7 +53,7 @@ function syncFieldEditState<TValue>(input: {
     const previous = committed.get(deviceId);
     committed.set(deviceId, current);
     const priorBaseline = baselines.get(deviceId);
-    if (priorBaseline && !priorBaseline.authority.matchesCommittedParameters({})) {
+    if (priorBaseline && !priorBaseline.authority.isSameIncarnation()) {
         baselines.delete(deviceId);
         edited.delete(deviceId);
     }
@@ -222,12 +222,12 @@ function retireUnsupportedCommit(
     const restoreMod =
         runtime.editedModDevices.has(deviceId) &&
         modBaseline !== undefined &&
-        modBaseline.authority.matchesCommittedParameters({}) &&
+        modBaseline.authority.isSameIncarnation() &&
         runtime.committedTables.get(deviceId) === state.patch.modAssignments;
     const restoreSnapshots =
         runtime.editedSnapshotDevices.has(deviceId) &&
         snapshotBaseline !== undefined &&
-        snapshotBaseline.authority.matchesCommittedParameters({}) &&
+        snapshotBaseline.authority.isSameIncarnation() &&
         runtime.committedSnapshots.get(deviceId) === state.patch.snapshots;
     if (!restoreMod && !restoreSnapshots) {
         return;
@@ -263,11 +263,11 @@ function retireUnsupportedCommit(
 function discardReplacedDeviceBaselines(deviceId: string, runtime: PersistenceRuntimeState): void {
     const mod = runtime.modBaselines.get(deviceId);
     const snapshots = runtime.snapshotBaselines.get(deviceId);
-    if (mod && !mod.authority.matchesCommittedParameters({})) {
+    if (mod && !mod.authority.isSameIncarnation()) {
         runtime.modBaselines.delete(deviceId);
         runtime.editedModDevices.delete(deviceId);
     }
-    if (snapshots && !snapshots.authority.matchesCommittedParameters({})) {
+    if (snapshots && !snapshots.authority.isSameIncarnation()) {
         runtime.snapshotBaselines.delete(deviceId);
         runtime.editedSnapshotDevices.delete(deviceId);
     }

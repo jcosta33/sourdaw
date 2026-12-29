@@ -186,6 +186,11 @@ export function captureDevicePatchCommitValidation(input: Input) {
         return current !== null && matchesOwner(current) && matchesJsonFingerprint(current.value, fingerprint);
     };
     return {
+        isSameIncarnation: (): boolean => {
+            const current = getCrdtDoc<Readonly<Record<string, unknown>>>('root');
+            const snapshot = current ? readDevicePatchSnapshot(current, input) : null;
+            return typeof trackIdentity === 'string' && typeof deviceIdentity === 'string' && matchesOwner(snapshot);
+        },
         isCurrent: (): boolean => {
             const current = getCrdtDoc<Readonly<Record<string, unknown>>>('root');
             return current !== undefined && matchesSource(current);

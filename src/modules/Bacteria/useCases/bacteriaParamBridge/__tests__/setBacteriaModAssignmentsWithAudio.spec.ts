@@ -11,7 +11,7 @@ vi.mock('../../../useCases/isBacteriaPatchHydratedFromCurrentProject', () => ({
     isBacteriaPatchHydratedFromCurrentProject: () => true,
 }));
 vi.mock('../../captureBacteriaDeviceIncarnation', () => ({
-    captureBacteriaDeviceIncarnation: () => ({ matchesCommittedParameters: () => true }),
+    captureBacteriaDeviceIncarnation: () => ({ isSameIncarnation: () => true }),
 }));
 vi.mock('../../isBacteriaModAssignmentsDocumented', () => ({ isBacteriaModAssignmentsDocumented: () => true }));
 
