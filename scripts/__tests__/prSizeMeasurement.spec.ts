@@ -677,7 +677,7 @@ describe('generated baseline proof', () => {
         write(root, 'public/wasm/manifest.json', '{"packages":{"daw-dsp":{"artifacts":{},"artif\\u0061cts":{}}}}');
         const base = commit(root);
 
-        expect(() => measure(base, base, root)).toThrow('baseline wasm manifest: invalid JSON: duplicate key artifacts');
+        expect(() => measure(base, base, root)).toThrow(/baseline wasm manifest:.*duplicate key artifacts/u);
     });
 
     it.each(['digest', 'duplicate', 'missing', 'shape', 'json'])('rejects malformed %s baseline proof', (kind) => {

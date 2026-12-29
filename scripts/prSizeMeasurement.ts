@@ -246,12 +246,7 @@ function baselineGenerated(entries: readonly TreeEntry[], git: Git): Map<string,
 
 // Callers verify baseline authority. measure uses its merge base for comparison,
 // trusted attributes and generated proof.
-export function readSizeTrees(
-    trustedBaseId: string,
-    candidateId: string,
-    cwd = process.cwd(),
-    gitPath = 'git'
-) {
+export function readSizeTrees(trustedBaseId: string, candidateId: string, cwd = process.cwd(), gitPath = 'git') {
     const git = reader(cwd, gitPath);
     assertNativeEvidence(git);
     const base = tree(trustedBaseId, git);
