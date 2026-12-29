@@ -95,8 +95,7 @@ it(
                         directory: 'src',
                         before: { production: 59, test: 0, generated: 0 },
                         after: { production: 60, test: 0, generated: 0 },
-                        band: 'candidate default block',
-                        candidateBlock: true,
+                        band: 'strong warning',
                     },
                 ],
             });
@@ -144,10 +143,29 @@ it(
                 band: 'normal',
             });
             expect(
-                output.directories
-                    .filter((row: { candidateBlock?: boolean }) => Object.hasOwn(row, 'candidateBlock'))
-                    .map((row: { directory: string }) => row.directory)
-            ).toEqual(['src/d100', 'src/d60', 'src/d99']);
+                output.directories.filter((row: { directory: string }) =>
+                    ['src/d60', 'src/d99', 'src/d100'].includes(row.directory)
+                )
+            ).toEqual([
+                {
+                    directory: 'src/d100',
+                    before: { production: 99, test: 0, generated: 0 },
+                    after: { production: 100, test: 0, generated: 0 },
+                    band: 'critical',
+                },
+                {
+                    directory: 'src/d60',
+                    before: { production: 59, test: 0, generated: 0 },
+                    after: { production: 60, test: 0, generated: 0 },
+                    band: 'strong warning',
+                },
+                {
+                    directory: 'src/d99',
+                    before: { production: 98, test: 0, generated: 0 },
+                    after: { production: 99, test: 0, generated: 0 },
+                    band: 'strong warning',
+                },
+            ]);
             expect(
                 output.directories.map((row: { directory: string; band: string }) => [row.directory, row.band])
             ).toEqual([
@@ -160,8 +178,8 @@ it(
                 ['src/d39', 'warn'],
                 ['src/d40', 'architecture review'],
                 ['src/d59', 'architecture review'],
-                ['src/d60', 'candidate default block'],
-                ['src/d99', 'candidate default block'],
+                ['src/d60', 'strong warning'],
+                ['src/d99', 'strong warning'],
             ]);
         } finally {
             cleanup();
@@ -266,8 +284,7 @@ it(
                     directory: 'src/modules/AudioEngine/wasm',
                     before: { production: 58, test: 0, generated: 1 },
                     after: { production: 59, test: 0, generated: 1 },
-                    band: 'candidate default block',
-                    candidateBlock: true,
+                    band: 'strong warning',
                 },
             ]);
             writeFileSync(join(root, path), '// changed generated source\n');
@@ -326,8 +343,7 @@ it(
                     directory: 'src/destination',
                     before: { production: 59, test: 0, generated: 0 },
                     after: { production: 60, test: 0, generated: 0 },
-                    band: 'candidate default block',
-                    candidateBlock: true,
+                    band: 'strong warning',
                 },
                 {
                     directory: 'src/neutral',

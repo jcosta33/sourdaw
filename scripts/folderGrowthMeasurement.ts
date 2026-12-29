@@ -4,9 +4,9 @@ import { readSizeTrees } from './prSizeMeasurement.ts';
 
 type Counts = { production: number; test: number; generated: number };
 
-type Band = 'normal' | 'consider cohesion' | 'warn' | 'architecture review' | 'candidate default block' | 'critical';
+type Band = 'normal' | 'consider cohesion' | 'warn' | 'architecture review' | 'strong warning' | 'critical';
 
-type DirectoryRow = { directory: string; before: Counts; after: Counts; band?: Band; candidateBlock?: true };
+type DirectoryRow = { directory: string; before: Counts; after: Counts; band?: Band };
 
 type Entry = ReturnType<typeof readSizeTrees>['base']['entries'][number];
 
@@ -47,7 +47,7 @@ function band(total: number): Band {
         return 'architecture review';
     }
     if (total <= 99) {
-        return 'candidate default block';
+        return 'strong warning';
     }
     return 'critical';
 }
@@ -72,9 +72,6 @@ function measureFolderGrowth(baseTree: string, candidateTree: string) {
         const row: DirectoryRow = { directory, before: old, after: next };
         if (nextTotal > oldTotal) {
             row.band = band(nextTotal);
-            if (row.band === 'candidate default block' || row.band === 'critical') {
-                row.candidateBlock = true;
-            }
         }
         directories.push(row);
     }
