@@ -1,16 +1,23 @@
+import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { YeastPreviewTap, yeastPreviewTap } from '../../../engine/yeastPreviewTap';
-import { yeastStore } from '../../../stores/yeastStore';
+import { setActiveYeastDevice, yeastStore } from '../../../stores/yeastStore';
 import { processYeastMidi } from '../processYeastMidi';
 import { readYeastPreviewSnapshot } from '../readYeastPreviewSnapshot';
 import { setYeastPreviewCaptureEnabled } from '../setYeastPreviewCaptureEnabled';
 
 import type { MidiEvent, TransportInfo } from '../../../models/MidiEvent';
 import type { YeastPreviewEvent } from '../../../models/YeastPreviewSnapshot';
+
+type TestDocument = { yeast?: unknown };
 
 const runtime = vi.hoisted(() => ({
     processTransaction: vi.fn(),
@@ -105,8 +112,24 @@ function setProcessorBypass(bypassed: boolean): void {
 }
 
 describe('AC-001 — Yeast scheduled-event preview tap', () => {
+    let document: Doc<TestDocument>;
+
     beforeEach(() => {
         vi.clearAllMocks();
+        document = from({});
+        configureAutomergeStoragePort({
+            getDoc: () => document,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                document = change(document, (draft) => changeFn(draft));
+            },
+        });
+        // Hydrate the fresh (slot-less) document so the storage adapter's
+        // per-device decode mirror resets between tests — module state the
+        // adapter otherwise carries across documents.
+        yeastStore.hydrate();
+        setActiveYeastDevice(null);
         // `rackId` names the Yeast DEVICE whose rack is processed (production
         // passes `yeastDevice.id` from scheduleMidiNotes; issue #2422 made the
         // rack per device), so the project must hold a device with that id.
@@ -119,7 +142,11 @@ describe('AC-001 — Yeast scheduled-event preview tap', () => {
     });
 
     afterEach(() => {
+        // Before the flush, so the clearing write cannot land in the next test's document.
         trackStore.set(defaultTrackState);
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        setActiveYeastDevice(null);
     });
 
     it('publishes an ordered 512-event read-only ring without changing scheduler output or progress', async () => {
