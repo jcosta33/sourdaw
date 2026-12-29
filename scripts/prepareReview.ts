@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import {
     GITHUB_HTTPS_REMOTE,
@@ -524,14 +524,15 @@ export function sweepStaleBundleSiblings(
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
 ): void {
     const parentDir = dirname(destination);
-    if (!existsSync(parentDir)) {
+    if (!existsSync(destination)) {
         return;
     }
+    const prefix = `${basename(destination)}.staging-`;
     for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) {
+        if (!entry.isDirectory() || !entry.name.startsWith(prefix)) {
             continue;
         }
-        const match = entry.name.match(/\.(?:staging|previous)-(\d+)-\d+$/);
+        const match = entry.name.slice(prefix.length).match(/^(\d+)-\d+$/u);
         if (!match) {
             continue;
         }
@@ -546,18 +547,64 @@ export function sweepStaleBundleSiblings(
     }
 }
 
-/**
- * Preservation reads directly from the live `destination` before either rename, so a failure there
- * leaves `destination` exactly as it was — it was never touched. That makes the swap itself two
- * adjacent renames with nothing between them, the same shape the base had before this function
- * existed: no window where the bundle directory is provably absent, and no rollback branch to keep
- * correct, because none is reachable.
- */
+function recoverInterruptedBundle(
+    destination: string,
+    files: Record<string, string | Buffer>,
+    checkProcessAlive: (pid: number) => boolean
+): boolean {
+    const parentDir = dirname(destination);
+    if (existsSync(destination) || !existsSync(parentDir)) {
+        return false;
+    }
+    const prefix = `${basename(destination)}.previous-`;
+    const candidates = readdirSync(parentDir, { withFileTypes: true }).filter((entry) => entry.name.startsWith(prefix));
+    if (candidates.length === 0) {
+        return false;
+    }
+    const recoveryMessage = `review bundle recovery uncertain: ${destination}; inspect preserved backups before retrying`;
+    const candidate = candidates[0];
+    if (candidates.length !== 1 || candidate === undefined || !candidate.isDirectory()) {
+        fail(recoveryMessage);
+    }
+    const match = candidate.name.slice(prefix.length).match(/^(\d+)-\d+$/u);
+    const pid = Number(match?.[1]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || checkProcessAlive(pid)) {
+        fail(recoveryMessage);
+    }
+    const previous = join(parentDir, candidate.name);
+    try {
+        const manifestPath = join(previous, 'manifest.json');
+        const patchPath = join(previous, 'diff.patch');
+        if (!lstatSync(manifestPath).isFile() || !lstatSync(patchPath).isFile()) {
+            fail(recoveryMessage);
+        }
+        const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);
+        const original = readReviewBundleContext(previous);
+        if (
+            original.pr !== expected.pr ||
+            original.baseRefName !== expected.baseRefName ||
+            original.baseSha !== expected.baseSha ||
+            original.headSha !== expected.headSha ||
+            files['diff.patch'] === undefined ||
+            !readFileSync(patchPath).equals(Buffer.from(files['diff.patch']))
+        ) {
+            fail(recoveryMessage);
+        }
+    } catch {
+        fail(recoveryMessage);
+    }
+    renameSync(previous, destination);
+    return true;
+}
+
 export function installBundleAtomically(
     destination: string,
     files: Record<string, string | Buffer>,
-    checkProcessAlive?: (pid: number) => boolean
+    checkProcessAlive: (pid: number) => boolean = isProcessAlive
 ): void {
+    if (recoverInterruptedBundle(destination, files, checkProcessAlive)) {
+        return;
+    }
     sweepStaleBundleSiblings(destination, checkProcessAlive);
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     const previous = `${destination}.previous-${process.pid}-${Date.now()}`;
@@ -578,6 +625,7 @@ export function installBundleAtomically(
         } else {
             renameSync(staging, destination);
         }
+        sweepStaleBundleSiblings(destination, checkProcessAlive);
     } catch (error) {
         rmSync(staging, { recursive: true, force: true });
         throw error;

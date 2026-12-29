@@ -1158,21 +1158,25 @@ describe('review prepare', () => {
     });
 
     describe('sweepStaleBundleSiblings', () => {
-        it('reclaims dead .staging-* and .previous-* sibling directories when process is dead', () => {
+        it('reclaims only same-destination dead staging when a canonical bundle remains', () => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-bundle-'));
             const destination = join(root, '42-head');
             try {
                 const deadStaging = join(root, '42-head.staging-99999-1000');
                 const deadPrevious = join(root, '42-head.previous-99999-2000');
+                const otherStaging = join(root, '43-head.staging-99999-1000');
+                mkdirSync(destination);
                 mkdirSync(deadStaging, { recursive: true });
                 mkdirSync(deadPrevious, { recursive: true });
+                mkdirSync(otherStaging);
                 writeFileSync(join(deadStaging, 'file.txt'), 'stale staging');
                 writeFileSync(join(deadPrevious, 'file.txt'), 'stale previous');
 
                 sweepStaleBundleSiblings(destination, (pid) => pid !== 99999);
 
                 expect(existsSync(deadStaging)).toBe(false);
-                expect(existsSync(deadPrevious)).toBe(false);
+                expect(readFileSync(join(deadPrevious, 'file.txt'), 'utf8')).toBe('stale previous');
+                expect(existsSync(otherStaging)).toBe(true);
             } finally {
                 removeTempRoot(root);
             }
@@ -1184,6 +1188,7 @@ describe('review prepare', () => {
             try {
                 const activeStaging = join(root, '42-head.staging-12345-1000');
                 const activePrevious = join(root, '42-head.previous-12345-2000');
+                mkdirSync(destination);
                 mkdirSync(activeStaging, { recursive: true });
                 mkdirSync(activePrevious, { recursive: true });
 
@@ -1205,6 +1210,7 @@ describe('review prepare', () => {
                 const otherFile = join(root, 'some-file.txt');
                 const nonMatchingDir = join(root, '42-head.other-99999-1000');
 
+                mkdirSync(destination);
                 writeFileSync(nonDirMatching, 'not a dir');
                 mkdirSync(otherDir, { recursive: true });
                 writeFileSync(otherFile, 'hello');
@@ -1225,6 +1231,26 @@ describe('review prepare', () => {
             const nonExistentDestination = join(tmpdir(), `non-existent-${Date.now()}`, 'sub', 'bundle');
             expect(() => sweepStaleBundleSiblings(nonExistentDestination)).not.toThrow();
         });
+
+        it('preserves dead staging and previous artifacts when canonical is absent', () => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-bundle-'));
+            try {
+                const destination = join(root, '42-head');
+                const staging = `${destination}.staging-99999-1000`;
+                const previous = `${destination}.previous-99999-2000`;
+                mkdirSync(staging);
+                mkdirSync(previous);
+                writeFileSync(join(staging, 'evidence.txt'), 'staged evidence');
+                writeFileSync(join(previous, 'review.json'), 'original evidence');
+
+                sweepStaleBundleSiblings(destination, () => false);
+
+                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('staged evidence');
+                expect(readFileSync(join(previous, 'review.json'), 'utf8')).toBe('original evidence');
+            } finally {
+                removeTempRoot(root);
+            }
+        });
     });
 
     it('cleans up dead staging siblings while installing the new bundle', () => {
@@ -1237,6 +1263,9 @@ describe('review prepare', () => {
             mkdirSync(deadStaging, { recursive: true });
             mkdirSync(deadPrevious, { recursive: true });
             mkdirSync(liveStaging, { recursive: true });
+            mkdirSync(destination);
+            writeFileSync(join(destination, 'manifest.json'), '{"pr":42,"headSha":"old"}\n');
+            writeFileSync(join(deadPrevious, 'review.json'), 'uncertain previous evidence');
             writeFileSync(join(deadStaging, 'orphan.txt'), 'stale');
 
             installBundleAtomically(
@@ -1246,7 +1275,7 @@ describe('review prepare', () => {
             );
 
             expect(existsSync(deadStaging)).toBe(false);
-            expect(existsSync(deadPrevious)).toBe(false);
+            expect(readFileSync(join(deadPrevious, 'review.json'), 'utf8')).toBe('uncertain previous evidence');
             expect(existsSync(liveStaging)).toBe(true);
             expect(existsSync(destination)).toBe(true);
             expect(readFileSync(join(destination, 'manifest.json'), 'utf8')).toContain('new');

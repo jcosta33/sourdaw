@@ -853,8 +853,7 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
 }
 
 describe('interrupted review bundle preparation', () => {
-    it('recovers original review evidence without changing another destination’s siblings', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
+    function recoveryPort(root: string, checkProcessAlive: (pid: number) => boolean = () => false): PrepareReviewPort {
         const headSha = 'a'.repeat(40);
         const baseSha = 'b'.repeat(40);
         const port: PrepareReviewPort = {
@@ -877,9 +876,16 @@ describe('interrupted review bundle preparation', () => {
             numstat: () => Buffer.from('1\t0\tevidence.txt\0'),
             showFile: (_sha, path) => `Original contract: ${path}\n`,
             listDecisionFiles: () => [],
-            installBundle: (destination, files) => installBundleAtomically(destination, files, () => false),
+            installBundle: (destination, files) => installBundleAtomically(destination, files, checkProcessAlive),
             log: () => undefined,
         };
+        return port;
+    }
+
+    it('recovers original review evidence without changing another destination’s siblings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
+        const port = recoveryPort(root);
+        const headSha = 'a'.repeat(40);
         try {
             const destination = prepareReview(42, port);
             const review = {
@@ -911,6 +917,11 @@ describe('interrupted review bundle preparation', () => {
             const previous = `${destination}.previous-99999-1000`;
             renameSync(destination, previous);
 
+            const staging = `${destination}.staging-99997-1500`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'manifest.json'), '{"freshPreparation":true}\n');
+            writeFileSync(join(staging, 'pr.md'), 'New preparation without original evidence\n');
+
             const otherPrevious = join(dirname(destination), `43-${headSha}.previous-99998-2000`);
             const otherStaging = join(dirname(destination), `43-${headSha}.staging-99998-3000`);
             mkdirSync(otherPrevious);
@@ -926,10 +937,69 @@ describe('interrupted review bundle preparation', () => {
             }
             expect(readFileSync(join(otherPrevious, 'review.json'), 'utf8')).toBe('Other review evidence\n');
             expect(readFileSync(join(otherStaging, 'diff.patch'), 'utf8')).toBe('Other staged patch\n');
+            expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('{"freshPreparation":true}\n');
         } finally {
             removeTemporaryDirectory(root);
         }
     }, 30_000);
+
+    it.each(['mismatched', 'ambiguous', 'alive', 'malformed', 'non-directory', 'patch mismatch'])(
+        'preserves all artifacts when the interrupted backup is %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
+            const port = recoveryPort(root, () => condition === 'alive');
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence\n');
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                if (condition === 'mismatched') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        '{"pr":43,"baseRefName":"main","baseSha":"other","headSha":"other"}\n'
+                    );
+                }
+                if (condition === 'ambiguous') {
+                    cpSync(previous, `${destination}.previous-99998-2000`, { recursive: true });
+                }
+                if (condition === 'malformed') {
+                    writeFileSync(join(previous, 'manifest.json'), '{broken');
+                }
+                if (condition === 'non-directory') {
+                    renameSync(previous, `${previous}.saved`);
+                    writeFileSync(previous, 'Retain non-directory evidence\n');
+                }
+                if (condition === 'patch mismatch') {
+                    writeFileSync(join(previous, 'diff.patch'), 'Different comparison bytes\n');
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Retain staged evidence\n');
+                const preserved = condition === 'non-directory' ? `${previous}.saved` : previous;
+                const manifest = readFileSync(join(preserved, 'manifest.json'));
+                const patch = readFileSync(join(preserved, 'diff.patch'));
+
+                expect(() => prepareReview(42, port)).toThrow('review bundle recovery uncertain');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
+                expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
+                expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
+                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
+                if (condition === 'ambiguous') {
+                    expect(readFileSync(`${destination}.previous-99998-2000/review.json`, 'utf8')).toBe(
+                        'Original caller evidence\n'
+                    );
+                }
+                if (condition === 'non-directory') {
+                    expect(readFileSync(previous, 'utf8')).toBe('Retain non-directory evidence\n');
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
 });
 
 function liveDeliveryTargetResponse() {
