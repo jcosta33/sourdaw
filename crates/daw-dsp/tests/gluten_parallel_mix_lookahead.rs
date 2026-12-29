@@ -20,7 +20,7 @@ fn input(frame: usize) -> (f32, f32) {
     ((phase * 1_000.0).cos() * 0.7, (phase * 713.0).cos() * -0.4)
 }
 
-fn render(mix: f32) -> Vec<(f32, f32)> {
+fn render(mix: f32, stimulus: impl Fn(usize) -> (f32, f32)) -> Vec<(f32, f32)> {
     let mut engine = GlutenEngine::new(SAMPLE_RATE);
     engine.set_param("threshold", -30.0);
     engine.set_param("ratio", 8.0);
@@ -36,7 +36,7 @@ fn render(mix: f32) -> Vec<(f32, f32)> {
         let mut left = [0.0; BLOCK];
         let mut right = [0.0; BLOCK];
         for n in 0..count {
-            (left[n], right[n]) = input(start + n);
+            (left[n], right[n]) = stimulus(start + n);
         }
         engine.process_block(&mut left[..count], &mut right[..count]);
         output.extend((0..count).map(|n| (left[n], right[n])));
@@ -46,9 +46,9 @@ fn render(mix: f32) -> Vec<(f32, f32)> {
 
 #[test]
 fn parallel_mix_blends_sample_aligned_dry_and_compressed_stereo_with_lookahead() {
-    let dry = render(0.0);
-    let half = render(0.5);
-    let wet = render(1.0);
+    let dry = render(0.0, input);
+    let half = render(0.5, input);
+    let wet = render(1.0, input);
     let onset = PRE_ROLL + DELAY;
 
     for channel in 0..2 {
@@ -79,5 +79,31 @@ fn parallel_mix_blends_sample_aligned_dry_and_compressed_stereo_with_lookahead()
             compression_difference > 0.1,
             "channel {channel}: compression changed the signal by only {compression_difference}"
         );
+    }
+}
+
+#[test]
+fn wet_lookahead_preserves_stereo_channel_identity() {
+    for active_channel in 0..2 {
+        let wet = render(1.0, |frame| {
+            let (left, right) = input(frame);
+            if active_channel == 0 {
+                (left, 0.0)
+            } else {
+                (0.0, right)
+            }
+        });
+
+        let mut active_peak = 0.0_f32;
+        for (left, right) in wet {
+            let (active, inactive) = if active_channel == 0 {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            assert!(inactive.abs() <= TOLERANCE, "inactive channel {active_channel}");
+            active_peak = active_peak.max(active.abs());
+        }
+        assert!(active_peak > 0.01, "active channel {active_channel} is silent");
     }
 }
