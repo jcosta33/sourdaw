@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -40,14 +40,16 @@ test.describe('Template Filtering and Loading', () => {
 });
 
 test.describe('Session + Arrangement View', () => {
-    test('Toggle Session + Arrangement View button is clickable', async ({ page }) => {
+    test('the Session beside Arrangement entry is clickable', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const toggle = page.getByRole('button', { name: 'Toggle Session + Arrangement View' });
+        const toggle = page.getByTestId('toggle-dual-view');
+        await open_view_menu(page);
         await expect(toggle).toBeVisible();
         await toggle.click();
         await page.waitForTimeout(500);
+        await open_view_menu(page);
         await expect(toggle).toBeVisible();
     });
 });

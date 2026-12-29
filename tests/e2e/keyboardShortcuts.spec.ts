@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -65,7 +65,7 @@ test.describe('Keyboard Shortcuts', () => {
     });
 
     test('Can open preferences dialog', async ({ page }) => {
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         await expect(page.getByRole('dialog').filter({ hasText: /Preferences/i })).toBeVisible({ timeout: 5000 });
         await page.keyboard.press('Escape');
     });
