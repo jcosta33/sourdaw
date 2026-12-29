@@ -36,9 +36,9 @@ overrides:
     # packaging matcher imports on the pinned release.
     'app-builder-lib@26.18.1>@electron/asar': 4.3.4
     'app-builder-lib@26.18.1>@electron/universal': 3.0.6
-    app-builder-lib@26.18.1>minimatch: 11.0.28
-    '@electron/asar@4.3.4>minimatch': 11.0.28
-    glob@14.0.6>minimatch: 11.0.28
+    app-builder-lib@26.18.1>minimatch: 11.0.30
+    '@electron/asar@4.3.4>minimatch': 11.0.30
+    glob@14.0.6>minimatch: 11.0.30
     # Builder only loads this peer for Squirrel.Windows. Our Windows target is NSIS.
     app-builder-lib@26.18.1>electron-builder-squirrel-windows:peer: '-'
     cross-spawn@^7: 7.1.2
