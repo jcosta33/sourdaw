@@ -955,6 +955,8 @@ describe('mix prompt workflow', () => {
         expect(getTrack('track-room-mic').gain).toBe(0.5);
         expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
         const after = truth();
+        const root = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+        expect(root?.tracks.tracks.find((track) => track.id === 'track-room-mic')?.gain).toBe(0.5);
         expect(after.document).not.toBe(before.document);
         expect(after.revision).not.toBe(before.revision);
         expect(after.history).not.toBe(before.history);
