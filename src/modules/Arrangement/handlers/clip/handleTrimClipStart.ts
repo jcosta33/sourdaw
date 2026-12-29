@@ -27,6 +27,11 @@ import { readPlannedClip } from './readPlannedClip';
 const rowReplay = createMidiRowCoordinateReplay('trimClipStart');
 
 type TrimClipStartAction = Extract<AppAction, { type: 'trimClipStart' }>;
+type ResolvedMidiTrimPlan = {
+    clip: Clip;
+    anchor: number | null | undefined;
+    plannedClip: Clip | undefined;
+};
 
 type AudioTrimCapture = Extract<AppAction, { type: 'restoreAudioClipStartTrim' }>['payload'];
 const preparedAudioTrims = new WeakMap<object, AudioTrimCapture>();
@@ -206,7 +211,7 @@ function resolveMidiTrimPlan(
     alpha: TrimClipStartAction,
     clip: Clip,
     context: HandlerValidationContext | undefined
-): { anchor: number | null | undefined; plannedClip: Clip | undefined } {
+): ResolvedMidiTrimPlan {
     const anchor = writtenAnchor(alpha, context);
     const plan = planStartTrim(clip, alpha.payload.newStartBeat, {
         anchorBeat: anchor,
@@ -215,17 +220,17 @@ function resolveMidiTrimPlan(
         hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, Math.max(0, alpha.payload.newStartBeat)),
     });
     if (plan === null || plan === 'refused') {
-        return { anchor, plannedClip: undefined };
+        return { clip, anchor, plannedClip: undefined };
     }
-    return { anchor, plannedClip: plan.clip };
+    return { clip, anchor, plannedClip: plan.clip };
 }
 
 function applyMidiTrimOffsetExpectations(
-    clip: Clip,
-    plannedClip: Clip | undefined,
+    plan: ResolvedMidiTrimPlan,
     inverseAction: TrimClipStartAction,
     redoAction: TrimClipStartAction
 ): void {
+    const { clip, plannedClip } = plan;
     const priorMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
     inverseAction.payload.audioOffsetBeats = clip.audioOffsetBeats ?? null;
     inverseAction.payload.midiOffsetBeats = clip.midiOffsetBeats ?? null;
@@ -238,16 +243,18 @@ function applyMidiTrimOffsetExpectations(
 }
 
 function applyMidiTrimLoopExpectations(
-    clip: Clip,
-    anchor: number | null | undefined,
-    plannedClip: Clip | undefined,
+    plan: ResolvedMidiTrimPlan,
     inverseAction: TrimClipStartAction,
     redoAction: TrimClipStartAction
 ): void {
+    const { clip, anchor, plannedClip } = plan;
     const priorLoopOriginBeat = clip.loopOriginBeat ?? null;
     let anchorAfter: number | null = null;
     if (anchor !== null) {
-        anchorAfter = plannedClip ? (plannedClip.loopOriginBeat ?? null) : priorLoopOriginBeat;
+        anchorAfter = priorLoopOriginBeat;
+        if (plannedClip) {
+            anchorAfter = plannedClip.loopOriginBeat ?? null;
+        }
     }
     inverseAction.payload.expectedLoopOriginBeat = anchorAfter;
     redoAction.payload.expectedLoopOriginBeat = priorLoopOriginBeat;
@@ -291,9 +298,9 @@ function describeScalarTrim(
     if (clip.type !== 'midi') {
         return { label, inverseAction, redoAction };
     }
-    const { anchor, plannedClip } = resolveMidiTrimPlan(alpha, clip, context);
-    applyMidiTrimOffsetExpectations(clip, plannedClip, inverseAction, redoAction);
-    applyMidiTrimLoopExpectations(clip, anchor, plannedClip, inverseAction, redoAction);
+    const plan = resolveMidiTrimPlan(alpha, clip, context);
+    applyMidiTrimOffsetExpectations(plan, inverseAction, redoAction);
+    applyMidiTrimLoopExpectations(plan, inverseAction, redoAction);
     return { label, ...rowReplay.describe(alpha, inverseAction, redoAction) };
 }
 
