@@ -29,4 +29,4 @@ Public surface: `useCases/index.ts` only; the module exports no stores, events o
 
 ## Verification
 
-- PR CI checks module boundaries; inspect that result after cross-module changes.
+- Nightly checks module boundaries; inspect that result after cross-module changes.

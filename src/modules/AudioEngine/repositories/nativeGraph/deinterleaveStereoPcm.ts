@@ -2,9 +2,9 @@
  * PCM shape conversion at the native-graph wire, outbound half.
  *
  * `render_graph_offline` answers interleaved stereo f32 **little-endian**
- * bytes — the encoding is the wire contract's (`graph.rs` encodes with
- * `f32::to_le_bytes`), so the read goes through a `DataView` with explicit
- * endianness rather than assuming the host's.
+ * bytes — the encoding is part of the wire contract (`f32::to_le_bytes`), so the
+ * read goes through a `DataView` with explicit endianness rather than assuming
+ * the host's.
  */
 
 import { deinterleaveStereoPcmInto } from './deinterleaveStereoPcmInto';

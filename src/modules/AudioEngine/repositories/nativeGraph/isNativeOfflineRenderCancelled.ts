@@ -1,7 +1,6 @@
 /**
  * The text every cancelled native render's error carries
- * (`OFFLINE_RENDER_CANCELLED` in `crates/sourdaw-native/src/commands/
- * offline_plugins.rs`). A seam contract — never reword one side alone.
+ * (`OFFLINE_RENDER_CANCELLED`). A seam contract — never reword one side alone.
  */
 export const NATIVE_OFFLINE_RENDER_CANCELLED = 'offline-render-cancelled';
 
