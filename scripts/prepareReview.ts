@@ -594,6 +594,7 @@ export function installBundleAtomically(
         rmSync(staging, { recursive: true, force: true });
         throw error;
     }
+    return undefined;
 }
 
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {
