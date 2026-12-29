@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setPunchEnabled } from '../../useCases/transportControls/setPunchEnabled';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetPunchEnabledSessionEntry } from './isTransportSettingSessionEntry';
 import { projectPunchEnabledThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
 
 export const handleSetPunchEnabled = createHandler<'setPunchEnabled'>({
@@ -44,4 +45,5 @@ export const handleSetPunchEnabled = createHandler<'setPunchEnabled'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetPunchEnabledSessionEntry,
 });

@@ -4,6 +4,7 @@ import { groupCompingStore } from '../../stores/groupComping';
 import { createCompGroup } from '../../useCases/groupComping/compGroupOperations/createCompGroup';
 
 import { projectCompGroupState } from './discardCreatedCompGroup';
+import { isCreateCompGroupSessionEntry } from './isCreateCompGroupSessionEntry';
 
 export const handleCreateCompGroup = createHandler<'createCompGroup'>({
     canReportConflict: true,
@@ -89,5 +90,6 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
             },
         };
     },
+    validateSessionEntry: isCreateCompGroupSessionEntry,
     undoable: true,
 });
