@@ -22,27 +22,23 @@ function quoteStatus(value: string): string {
     });
 }
 
+type StatusContext = { root: string; backoff: number; now: number };
+
 const PRESERVE_CUSTODY = 'preserve and ask the lane owner to reconcile custody';
 
-function retryAction(
-    record: CleanupRecord,
-    lane: Worktree | undefined,
-    root: string,
-    backoff: number,
-    now: number
-): string {
+function retryAction(record: CleanupRecord, lane: Worktree | undefined, context: StatusContext): string {
     if (record.status === 'removed' || lane === undefined || lane.prunable) {
         return PRESERVE_CUSTODY;
     }
     if (lane.locked && lane.lockReason !== AUTHOR_LOCK_REASON) {
         return PRESERVE_CUSTODY;
     }
-    const current = laneIdentity(lane, readCustomLaneId(root, record.identity.path));
+    const current = laneIdentity(lane, readCustomLaneId(context.root, record.identity.path));
     if (!sameLaneIdentity(record.identity, current)) {
         return PRESERVE_CUSTODY;
     }
-    const deadline = Math.max(record.nextAttemptAt, backoff);
-    if (deadline <= now) {
+    const deadline = Math.max(record.nextAttemptAt, context.backoff);
+    if (deadline <= context.now) {
         return 'next native worker run re-proves eligibility';
     }
     const retry = new Date(deadline);
@@ -52,29 +48,23 @@ function retryAction(
     return `earliest retry ${retry.toISOString()}; native worker re-proves eligibility`;
 }
 
-function inspectStatusPath(
-    record: CleanupRecord,
-    lane: Worktree | undefined,
-    root: string,
-    backoff: number,
-    now: number
-) {
+function inspectStatusPath(record: CleanupRecord, lane: Worktree | undefined, context: StatusContext) {
     const path = record.identity.path;
     let pathKind = 'path unknown';
     try {
         const entry = lstatSync(path, { throwIfNoEntry: false });
         if (entry === undefined) {
-            const action =
-                lane === undefined
-                    ? PRESERVE_CUSTODY
-                    : 'preserve registration and index; ask the lane owner to reconcile custody';
+            let action = PRESERVE_CUSTODY;
+            if (lane !== undefined) {
+                action = 'preserve registration and index; ask the lane owner to reconcile custody';
+            }
             return { pathKind: 'path absent', action, inspection: '' };
         }
         if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
             return { pathKind: 'path present, not a canonical directory', action: PRESERVE_CUSTODY, inspection: '' };
         }
         pathKind = 'path present';
-        return { pathKind, action: retryAction(record, lane, root, backoff, now), inspection: '' };
+        return { pathKind, action: retryAction(record, lane, context), inspection: '' };
     } catch (error) {
         return {
             pathKind,
@@ -97,17 +87,12 @@ function reportCleanupStatus(primaryRoot: string): void {
     }
     const { records, backoffUntil } = readCleanupStatusState(primaryRoot);
     const byPath = new Map(worktrees.map((lane) => [lane.path, lane]));
-    const now = Date.now();
+    const context: StatusContext = { root: primaryRoot, backoff: backoffUntil, now: Date.now() };
     for (const record of records) {
         const path = record.identity.path;
         const lane = byPath.get(path);
-        const { pathKind, action: observedAction, inspection } = inspectStatusPath(
-            record,
-            lane,
-            primaryRoot,
-            backoffUntil,
-            now
-        );
+        const observed = inspectStatusPath(record, lane, context);
+        const { pathKind, action: observedAction, inspection } = observed;
         let action = observedAction;
         if (record.status === 'removed') {
             action = 'saved record removed; preserve any current path and reconcile custody';
