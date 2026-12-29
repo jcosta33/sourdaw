@@ -56,16 +56,14 @@ describe('renderer session lifecycle', () => {
     });
 });
 
-// The session-generation bump rides `did-navigate` (#4752): Electron fires it
-// only for a committed main-frame cross-document navigation, after every
-// cancellable navigation event, so a navigation the shell vetoes at
-// `will-navigate` never reaches it — while still landing ahead of the
-// successor's module evaluation and its startup disarm. The excluded classes
-// never produce a payload here to classify: a sub-frame completion reports
-// only through `did-frame-navigate`, a same-document one only through
-// `did-navigate-in-page` (electron.d.ts, `did-navigate`: "Emitted when a main
-// frame navigation is done. This event is not emitted for in-page
-// navigations…"). The classes below pin the payload decision itself.
+// The session-generation bump rides `did-navigate`: Electron fires it only for a
+// committed main-frame cross-document navigation, after every cancellable
+// navigation event, so a navigation the shell vetoes at `will-navigate` never
+// reaches it — while still landing ahead of the successor's module evaluation
+// and its startup disarm. The excluded classes never produce a payload here to
+// classify: a sub-frame completion reports only through `did-frame-navigate`, a
+// same-document one only through `did-navigate-in-page`. The classes below pin
+// the payload decision itself.
 describe('renderer-replacing navigation', () => {
     it('begins a session for the committed boot load of a session window, a non-HTTP origin included', () => {
         expect(

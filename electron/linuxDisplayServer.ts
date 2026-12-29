@@ -2,7 +2,7 @@
  * The one rule for which Linux display server Sourdaw runs on. Plugin editors
  * embed into X11 windows only, so when Chromium chose Wayland by itself and an
  * X server answers, Sourdaw replaces its own process with the same program on
- * X11. Removing the call in `main.ts` turns the rule off.
+ * X11. Removing the call turns the rule off.
  */
 import { accessSync, constants } from 'node:fs';
 

@@ -5,7 +5,7 @@
  * label lifecycle across open/close/reopen, the off-event-thread notify — are
  * all decisions of `createPluginWindowHost`, so they are testable without an
  * Electron process. What stays untested here is the thin `BaseWindow` factory
- * in `main.ts`, which holds no decisions.
+ * in the main process, which holds no decisions.
  */
 import { describe, expect, it, vi } from 'vitest';
 

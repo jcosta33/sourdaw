@@ -1,12 +1,12 @@
 /**
- * The scan worker's contract with the Rust policy (REQ-007).
+ * The scan worker's contract with the Rust policy.
  *
  * Everything here is a name or a shape that exists twice — once in TypeScript,
- * once in `crates/sourdaw-native/src/host/plugin_scan_worker.rs` — and that
- * fails silently when the two drift: the policy would fall back to re-executing
- * the Electron binary, every plugin on the machine would fail to scan, and the
- * user would be shown an empty plugin list rather than an error. So the Rust
- * source is read at test time and the two sides are pinned against each other.
+ * once in the Rust scan policy — and that fails silently when the two drift: the
+ * policy would fall back to re-executing the Electron binary, every plugin on
+ * the machine would fail to scan, and the user would be shown an empty plugin
+ * list rather than an error. So the Rust source is read at test time and the two
+ * sides are pinned against each other.
  *
  * The module's `main()` is guarded by an entry check, so importing it here does
  * not load a native addon or claim `parentPort`.
@@ -124,10 +124,10 @@ describe('the launch contract with the Rust policy', () => {
 describe('publishing the launch command into a process environment', () => {
     // The main process's own `process.env` is where its singular `nativeHost`
     // reads the launch command from, for the targeted rescan path that never
-    // goes through the forked supervisor's fork-time `env`. A `main.ts` that
-    // dropped this call, or called it with the wrong path, would leave that
-    // path falling back to re-executing the application binary — with every
-    // electron test still green, because nothing else observes this handoff.
+    // goes through the forked supervisor's fork-time `env`. A main process that
+    // dropped this call, or called it with the wrong path, would leave that path
+    // falling back to re-executing the application binary — with every electron
+    // test still green, because nothing else observes this handoff.
     it('writes the one key the policy reads, parsed as the launch command', () => {
         const env: NodeJS.ProcessEnv = {};
 

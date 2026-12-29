@@ -1,7 +1,7 @@
 /**
- * Loading the `sourdaw-native` addon, and the shape the rest of the shell sees.
+ * Loading the native addon, and the shape the rest of the shell sees.
  *
- * The addon is a compiled `.node` built from `crates/sourdaw-native` with the
+ * The addon is a compiled `.node` built from the native crate with the
  * `napi-addon` feature. It is not a JS package and has no type declarations, so
  * this file is the one place that faces an untyped module — and it validates
  * the shape it got instead of asserting it. A `require` that returned the wrong
@@ -21,22 +21,22 @@ import type { GpuMemoryBudget } from './channels.js';
  * Positional and opaque: the router forwards the renderer's argument array
  * unchanged, so nothing in the shell declares what any command's parameters are
  * called. The addon's napi-rs deserialization is the boundary that rejects a
- * malformed payload, exactly as serde did under Tauri.
+ * malformed payload.
  */
 export type NativeCommand = (...args: readonly unknown[]) => unknown;
 
 /** Every pushed event, as the addon's threadsafe function delivers it. */
 export type NativeEventCallback = (event: string, payload: unknown) => void;
 
+/** What a file grant permits, in the addon's own wire vocabulary. */
+export type FileGrantMode = 'read' | 'readwrite';
+
 /**
  * The live native host: one instance for the life of the process, holding every
  * managed singleton the command bodies address.
  */
-/** What a file grant permits, in the addon's own wire vocabulary. */
-export type FileGrantMode = 'read' | 'readwrite';
-
 export type NativeHost = {
-    /** Run the exit cascade. Synchronous today; see `shutdown.ts`. */
+    /** Run the exit cascade. Synchronous today. */
     readonly shutdown: () => unknown;
     /**
      * Grant the renderer access to one path the user picked.
@@ -54,8 +54,8 @@ export type NativeHost = {
      *
      * Main-process-only for the reason `grantPath` is: it widens what
      * `scan_plugins` will load code from, so it is withheld from
-     * `EXPOSED_COMMANDS` and its only caller is the plugin-folder picker in
-     * `appIpc.ts`, which passes the path its own dialog returned.
+     * `EXPOSED_COMMANDS` and its only caller is the plugin-folder picker, which
+     * passes the path its own dialog returned.
      */
     readonly grantPluginFolder: (path: string) => Promise<string>;
     /**
@@ -63,8 +63,8 @@ export type NativeHost = {
      * from that session must still match when it lands.
      *
      * Declared here rather than reached through the generic command record
-     * because it is main-process-only by design (#4752): the shell calls it
-     * the moment it creates a session window, and when a session window's
+     * because it is main-process-only by design: the shell calls it the moment
+     * it creates a session window, and when a session window's
      * navigation commits — a same-window reload replaces its renderer —
      * and no renderer may name it, since a page that could bump the session
      * generation could strand another session's arm arbitrarily.
@@ -105,13 +105,13 @@ export const NATIVE_ADDON_FILE = 'sourdaw-native.node';
 /**
  * Where the addon binary is.
  *
- * Packaged, it always sits in `resources/` unpacked: a `.node` inside an asar
- * cannot be `dlopen`ed, so it has to be a real file on disk, and environment
- * overrides are ignored so an external environment cannot redirect a signed,
- * fuse-hardened app to untrusted native code. Unpackaged, the env override
- * lets a developer bisecting an addon change (or the forked scan worker taking
- * main's resolved path) point at a specific build before falling back to the
- * artifact beside its own crate.
+ * Packaged, it always sits unpacked among the app resources: a `.node` inside
+ * an asar cannot be `dlopen`ed, so it has to be a real file on disk, and
+ * environment overrides are ignored so an external environment cannot redirect
+ * a signed, fuse-hardened app to untrusted native code. Unpackaged, the env
+ * override lets a developer bisecting an addon change (or the forked scan
+ * worker taking main's resolved path) point at a specific build before falling
+ * back to the artifact beside its own crate.
  */
 export const resolveNativeAddonPath = ({
     env,
@@ -155,8 +155,9 @@ export type ResolveScanHelperPathInput = {
  * Where the plugin-scan leaf helper executable is.
  *
  * The same precedence as {@link resolveNativeAddonPath}, for the same reasons:
- * packaged, it always ships unpacked in `resources/` and ignores environment
- * overrides so an external environment cannot substitute the helper executable;
+ * packaged, it always ships unpacked among the app resources and ignores
+ * environment overrides so an external environment cannot substitute the helper
+ * executable;
  * unpackaged, the env override lets a developer point at a specific build
  * before falling back to the artifact beside its own crate.
  */
@@ -181,9 +182,9 @@ export const resolveScanHelperPath = ({
  * The entry points the shell dereferences by name, and the only ones validated
  * here.
  *
- * The command methods are not checked at load: they are checked as a set by
- * `commands.spec.ts`, against the addon's own Rust source, which catches a
- * missing method at test time rather than at the moment a user needs it.
+ * The command methods are not checked at load: they are checked as a set
+ * against the addon's own Rust source, which catches a missing method at test
+ * time rather than at the moment a user needs it.
  */
 const REQUIRED_ADDON_EXPORTS = ['SourdawNative'] as const;
 

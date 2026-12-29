@@ -1,5 +1,5 @@
 /**
- * The webview security boundary of the Electron shell (AC-003).
+ * The webview security boundary of the Electron shell.
  *
  * Pins the four things the Electron shell decides for itself and that are
  * each silent when wrong:
@@ -12,7 +12,7 @@
  * - the navigation lockdown: `will-navigate` denies off-origin, and
  *   `windowOpenHandler` denies every target.
  *
- * The command sets are pinned in `commands.spec.ts`, where they are re-derived
+ * The command sets are pinned in the command spec, where they are re-derived
  * from Rust.
  */
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -37,8 +37,9 @@ import {
 
 import { scanProductionSources, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
-// `protocol.ts` imports Electron's `app`, `net` and `protocol` at load time.
-// `vi.mock` is hoisted above the imports, so the real module is never reached.
+// The protocol module imports Electron's `app`, `net` and `protocol` at load
+// time. `vi.mock` is hoisted above the imports, so the real module is never
+// reached.
 vi.mock('electron', () => ({
     app: { isPackaged: false, getAppPath: () => '/app' },
     net: { fetch: vi.fn() },
@@ -83,11 +84,10 @@ describe('the production Content-Security-Policy', () => {
     const directives = parseCsp(PRODUCTION_CSP);
 
     it('admits no eval and no inline script', () => {
-        // `blob:` is required, not merely `'self'`: `@grame/faustwasm`
-        // (`node_modules/@grame/faustwasm/dist/esm/index.js`) imports its
-        // compiler module from a `URL.createObjectURL` blob and registers every
-        // Faust processor through `audioWorklet.addModule(blobUrl)`, a load
-        // `script-src` governs. A blob URL is never same-origin under that
+        // `blob:` is required, not merely `'self'`: `@grame/faustwasm` imports
+        // its compiler module from a `URL.createObjectURL` blob and registers
+        // every Faust processor through `audioWorklet.addModule(blobUrl)`, a
+        // load `script-src` governs. A blob URL is never same-origin under that
         // directive, so without this source adding a Faust device fails in a
         // packaged build and nowhere else.
         expect(directives.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'", 'blob:']);

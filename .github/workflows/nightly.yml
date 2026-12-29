@@ -1,10 +1,10 @@
 name: Nightly
 
-# Full-train validation of `main` and the only production web deploy. `vercel.json`
-# turns the Git integration off, so reaching `main` deploys nothing by itself.
+# Full-train validation of `main` and the only production web deploy. The hosted
+# project's Git integration is off, so reaching `main` deploys nothing by itself.
 #
 # This workflow never runs on a pull request. The required `Gate` check is minted
-# only by `.github/workflows/health-gates.yml`. No job here may be named `Gate`.
+# only by the pull-request gate workflow. No job here may be named `Gate`.
 #
 # A scheduled run validates the `main` revision selected for that run; a manual
 # promotion also runs only from `main`. After every validation leg succeeds, the
@@ -169,7 +169,7 @@ jobs:
         run: pnpm test:run scripts/__tests__/releaseProof.spec.ts
 
       # Spawns multiple repository fixtures and subprocesses; isolated from the unit
-      # shards to keep worker process memory bounded (#3459).
+      # shards to keep worker process memory bounded.
       - name: Agent delivery scripts
         run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
@@ -218,8 +218,8 @@ jobs:
 
       - name: Lint
         # ESLint auto concurrency starts worker threads that each build their own
-        # full type-aware program. One process keeps one program per tsconfig; the heap
-        # ceiling is set in scripts/runLint.ts (#8927).
+        # full type-aware program. One process keeps one program per tsconfig; the
+        # heap ceiling is set in the lint runner.
         env:
           SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
@@ -272,9 +272,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `checkReleaseInventory.spec.ts` reads each measurement's pinned
-          # implementation source through `git show <revision>:<path>`.
-          # The unit matrix therefore needs the immutable source history.
+          # The release-inventory check reads each measurement's pinned
+          # implementation source from git history. The unit matrix therefore
+          # needs the immutable source history.
           fetch-depth: 0
           persist-credentials: false
 
@@ -309,8 +309,8 @@ jobs:
       - name: Install dependencies
         run: node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"
 
-      # The 125.7 MiB shell download reached only 20% after 85s in run
-      # 44331696186. Playwright times out idle connections after 30s.
+      # Playwright times out idle connections after 30s, so the browser download
+      # needs its own longer window.
       - name: Install Chromium
         timeout-minutes: 10
         run: node scripts/runIsolatedUnitShard.ts browsers --context "${{ steps.unit_isolation.outputs.context }}"
@@ -425,18 +425,17 @@ jobs:
   rust:
     name: Rust workspace
     needs: decide
-    # The Linux leg of the crates that ship in the web bundle: daw-dsp,
-    # daw-wasm-decoder, proof-chamber and scoring ride `main` as the committed
-    # `public/wasm/*` packages, and this job is the only leg of the nightly
-    # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
-    # excluded: `native-macos` below tests it here, and pull-request
-    # validation's `native-linux` and `native-windows-crate` legs lint and
-    # test it on Linux and Windows.
+    # The Linux leg of the crates that ship in the web bundle: the DSP, decoder,
+    # proof and scoring crates ride `main` as committed wasm packages, and this
+    # job is the only leg of the nightly train that tests them, so the web deploy
+    # waits on it. The native crate is excluded: the macOS native leg below
+    # tests it here, and pull-request validation's native Linux and Windows legs
+    # lint and test it on Linux and Windows.
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
-    # nothing from `server/`, so it moved to its own `collab-server` leg
-    # (#3516), the same split #3305 gave the native legs.
+    # nothing from the server. Its own leg keeps the same split as the native
+    # legs.
     if: needs.decide.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -453,8 +452,8 @@ jobs:
           set -euo pipefail
           sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
 
-      # No version is pinned here on purpose: `rustup show` reads
-      # rust-toolchain.toml, so the toolchain cannot drift from a local run.
+      # No version is pinned here on purpose: `rustup show` reads the
+      # repository's declared toolchain, so it cannot drift from a local run.
       - name: Install the pinned Rust toolchain
         run: rustup show
 
@@ -471,10 +470,10 @@ jobs:
   collab-server:
     name: Collaboration server
     needs: decide
-    # The WebSocket relay under `server/`: its node:test suite and its build.
-    # `deploy-web` does not wait on this job because the web bundle ships
-    # nothing from `server/` — a relay failure reports through the nightly
-    # failure report, which observes this leg, without freezing production.
+    # The WebSocket relay: its node:test suite and its build. The web deploy does
+    # not wait on this job because the web bundle ships nothing from the server
+    # — a relay failure reports through the nightly failure report, which
+    # observes this leg, without freezing production.
     #
     # The `server` scope output exists for the pull-request path filters, and
     # the nightly's decide forces every scope true, so the condition below is
@@ -561,14 +560,13 @@ jobs:
   native-parity:
     name: Native parity (macOS)
     needs: decide
-    # `projectLiveGraphProgrammeParity.spec.ts` is the bit-exact live-vs-export
-    # proof for #3068, and it — like the two offline-render legs beside it —
-    # loads the napi addon from `crates/sourdaw-native/sourdaw-native.node` and
-    # skips observably when that artifact is absent. This job builds and
-    # requires that addon so the proof cannot skip on a hosted runner. This
-    # parity leg uses the macOS addon; native-windows separately checks its
-    # target. A TypeScript producer can break parity exactly as a Rust
-    # consumer can, so this leg answers to both scopes rather than to `rust`.
+    # The live-vs-export parity spec is the bit-exact proof, and it — like the
+    # two offline-render legs beside it — loads the napi addon and skips
+    # observably when that artifact is absent. This job builds and requires that
+    # addon so the proof cannot skip on a hosted runner. This parity leg uses the
+    # macOS addon; the Windows native leg separately checks its target. A
+    # TypeScript producer can break parity exactly as a Rust consumer can, so
+    # this leg answers to both scopes rather than to `rust`.
     if: (needs.decide.outputs.rust == 'true' || needs.decide.outputs.web == 'true')
     runs-on: macos-latest
     timeout-minutes: 60
@@ -584,7 +582,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # The addon build's cargo must not depend on runner connectivity to fetch
-      # index entries a restored cache should already cover (#5094).
+      # index entries a restored cache should already cover.
       - name: Cache the cargo registry index
         id: cargo-index
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -596,7 +594,7 @@ jobs:
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
+      # rather than the Corepack download path.
       - name: Set up pnpm
         uses: ./.github/actions/setup-pnpm
         with:
@@ -621,7 +619,7 @@ jobs:
       # The specs decide between running and skipping on `existsSync` of this
       # exact path, so requiring it here is requiring that the parity legs run.
       # The specs close the other half themselves: an always-run guard proves
-      # the probed path sits beside the crate's own Cargo.toml, a second proves
+      # the probed path sits beside the crate's own manifest, a second proves
       # the host was constructed exactly when the artifact exists, and the host
       # is built at module scope so a present-but-broken addon fails the file
       # instead of quietly skipping the leg.
@@ -651,16 +649,16 @@ jobs:
     name: Native audio backend (Windows)
     needs: decide
     # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above. The desktop package smoke separately
-    # builds the Windows addon and scan helper in release mode and launches the installer output.
+    # reason the macOS native leg records above. The desktop package smoke
+    # separately builds the Windows addon and scan helper in release mode and
+    # launches the installer output.
     #
-    # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
-    # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
-    # its pure policy half and never the windows-crate integration code. A
-    # native runner replaces the cross-compilation oracle #2253 asked for, and
-    # testing keeps that oracle rather than trading it away: a test build
-    # compiles everything a `cargo check` of the same crate compiles, and then
-    # runs it too.
+    # The WASAPI backend compiles only for the Windows target: elsewhere
+    # `cfg(any(windows, test))` reaches its pure policy half and never the
+    # windows-crate integration code. A native runner replaces the
+    # cross-compilation oracle, and testing keeps that oracle rather than
+    # trading it away: a test build compiles everything
+    # a `cargo check` of the same crate compiles, and then runs it too.
     if: needs.decide.outputs.rust == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
@@ -695,8 +693,8 @@ jobs:
     # excludes sourdaw-native, so without this leg its `target_os = "linux"`
     # code (the scan helper's subreaper, process-tree sweep and parent-death
     # tie among it) merges uncompiled and its Linux-only tests run nowhere,
-    # while the Linux AppImage links it. Debug profile for the reason
-    # `native-macos` records above.
+    # while the Linux AppImage links it. Debug profile for the reason the macOS
+    # native leg records above.
     if: (needs.decide.outputs.rust == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -709,14 +707,14 @@ jobs:
 
       # alsa-sys, through cpal and midir, probes ALSA with pkg-config, so the
       # headers are installed with the bounded transaction the `rust` leg
-      # records. Nothing else needs a package: whisper-rs-sys builds
-      # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
-      # aws-lc-sys with cmake and a C compiler, all on the hosted image;
+      # records. Nothing else needs a package: whisper-rs-sys builds the
+      # speech-recognition engine with cmake, a C++ compiler and libclang for
+      # bindgen, aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
-      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
-      # this command so the tools it resolves are the ones resolved here.
+      # python3-apt resolves the guest archives; the guest kernel cache workflow
+      # repeats this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
@@ -809,9 +807,10 @@ jobs:
           for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
-          # vng reads a kernel's modules from <root>/lib/modules beside its image
-          # and boots without any when that is absent; the packages ship them
-          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
+          # vng reads a kernel's modules from the modules directory beside its
+          # image and boots without any when that is absent; the packages ship
+          # them under the usr library tree, and the guest's 9p and virtiofs
+          # drivers are modules.
           ln -s usr/lib "$guest_root/lib"
           depmod -b "$guest_root" "$KERNEL_VERSION"
           test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
@@ -833,7 +832,8 @@ jobs:
 
       # The guest writes its log and exit status to a shared directory, and
       # the host requires both tests by exact name to have passed: a missing
-      # /dev/snd/seq, a renamed test or a guest that never ran fails the step.
+      # ALSA sequencer device, a renamed test or a guest that never ran fails
+      # the step.
       - name: Test the ALSA sequencer paths under the generic kernel
         shell: bash
         timeout-minutes: 15
@@ -859,21 +859,23 @@ jobs:
     name: Native crate (Windows)
     needs: decide
     # The Windows half of the native crate's platform evidence. The `rust` leg
-    # excludes sourdaw-native and `native-windows` names only the audio
-    # crates, so without this leg its `cfg(windows)` code (the scan helper's
-    # job object and parent watch, the known-folder scan roots, the registry
-    # file identity, the DXGI memory budget among it) is linted and tested
-    # nowhere, while the Windows installer links it. Debug profile for the
-    # reason `native-macos` records above.
+    # excludes sourdaw-native and `native-windows` names only the audio crates,
+    # so without this leg its `cfg(windows)` code (the scan helper's job object
+    # and parent watch, the known-folder scan roots, the registry file identity,
+    # the DXGI memory budget among it) is linted and tested nowhere, while the
+    # Windows installer links it. Debug profile for the reason the macOS native
+    # leg records above.
     #
     # A job of its own rather than steps in `native-windows`: that job's
-    # dependency layers (rust-cache and an index keyed on Cargo.lock alone)
+    # dependency layers (rust-cache and an index keyed on the Cargo lockfile
+    # alone)
     # archive only the audio crates' graph, so the same key would read as an
     # exact hit while missing whisper-rs, napi, reqwest and rusb and fail the
     # offline build. This job keys its dependency layer per job, as
     # `native-linux` does, and the seed workflow's job of the same ID archives
-    # that graph on main. It also keeps the whisper.cpp and aws-lc C++ builds
-    # off the audio crates' 60-minute budget and runs beside them.
+    # that graph on main. It also keeps the speech-recognition engine's and
+    # aws-lc's C++ builds off the audio crates' 60-minute budget and runs beside
+    # them.
     if: (needs.decide.outputs.rust == 'true')
     runs-on: windows-latest
     timeout-minutes: 60
@@ -884,11 +886,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
-      # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
-      # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
-      # image. The Windows desktop package smoke builds this crate on the same
-      # image with nothing added.
+      # No package install: whisper-rs-sys builds the speech-recognition engine
+      # with cmake, MSVC and libclang for bindgen, aws-lc-sys with cmake and
+      # MSVC, and libusb1-sys (rusb `vendored`) compiles libusb itself, all on
+      # the hosted image. The Windows desktop package smoke builds this crate on
+      # the same image with nothing added.
       - name: Install the pinned Rust toolchain
         run: rustup show
 
@@ -1002,12 +1004,12 @@ jobs:
 
       # A hosted runner has no audio output device, and the run is only a
       # measurement if the plugin actually sounds into the master meter.
-      # BlackHole is a HAL plugin, and coreaudiod reads
-      # /Library/Audio/Plug-Ins/HAL only when it starts: the cask's installer
-      # declares a restart requirement and then restarts nothing itself, so
-      # the driver sits on disk unseen until coreaudiod is restarted here.
-      # The daemon is demand-launched, so one that has not started yet reads
-      # the driver whenever it does and only a running one is restarted.
+      # BlackHole is a HAL plugin, and coreaudiod reads the system HAL plug-in
+      # directory only when it starts: the cask's installer declares a restart
+      # requirement and then restarts nothing itself, so the driver sits on disk
+      # unseen until coreaudiod is restarted here. The daemon is demand-launched,
+      # so one that has not started yet reads the driver whenever it does and
+      # only a running one is restarted.
       # Enumeration lags that restart, so this step holds until the device is
       # listed rather than leaving the next one to select a device that has
       # not appeared yet.
@@ -1188,7 +1190,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Remove this diagnostic after capturing its first eligible scheduled record.
       - name: Compare the Grand Boule BlackHole capture buffer
         id: compare-grand-boule-buffer
         if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}
@@ -1273,10 +1274,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Twelve rather than eight. Playwright shards by file, not by duration,
-        # so the spread on eight was 19.6m to 38.2m — the slow end uncomfortably
-        # close to this job's ceiling. More shards flatten that without costing
-        # anything a public repository is billed for.
+        # Playwright shards by file, not by duration, so the shard count controls
+        # the spread; more shards flatten it without costing anything a public
+        # repository is billed for.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - name: Checkout
@@ -1295,8 +1295,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      # The real-model Kokoro spec reads its pinned artifacts from this directory;
-      # without it the spec would download them inside its own test timeout.
+      # The real-model Kokoro spec reads its pinned artifacts from the cached
+      # directory; without the cache the spec would download them inside its own
+      # test timeout.
       - name: Restore Kokoro fixtures
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1376,9 +1377,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Bounded like the retried install elsewhere: a stalled download fails in
-      # minutes rather than holding the job to its limit. Installs on this
-      # runner took 24s at the 99th percentile and 103s at most from
-      # 2026-09-20 to 2026-10-08.
+      # minutes rather than holding the job to its limit.
       - name: Install Chromium
         timeout-minutes: 5
         run: pnpm exec playwright install chromium
@@ -1597,27 +1596,27 @@ jobs:
 
   deploy-web:
     name: Daily web deploy
-    # The web production train. `vercel.json` turns the Git integration off, so
+    # The web production train. The hosted project's Git integration is off, so
     # reaching `main` deploys nothing by itself; this job is the only route to
     # production, and it takes it once a day off this workflow's schedule, or
     # when somebody dispatches this workflow by hand against `main`.
     #
     # It promotes the revision this run validated and no other. Every leg that
     # validates the web artifact is a dependency, and the Rust workspace leg is
-    # one of them: it is the only test of daw-dsp, daw-wasm-decoder,
-    # proof-chamber and scoring, which ship in the web bundle as the committed
-    # `public/wasm/*` packages — `wasm:verify` proves those artifacts are
-    # coherent, not that they are correct, so only the Rust leg's own tests do
-    # that; the required PR WASM freshness gate proves they match a rebuild. The native macOS and Windows legs validate the desktop shell,
-    # which this deployment does not ship, so their failures must not freeze
-    # the web. The collaboration-server leg stays out of `needs` for the same
-    # reason (#3516): the relay under `server/` ships nothing in this bundle,
-    # so its failures must reach the nightly failure report without holding
-    # production behind them. The implicit `success()` on `needs` keeps the
-    # job from starting unless each one succeeded — a failure, a cancellation
-    # or a skip leaves production untouched. The first step reads those same
-    # results explicitly, so the refusal survives a later condition that
-    # admits this job on a run it should not deploy from.
+    # one of them: it is the only test of the DSP, decoder, proof and scoring
+    # crates, which ship in the web bundle as the committed wasm packages —
+    # `wasm:verify` proves those artifacts are coherent, not that they are
+    # correct, so only the Rust leg's own tests do that; the required PR WASM
+    # freshness gate proves they match a rebuild. The native macOS and Windows
+    # legs validate the desktop shell, which this deployment does not ship, so
+    # their failures must not freeze the web. The collaboration-server leg stays
+    # out of `needs` for the same reason: the relay ships nothing in this
+    # bundle, so its failures must reach the nightly failure report without
+    # holding production behind them. The implicit `success()` on `needs` keeps
+    # the job from starting unless each one succeeded — a failure, a
+    # cancellation or a skip leaves production untouched. The first step reads
+    # those same results explicitly, so the refusal survives a later condition
+    # that admits this job on a run it should not deploy from.
     #
     # It is deliberately absent from `gate`: the summary reports what a pull
     # request proved, and no pull request ever runs this job.
@@ -1633,12 +1632,12 @@ jobs:
     #
     # What they do not bind is a modified copy. A dispatch executes the workflow
     # definition of the ref it names, so somebody with push access who edits
-    # this file on their own branch dispatches their `if` and their guard step,
-    # not these. The control for that is a deployment branch policy limited to
-    # `main` on the Production environment: the environment is where the token
-    # lives, and GitHub applies the policy before a job receives it. That policy
-    # is an owner-side precondition of arming this leg, not something this file
-    # can assert.
+    # this workflow on their own branch dispatches their `if` and their guard
+    # step, not these. The control for that is a deployment branch policy
+    # limited to `main` on the Production environment: the environment is where
+    # the token lives, and GitHub applies the policy before a job receives it.
+    # That policy is an owner-side precondition of arming this leg, not
+    # something this workflow can assert.
     needs:
       - static
       - lint
@@ -1797,8 +1796,8 @@ jobs:
 
       - name: Build the validated revision
         if: env.DEPLOY_CREDENTIAL_PRESENT == 'true' && steps.production.outputs.deploy == 'true'
-        # Local Vite build plus a Build Output API v3 tree. CLI pull/build both
-        # GET /teams/ and 403 a project-scoped token (vercel/vercel#17506).
+        # Local Vite build plus a Build Output API v3 tree. The CLI's pull and
+        # build both query the team endpoint and reject a project-scoped token.
         run: |
           set -euo pipefail
           pnpm build
@@ -1840,9 +1839,7 @@ jobs:
       - name: Assert cross-origin isolation on the deployment
         if: env.DEPLOY_CREDENTIAL_PRESENT == 'true' && steps.production.outputs.deploy == 'true'
         # Proves every public production domain this deployment took still
-        # serves the two headers cross-origin isolation needs. Why only
-        # those domains are graded, and what the alias list does and does
-        # not prove, is in the script's header comment.
+        # serves the two headers cross-origin isolation needs.
         env:
           ALIASES: ${{ steps.aliases.outputs.aliases }}
         run: sh scripts/assert-deployment-isolation.sh
@@ -1853,19 +1850,11 @@ jobs:
     # nightly is the only thing that observes what pull-request path filters
     # skip, so its failures have to arrive somewhere a person looks.
     #
-    # This job used to run with no checkout at all, on the theory that every
-    # `gh issue` invocation already passes `--repo "$GITHUB_REPOSITORY"` and so
-    # never needs a local repository. The runner image ubuntu24/20260816.277
-    # disproved that: its `gh` build consulted git for repo resolution anyway,
-    # and every scheduled run from 2026-08-23 through 2026-08-26 died with
-    # `fatal: not a git repository` before it could file or update the failure
-    # issue — four red nightlies producing zero signal. The flag does not
-    # control that consultation, and neither does an env var read only in the
-    # flag's absence, so the only insulation that actually holds against a
-    # `gh` build that decides to look is running inside a real repository. The
-    # checkout below is sparse, restricted to `.github`, because the working
-    # tree otherwise carries the ~971 MiB `public/samples` payload that this
-    # job has no use for.
+    # Every `gh` invocation already passes `--repo`, but a `gh` build may still
+    # consult git for repository resolution, so the job runs inside a real
+    # repository rather than relying on the flag. The checkout is sparse,
+    # restricted to the workflow directory, because the working tree otherwise
+    # carries the large sample payload this job has no use for.
     if: ${{ failure() && github.event_name == 'schedule' }}
     # `e2e-report` can fail while merging or uploading reports after `e2e`
     # succeeds. Keep it as a direct dependency so failure() admits this job and
