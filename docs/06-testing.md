@@ -1073,8 +1073,8 @@ suite's measured baseline. To raise them, review `measured-floors.json` in the u
 artifact and commit the desired increases. A successful change must meet the proposed floors
 as well as the changed-line minimum.
 
-The native render-invariance suite is nightly-only: its `render_invariance_*` cases are `#[ignore]`d, so
-pull-request CI reports them ignored and spends nothing on them. See the
+The native render-invariance suite is nightly-only: its `render_invariance_*` cases are `#[ignore]`d.
+Pull-request CI does not run the native crate matrix; Nightly's `native-macos` leg runs them. See the
 [reference](guard-reference.md#render-invariance-suite) for what it proves and where it runs.
 
 The export conformance suites
