@@ -2,6 +2,7 @@ import { REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
 import { fail } from '../prContract.ts';
 import { type LaneStack, type SupersessionLaneStack } from '../stackedLanes.ts';
 import { type SupersedePullRequestPort, type SupersededPullRequest } from '../supersedePullRequestGh.ts';
+
 import { type ParentProvenance, type CompletedParentBinding, type StackedParentProof } from './contracts.ts';
 import { assertFullCommit } from './validators.ts';
 

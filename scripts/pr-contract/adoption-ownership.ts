@@ -1,9 +1,4 @@
-import {
-    ADOPTION_SHA,
-    adoptionText,
-    parseAdoptedPullRequest,
-    type AdoptedPullRequest,
-} from './adoption-record.ts';
+import { ADOPTION_SHA, adoptionText, parseAdoptedPullRequest, type AdoptedPullRequest } from './adoption-record.ts';
 import { fail } from './shared.ts';
 
 /** A complete all-state branch query plus independent live refs, ending with a fresh PR core. */

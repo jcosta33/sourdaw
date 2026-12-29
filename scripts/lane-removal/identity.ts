@@ -8,12 +8,7 @@ import {
     type CustomLaneBinding,
 } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
-import {
-    folderIsAbsent,
-    isCanonicalDirectory,
-    sameLaneIdentity,
-    type LaneIdentity,
-} from '../laneOperationProbe.ts';
+import { folderIsAbsent, isCanonicalDirectory, sameLaneIdentity, type LaneIdentity } from '../laneOperationProbe.ts';
 
 import { type LaneRemovalPort, type Worktree, fail, refuse } from './contracts.ts';
 import { disposableIgnored } from './disposable.ts';

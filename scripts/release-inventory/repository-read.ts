@@ -17,6 +17,7 @@ import {
 import { posix, relative, resolve, win32 } from 'node:path';
 
 import { parseJsonWithUniqueKeys } from '../strictJson.ts';
+
 import {
     RELEASE_INVENTORY_READ_LIMITS,
     RepositoryFileReadLimitError,
@@ -296,9 +297,7 @@ export function readRepositoryRegularBuffer(
     }
 }
 
-type RepositoryRegularFileOpen =
-    | { status: 'opened'; file: OpenRepositoryRegularFile }
-    | { status: 'unavailable' };
+type RepositoryRegularFileOpen = { status: 'opened'; file: OpenRepositoryRegularFile } | { status: 'unavailable' };
 
 function tryOpenRepositoryRegularFile(
     rootRealPath: string,

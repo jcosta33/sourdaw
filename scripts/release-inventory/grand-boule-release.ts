@@ -1,7 +1,4 @@
-import {
-    type ReleaseSurface,
-    type RepositorySnapshotFileReader,
-} from './contracts.ts';
+import { type ReleaseSurface, type RepositorySnapshotFileReader } from './contracts.ts';
 import {
     assertCanonicalGrandBouleProviderPolicySymlinks,
     repositoryReadBudget,

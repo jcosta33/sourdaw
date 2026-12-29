@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 import { fail } from '../prContract.ts';
+
 import { githubAuthorizationGitEnv } from './child-env.ts';
 import { spawnCapture } from './child-processes.ts';
 

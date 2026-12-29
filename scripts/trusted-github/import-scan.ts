@@ -281,6 +281,29 @@ function scanTemplateLiteral(source: string, index: number, end: number, specifi
     return end;
 }
 
+function readImportMetaForm(source: string, dot: number | undefined): { value: string; end: number } | undefined {
+    if (dot === undefined) {
+        return undefined;
+    }
+    const afterDot = skipWsAndComments(source, dot);
+    if (!matchWord(source, afterDot, 'meta')) {
+        return undefined;
+    }
+    const metaDot = skipOptionalDot(source, skipWsAndComments(source, afterDot + 4));
+    if (metaDot === undefined) {
+        return undefined;
+    }
+    const afterMetaDot = skipWsAndComments(source, metaDot);
+    if (!matchWord(source, afterMetaDot, 'resolve')) {
+        return undefined;
+    }
+    const callOpen = skipOptionalCall(source, skipWsAndComments(source, afterMetaDot + 7));
+    if (callOpen === undefined) {
+        return undefined;
+    }
+    return readStaticCallArg(source, callOpen);
+}
+
 function readImportForm(source: string, afterImport: number): { value: string; end: number } | undefined {
     const next = skipWsAndComments(source, afterImport);
     if (source[next] === "'" || source[next] === '"') {
@@ -289,23 +312,7 @@ function readImportForm(source: string, afterImport: number): { value: string; e
     if (source[next] === '(') {
         return readStaticCallArg(source, next);
     }
-    const dot = skipOptionalDot(source, next);
-    if (dot !== undefined) {
-        const afterDot = skipWsAndComments(source, dot);
-        if (matchWord(source, afterDot, 'meta')) {
-            const metaDot = skipOptionalDot(source, skipWsAndComments(source, afterDot + 4));
-            if (metaDot !== undefined) {
-                const afterMetaDot = skipWsAndComments(source, metaDot);
-                if (matchWord(source, afterMetaDot, 'resolve')) {
-                    const callOpen = skipOptionalCall(source, skipWsAndComments(source, afterMetaDot + 7));
-                    if (callOpen !== undefined) {
-                        return readStaticCallArg(source, callOpen);
-                    }
-                }
-            }
-        }
-    }
-    return undefined;
+    return readImportMetaForm(source, skipOptionalDot(source, next));
 }
 
 function readRequireForm(source: string, afterRequire: number): { value: string; end: number } | undefined {

@@ -44,13 +44,6 @@ import {
 } from '../stackedLanes.ts';
 
 import { laneSubjectArgs, readCommitIdentities, readObjectStoreRewrites } from './authorship.ts';
-import type {
-    IssueTrackerRow,
-    OpenPullRequestRow,
-    OperatorSessionAccess,
-    PublishLanePort,
-    PullRequestMetadataRow,
-} from './contracts.ts';
 import {
     conflictingPathsFromMergeTree,
     existingOpenPullRequestArgs,
@@ -80,6 +73,14 @@ import {
     pullRequestLabelMetadataFromRow,
     trackerMetadataFromIssueRow,
 } from './metadata.ts';
+
+import type {
+    IssueTrackerRow,
+    OpenPullRequestRow,
+    OperatorSessionAccess,
+    PublishLanePort,
+    PullRequestMetadataRow,
+} from './contracts.ts';
 
 function readRemoteMainBaseSha(transport: GitRunner): string {
     transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, 'refs/heads/main']);
@@ -129,7 +130,9 @@ type ShellPortContext = {
     repositoryOwner: string;
 };
 
-function createGitReadPort(shell: ShellPortContext): Pick<
+function createGitReadPort(
+    shell: ShellPortContext
+): Pick<
     PublishLanePort,
     | 'baseSha'
     | 'worktrees'
@@ -145,11 +148,7 @@ function createGitReadPort(shell: ShellPortContext): Pick<
 > {
     return {
         baseSha: () =>
-            withIsolatedGitTransport(
-                shell.repositoryGit(shell.primaryRoot),
-                shell.credential,
-                readRemoteMainBaseSha
-            ),
+            withIsolatedGitTransport(shell.repositoryGit(shell.primaryRoot), shell.credential, readRemoteMainBaseSha),
         worktrees: () =>
             parsePublishWorktrees(
                 spawnCapture(shell.executables.git, ['worktree', 'list', '--porcelain', '-z'], {
@@ -262,27 +261,19 @@ function createGitWritePort(
             changedReviewPaths(
                 lane,
                 Buffer.from(
-                    spawnCapture(
-                        shell.executables.git,
-                        ['diff', '--numstat', '-z', `${baseSha}...${headSha}`],
-                        {
-                            cwd: lane,
-                            env: shell.session.env,
-                            trim: false,
-                        }
-                    )
+                    spawnCapture(shell.executables.git, ['diff', '--numstat', '-z', `${baseSha}...${headSha}`], {
+                        cwd: lane,
+                        env: shell.session.env,
+                        trim: false,
+                    })
                 )
             ),
         conflictingPaths: (lane, base, head) => {
-            const result = spawnSync(
-                shell.executables.git,
-                ['merge-tree', '--write-tree', '--name-only', base, head],
-                {
-                    cwd: lane,
-                    env: tokenFreeGitEnv(shell.session.env),
-                    encoding: 'utf8',
-                }
-            );
+            const result = spawnSync(shell.executables.git, ['merge-tree', '--write-tree', '--name-only', base, head], {
+                cwd: lane,
+                env: tokenFreeGitEnv(shell.session.env),
+                encoding: 'utf8',
+            });
             // Exit 1 is `merge-tree` reporting conflicts, and only that status writes the path
             // block. A clean merge or a failed command names no path, and the report says exactly
             // that rather than inventing one.
@@ -338,8 +329,7 @@ function createGitHubReadPort(
             return record;
         },
         adoptionIntent: (branch) => readLaneAdoptionRecord(shell.primaryRoot, branch, true),
-        observeAdoption: (pr) =>
-            observeAdoptedPullRequest(pr, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, shell.gh),
+        observeAdoption: (pr) => observeAdoptedPullRequest(pr, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, shell.gh),
         stackBase: (lane, branch, head, main) => {
             const descriptor = readRegisteredLaneStack(shell.primaryRoot, branch, (args) =>
                 spawnCapture(shell.executables.git, args, { cwd: shell.primaryRoot, env: shell.session.env })
@@ -393,8 +383,7 @@ function createGitHubWritePort(
     | 'log'
 > {
     return {
-        saveAdoptionIntent: (branch, intent) =>
-            saveLaneAdoptionRecord(shell.primaryRoot, branch, intent),
+        saveAdoptionIntent: (branch, intent) => saveLaneAdoptionRecord(shell.primaryRoot, branch, intent),
         pinStackParent: (branch, number) => {
             const descriptor = readLaneStack(shell.primaryRoot, branch);
             if (descriptor === undefined) {
@@ -493,8 +482,7 @@ function createMetadataPort(
                     `pull request #${number} project membership`
                 )
             ),
-        knownLabels: () =>
-            labelRowsFromListing(parseJson<unknown>(shell.gh(labelListArgs()), 'repository label list')),
+        knownLabels: () => labelRowsFromListing(parseJson<unknown>(shell.gh(labelListArgs()), 'repository label list')),
         readPullRequestMetadata: (number) =>
             pullRequestLabelMetadataFromRow(
                 parseJson<PullRequestMetadataRow>(
@@ -536,10 +524,8 @@ export function shellPort(
         }
         return operator.session().env;
     };
-    const operatorGh = (args: string[]) =>
-        spawnCapture(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
-    const operatorGhRun = (args: string[]) =>
-        spawnRun(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
+    const operatorGh = (args: string[]) => spawnCapture(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
+    const operatorGhRun = (args: string[]) => spawnRun(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     const shell: ShellPortContext = {
         primaryRoot,
         cwd,

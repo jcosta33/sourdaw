@@ -1,14 +1,11 @@
 import { resolve } from 'node:path';
 
-import type { ElectronRuntimeContract } from '../electronRuntimeContract.ts';
-
 import { argument, gitRevision } from './assembly-git.ts';
 import { validateReleaseProof } from './candidate-validation.ts';
-import {
-    assembleCorrespondingSourceProof,
-    validateCorrespondingSourceProof,
-} from './corresponding-source.ts';
+import { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } from './corresponding-source.ts';
 import { assembleReleaseProof } from './release-assembly.ts';
+
+import type { ElectronRuntimeContract } from '../electronRuntimeContract.ts';
 
 export async function runReleaseProofCliWithRoot(
     args: readonly string[],

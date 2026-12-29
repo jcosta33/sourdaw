@@ -1,11 +1,6 @@
 import { closeSync, openSync, statSync } from 'node:fs';
 
-import {
-    archiveLimitError,
-    readZipBuffer,
-    type ArchiveEntry,
-    type ArchiveLimits,
-} from './archive-model.ts';
+import { archiveLimitError, readZipBuffer, type ArchiveEntry, type ArchiveLimits } from './archive-model.ts';
 import { RELEASE_PROOF_ARCHIVE_LIMITS } from './contracts.ts';
 
 type ZipDirectoryFields = {
@@ -78,11 +73,7 @@ function zipEntryPath(
     flags: number
 ): { archivePath: string; rawPath: string } {
     const bytes = readZipBuffer(descriptor, pathLength, position);
-    if (
-        bytes === undefined ||
-        bytes.includes(0) ||
-        ((flags & 0x800) === 0 && bytes.some((value) => value > 0x7f))
-    ) {
+    if (bytes === undefined || bytes.includes(0) || ((flags & 0x800) === 0 && bytes.some((value) => value > 0x7f))) {
         throw new Error('unsupported ZIP entry filename metadata');
     }
     const rawPath = bytes.toString('utf8');

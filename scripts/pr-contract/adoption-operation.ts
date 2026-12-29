@@ -2,10 +2,11 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { assertAdoptedPullRequest } from './adoption-ownership.ts';
-import type { AdoptedPullRequest, LaneAdoption } from './adoption-record.ts';
 import { isLaneBranch } from './lane-contract.ts';
 import { assertIssueNumber } from './pull-request-body.ts';
 import { fail } from './shared.ts';
+
+import type { AdoptedPullRequest, LaneAdoption } from './adoption-record.ts';
 
 export type AdoptionWorktree = { path: string; branch: string; head: string; lock: string };
 export type AdoptionPort = {
@@ -56,7 +57,17 @@ function assertAdoptionOwnership(record: LaneAdoption, port: AdoptionPort): Adop
     return tree;
 }
 
-export function adoptPresentPullRequest(pr: number, expectedHead: string, model: string, port: AdoptionPort): string {
+function beginAdoption(
+    pr: number,
+    expectedHead: string,
+    model: string,
+    port: AdoptionPort
+): {
+    observed: AdoptedPullRequest;
+    lanePath: string;
+    record: LaneAdoption;
+    existing: LaneAdoption | undefined;
+} {
     const observed = port.observe(pr);
     if (
         observed.number !== pr ||
@@ -85,6 +96,57 @@ export function adoptPresentPullRequest(pr: number, expectedHead: string, model:
         fail('conflicting present adoption replay');
     }
     assertAdoptedPullRequest(observed, record.pullRequest, expectedHead);
+    return { observed, lanePath, record, existing };
+}
+
+function assertAdoptionTargetAbsent(branch: string, record: LaneAdoption, lanePath: string, port: AdoptionPort): void {
+    if (
+        port.branch(branch) !== '' ||
+        port.pathExists(lanePath) ||
+        assertAdoptionOwnership(record, port) !== undefined
+    ) {
+        fail('adoption requires an absent local branch, path and worktree');
+    }
+}
+
+function reserveOrValidateAdoptionBranch(
+    branch: string,
+    record: LaneAdoption,
+    expectedHead: string,
+    lanePath: string,
+    port: AdoptionPort
+): void {
+    const branchHead = port.branch(branch);
+    if (branchHead === '') {
+        if (port.pathExists(lanePath)) {
+            fail('adoption destination appeared before branch reservation');
+        }
+        port.reserve(record);
+        return;
+    }
+    if (branchHead !== expectedHead || !port.birth(record)) {
+        fail('adoption local branch is foreign or changed');
+    }
+}
+
+function addAdoptionWorktree(record: LaneAdoption, lanePath: string, port: AdoptionPort): void {
+    if (assertAdoptionOwnership(record, port) !== undefined) {
+        return;
+    }
+    if (port.pathExists(lanePath)) {
+        fail('adoption destination exists without its native worktree');
+    }
+    port.add(record);
+}
+
+function assertAdoptionCheckoutPresentAndClean(record: LaneAdoption, lanePath: string, port: AdoptionPort): void {
+    if (assertAdoptionOwnership(record, port) === undefined || !port.clean(lanePath)) {
+        fail('adoption checkout is incomplete or dirty; preserve the journal');
+    }
+}
+
+export function adoptPresentPullRequest(pr: number, expectedHead: string, model: string, port: AdoptionPort): string {
+    const { observed, lanePath, record, existing } = beginAdoption(pr, expectedHead, model, port);
     let registered = existing !== undefined;
     const assertCurrent = () => {
         port.assertSafe(observed.branch);
@@ -102,37 +164,16 @@ export function adoptPresentPullRequest(pr: number, expectedHead: string, model:
     };
     assertCurrent();
     if (existing === undefined) {
-        if (
-            port.branch(observed.branch) !== '' ||
-            port.pathExists(lanePath) ||
-            assertAdoptionOwnership(record, port) !== undefined
-        ) {
-            fail('adoption requires an absent local branch, path and worktree');
-        }
+        assertAdoptionTargetAbsent(observed.branch, record, lanePath, port);
         port.save(record);
         registered = true;
     }
     assertCurrent();
-    const branchHead = port.branch(observed.branch);
-    if (branchHead === '') {
-        if (port.pathExists(lanePath)) {
-            fail('adoption destination appeared before branch reservation');
-        }
-        port.reserve(record);
-    } else if (branchHead !== expectedHead || !port.birth(record)) {
-        fail('adoption local branch is foreign or changed');
-    }
+    reserveOrValidateAdoptionBranch(observed.branch, record, expectedHead, lanePath, port);
     assertCurrent();
-    if (assertAdoptionOwnership(record, port) === undefined) {
-        if (port.pathExists(lanePath)) {
-            fail('adoption destination exists without its native worktree');
-        }
-        port.add(record);
-    }
+    addAdoptionWorktree(record, lanePath, port);
     assertCurrent();
-    if (assertAdoptionOwnership(record, port) === undefined || !port.clean(lanePath)) {
-        fail('adoption checkout is incomplete or dirty; preserve the journal');
-    }
+    assertAdoptionCheckoutPresentAndClean(record, lanePath, port);
     if (!port.identity(lanePath)) {
         assertCurrent();
         port.stamp(lanePath);

@@ -18,9 +18,7 @@ function assertGrandBouleRevisionIsCommit(root: string, revision: string): void 
     }
 }
 
-type GrandBouleRevisionProbe =
-    | { status: 'commit' }
-    | { error: unknown; status: 'not-commit' };
+type GrandBouleRevisionProbe = { status: 'commit' } | { error: unknown; status: 'not-commit' };
 
 type GrandBouleMeasurementVerification = {
     ok?: boolean;
@@ -76,11 +74,7 @@ function isGrandBouleMeasurementMachine(
     if (!isRecord(value)) {
         return false;
     }
-    return (
-        isOptionalString(value.gitSha) &&
-        isOptionalString(value.workingTree) &&
-        isOptionalString(value.takenAt)
-    );
+    return isOptionalString(value.gitSha) && isOptionalString(value.workingTree) && isOptionalString(value.takenAt);
 }
 
 function isGrandBouleMeasurementOptions(value: unknown): value is { measureQuanta?: number } | undefined {
@@ -93,9 +87,7 @@ function isGrandBouleMeasurementOptions(value: unknown): value is { measureQuant
     return isOptionalNumber(value.measureQuanta);
 }
 
-function isGrandBouleMeasurementVerification(
-    value: unknown
-): value is GrandBouleMeasurementVerification | undefined {
+function isGrandBouleMeasurementVerification(value: unknown): value is GrandBouleMeasurementVerification | undefined {
     if (value === undefined) {
         return true;
     }
@@ -230,11 +222,7 @@ function assertGrandBouleMeasurementCensus(data: GrandBouleMeasurementData, cens
     }
 }
 
-function assertGrandBouleMeasurementTimestamp(
-    root: string,
-    data: GrandBouleMeasurementData,
-    revision: string
-): void {
+function assertGrandBouleMeasurementTimestamp(root: string, data: GrandBouleMeasurementData, revision: string): void {
     const commitDate = execFileSync('git', ['show', '-s', '--format=%cI', revision], {
         cwd: root,
         encoding: 'utf8',

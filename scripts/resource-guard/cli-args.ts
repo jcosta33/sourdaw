@@ -1,9 +1,7 @@
-import type { ResourceProfile } from '../resourceGuardBudgets.ts';
-import {
-    parseLintTargetReplacement,
-    type LintTargetReplacement,
-} from '../resourceGuardLintRecovery.ts';
+import { parseLintTargetReplacement, type LintTargetReplacement } from '../resourceGuardLintRecovery.ts';
 import { parseTestFilterReplacement } from '../resourceGuardTestFilterRecovery.ts';
+
+import type { ResourceProfile } from '../resourceGuardBudgets.ts';
 
 export type CliInput = {
     profile: ResourceProfile;
@@ -53,11 +51,7 @@ function initialState(): CliParseState {
     };
 }
 
-function consumeRecoveryOption(
-    args: string[],
-    index: number,
-    state: CliParseState
-): ConsumedOption | undefined {
+function consumeRecoveryOption(args: string[], index: number, state: CliParseState): ConsumedOption | undefined {
     const argument = args[index];
     if (argument === '--recover') {
         state.recover = true;
@@ -88,11 +82,7 @@ function consumeRecoveryOption(
     return undefined;
 }
 
-function consumeExecutionOption(
-    args: string[],
-    index: number,
-    state: CliParseState
-): ConsumedOption | undefined {
+function consumeExecutionOption(args: string[], index: number, state: CliParseState): ConsumedOption | undefined {
     const argument = args[index];
     if (argument === '--profile') {
         const value = args[index + 1];

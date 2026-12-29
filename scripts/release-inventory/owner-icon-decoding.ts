@@ -1,10 +1,4 @@
-import {
-    closeSync,
-    constants,
-    fstatSync,
-    openSync,
-    readSync,
-} from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
 type OwnerInflateResult = { buffer: Buffer; engine: { bytesWritten: number } };
@@ -54,18 +48,19 @@ export const OWNER_ICON_ICNS_FRAME_SIZES: Readonly<Record<(typeof OWNER_ICON_REQ
     ic13: 256,
     ic14: 512,
 };
-export const OWNER_ICON_ICNS_PIXEL_SHA256: Readonly<Record<(typeof OWNER_ICON_REQUIRED_ICNS_FRAMES)[number], string>> = {
-    ic04: 'beda916de38c12fc078f9745250b5bc013a854dff7a1abb1177e7700baa54565',
-    ic05: 'e15e623926793edbe99cc8f220470987fb2bb291aa553df7d35922112819b6b9',
-    ic07: '13ee69d1a290dba3daa026195476f24e18dd05e5dcaeb4d8d852bd7121317e89',
-    ic08: '110e5bb558dd0bf6a90c0ad7ec86eecccfe06fecaad4915067f2ebfd8b8256bc',
-    ic09: '1d06859c7994d63c3ca5704d7d5e0bc8db34e5641e6db6d2509328988b3c25cd',
-    ic10: 'e8a15cac83775f912389016a76174cd6e6a17543e8297147304faa00e175ba01',
-    ic11: 'e15e623926793edbe99cc8f220470987fb2bb291aa553df7d35922112819b6b9',
-    ic12: '1fd5a8487ed52098cd2a4b089529ccc08801cd724841976a239d4753bbb85cbc',
-    ic13: '110e5bb558dd0bf6a90c0ad7ec86eecccfe06fecaad4915067f2ebfd8b8256bc',
-    ic14: '1d06859c7994d63c3ca5704d7d5e0bc8db34e5641e6db6d2509328988b3c25cd',
-};
+export const OWNER_ICON_ICNS_PIXEL_SHA256: Readonly<Record<(typeof OWNER_ICON_REQUIRED_ICNS_FRAMES)[number], string>> =
+    {
+        ic04: 'beda916de38c12fc078f9745250b5bc013a854dff7a1abb1177e7700baa54565',
+        ic05: 'e15e623926793edbe99cc8f220470987fb2bb291aa553df7d35922112819b6b9',
+        ic07: '13ee69d1a290dba3daa026195476f24e18dd05e5dcaeb4d8d852bd7121317e89',
+        ic08: '110e5bb558dd0bf6a90c0ad7ec86eecccfe06fecaad4915067f2ebfd8b8256bc',
+        ic09: '1d06859c7994d63c3ca5704d7d5e0bc8db34e5641e6db6d2509328988b3c25cd',
+        ic10: 'e8a15cac83775f912389016a76174cd6e6a17543e8297147304faa00e175ba01',
+        ic11: 'e15e623926793edbe99cc8f220470987fb2bb291aa553df7d35922112819b6b9',
+        ic12: '1fd5a8487ed52098cd2a4b089529ccc08801cd724841976a239d4753bbb85cbc',
+        ic13: '110e5bb558dd0bf6a90c0ad7ec86eecccfe06fecaad4915067f2ebfd8b8256bc',
+        ic14: '1d06859c7994d63c3ca5704d7d5e0bc8db34e5641e6db6d2509328988b3c25cd',
+    };
 export const OWNER_ICON_ICO_PIXEL_SHA256: Readonly<Record<number, string>> = {
     16: 'beda916de38c12fc078f9745250b5bc013a854dff7a1abb1177e7700baa54565',
     24: 'c25836e9b0507fde1f30433577ace4272c6d66ad152c9d4d207308c6bf74f08b',
@@ -206,9 +201,7 @@ function applyOwnerPngImageDataChunk(chunk: OwnerPngChunk, reader: OwnerPngChunk
     reader.imageDataStarted = true;
     reader.imageDataBytes += chunk.length;
     if (reader.imageDataBytes > OWNER_ICON_PNG_IDAT_BYTE_LIMIT) {
-        throw new Error(
-            `owner visual asset ${label} PNG IDAT exceeds ${OWNER_ICON_PNG_IDAT_BYTE_LIMIT}-byte limit`
-        );
+        throw new Error(`owner visual asset ${label} PNG IDAT exceeds ${OWNER_ICON_PNG_IDAT_BYTE_LIMIT}-byte limit`);
     }
     reader.imageData.push(chunk.payload);
 }
@@ -217,7 +210,7 @@ function finishOwnerPngChunk(chunk: OwnerPngChunk, reader: OwnerPngChunkReader, 
     if (!reader.imageDataStarted) {
         throw new Error(`owner visual asset ${label} PNG IEND must follow IDAT`);
     }
-    if (chunk.length !== 0) {
+    if (chunk.length > 0) {
         throw new Error(`owner visual asset ${label} PNG has an invalid IEND chunk`);
     }
     reader.ended = true;
@@ -287,12 +280,7 @@ function inspectOwnerPngStructure(
     label: string,
     dataLength: number
 ): { header: Buffer; imageData: Buffer[] } {
-    if (
-        reader.header === undefined ||
-        reader.imageData.length === 0 ||
-        !reader.ended ||
-        reader.offset !== dataLength
-    ) {
+    if (reader.header === undefined || reader.imageData.length === 0 || !reader.ended || reader.offset !== dataLength) {
         throw new Error(`owner visual asset ${label} PNG structure is incomplete`);
     }
     return { header: reader.header, imageData: reader.imageData };
@@ -317,12 +305,7 @@ function ownerPngDimensions(header: Buffer, label: string): { height: number; wi
     return { height, width };
 }
 
-function inflateOwnerPngImage(
-    imageData: Buffer[],
-    label: string,
-    width: number,
-    height: number
-): Buffer {
+function inflateOwnerPngImage(imageData: Buffer[], label: string, width: number, height: number): Buffer {
     const stride = width * 4;
     if (stride * height > OWNER_ICON_PNG_PIXEL_BYTE_LIMIT) {
         throw new Error(`owner visual asset ${label} PNG pixels exceed ${OWNER_ICON_PNG_PIXEL_BYTE_LIMIT}-byte limit`);
@@ -342,12 +325,7 @@ function inflateOwnerPngImage(
     return filtered;
 }
 
-function unfilterOwnerPng(
-    filtered: Buffer,
-    label: string,
-    width: number,
-    height: number
-): Buffer {
+function unfilterOwnerPng(filtered: Buffer, label: string, width: number, height: number): Buffer {
     const stride = width * 4;
     const pixels = Buffer.alloc(stride * height);
     for (let y = 0; y < height; y += 1) {

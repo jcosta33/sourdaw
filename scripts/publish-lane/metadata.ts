@@ -2,6 +2,7 @@ import { REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
 import { conventionalType, fail, type LaneChangeType } from '../prContract.ts';
 
 import { normalizeAuthorModel } from './cli-args.ts';
+
 import type {
     IssueTrackerRow,
     LabelRow,

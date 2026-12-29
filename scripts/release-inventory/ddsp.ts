@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { DDSP_ARTIFACTS, DDSP_CHECKPOINT_VERSION } from '../../src/modules/BrowserAi/models/DdspArtifactManifest.ts';
+import { stringLiterals } from '../releaseInventoryStringLiterals.ts';
+
 import {
     DDSP_ADMISSION_DECISION_PATH,
     DDSP_ADMISSION_SOURCE_PATH,
@@ -15,7 +17,6 @@ import {
     type ReleaseSurface,
 } from './contracts.ts';
 import { fileSha256 } from './repository-read.ts';
-import { stringLiterals } from '../releaseInventoryStringLiterals.ts';
 import { assertSurfaceContract } from './surfaces.ts';
 
 export function ddspTfjsRuntimeReleaseInventoryContract(root: string): Partial<ReleaseSurface> {

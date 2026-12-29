@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { fail } from '../prContract.ts';
+
 import type { Role } from './identity-permissions.ts';
 
 export type RoleCredentials = {

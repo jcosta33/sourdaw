@@ -141,23 +141,14 @@ function parseDeliveryReceiptAuthorityRecord(contents: string, number: number): 
 function storedLegacyDeliveryReceiptAuthority(
     authority: Record<string, unknown>
 ): DeliveryReceiptAuthority | undefined {
-    if (
-        Object.keys(authority).length === 2 &&
-        authority.version === 1 &&
-        isNonEmptyString(authority.receiptId)
-    ) {
+    if (Object.keys(authority).length === 2 && authority.version === 1 && isNonEmptyString(authority.receiptId)) {
         return { version: 1, receiptId: authority.receiptId };
     }
     return undefined;
 }
 
 function isStoredDeliveryReceiptPhase(value: unknown): value is StoredCurrentDeliveryReceiptAuthority['phase'] {
-    return (
-        value === 'released' ||
-        value === 'prepared' ||
-        value === 'merge-authorized' ||
-        value === 'terminal'
-    );
+    return value === 'released' || value === 'prepared' || value === 'merge-authorized' || value === 'terminal';
 }
 
 function hasCurrentDeliveryReceiptAuthorityHeader(

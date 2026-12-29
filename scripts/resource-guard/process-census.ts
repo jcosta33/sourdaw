@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { platform } from 'node:os';
 
-import type { ProcessGroupSnapshot } from '../processSnapshot.ts';
 import {
     compareStoredStart,
     legacyWindowsProcessStartedAt,
@@ -10,21 +9,13 @@ import {
     windowsProcessCensusArguments,
     windowsProcessStartedAtArguments,
 } from '../resourceGuardProcessStart.ts';
-import {
-    processIsGone,
-    type ProcessRow,
-    type ProcessTreeHost,
-} from '../resourceGuardProcessTree.ts';
-import type {
-    StorageProcessIdentity,
-    StorageRecoveryPorts,
-} from '../resourceGuardStorage.ts';
+import { processIsGone, type ProcessRow, type ProcessTreeHost } from '../resourceGuardProcessTree.ts';
 import { PROCESS_SESSION_ENV } from './contracts.ts';
 
-export type ProcessMetadata = Extract<
-    ProcessGroupSnapshot,
-    { status: 'available' }
->['rows'][number];
+import type { ProcessGroupSnapshot } from '../processSnapshot.ts';
+import type { StorageProcessIdentity, StorageRecoveryPorts } from '../resourceGuardStorage.ts';
+
+export type ProcessMetadata = Extract<ProcessGroupSnapshot, { status: 'available' }>['rows'][number];
 
 // Pin ps lstart to C's fixed 24-character English layout in UTC so a persisted
 // start names one instant, while preserving the inherited character-set locale.

@@ -1,11 +1,5 @@
 import { realpathSync } from 'node:fs';
-import {
-    isAbsolute,
-    posix,
-    relative,
-    resolve,
-    sep,
-} from 'node:path';
+import { isAbsolute, posix, relative, resolve, sep } from 'node:path';
 
 export function safeRelativePath(value: unknown, label: string, errors: string[]): string | undefined {
     if (typeof value !== 'string' || value.length === 0 || value.includes('\\') || value.includes('\0')) {

@@ -4,6 +4,7 @@ import { relative, resolve } from 'node:path';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport.ts';
 import { parseJsonWithUniqueKeys } from '../strictJson.ts';
 import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts.ts';
+
 import { type DistributedWasmArtifactCensus, type SurfaceContract } from './contracts.ts';
 import { fileSha256 } from './repository-read.ts';
 

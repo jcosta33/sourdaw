@@ -1,10 +1,7 @@
 import type { GuardOriginalEvidence } from '../guardFailureReceipt.ts';
 import type { ProcessGroupSnapshot } from '../processSnapshot.ts';
 import type { ResourceProfile } from '../resourceGuardBudgets.ts';
-import type {
-    ProcessTreeHost,
-    ProcessTreeSnapshot,
-} from '../resourceGuardProcessTree.ts';
+import type { ProcessTreeHost, ProcessTreeSnapshot } from '../resourceGuardProcessTree.ts';
 import type { StorageRecoveryPorts } from '../resourceGuardStorage.ts';
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
@@ -103,9 +100,7 @@ export type GuardedCommandInput = {
     processHost?: ProcessTreeHost;
 };
 
-export type GuardStorage = ReturnType<
-    typeof import('../resourceGuardStorage.ts').createGuardStorage
->;
+export type GuardStorage = ReturnType<typeof import('../resourceGuardStorage.ts').createGuardStorage>;
 export type GuardStorageVerdict = 'alive' | 'dead' | 'unknown';
 export type GuardEvidenceState = { verdict: GuardStorageVerdict | undefined };
 

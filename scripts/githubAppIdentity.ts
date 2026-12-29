@@ -81,12 +81,7 @@ export {
     authenticateOrchestratorSession,
 } from './github-app/authorization.ts';
 
-export {
-    type GhSession,
-    githubAuthorizationGitEnv,
-    createGhSession,
-    githubChildEnv,
-} from './github-app/child-env.ts';
+export { type GhSession, githubAuthorizationGitEnv, createGhSession, githubChildEnv } from './github-app/child-env.ts';
 
 export {
     type CommandCapture,

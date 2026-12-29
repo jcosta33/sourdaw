@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import {
-    OWNER_VISUAL_ASSET_PATHS,
-    type SurfaceContract,
-} from './contracts.ts';
+import { OWNER_VISUAL_ASSET_PATHS, type SurfaceContract } from './contracts.ts';
 import {
     OWNER_ICON_BACKGROUND_BOTTOM,
     OWNER_ICON_BACKGROUND_SHA256,
@@ -282,10 +279,7 @@ function assertOwnerIcoFrameSizes(frames: Array<{ size: number }>): void {
     }
 }
 
-function assertOwnerIcoFramePixels(
-    data: Buffer,
-    frames: Array<{ end: number; size: number; start: number }>
-): void {
+function assertOwnerIcoFramePixels(data: Buffer, frames: Array<{ end: number; size: number; start: number }>): void {
     for (const frame of frames) {
         const payload = data.subarray(frame.start, frame.end);
         const image = decodeOwnerRgbaPng(payload, `build/icons/icon.ico ${frame.size}x${frame.size}`);
@@ -344,4 +338,3 @@ export function ownerVisualAssetReleaseInventoryContract(root: string): SurfaceC
         licenses: ['Apache-2.0'],
     };
 }
-

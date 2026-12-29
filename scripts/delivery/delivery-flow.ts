@@ -241,7 +241,7 @@ function deliverAlreadyMergedPullRequest(
     } else {
         const comments = provenDeliveryReceiptComments(initial, port);
         const receiptsForHead = deliveryReceiptsForHead(comments, initial);
-        if (receiptsForHead.length !== 0) {
+        if (receiptsForHead.length > 0) {
             fail(`PR #${number} delivery receipt authority cannot be proven`);
         }
         remaining = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);

@@ -1,7 +1,6 @@
-import type { BigIntStats } from 'node:fs';
-
 import type { LicenceInputProjection } from '../dependencyLicenseInputProjection.ts';
 import type { WholeEngineCapability } from '../wholeEngineQuantumCapability.ts';
+import type { BigIntStats } from 'node:fs';
 
 export const RETENTION_CLASSES = [
     'keep',

@@ -6,7 +6,6 @@ import {
     SOURDAW_E2E_PORT_ENV,
     SOURDAW_E2E_RUN_TOKEN_ENV,
 } from '../e2eServerIdentity.ts';
-import { sameCheckoutRoot } from '../guardRecoveryProof.ts';
 import {
     clearGuardFailureReceiptIfUnchanged,
     isGuardFailureReason,
@@ -15,16 +14,10 @@ import {
     type GuardFailureReceipt,
     type GuardReceiptSnapshot,
 } from '../guardFailureReceipt.ts';
-import {
-    pnpmScriptName,
-    resolveDefaultMaxRssBytes,
-    type ResourceProfile,
-} from '../resourceGuardBudgets.ts';
+import { sameCheckoutRoot } from '../guardRecoveryProof.ts';
+import { pnpmScriptName, resolveDefaultMaxRssBytes, type ResourceProfile } from '../resourceGuardBudgets.ts';
 import { isVerifiedE2eServerStop } from '../resourceGuardE2eStop.ts';
-import {
-    resolveRecoveryLintCommand,
-    type ResolvedRecoveryLintCommand,
-} from '../resourceGuardLintRecovery.ts';
+import { resolveRecoveryLintCommand, type ResolvedRecoveryLintCommand } from '../resourceGuardLintRecovery.ts';
 import {
     createExplicitRecoveryProof,
     resolveRecoveryCwd,
@@ -36,14 +29,13 @@ import {
     sameLaneIdentity,
     type ResolvedTestFilterRecovery,
 } from '../resourceGuardTestFilterRecovery.ts';
-import type { CliInput } from './cli-args.ts';
+
 import { isCleanExit, type GuardedCommandInput, type GuardedCommandResult } from './contracts.ts';
-import type { DetectedLane } from './lane.ts';
-import {
-    readGuardFailureReceiptAdoptingOrphans,
-    type RecoverGuardFailureReceiptPorts,
-} from './receipt.ts';
+import { readGuardFailureReceiptAdoptingOrphans, type RecoverGuardFailureReceiptPorts } from './receipt.ts';
 import { emitGuardedResult } from './run-result.ts';
+
+import type { CliInput } from './cli-args.ts';
+import type { DetectedLane } from './lane.ts';
 
 export type RecoveryServerObservation = {
     observed: boolean;
@@ -51,8 +43,7 @@ export type RecoveryServerObservation = {
 };
 
 type RecoveryMarkerReading =
-    | { status: 'read'; marker: Awaited<ReturnType<typeof readServingCheckoutMarker>> }
-    | { status: 'unavailable' };
+    { status: 'read'; marker: Awaited<ReturnType<typeof readServingCheckoutMarker>> } | { status: 'unavailable' };
 
 async function readRecoveryMarker(origin: string): Promise<RecoveryMarkerReading> {
     try {
@@ -150,15 +141,8 @@ function validateRecoveryCombinations(input: CliInput): void {
     }
 }
 
-function readRecoveryReceipt(
-    lane: DetectedLane,
-    options: RecoveryModeOptions
-): GuardReceiptSnapshot | undefined {
-    const recovered = readGuardFailureReceiptAdoptingOrphans(
-        lane.primaryRoot,
-        lane.laneName,
-        options.recoverReadPorts
-    );
+function readRecoveryReceipt(lane: DetectedLane, options: RecoveryModeOptions): GuardReceiptSnapshot | undefined {
+    const recovered = readGuardFailureReceiptAdoptingOrphans(lane.primaryRoot, lane.laneName, options.recoverReadPorts);
     if (recovered.adoptedFromClaimPath !== undefined) {
         options.log(
             `guard: restored an orphaned guard-failure receipt for lane ${lane.laneName} from ${recovered.adoptedFromClaimPath}`
@@ -167,11 +151,7 @@ function readRecoveryReceipt(
     return recovered.snapshot;
 }
 
-function handleMissingRecoveryReceipt(
-    input: CliInput,
-    lane: DetectedLane,
-    options: RecoveryModeOptions
-): number {
+function handleMissingRecoveryReceipt(input: CliInput, lane: DetectedLane, options: RecoveryModeOptions): number {
     if (input.testFilterReplacement !== undefined) {
         throw new Error('--replace-test-filter requires an active guard-failure receipt');
     }
@@ -322,7 +302,9 @@ function prepareRecoveryPlan(
         `guard: executing recovery for lane ${lane.laneName} (${receipt.reason} at ${receipt.headSha.slice(0, 9)} during '${receipt.command} ${receipt.args.join(' ')}'${receipt.census === undefined ? '' : `; census: ${receipt.census}`})`
     );
     if (hasExplicitProof) {
-        options.log(`guard: using explicit recovery proof '${recoveryTarget.command} ${recoveryTarget.args.join(' ')}'`);
+        options.log(
+            `guard: using explicit recovery proof '${recoveryTarget.command} ${recoveryTarget.args.join(' ')}'`
+        );
     }
     const maxRssBytes = resolveRecoveryMaxRss(
         input,
@@ -398,11 +380,7 @@ async function runRecoveryTestFilterProof(
     return undefined;
 }
 
-function handleRecoverySuccess(
-    plan: RecoveryPlan,
-    result: GuardedCommandResult,
-    options: RecoveryModeOptions
-): number {
+function handleRecoverySuccess(plan: RecoveryPlan, result: GuardedCommandResult, options: RecoveryModeOptions): number {
     emitGuardedResult(plan.recoveryCommand, result, plan.input.showOutput);
     if (plan.testFilterRecovery !== undefined) {
         const laneAfterRun = options.detectLane(options.cwd);
@@ -416,15 +394,10 @@ function handleRecoverySuccess(
             `guard: verified current lane head ${plan.lane.headSha}; clearing guard-failure receipt for lane ${plan.lane.laneName}`
         );
     }
-    const cleared = clearGuardFailureReceiptIfUnchanged(
-        plan.lane.primaryRoot,
-        plan.lane.laneName,
-        plan.receipt,
-        {
-            ...options.clearReceiptPorts,
-            snapshot: plan.snapshot,
-        }
-    );
+    const cleared = clearGuardFailureReceiptIfUnchanged(plan.lane.primaryRoot, plan.lane.laneName, plan.receipt, {
+        ...options.clearReceiptPorts,
+        snapshot: plan.snapshot,
+    });
     if (cleared.status === 'cleared') {
         options.log(`guard: recovery succeeded; guard-failure receipt cleared for lane ${plan.lane.laneName}`);
         return 0;
@@ -445,11 +418,7 @@ function handleRecoverySuccess(
     return 1;
 }
 
-function handleRecoveryFailure(
-    plan: RecoveryPlan,
-    result: GuardedCommandResult,
-    options: RecoveryModeOptions
-): number {
+function handleRecoveryFailure(plan: RecoveryPlan, result: GuardedCommandResult, options: RecoveryModeOptions): number {
     if (
         plan.input.lintTargetReplacements.length === 0 &&
         plan.input.testFilterReplacement === undefined &&
@@ -505,10 +474,7 @@ function handleRecoveryResult(
     return handleRecoveryFailure(plan, result, options);
 }
 
-export async function runGuardRecovery(
-    input: CliInput,
-    options: RecoveryModeOptions
-): Promise<number> {
+export async function runGuardRecovery(input: CliInput, options: RecoveryModeOptions): Promise<number> {
     const lane = options.detectLane(options.cwd);
     if (lane === undefined) {
         throw new Error('--recover must be run inside an author worktree');
@@ -520,10 +486,7 @@ export async function runGuardRecovery(
         return handleMissingRecoveryReceipt(input, lane, options);
     }
     const plan = prepareRecoveryPlan(input, lane, receipt, snapshot, options.cwd, options);
-    if (
-        plan.explicitProof !== undefined &&
-        (await originAnswers(plan.explicitProof.origin))
-    ) {
+    if (plan.explicitProof !== undefined && (await originAnswers(plan.explicitProof.origin))) {
         options.error(
             `guard: explicit recovery proof requires the recorded origin unserved, but ${plan.explicitProof.origin} already answers; stop that server and retry; lane ${plan.lane.laneName} remains stopped`
         );

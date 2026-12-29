@@ -4,10 +4,7 @@ import { extname } from 'node:path';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport.ts';
 import { licenceSnapshotError } from '../releaseInventoryLicenceSnapshots.ts';
 import { rustStringLiterals, stringLiterals } from '../releaseInventoryStringLiterals.ts';
-import {
-    GRAND_BOULE_RELEASE_REGISTRY,
-    grandBouleReleaseInventoryContract,
-} from './grand-boule-release.ts';
+
 import {
     REQUIRED_SNAPSHOT_PATHS,
     RETENTION_CLASSES,
@@ -18,11 +15,8 @@ import {
     type ReleaseSurface,
     type RepositorySnapshot,
 } from './contracts.ts';
-import {
-    isCanonicalPathAddress,
-    pathAddressedSha256,
-    sortedUnique,
-} from './repository-read.ts';
+import { GRAND_BOULE_RELEASE_REGISTRY, grandBouleReleaseInventoryContract } from './grand-boule-release.ts';
+import { isCanonicalPathAddress, pathAddressedSha256, sortedUnique } from './repository-read.ts';
 
 const scannedExtensions = new Set(['.js', '.json', '.mjs', '.plist', '.py', '.rs', '.sh', '.ts', '.tsx', '.xml']);
 const markExtensions = new Set([...scannedExtensions, '.css', '.html', '.md', '.toml', '.txt', '.yaml', '.yml']);
@@ -316,7 +310,11 @@ function validateSurfaceFields(surface: ReleaseSurface, errors: ReleaseInventory
     }
 }
 
-function validateSurfacePaths(surface: ReleaseSurface, snapshot: RepositorySnapshot, errors: ReleaseInventoryErrors): void {
+function validateSurfacePaths(
+    surface: ReleaseSurface,
+    snapshot: RepositorySnapshot,
+    errors: ReleaseInventoryErrors
+): void {
     for (const path of surface.paths) {
         if (!snapshot.releaseFiles.some((trackedPath) => pathMatches(path, trackedPath))) {
             errors.push(`${surface.id}: path is not tracked: ${path}`);

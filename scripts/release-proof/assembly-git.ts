@@ -11,12 +11,7 @@ import {
     statSync,
     utimesSync,
 } from 'node:fs';
-import {
-    dirname,
-    extname,
-    join,
-    resolve,
-} from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 
 import { expectedDesktopArtifactName, listFiles } from './candidate-inspection.ts';
 import { RELEASE_PROOF_TYPE_LIMITS, type GitIdentity, type ReleaseBuildPhase } from './contracts.ts';

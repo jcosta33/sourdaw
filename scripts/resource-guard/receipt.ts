@@ -1,8 +1,4 @@
-import {
-    linkSync,
-    readdirSync,
-    rmSync,
-} from 'node:fs';
+import { linkSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -13,10 +9,8 @@ import {
     type GuardFailureReceipt,
     type GuardReceiptSnapshot,
 } from '../guardFailureReceipt.ts';
-import {
-    errorMessage,
-    isFileSystemError,
-} from './contracts.ts';
+
+import { errorMessage, isFileSystemError } from './contracts.ts';
 
 export type RecoverGuardFailureReceiptPorts = {
     readdirSync?: typeof readdirSync;
@@ -41,11 +35,7 @@ function adoptedReceiptResult(
     return { snapshot, adoptedFromClaimPath: claimPath };
 }
 
-function listGuardFailureReceiptClaimPaths(
-    receiptsDir: string,
-    laneName: string,
-    list: typeof readdirSync
-): string[] {
+function listGuardFailureReceiptClaimPaths(receiptsDir: string, laneName: string, list: typeof readdirSync): string[] {
     let entries: string[];
     try {
         entries = list(receiptsDir);

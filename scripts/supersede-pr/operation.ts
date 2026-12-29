@@ -22,6 +22,7 @@ import {
     type StaleLineageRecovery,
     type StaleRecoveryChecks,
 } from '../supersedeStaleLineageRecovery.ts';
+
 import {
     compensateSupersession,
     throwWithCompensation,

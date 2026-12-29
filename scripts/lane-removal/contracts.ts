@@ -1,5 +1,6 @@
-import type { FailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import { LaneSafetyRefusal } from '../laneOperationProbe.ts';
+
+import type { FailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import type { IssueComment, PullRequestStateEvent, ReplacementPullRequest } from '../supersessionReceipt.ts';
 
 export type Worktree = {

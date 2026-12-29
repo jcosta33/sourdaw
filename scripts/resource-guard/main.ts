@@ -15,20 +15,15 @@ import {
 import { assertCurrentCheckoutModulesBelongToCheckout } from '../pnpmModulesPreflight.ts';
 import { canonicalPath } from '../prContract.ts';
 import { doesBaselineAwareLintDischargeReceipt } from '../resourceGuardLintRecovery.ts';
+
 import { parseCliArgs, type CliInput } from './cli-args.ts';
-import type { GuardedCommandResult } from './contracts.ts';
-import {
-    detectAuthorLane,
-    hasExplicitTarget,
-    type DetectedLane,
-} from './lane.ts';
-import {
-    runGuardRecovery,
-    type RecoveryModeOptions,
-} from './recovery.ts';
-import type { RecoverGuardFailureReceiptPorts } from './receipt.ts';
+import { detectAuthorLane, hasExplicitTarget, type DetectedLane } from './lane.ts';
+import { runGuardRecovery, type RecoveryModeOptions } from './recovery.ts';
 import { runGuardedCommand } from './run-command.ts';
 import { emitGuardedResult } from './run-result.ts';
+
+import type { GuardedCommandResult } from './contracts.ts';
+import type { RecoverGuardFailureReceiptPorts } from './receipt.ts';
 
 type NormalModeOptions = {
     cwd: string;
@@ -46,12 +41,10 @@ function clearDischargedReceipt(
     existingSnapshot: GuardReceiptSnapshot | undefined,
     options: NormalModeOptions
 ): number | undefined {
-    const cleared = clearGuardFailureReceiptIfUnchanged(
-        lane.primaryRoot,
-        lane.laneName,
-        existingReceipt,
-        { ...options.clearReceiptPorts, snapshot: existingSnapshot }
-    );
+    const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, existingReceipt, {
+        ...options.clearReceiptPorts,
+        snapshot: existingSnapshot,
+    });
     if (cleared.status === 'cleared') {
         options.log(`guard: failure resolved by committed change ${lane.headSha.slice(0, 9)}; receipt cleared`);
         return undefined;
@@ -68,9 +61,7 @@ function clearDischargedReceipt(
         );
         return 1;
     }
-    options.error(
-        `guard: failed to clear the guard-failure receipt for lane ${lane.laneName}: ${cleared.message}`
-    );
+    options.error(`guard: failed to clear the guard-failure receipt for lane ${lane.laneName}: ${cleared.message}`);
     return 1;
 }
 
@@ -161,14 +152,7 @@ function handleLaneResult(
     options: NormalModeOptions
 ): number | undefined {
     if (result.code === 0 && result.reason === undefined) {
-        return handleSuccessfulLaneResult(
-            input,
-            lane,
-            commandCwd,
-            existingReceipt,
-            existingSnapshot,
-            options
-        );
+        return handleSuccessfulLaneResult(input, lane, commandCwd, existingReceipt, existingSnapshot, options);
     }
     if (isGuardFailureReason(result.reason) && result.refusedBeforeStart !== true) {
         recordGuardFailure(input, lane, commandCwd, existingReceipt, result, result.reason, options);
@@ -176,10 +160,7 @@ function handleLaneResult(
     return undefined;
 }
 
-async function runGuardedInvocation(
-    input: CliInput,
-    options: NormalModeOptions
-): Promise<number> {
+async function runGuardedInvocation(input: CliInput, options: NormalModeOptions): Promise<number> {
     if (input.requireTarget && !hasExplicitTarget(input.args)) {
         throw new Error('target required; specify an affected file, crate, or filter');
     }
@@ -212,15 +193,7 @@ async function runGuardedInvocation(
     });
 
     if (lane !== undefined) {
-        const handled = handleLaneResult(
-            input,
-            lane,
-            commandCwd,
-            existingReceipt,
-            existingSnapshot,
-            result,
-            options
-        );
+        const handled = handleLaneResult(input, lane, commandCwd, existingReceipt, existingSnapshot, result, options);
         if (handled !== undefined) {
             return handled;
         }

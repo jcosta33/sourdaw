@@ -20,6 +20,7 @@ import {
     parseGuardFailureReceipt,
     type GuardFailureReceipt,
 } from '../guardFailureReceipt.ts';
+
 import { isLaneBranch } from './lane-contract.ts';
 import { fail } from './shared.ts';
 

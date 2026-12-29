@@ -1,5 +1,7 @@
 import { fail } from '../prContract.ts';
+
 import { assertInstallationToken, createAppJwt } from './credentials-jwt.ts';
+
 import type { MintPermissions } from './identity-permissions.ts';
 
 export type MintedInstallation = {

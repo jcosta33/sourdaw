@@ -19,6 +19,15 @@ import { assertValidTestInstructions } from '../testInstructionValidation.ts';
 
 import { prepareAdoptedPublication } from './adoption.ts';
 import { assertBotAuthoredDelta, objectStoreRewritesRefusal, resolvedBaseShas } from './authorship.ts';
+import {
+    DIRTY_LANE_FAILURE,
+    assertPublicationBase,
+    laneIssueNumber,
+    NO_LANE_SUBJECT_FAILURE,
+    resolveAuthorizedLane,
+} from './lane-selection.ts';
+import { assertPullRequestMetadata, resolvePublishMetadata } from './metadata.ts';
+
 import type {
     AuthorizedResolvedLane,
     ExistingPullRequest,
@@ -29,14 +38,6 @@ import type {
     ResolvedLane,
     StackPublicationContext,
 } from './contracts.ts';
-import {
-    DIRTY_LANE_FAILURE,
-    assertPublicationBase,
-    laneIssueNumber,
-    NO_LANE_SUBJECT_FAILURE,
-    resolveAuthorizedLane,
-} from './lane-selection.ts';
-import { assertPullRequestMetadata, resolvePublishMetadata } from './metadata.ts';
 
 function assertStackBaseUnchanged(
     lane: ResolvedLane,
@@ -178,11 +179,7 @@ function assertPublishTitle(title: string | undefined, lane: ResolvedLane): void
     assertConventionalSubject(title, 'pull-request title');
 }
 
-function assertPublishSelection(
-    port: PublishLanePort,
-    lane: ResolvedLane,
-    laneIssue: number | undefined
-): void {
+function assertPublishSelection(port: PublishLanePort, lane: ResolvedLane, laneIssue: number | undefined): void {
     if (laneIssue !== undefined && !port.issueExists(laneIssue)) {
         fail(`issue #${laneIssue} does not exist in ${REQUIRED_REPOSITORY}`);
     }
@@ -267,6 +264,24 @@ function reportPullRequestMergeability(
     }
 }
 
+function reportNewPullRequestOpeningSize(
+    lane: ResolvedLane,
+    port: PublishLanePort,
+    write: PullRequestWrite | undefined,
+    stack: StackPublicationContext | undefined,
+    baseSha: string,
+    headSha: string
+): void {
+    if (write === undefined || write.existing !== undefined) {
+        return;
+    }
+    if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
+        port.reportOpeningSize?.(lane.path, baseSha, headSha);
+        return;
+    }
+    port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
+}
+
 export function publishLane(
     issue: number | undefined,
     port: PublishLanePort,
@@ -315,13 +330,7 @@ export function publishLane(
     port.reportDiff?.(lane.path, comparisonHead, headSha);
     const remoteRead = publicationRemoteBranch(lane, write, headSha, port);
     assertPublicationGates(lane, port, remoteRead, comparisonHead, excludedBaseShas, headSha, testInstructions);
-    if (write !== undefined && write.existing === undefined) {
-        if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
-            port.reportOpeningSize?.(lane.path, baseSha, headSha);
-        } else {
-            port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
-        }
-    }
+    reportNewPullRequestOpeningSize(lane, port, write, stack, baseSha, headSha);
     assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext(lane, port, stack, headSha, baseSha, write?.existing?.number);
     const mutationPort = adopted?.bind() ?? port;

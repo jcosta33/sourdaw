@@ -33,12 +33,7 @@ function maskBlockComment(
     return 0;
 }
 
-function maskQuotedCharacter(
-    output: string[],
-    index: number,
-    character: string,
-    state: ExecutableSourceState
-): void {
+function maskQuotedCharacter(output: string[], index: number, character: string, state: ExecutableSourceState): void {
     if (character === '\n') {
         output[index] = '\n';
     } else {

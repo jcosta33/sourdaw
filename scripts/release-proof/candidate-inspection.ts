@@ -1,12 +1,5 @@
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
-import {
-    isAbsolute,
-    join,
-    posix,
-    relative,
-    resolve,
-    sep,
-} from 'node:path';
+import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 
 import { readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory.ts';
 

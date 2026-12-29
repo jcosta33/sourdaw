@@ -1,14 +1,5 @@
 import { createHash, type Hash } from 'node:crypto';
-import {
-    chmodSync,
-    closeSync,
-    mkdirSync,
-    openSync,
-    readSync,
-    statSync,
-    symlinkSync,
-    writeSync,
-} from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, readSync, statSync, symlinkSync, writeSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 
 import { Unzip, UnzipInflate, type FlateError, type UnzipFile } from 'fflate';
@@ -57,10 +48,7 @@ type ZipEntryState = {
     targetChunks: Buffer[];
 };
 
-function zipArchiveState(
-    declaredEntries: readonly ArchiveEntry[],
-    options: ZipStreamOptions
-): ZipArchiveState {
+function zipArchiveState(declaredEntries: readonly ArchiveEntry[], options: ZipStreamOptions): ZipArchiveState {
     return {
         aggregateBytes: 0,
         declaredByPath: new Map(declaredEntries.map((entry) => [entry.path, entry])),
@@ -97,8 +85,7 @@ function startZipEntry(file: UnzipFile, state: ZipArchiveState): ZipEntryState {
     if (state.seen.size > state.limits.entries) {
         throw archiveLimitError('actual entry count exceeds the limit');
     }
-    const hash =
-        state.options.hashFiles === true && declared.type === 'file' ? createHash('sha256') : undefined;
+    const hash = state.options.hashFiles === true && declared.type === 'file' ? createHash('sha256') : undefined;
     const targetChunks: Buffer[] = [];
     let output: number | undefined;
     let outputPath: string | undefined;

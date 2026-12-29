@@ -1,13 +1,5 @@
-import {
-    chmodSync,
-    closeSync,
-    mkdirSync,
-    openSync,
-    writeSync,
-} from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-
-import type { ReadEntry } from 'tar';
 
 import { readGzipTar } from '../releaseProofTar.ts';
 
@@ -23,6 +15,8 @@ import { RELEASE_PROOF_ARCHIVE_LIMITS, RELEASE_PROOF_TYPE_LIMITS } from './contr
 import { directoryIdentity } from './directory-identity.ts';
 import { isContained } from './paths.ts';
 import { removeOwnedPath, throwAfterOwnedPathCleanup } from './publication-safety.ts';
+
+import type { ReadEntry } from 'tar';
 
 type TarStreamState = {
     entries: ArchiveEntry[];

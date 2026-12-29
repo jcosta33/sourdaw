@@ -8,6 +8,7 @@ import { checkProjectLicense } from '../checkProjectLicense.ts';
 import { parseJsonWithUniqueKeys } from '../strictJson.ts';
 import { wasmArtifacts } from '../wasm-artifacts.ts';
 import { assessWholeEngineQuantumCapability } from '../wholeEngineQuantumCapability.ts';
+
 import {
     REQUIRED_COMPONENT_PATHS,
     REQUIRED_MARKS,
@@ -17,21 +18,22 @@ import {
     type ReleaseSurface,
 } from './contracts.ts';
 import { assertDdspModelsReleaseInventory, assertDdspTfjsRuntimeReleaseInventory } from './ddsp.ts';
-import { adaptedMitSourceReleaseInventoryContract, audioWorkletReleaseInventoryContract, assertProjectLicenseDistributionReleaseInventory, trademarkReleaseInventoryContract } from './distribution-contracts.ts';
+import {
+    adaptedMitSourceReleaseInventoryContract,
+    audioWorkletReleaseInventoryContract,
+    assertProjectLicenseDistributionReleaseInventory,
+    trademarkReleaseInventoryContract,
+} from './distribution-contracts.ts';
+import { assertGrandBouleMeasurementAdmission } from './grand-boule-measurement.ts';
 import {
     assertGrandBouleDesignAroundSource,
     assertGrandBouleReleasedInWasm,
     assertGrandBouleRustWasmBoundary,
 } from './grand-boule.ts';
-import { assertGrandBouleMeasurementAdmission } from './grand-boule-measurement.ts';
 import { ownerVisualAssetReleaseInventoryContract } from './owner-visual-assets.ts';
 import { readReleaseInventoryContents } from './repository-read.ts';
 import { loadRepositorySnapshot } from './repository-snapshot.ts';
-import {
-    assertGrandBouleReleaseInventory,
-    assertSurfaceContract,
-    validateReleaseInventory,
-} from './surfaces.ts';
+import { assertGrandBouleReleaseInventory, assertSurfaceContract, validateReleaseInventory } from './surfaces.ts';
 import { wasmReleaseInventoryContract } from './wasm.ts';
 
 export function validateDdspReleaseInventorySurfaces(

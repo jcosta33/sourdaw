@@ -3,20 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { platform } from 'node:os';
 import { parse } from 'node:path';
 
-import {
-    profiles,
-    resolveDefaultMaxRssBytes,
-} from '../resourceGuardBudgets.ts';
-import {
-    createProcessTreeState,
-    processSignalErrno,
-    type ProcessTreeHost,
-} from '../resourceGuardProcessTree.ts';
-import {
-    createGuardStorage,
-    diskStorageFailure,
-    resolveGuardStorageRoot,
-} from '../resourceGuardStorage.ts';
+import { profiles, resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
+import { createProcessTreeState, processSignalErrno, type ProcessTreeHost } from '../resourceGuardProcessTree.ts';
+import { createGuardStorage, diskStorageFailure, resolveGuardStorageRoot } from '../resourceGuardStorage.ts';
+
 import {
     retainedStorageDiagnostic,
     type GuardedCommandInput,
@@ -25,6 +15,7 @@ import {
     type GuardStorage,
     type ResourceSession,
 } from './contracts.ts';
+import { defaultStoragePorts, processStartedAt, processTreeHost } from './process-census.ts';
 import {
     availableMemoryBytes,
     boundedEnvironment,
@@ -34,26 +25,13 @@ import {
     resolveDiskReserveBytes,
 } from './resource-bounds.ts';
 import {
-    defaultStoragePorts,
-    processStartedAt,
-    processTreeHost,
-} from './process-census.ts';
-import {
-    enterResourceSession,
-    releaseResourceSession,
-} from './session-admission.ts';
-import {
-    earlyGuardedResult,
-    guardCleanupEvidence,
-    OutputTail,
-    rethrowWithRetainedStorage,
-} from './run-result.ts';
-import {
     createSignalFailureState,
     monitorGuardedCommand,
     type GuardChildCompletion,
     type GuardSignalFailureState,
 } from './run-monitor.ts';
+import { earlyGuardedResult, guardCleanupEvidence, OutputTail, rethrowWithRetainedStorage } from './run-result.ts';
+import { enterResourceSession, releaseResourceSession } from './session-admission.ts';
 
 type GuardRunConfig = {
     input: GuardedCommandInput;
@@ -134,16 +112,11 @@ async function admitGuardSession(config: GuardRunConfig): Promise<ResourceSessio
             console.error('waiting for validation capacity: memory changed during admission');
             recheckWaitReported = true;
         }
-        await new Promise((resolve) =>
-            setTimeout(resolve, config.input.admissionWaitIntervalMs ?? 1_000)
-        );
+        await new Promise((resolve) => setTimeout(resolve, config.input.admissionWaitIntervalMs ?? 1_000));
     }
 }
 
-function checkGuardStart(
-    config: GuardRunConfig,
-    session: ResourceSession
-): GuardedCommandResult | undefined {
+function checkGuardStart(config: GuardRunConfig, session: ResourceSession): GuardedCommandResult | undefined {
     let availableBytes: number | undefined;
     try {
         availableBytes = config.readAvailableMemory();
@@ -183,10 +156,7 @@ type GuardStorageSetup = {
     evidenceState: GuardEvidenceState;
 };
 
-function openGuardStorage(
-    config: GuardRunConfig,
-    session: ResourceSession
-): GuardStorageSetup {
+function openGuardStorage(config: GuardRunConfig, session: ResourceSession): GuardStorageSetup {
     const storagePorts = defaultStoragePorts(config.input.storageHost);
     const evidenceState: GuardEvidenceState = { verdict: undefined };
     const baseSessionState = storagePorts.sessionState;
@@ -284,12 +254,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     }
 
     const storageSetup = openGuardStorage(config, session);
-    const diskResult = await checkAdmissionDisk(
-        config,
-        session,
-        storageSetup.storage,
-        storageSetup.evidenceState
-    );
+    const diskResult = await checkAdmissionDisk(config, session, storageSetup.storage, storageSetup.evidenceState);
     if (diskResult !== undefined) {
         return diskResult;
     }

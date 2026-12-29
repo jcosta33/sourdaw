@@ -50,11 +50,7 @@ function censusProofSections(proof: JsonRecord): CensusProofSections {
     };
 }
 
-function addSourceCensusPaths(
-    source: JsonRecord | undefined,
-    expected: Set<string>,
-    errors: string[]
-): void {
+function addSourceCensusPaths(source: JsonRecord | undefined, expected: Set<string>, errors: string[]): void {
     for (const [value, label] of [
         [source?.archivePath, 'source.archivePath'],
         [source?.manifestPath, 'source.manifestPath'],
@@ -64,11 +60,7 @@ function addSourceCensusPaths(
     }
 }
 
-function addWebCensusPaths(
-    web: JsonRecord | undefined,
-    expected: Set<string>,
-    errors: string[]
-): void {
+function addWebCensusPaths(web: JsonRecord | undefined, expected: Set<string>, errors: string[]): void {
     for (const [value, label] of [
         [web?.archivePath, 'web.archivePath'],
         [web?.manifestPath, 'web.manifestPath'],
@@ -91,11 +83,7 @@ function addWebContentsCensusPaths(
     }
 }
 
-function addDesktopCensusPaths(
-    desktop: JsonRecord | undefined,
-    expected: Set<string>,
-    errors: string[]
-): void {
+function addDesktopCensusPaths(desktop: JsonRecord | undefined, expected: Set<string>, errors: string[]): void {
     for (const [value, label] of [
         [desktop?.artifactPath, 'desktop.artifactPath'],
         [desktop?.contentsManifestPath, 'desktop.contentsManifestPath'],

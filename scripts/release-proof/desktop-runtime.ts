@@ -1,12 +1,4 @@
-import {
-    closeSync,
-    existsSync,
-    lstatSync,
-    mkdtempSync,
-    openSync,
-    readSync,
-    statSync,
-} from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 

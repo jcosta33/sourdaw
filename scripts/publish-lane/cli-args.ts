@@ -14,9 +14,9 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     type IssueRelationship,
 } from '../prContract.ts';
-import type { ReviewChangedPath, ReviewDiffGroup } from '../reviewDiffSummary.ts';
 import { bindPublishLauncher } from '../trustedLauncherBinding.ts';
 
+import type { ReviewChangedPath, ReviewDiffGroup } from '../reviewDiffSummary.ts';
 import type { TrustedPublishRuntime } from './contracts.ts';
 
 export const PUBLISH_LANE_USAGE =
@@ -159,11 +159,7 @@ function uniqueOptionValue(args: string[], index: number, current: string | unde
     return requireOptionValue(args, index);
 }
 
-function consumeReadyOrRelationshipOption(
-    arg: string,
-    index: number,
-    state: PublishArgsState
-): number | undefined {
+function consumeReadyOrRelationshipOption(arg: string, index: number, state: PublishArgsState): number | undefined {
     if (arg === '--ready') {
         if (state.ready) {
             fail(PUBLISH_LANE_USAGE);
@@ -215,12 +211,7 @@ function consumeSingleValueOption(
     }
 }
 
-function consumeListOption(
-    arg: string,
-    args: string[],
-    index: number,
-    state: PublishArgsState
-): number | undefined {
+function consumeListOption(arg: string, args: string[], index: number, state: PublishArgsState): number | undefined {
     switch (arg) {
         case '--project': {
             state.projects.push(requireOptionValue(args, index));
@@ -235,12 +226,7 @@ function consumeListOption(
     }
 }
 
-function consumeLaneOption(
-    arg: string,
-    args: string[],
-    index: number,
-    state: PublishArgsState
-): number | undefined {
+function consumeLaneOption(arg: string, args: string[], index: number, state: PublishArgsState): number | undefined {
     if (arg !== '--lane') {
         return undefined;
     }

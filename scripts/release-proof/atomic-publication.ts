@@ -9,11 +9,7 @@ import {
     type ReleaseProofPublisherRunner,
 } from './contracts.ts';
 import { directoryIdentity, internalDirectoryIdentity } from './directory-identity.ts';
-import {
-    parsePublicationReceipt,
-    removeOwnedPath,
-    trustedAtomicRenameInterpreter,
-} from './publication-safety.ts';
+import { parsePublicationReceipt, removeOwnedPath, trustedAtomicRenameInterpreter } from './publication-safety.ts';
 import { ATOMIC_RENAME_HELPER } from './publication-scripts.ts';
 
 function runTrustedPublisher(

@@ -1,24 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import {
-    mkdirSync,
-    readFileSync,
-    renameSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-    resolveAdmissionRoot,
-    type DefaultAdmissionRootPorts,
-} from '../resourceGuardAdmissionRoot.ts';
+import { resolveAdmissionRoot, type DefaultAdmissionRootPorts } from '../resourceGuardAdmissionRoot.ts';
 import { isSameProcess } from '../resourceGuardProcessTree.ts';
-import {
-    isFileSystemError,
-    isRecord,
-    type LockOwner,
-    type ResourceLock,
-} from './contracts.ts';
+
+import { isFileSystemError, isRecord, type LockOwner, type ResourceLock } from './contracts.ts';
 import { processStartedAt, processTreeHost } from './process-census.ts';
 
 const lockName = 'sourdaw-validation.lock';
@@ -73,10 +60,7 @@ function withReaper<Result>(path: string, action: () => Result): Result {
     }
 }
 
-function createLockCandidate(
-    path: string,
-    command: string | undefined
-): { token: string; candidatePath: string } {
+function createLockCandidate(path: string, command: string | undefined): { token: string; candidatePath: string } {
     const token = randomUUID();
     const candidatePath = `${path}.candidate-${token}`;
     const currentProcessStart = processStartedAt(process.pid);

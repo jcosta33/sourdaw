@@ -1,9 +1,5 @@
 import type { GhSession, PublishingAuthorAuthorization } from '../githubAppIdentity.ts';
-import type {
-    AdoptedPullRequest,
-    LaneAdoption,
-    LaneAdoptionIntent,
-} from '../prContract.ts';
+import type { AdoptedPullRequest, LaneAdoption, LaneAdoptionIntent } from '../prContract.ts';
 import type { BranchPullRequestReadiness, MarkedPullRequestReady } from '../pullRequestReadiness.ts';
 import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 

@@ -1,10 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-    closeSync,
-    openSync,
-    readSync,
-    writeFileSync,
-} from 'node:fs';
+import { closeSync, openSync, readSync, writeFileSync } from 'node:fs';
 
 import { HASH_CHUNK_BYTES, type JsonRecord } from './contracts.ts';
 

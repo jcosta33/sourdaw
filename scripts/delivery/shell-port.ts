@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 
 import { ledgerMeasurementReadShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { trustedDeliveryGitEnv } from '../deliveryGit.ts';
-import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
 import { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
+import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
 import { GITHUB_HTTPS_REMOTE, parseJson } from '../githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from '../isolatedGitTransport.ts';
 import { readLintLedgerCrossing } from '../lintLedgerCrossing.ts';
@@ -281,10 +281,7 @@ function mergePullRequest(
     }
     const result = parseJson<{ merged: boolean; message: string }>(response, 'merge request');
     if (!result.merged) {
-        throw new DeliveryMergeRejectedError(
-            `PR #${number} was not merged: ${result.message}`,
-            'definitive-no-merge'
-        );
+        throw new DeliveryMergeRejectedError(`PR #${number} was not merged: ${result.message}`, 'definitive-no-merge');
     }
 }
 

@@ -34,10 +34,7 @@ export {
     readGateRequiredSkipAliases,
 } from './delivery/gate-required-checks.ts';
 export { expectedAbsentDeliveryReceiptAuthority } from './delivery/delivery-receipt-state.ts';
-export {
-    deliverPullRequest,
-    deliverPullRequestWithRequiredCi,
-} from './delivery/delivery-flow.ts';
+export { deliverPullRequest, deliverPullRequestWithRequiredCi } from './delivery/delivery-flow.ts';
 export { run, shellPort } from './delivery/shell-port.ts';
 export { coordinateDelivery } from './delivery/delivery-coordinator.ts';
 export { runDeliverCli } from './delivery/delivery-cli.ts';

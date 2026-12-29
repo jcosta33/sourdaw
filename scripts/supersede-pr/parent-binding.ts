@@ -3,6 +3,7 @@ import { assertPublicationSafeEvidence } from '../evidenceSafety.ts';
 import { REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
 import { fail } from '../prContract.ts';
 import { isDecimalId, type SupersededPullRequest } from '../supersedePullRequestGh.ts';
+
 import {
     type MarkerSpec,
     type ProofMarker,

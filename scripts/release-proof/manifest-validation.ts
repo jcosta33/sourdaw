@@ -1,11 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import {
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    mkdtempSync,
-    writeFileSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -138,9 +132,7 @@ export async function validateGitArchive(
     }
 }
 
-export type ArchivedFileRead =
-    | { status: 'read'; bytes: Buffer }
-    | { status: 'unavailable' };
+export type ArchivedFileRead = { status: 'read'; bytes: Buffer } | { status: 'unavailable' };
 
 export function archiveFileBytes(archive: string, prefix: string, path: string): ArchivedFileRead {
     try {
@@ -288,11 +280,7 @@ function validateWebArchive(path: string, errors: string[]): ZipArchiveRead | un
     return errors.length === errorCount ? archive : undefined;
 }
 
-function validateWebManifestIdentity(
-    manifest: JsonRecord,
-    expectedRevision: string,
-    errors: string[]
-): void {
+function validateWebManifestIdentity(manifest: JsonRecord, expectedRevision: string, errors: string[]): void {
     if (manifest.schemaVersion !== SCHEMA_VERSION || manifest.artifact !== 'web') {
         errors.push('web manifest identity drifted');
     }

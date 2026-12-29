@@ -1,15 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-import {
-    resolveAdmissionRoot,
-    type DefaultAdmissionRootPorts,
-} from '../resourceGuardAdmissionRoot.ts';
+import { resolveAdmissionRoot, type DefaultAdmissionRootPorts } from '../resourceGuardAdmissionRoot.ts';
 import { profiles } from '../resourceGuardBudgets.ts';
-import type {
-    ProcessTreeHost,
-    ProcessTreeState,
-} from '../resourceGuardProcessTree.ts';
+
 import {
     RESOURCE_SESSION_ENV,
     type ReservationOwner,
@@ -17,20 +11,8 @@ import {
     type ResourceLock,
     type ResourceSession,
 } from './contracts.ts';
-import {
-    acquireResourceLock,
-    isCurrentProcess,
-    RecoveryContention,
-} from './lock-state.ts';
-import {
-    availableMemoryBytes,
-    defaultMemoryReserveBytes,
-    minimumCommandBudgetBytes,
-} from './resource-bounds.ts';
-import {
-    processStartedAt,
-    processTreeHost,
-} from './process-census.ts';
+import { acquireResourceLock, isCurrentProcess, RecoveryContention } from './lock-state.ts';
+import { processStartedAt, processTreeHost } from './process-census.ts';
 import {
     liveReservations,
     readReservation,
@@ -40,6 +22,9 @@ import {
     writeReservation,
     writeReservationState,
 } from './reservations.ts';
+import { availableMemoryBytes, defaultMemoryReserveBytes, minimumCommandBudgetBytes } from './resource-bounds.ts';
+
+import type { ProcessTreeHost, ProcessTreeState } from '../resourceGuardProcessTree.ts';
 
 export type ResourceSessionInput = {
     root?: string;
@@ -227,9 +212,7 @@ function admitWithLock(
     if (!state.waitReported && !admissionWithdrawn) {
         const availableMiB = Math.floor(availableBytes / 1024 ** 2);
         const requiredMiB = Math.ceil(requiredAvailableBytes / 1024 ** 2);
-        input.onWait?.(
-            `waiting for validation capacity: ${availableMiB} MiB available, need ${requiredMiB} MiB`
-        );
+        input.onWait?.(`waiting for validation capacity: ${availableMiB} MiB available, need ${requiredMiB} MiB`);
         state.waitReported = true;
     }
     return undefined;

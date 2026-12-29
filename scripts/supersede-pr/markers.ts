@@ -8,6 +8,7 @@ import {
     type SupersedePullRequestPort,
     type SupersededPullRequest,
 } from '../supersedePullRequestGh.ts';
+
 import { type MarkerSpec, type MarkerPair, type ProofMarker } from './contracts.ts';
 import { isAuthorBotActor } from './validators.ts';
 

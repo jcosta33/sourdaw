@@ -180,18 +180,8 @@ export async function validateBuildMaterial(
 ): Promise<Record<string, string> | undefined> {
     const electronCommit = readOptionalBuildCommit(snapshotRoot, paths.electronCommit, 'Electron source', errors);
     const ffmpegCommit = readOptionalBuildCommit(snapshotRoot, paths.ffmpegCommit, 'FFmpeg source', errors);
-    const electronTree = optionalCommitTree(
-        electronCommit,
-        runtimeContract.revision,
-        'Electron source',
-        errors
-    );
-    const ffmpegTree = optionalCommitTree(
-        ffmpegCommit,
-        runtimeContract.ffmpeg.revision,
-        'FFmpeg source',
-        errors
-    );
+    const electronTree = optionalCommitTree(electronCommit, runtimeContract.revision, 'Electron source', errors);
+    const ffmpegTree = optionalCommitTree(ffmpegCommit, runtimeContract.ffmpeg.revision, 'FFmpeg source', errors);
     if (paths.electronArchive !== undefined && electronCommit !== undefined) {
         await validateGitArchive(
             paths.electronArchive.snapshotPath,
@@ -226,12 +216,10 @@ export async function validateBuildMaterial(
     if (build === undefined) {
         return undefined;
     }
-    const identityError = buildMaterialIdentityError(
-        build,
-        desktop,
-        runtimeContract,
-        { electron: electronTree, ffmpeg: ffmpegTree }
-    );
+    const identityError = buildMaterialIdentityError(build, desktop, runtimeContract, {
+        electron: electronTree,
+        ffmpeg: ffmpegTree,
+    });
     if (identityError !== undefined) {
         errors.push(identityError);
     }

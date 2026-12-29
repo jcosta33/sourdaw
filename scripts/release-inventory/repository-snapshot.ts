@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 
 import { licenceInputDigest } from '../dependencyLicenseInputProjection.ts';
 import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots.ts';
+
 import {
     REQUIRED_SNAPSHOT_PATHS,
     RepositoryFileReadLimitError,
@@ -23,13 +24,7 @@ import {
     repositorySnapshotFileReader,
     sortedUnique,
 } from './repository-read.ts';
-import {
-    containsMark,
-    externalReferences,
-    isMarkSource,
-    isScannedSource,
-    referenceKey,
-} from './surfaces.ts';
+import { containsMark, externalReferences, isMarkSource, isScannedSource, referenceKey } from './surfaces.ts';
 
 function snapshotReferences(discoveredReferences: readonly ExternalReference[]): ExternalReference[] {
     return sortedUnique(discoveredReferences.map(referenceKey)).map((entry) => {
@@ -87,7 +82,9 @@ export function loadRepositorySnapshot(
     });
     const snapshotPaths = sortedUnique([
         ...REQUIRED_SNAPSHOT_PATHS.filter(isSafeTrackedPath),
-        ...inventoryEntries(inventory.snapshots).map((entry) => entry.path).filter(isSafeTrackedPath),
+        ...inventoryEntries(inventory.snapshots)
+            .map((entry) => entry.path)
+            .filter(isSafeTrackedPath),
         ...(inventory.surfaces ?? []).flatMap((surface) =>
             surface.digests.flatMap((digest) => {
                 const addressed = pathAddressedSha256(digest);

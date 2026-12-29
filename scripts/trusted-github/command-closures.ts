@@ -285,14 +285,14 @@ function runtimeFilePath(value: unknown, label: string): string {
 
 function parsePathList(value: unknown, label: string): string[] {
     if (!Array.isArray(value)) {
-        throw new Error(`${label} must be an array`);
+        throw new TypeError(`${label} must be an array`);
     }
     return value.map((item, index) => runtimeFilePath(item, `${label}[${String(index)}]`));
 }
 
 function parseTokenList(value: unknown, label: string): string[] {
     if (!Array.isArray(value)) {
-        throw new Error(`${label} must be an array`);
+        throw new TypeError(`${label} must be an array`);
     }
     return value.map((item, index) => {
         if (typeof item !== 'string' || item.length === 0) {

@@ -39,22 +39,11 @@ export {
     type ResourceLock,
     type ResourceSession,
 } from './resource-guard/contracts.ts';
-export {
-    detectAuthorLane,
-    hasExplicitTarget,
-    type DetectedLane,
-} from './resource-guard/lane.ts';
+export { detectAuthorLane, hasExplicitTarget, type DetectedLane } from './resource-guard/lane.ts';
 export { acquireResourceLock } from './resource-guard/lock-state.ts';
 export { main };
-export {
-    availableMemoryBytes,
-    parseMemAvailableBytes,
-} from './resource-guard/resource-bounds.ts';
-export {
-    parsePsProcessCensus,
-    psSamplingArgs,
-    psStartTimeEnvironment,
-} from './resource-guard/process-census.ts';
+export { availableMemoryBytes, parseMemAvailableBytes } from './resource-guard/resource-bounds.ts';
+export { parsePsProcessCensus, psSamplingArgs, psStartTimeEnvironment } from './resource-guard/process-census.ts';
 export {
     reservationIsLive,
     reservationProcessTree,

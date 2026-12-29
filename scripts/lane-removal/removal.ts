@@ -2,11 +2,7 @@ import { basename } from 'node:path';
 
 import { AUTHOR_LOCK_REASON } from '../githubAppIdentity.ts';
 import { LaneSafetyRefusal, type LaneIdentity } from '../laneOperationProbe.ts';
-import {
-    retryOwnedRemainder,
-    sanitizeFailureReason,
-    type PreRemovalOwnership,
-} from '../laneRemovalOwnership.ts';
+import { retryOwnedRemainder, sanitizeFailureReason, type PreRemovalOwnership } from '../laneRemovalOwnership.ts';
 
 import { type LaneRemovalPort, type Worktree, fail, refuse } from './contracts.ts';
 import {
@@ -31,7 +27,7 @@ function retryOwnedRemainderLane(
     expected: LaneIdentity | undefined
 ): boolean {
     const ownership = port.ownership;
-    if (ownership === undefined || matchingWorktrees(target, worktrees).length !== 0) {
+    if (ownership === undefined || matchingWorktrees(target, worktrees).length > 0) {
         return false;
     }
     const root = worktrees[0] ?? fail('repository has no worktree state');
@@ -61,10 +57,7 @@ function capturePreRemovalOwnership(
     port: LaneRemovalPort,
     authorLocked: boolean
 ): PreRemovalOwnership | undefined {
-    if (
-        (authorLocked && !lane.detached && lane.branch !== undefined) ||
-        (lane.detached && lane.branch === undefined)
-    ) {
+    if ((authorLocked && !lane.detached && lane.branch !== undefined) || (lane.detached && lane.branch === undefined)) {
         return port.ownership?.capture(target, lane, repository);
     }
     return undefined;

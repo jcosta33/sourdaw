@@ -1,20 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import {
-    existsSync,
-    lstatSync,
-    mkdtempSync,
-    readdirSync,
-    realpathSync,
-    renameSync,
-    rmdirSync,
-} from 'node:fs';
-import {
-    basename,
-    dirname,
-    isAbsolute,
-    join,
-    posix,
-} from 'node:path';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 
 import {
     RELEASE_PROOF_ARCHIVE_LIMITS,
@@ -111,8 +97,7 @@ function ownedEntry(value: unknown): value is ReleaseProofOwnedEntry {
 }
 
 export type PublicationReceiptRead =
-    | { status: 'parsed'; receipt: ReleaseProofPublicationReceipt }
-    | { status: 'unparsed' };
+    { status: 'parsed'; receipt: ReleaseProofPublicationReceipt } | { status: 'unparsed' };
 
 export function parsePublicationReceipt(value: string | undefined): PublicationReceiptRead {
     if (value === undefined || value.length === 0) {

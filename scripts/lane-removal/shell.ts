@@ -4,8 +4,6 @@ import { join } from 'node:path';
 
 import { assertRequiredRepository, resolvePrimaryRoot } from '../githubAppIdentity.ts';
 import { laneIsActive } from '../laneActivity.ts';
-import { fetchOrAcceptCompletedFetch } from '../laneRemovalFetch.ts';
-import { shellFailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import {
     absentLaneIndexIsDirty,
     administrationDirectory,
@@ -13,6 +11,8 @@ import {
     runningOperation,
     worktreeCheckoutViolation,
 } from '../laneOperationProbe.ts';
+import { fetchOrAcceptCompletedFetch } from '../laneRemovalFetch.ts';
+import { shellFailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import { clearGuardFailureReceipt } from '../resourceGuard.ts';
 import {
     mergedTimestamp,
@@ -157,13 +157,13 @@ function isRestPullRequestPage(value: unknown): value is RestPullRequestPage {
 function restPullRequestPages(raw: string, label: string): RestPullRequestPage[] {
     const value = parseJson(raw, label);
     if (!Array.isArray(value)) {
-        throw new Error(`${label} returned an invalid pull-request page list`);
+        throw new TypeError(`${label} returned an invalid pull-request page list`);
     }
     const pages: unknown[] = value;
     const pullRequests: RestPullRequestPage[] = [];
     for (const page of pages) {
         if (!Array.isArray(page)) {
-            throw new Error(`${label} returned an invalid pull-request page list`);
+            throw new TypeError(`${label} returned an invalid pull-request page list`);
         }
         const entries: unknown[] = page;
         for (const entry of entries) {

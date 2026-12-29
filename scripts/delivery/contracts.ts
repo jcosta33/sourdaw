@@ -1,5 +1,4 @@
 import { type LedgerMeasurementReadPort, type LedgerMeasurementRefPort } from '../deliverLedgerMeasurement.ts';
-import type { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
 import { type MintPermissions } from '../githubAppIdentity.ts';
 import { type LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 import {
@@ -12,6 +11,8 @@ import {
     type DeliveryLockRecoveryTrustedLauncher,
 } from '../recoverDeliveryLock.ts';
 import { type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
+
+import type { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
 import type { RecordedDeliveryAuthorization } from '../reviewDossierViews.ts';
 
 export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
@@ -271,8 +272,7 @@ export type StoredCurrentDeliveryReceiptAuthority =
     | ({ version: 2 } & CurrentPersistedMergeRecoveredDeliveryReceiptAuthority);
 
 export type StoredDeliveryReceiptAuthority =
-    | StoredLegacyDeliveryReceiptAuthority
-    | StoredCurrentDeliveryReceiptAuthority;
+    StoredLegacyDeliveryReceiptAuthority | StoredCurrentDeliveryReceiptAuthority;
 
 export type DeliveryAuthentication = {
     minted: { token: string; login: string; actorNodeId: string; permissions: Record<string, string> };

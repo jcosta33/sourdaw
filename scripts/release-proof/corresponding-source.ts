@@ -4,13 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { createCorrespondingSourceProof } from '../releaseProofSource.ts';
 
 import { validateArchivePaths } from './archive-model.ts';
-import {
-    assertClean,
-    createGitArchive,
-    gitFile,
-    gitRevision,
-    verifyGitCheckout,
-} from './assembly-git.ts';
+import { assertClean, createGitArchive, gitFile, gitRevision, verifyGitCheckout } from './assembly-git.ts';
 import { prepareAtomicDirectoryPublisher } from './atomic-publication.ts';
 import { listFiles, readJsonForValidation } from './candidate-inspection.ts';
 import {
@@ -24,11 +18,7 @@ import { directoryIdentity, sameDirectoryIdentity } from './directory-identity.t
 import { publishValidatedDirectory, validateDirectorySnapshot } from './directory-snapshots.ts';
 import { commitTree } from './manifest-validation.ts';
 import { sha256Bytes, sha256File, writeJson } from './primitives.ts';
-import {
-    assertOwnedPathCleanup,
-    removeOwnedPath,
-    throwAfterOwnedPathCleanup,
-} from './publication-safety.ts';
+import { assertOwnedPathCleanup, removeOwnedPath, throwAfterOwnedPathCleanup } from './publication-safety.ts';
 
 function openCorrespondingSourceCandidate(candidate: string, snapshots: string, fileReader = releaseProofFileReader) {
     const budget = candidateSnapshotBudget(fileReader);

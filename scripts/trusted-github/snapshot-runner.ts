@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, posix, resolve } from 'node:path';
 
 import { commandEntries, type TrustedGithubWriteCommand } from './command-closures.ts';
+
 import type { TrustedGateWorkflow } from './gate-workflow.ts';
 
 export const TRUSTED_PRIMARY_ROOT_ENV = 'SOURDAW_TRUSTED_PRIMARY_ROOT';

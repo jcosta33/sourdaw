@@ -1,11 +1,7 @@
-import type { ChildProcess } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
 import { basename } from 'node:path';
 
-import {
-    captureProcessGroupOfPid,
-    captureProcessGroupSnapshot,
-} from '../processSnapshot.ts';
+import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from '../processSnapshot.ts';
 import {
     boundedProcessTreeObservation,
     processSignalErrno,
@@ -17,6 +13,7 @@ import {
     type ProcessTreeState,
 } from '../resourceGuardProcessTree.ts';
 import { diskStorageFailure } from '../resourceGuardStorage.ts';
+
 import {
     MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES,
     retainedStorageDiagnostic,
@@ -28,25 +25,12 @@ import {
     type GroupSnapshot,
     type ResourceSession,
 } from './contracts.ts';
-import {
-    publishTrackedProcesses,
-    releaseResourceSession,
-    setSessionProcessIdentity,
-} from './session-admission.ts';
-import {
-    defaultSampleIntervalMs,
-    hostPressureSampleIntervalMs,
-} from './resource-bounds.ts';
-import {
-    processStartedAt,
-    processTreeHost,
-    type ProcessMetadata,
-} from './process-census.ts';
-import {
-    guardCleanupEvidence,
-    OutputTail,
-    rethrowWithRetainedStorage,
-} from './run-result.ts';
+import { processStartedAt, processTreeHost, type ProcessMetadata } from './process-census.ts';
+import { defaultSampleIntervalMs, hostPressureSampleIntervalMs } from './resource-bounds.ts';
+import { guardCleanupEvidence, type OutputTail, rethrowWithRetainedStorage } from './run-result.ts';
+import { publishTrackedProcesses, releaseResourceSession, setSessionProcessIdentity } from './session-admission.ts';
+
+import type { ChildProcess } from 'node:child_process';
 
 export type GuardChildCompletion = {
     code: number | null;
@@ -231,11 +215,7 @@ function createStopControls(context: GuardMonitorContext, state: MonitorState): 
     return { terminateTree, stop };
 }
 
-function installSignalHandlers(
-    context: GuardMonitorContext,
-    state: MonitorState,
-    controls: StopControls
-): () => void {
+function installSignalHandlers(context: GuardMonitorContext, state: MonitorState, controls: StopControls): () => void {
     const onSigint = () => onInterrupt('SIGINT');
     const onSigterm = () => onInterrupt('SIGTERM');
     function onInterrupt(signal: NodeJS.Signals): void {
@@ -299,11 +279,7 @@ function sampleHostPressure(context: GuardMonitorContext, state: MonitorState, s
         return;
     }
     context.storage.recordProcesses(undefined, context.tree.identities);
-    const diskFailure = diskStorageFailure(
-        context.diskPaths,
-        context.diskReserveBytes,
-        context.input.diskSampler
-    );
+    const diskFailure = diskStorageFailure(context.diskPaths, context.diskReserveBytes, context.input.diskSampler);
     if (diskFailure !== undefined) {
         context.output.append(Buffer.from(`\n${diskFailure.message}\n`));
         stop(diskFailure.reason);
@@ -358,9 +334,7 @@ function sampleTick(context: GuardMonitorContext, state: MonitorState, stop: Sto
     }
 }
 
-type SpawnedCompletion =
-    | { succeeded: true; result: GuardChildCompletion }
-    | { succeeded: false; error: unknown };
+type SpawnedCompletion = { succeeded: true; result: GuardChildCompletion } | { succeeded: false; error: unknown };
 
 async function completeSpawnedCommand(
     context: GuardMonitorContext,
@@ -372,12 +346,18 @@ async function completeSpawnedCommand(
 ): Promise<SpawnedCompletion> {
     try {
         const result = await context.childCompletion;
-        if (context.child.pid !== undefined && state.reason === undefined && !(await waitForTreeExit(context, state, 500))) {
+        if (
+            context.child.pid !== undefined &&
+            state.reason === undefined &&
+            !(await waitForTreeExit(context, state, 500))
+        ) {
             controls.terminateTree('SIGTERM');
             if (!(await waitForTreeExit(context, state, 1_000))) {
                 controls.terminateTree('SIGKILL');
                 if (!(await waitForTreeExit(context, state, 2_000))) {
-                    context.output.append(Buffer.from('\nprocess-tree exit could not be proved after forced cleanup\n'));
+                    context.output.append(
+                        Buffer.from('\nprocess-tree exit could not be proved after forced cleanup\n')
+                    );
                     state.reason = 'leak';
                 }
             }
@@ -410,9 +390,7 @@ function retainStorageEvidence(context: GuardMonitorContext, state: MonitorState
     return census;
 }
 
-type BlockingProcess =
-    | { status: 'unavailable' }
-    | { status: 'available'; row: ProcessMetadata | undefined };
+type BlockingProcess = { status: 'unavailable' } | { status: 'available'; row: ProcessMetadata | undefined };
 
 function appendCleanupDiagnostic(context: GuardMonitorContext, state: MonitorState): void {
     if (context.child.pid === undefined || state.treeExitProved) {

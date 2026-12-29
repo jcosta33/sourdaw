@@ -6,6 +6,7 @@ import {
     type SupersededPullRequest,
 } from '../supersedePullRequestGh.ts';
 import { staleRecoveryCompensationNote } from '../supersedeStaleLineageRecovery.ts';
+
 import { type CommentTransaction } from './contracts.ts';
 import { hasExpectedComment, requireOneOrMoreCommentMarker } from './markers.ts';
 import { errorMessage } from './validators.ts';

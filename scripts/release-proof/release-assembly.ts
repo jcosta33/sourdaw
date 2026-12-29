@@ -1,18 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import {
-    cpSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    mkdtempSync,
-    writeFileSync,
-} from 'node:fs';
-import {
-    basename,
-    dirname,
-    join,
-    resolve,
-} from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory.ts';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract.ts';

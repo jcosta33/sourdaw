@@ -1,20 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import {
-    existsSync,
-    mkdirSync,
-    readdirSync,
-    readFileSync,
-    renameSync,
-    rmSync,
-    statSync,
-    writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import {
-    largestGrantableRssBytes,
-    profiles,
-} from '../resourceGuardBudgets.ts';
+import { largestGrantableRssBytes, profiles } from '../resourceGuardBudgets.ts';
 import {
     createProcessTreeState,
     isSameProcess,
@@ -22,6 +10,7 @@ import {
     type ProcessTreeHost,
     type ProcessTreeState,
 } from '../resourceGuardProcessTree.ts';
+
 import {
     errorMessage,
     isRecord,
@@ -303,9 +292,7 @@ const longestProfileTimeoutMs = Math.max(...Object.values(profiles).map((profile
 export const staleUnreadableReservationMs = longestProfileTimeoutMs * 2;
 
 type ReservationProbe =
-    | { status: 'live'; owner: ReservationRecord }
-    | { status: 'dead' }
-    | { status: 'unusable'; reason: string };
+    { status: 'live'; owner: ReservationRecord } | { status: 'dead' } | { status: 'unusable'; reason: string };
 
 function probeReservation(path: string, host: ProcessTreeHost): ReservationProbe {
     try {
@@ -340,7 +327,10 @@ function reservationFileIsStale(path: string): boolean {
     }
 }
 
-export function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: ReservationRecord; path: string }> {
+export function liveReservations(
+    root: string,
+    host: ProcessTreeHost
+): Array<{ owner: ReservationRecord; path: string }> {
     mkdirSync(root, { recursive: true });
     const live: Array<{ owner: ReservationRecord; path: string }> = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { checkPublicAudioWorklets } from '../checkPublicAudioWorklets.ts';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport.ts';
 import { curatedDependencyLicenseProofsDigest } from '../releaseInventoryLicenceSnapshots.ts';
+
 import {
     ADAPTED_MIT_COMMIT,
     ADAPTED_MIT_LICENSE_PATH,

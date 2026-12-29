@@ -17,10 +17,11 @@ import {
     PUBLISH_LANE_USAGE,
     trustedPublicationContext,
 } from './publish-lane/cli-args.ts';
-import type { PublishMetadataFlags, TrustedPublishRuntime } from './publish-lane/contracts.ts';
 import { parsePublishWorktrees, readyLanePullRequest, resolveAuthorLane } from './publish-lane/lane-selection.ts';
 import { fetchPublishBaseSha, operatorSessionAccess, shellPort } from './publish-lane/ports.ts';
 import { publishLane } from './publish-lane/publication.ts';
+
+import type { PublishMetadataFlags, TrustedPublishRuntime } from './publish-lane/contracts.ts';
 
 export { canonicalPath, containsPath } from './prContract.ts';
 
@@ -109,11 +110,7 @@ export { publishLane } from './publish-lane/publication.ts';
 
 type PublishingAuthentication = Awaited<ReturnType<typeof authenticatePublishingAuthor>>;
 
-function assertPublishActor(
-    auth: PublishingAuthentication,
-    runtime: TrustedPublishRuntime,
-    primaryRoot: string
-): void {
+function assertPublishActor(auth: PublishingAuthentication, runtime: TrustedPublishRuntime, primaryRoot: string): void {
     const repository = spawnCapture(
         runtime.ghPath,
         ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],

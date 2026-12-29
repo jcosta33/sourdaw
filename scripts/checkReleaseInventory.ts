@@ -38,16 +38,9 @@ export {
     type RepositorySnapshot,
     type RepositorySnapshotFileReader,
 } from './release-inventory/contracts.ts';
-export {
-    fileSha256,
-    pathAddressedSha256,
-    readReleaseInventory,
-} from './release-inventory/repository-read.ts';
+export { fileSha256, pathAddressedSha256, readReleaseInventory } from './release-inventory/repository-read.ts';
 export { loadRepositorySnapshot } from './release-inventory/repository-snapshot.ts';
-export {
-    distributedWasmArtifactCensus,
-    wasmReleaseInventoryContract,
-} from './release-inventory/wasm.ts';
+export { distributedWasmArtifactCensus, wasmReleaseInventoryContract } from './release-inventory/wasm.ts';
 export {
     GRAND_BOULE_RUST_SOURCE_ADMISSION,
     assertGrandBouleDesignAroundSource,
@@ -80,14 +73,8 @@ export {
     projectLicenseDistributionReleaseInventoryContract,
     trademarkReleaseInventoryContract,
 } from './release-inventory/distribution-contracts.ts';
-export {
-    assertGrandBouleReleaseInventory,
-    validateReleaseInventory,
-} from './release-inventory/surfaces.ts';
-export {
-    checkReleaseInventory,
-    validateDdspReleaseInventorySurfaces,
-} from './release-inventory/inventory.ts';
+export { assertGrandBouleReleaseInventory, validateReleaseInventory } from './release-inventory/surfaces.ts';
+export { checkReleaseInventory, validateDdspReleaseInventorySurfaces } from './release-inventory/inventory.ts';
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === new URL(`file://${resolve(entry)}`).href) {

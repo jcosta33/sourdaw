@@ -1,4 +1,3 @@
-import type { GuardOriginalEvidence } from '../guardFailureReceipt.ts';
 import {
     errorMessage,
     retainedStorageDiagnostic,
@@ -6,6 +5,8 @@ import {
     type GuardStorage,
     type GuardStorageVerdict,
 } from './contracts.ts';
+
+import type { GuardOriginalEvidence } from '../guardFailureReceipt.ts';
 
 export class OutputTail {
     private value = Buffer.alloc(0);

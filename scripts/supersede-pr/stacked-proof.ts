@@ -10,6 +10,7 @@ import {
 import { REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
 import { fail, parseSupersessionReceipt, PR_STATE, supersessionCommentBody } from '../prContract.ts';
 import { type SupersedePullRequestPort, type SupersededPullRequest } from '../supersedePullRequestGh.ts';
+
 import {
     type ProofMarker,
     type PullRequestProof,

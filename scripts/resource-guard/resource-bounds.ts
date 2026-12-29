@@ -2,17 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { freemem, platform, totalmem } from 'node:os';
 
-import {
-    DISK_RESERVE_ENV,
-    DEFAULT_DISK_RESERVE_BYTES,
-} from '../resourceGuardStorage.ts';
 import { RESOURCE_ROOT_ENV } from '../resourceGuardAdmissionRoot.ts';
 import { cgroupAvailableMemoryBytes } from '../resourceGuardCgroup.ts';
-import {
-    PROCESS_SESSION_ENV,
-    RESOURCE_SESSION_ENV,
-    type ResourceSession,
-} from './contracts.ts';
+import { DISK_RESERVE_ENV, DEFAULT_DISK_RESERVE_BYTES } from '../resourceGuardStorage.ts';
+
+import { PROCESS_SESSION_ENV, RESOURCE_SESSION_ENV, type ResourceSession } from './contracts.ts';
 
 export const defaultOutputLimitBytes = 16 * 1024;
 export const defaultMemoryReserveBytes = 2 * 1024 ** 3;
@@ -20,9 +14,7 @@ export const minimumCommandBudgetBytes = 512 * 1024 ** 2;
 export const defaultSampleIntervalMs = 250;
 export const hostPressureSampleIntervalMs = 2_000;
 
-type LinuxMemoryReading =
-    | { status: 'read'; bytes: number }
-    | { status: 'unavailable' };
+type LinuxMemoryReading = { status: 'read'; bytes: number } | { status: 'unavailable' };
 
 function readLinuxMemory(): LinuxMemoryReading {
     try {

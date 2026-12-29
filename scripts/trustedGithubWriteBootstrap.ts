@@ -121,7 +121,9 @@ function pinnedRuntimeFiles(manifestText: string): readonly string[] {
     try {
         parsed = JSON.parse(manifestText);
     } catch (error) {
-        throw new Error(`trusted command closures manifest is not valid JSON: ${errorDetail(error)}`);
+        throw new Error(`trusted command closures manifest is not valid JSON: ${errorDetail(error)}`, {
+            cause: error,
+        });
     }
     const manifest = recordAt(parsed, 'trusted command closures manifest');
     if (manifest.version !== 1) {
@@ -130,7 +132,7 @@ function pinnedRuntimeFiles(manifestText: string): readonly string[] {
     const launcher = recordAt(manifest.launcher, 'trusted command closures launcher');
     const files = launcher.runtimeFiles;
     if (!Array.isArray(files)) {
-        throw new Error('trusted command closures launcher runtimeFiles must be an array');
+        throw new TypeError('trusted command closures launcher runtimeFiles must be an array');
     }
     const runtimeFiles: string[] = [];
     for (const file of files) {
@@ -197,7 +199,7 @@ async function main(): Promise<number> {
         );
         const run = loaded.runTrustedWriteAtPinnedCommit;
         if (typeof run !== 'function') {
-            throw new Error('trusted runtime does not export runTrustedWriteAtPinnedCommit');
+            throw new TypeError('trusted runtime does not export runTrustedWriteAtPinnedCommit');
         }
         const input: PinnedWriteInput = {
             command,
