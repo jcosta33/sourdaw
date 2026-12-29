@@ -54,10 +54,11 @@
  * here, and a claim about any of it needs another instrument:
  *
  *   - **Four of the nineteen builtin device types** are fixtured — gain, filter,
- *     EQ and distortion, the ones whose nodes this harness models. The other
- *     fifteen need a compressor, delay line, convolver or oscillator first, and
- *     **no wasm device is fixtured at all**. The devices whose live/offline
- *     divergence motivated this work are all in that second group.
+ *     EQ and distortion, the ones whose nodes the test's Web Audio harness
+ *     models. The other fifteen need a compressor, delay line, convolver or
+ *     oscillator first, and **no wasm device is fixtured at all**. The devices
+ *     whose live/offline divergence motivated this work are all in that second
+ *     group.
  *   - **The path an automated parameter takes between two writes.** The fader
  *     fixtures below measure where a `ramp-to`, `smoothed` or
  *     `hold` sequence comes to *rest*, which is what a bounce of a settled mixer
@@ -826,7 +827,7 @@ describe('live/offline null test — the instrument is sharp enough to matter', 
      * distortion fixture's distance from a bare strip only falls from −0.94
      * dBFS to −16.37 dBFS — comfortably past the −25 threshold. So the guard
      * stays green while the only non-linear node in the harness does nothing,
-     * and every device the file covers collapses to filters and multiplies.
+     * and every device the harness covers collapses to filters and multiplies.
      *
      * Homogeneity is the property that separates them. A chain of gains,
      * biquads and panners is linear, so scaling the input scales the output

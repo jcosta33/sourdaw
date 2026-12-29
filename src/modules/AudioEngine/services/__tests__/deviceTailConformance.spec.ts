@@ -345,7 +345,7 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
                 continue;
             }
 
-            // Open the cited source. A Rust or Faust rename that orphans the
+            // A Rust or Faust rename that orphans the
             // parameter fails here instead of leaving a comment that reads true.
             const absolute = resolve(process.cwd(), attestation.file);
             if (!existsSync(absolute)) {

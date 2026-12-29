@@ -17,8 +17,8 @@ import { acceptsSidechainInput } from '../deviceCapabilities/acceptsSidechainInp
  * `AudioWorklet.addModule()` resolving and `registerProcessor()` running in that
  * context's global scope), so every offline context needs its own.
  *
- * Exported so the preparation census enumerates its population from here rather
- * than from a list written beside it.
+ * Exported so tests enumerate their population from here rather than from a
+ * list written beside it.
  */
 export const OUT_OF_BAND_OFFLINE_MODULE_DEVICE_TYPES = ['builtin-sidechain-compressor', 'builtin-bitcrusher'] as const;
 

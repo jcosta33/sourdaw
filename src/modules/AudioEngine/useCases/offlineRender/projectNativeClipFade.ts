@@ -5,10 +5,12 @@
  * (`renderOfflineWithNativeEngine`) and the live session
  * (`projectLiveGraphProgramme`) — so both renders run one arithmetic.
  *
- * The shared clamp is the single source of truth for how long a scheduled fade
- * may occupy: never shorter than the anti-click micro-fade, never longer than
- * half the audible play duration. This projector calls it rather than
- * re-deriving the arithmetic, so a native render agrees with the audible path.
+ * The shared fade clamp (`clampClipFadeInDurationSeconds` /
+ * `clampClipFadeOutStartSeconds`) is the single source of truth for how long a
+ * scheduled fade may occupy: never shorter than the anti-click micro-fade,
+ * never longer than half the audible play duration. This projector calls it
+ * rather than re-deriving the arithmetic, so a native render agrees with the
+ * audible path.
  *
  * The clamp speaks in durations and starts; `schedule-clip`'s `fadeIn`/`fadeOut`
  * speak in absolute endpoints (`reachesFullAt`, `beginsAt`) on the playback's
