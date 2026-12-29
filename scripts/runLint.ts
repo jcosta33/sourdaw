@@ -175,28 +175,6 @@ export function formatSpawnOutcome(result: SpawnOutcome): string {
     return ` (${details.join(', ')})`;
 }
 
-export function ensureServerDependencies(
-    targets: string[],
-    rootDir: string = process.cwd(),
-    existsSyncFn: typeof existsSync = existsSync,
-    spawnSyncFn: typeof spawnSync = spawnSync
-): boolean {
-    if (targets.some((target) => target === 'server' || target.startsWith('server/'))) {
-        const serverNodeModules = resolve(rootDir, 'server/node_modules');
-        if (!existsSyncFn(serverNodeModules)) {
-            const result = spawnSyncFn('npm', ['--prefix', 'server', 'ci', '--include=dev'], {
-                stdio: 'inherit',
-                cwd: rootDir,
-            });
-            if (result.error !== undefined || result.status !== 0) {
-                throw new Error(`failed to install server dependencies for linting${formatSpawnOutcome(result)}`);
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 function runStep(label: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
     console.log(`lint: ${label} started`);
     const started = performance.now();
@@ -215,15 +193,15 @@ type EslintPass = { label: string; cacheGroup: string | undefined; targets: read
 
 /**
  * Every ESLint worker builds one type-aware program per tsconfig its files
- * use. The browser end-to-end and server programs are separate runs, so no
- * worker holds all of them at once and each keeps its own cache.
+ * use. The browser end-to-end program is a separate run, so no worker
+ * holds both programs at once and each keeps its own cache.
  */
 export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
     { label: 'eslint', cacheGroup: undefined, targets: FULL_ESLINT_PASS_TARGETS.general },
     {
-        label: 'eslint e2e-server',
-        cacheGroup: 'e2e-server',
-        targets: FULL_ESLINT_PASS_TARGETS.e2eServer,
+        label: 'eslint e2e',
+        cacheGroup: 'e2e',
+        targets: FULL_ESLINT_PASS_TARGETS.e2e,
     },
 ];
 
@@ -461,7 +439,6 @@ function main(): number {
             throw new Error('oxlint-suppressions.json would bypass the explicit lint quality budget');
         }
         const qualityBudget = readQualityBudget(process.cwd());
-        ensureServerDependencies(targets);
         runStep('oxlint', buildOxlintArgv(options, targets));
         if (!options.fix) {
             // Check mode uses Oxlint for public JS rules. Fix mode keeps them
