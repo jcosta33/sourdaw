@@ -60,7 +60,7 @@ describe('PresenceMarker — track dot', () => {
             <PresenceMarker name="A" color="#0f0" left={10} variant="cursor" trackDotY={50} />
         );
         // The track dot is a div with rounded-full class
-        const dot = container.querySelector('.rounded-full') as HTMLElement | null;
+        const dot = container.querySelector<HTMLElement>('.rounded-full');
         expect(dot).not.toBeNull();
         expect(dot?.style.top).toBe('47px');
     });

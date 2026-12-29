@@ -4,6 +4,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { addMapping } from '../../useCases/modulation/addMapping';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
+import { isAddMappingSessionEntry } from './isModulationSessionEntries';
 import { cloneMappingSnapshot, projectModulatorState, sameMappingTarget } from './modulationConflictGuards';
 
 function getMappingTarget(modulatorId: string, target: MappingTarget, context?: HandlerValidationContext) {
@@ -76,5 +77,6 @@ export const handleAddMapping = createHandler<'addMapping'>({
             },
         };
     },
+    validateSessionEntry: isAddMappingSessionEntry,
     undoable: true,
 });

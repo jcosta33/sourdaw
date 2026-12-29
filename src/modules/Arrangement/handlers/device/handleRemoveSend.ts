@@ -6,6 +6,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
+import { isRemoveSendSessionEntry } from './isRemoveSendSessionEntry';
+
 type RemoveSendAction = Extract<AppAction, { type: 'removeSend' }>;
 
 function hasCompleteSendExpectation(payload: RemoveSendAction['payload']): boolean {
@@ -32,6 +34,7 @@ export const handleRemoveSend = createHandler<'removeSend'>({
         );
         return matchesExpectedSend(action.payload, existing);
     },
+    validateSessionEntry: isRemoveSendSessionEntry,
     execute: (alpha, context) => {
         if (context?.replaysRecordedHistory === true && !hasCompleteSendExpectation(alpha.payload)) {
             return { status: 'conflict' };

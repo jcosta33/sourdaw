@@ -7,9 +7,9 @@ import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
 
-// Automation-local mode union (AGENTS.md §95 — model isolation). Mirrors
-// Arrangement's AutomationMode; touch reaches this call too, and only the
-// write/latch pair overwrites.
+// Automation-local mode union (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Mirrors Arrangement's AutomationMode;
+// touch reaches this call too, and only the write/latch pair overwrites.
 type PassMode = 'write' | 'latch' | 'touch';
 
 /**

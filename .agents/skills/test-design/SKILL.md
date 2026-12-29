@@ -20,7 +20,8 @@ A green test is evidence only when it would have gone red had the subject broken
 
 ### 1. A test must fail when its subject breaks
 
-Name the mutation that turns the case red: revert the behavioural hunk or apply one targeted change, then run the named spec. A case that stays green under that mutation observes nothing.
+Name the mutation that turns the case red: revert the behavioural hunk or apply one targeted change,
+then push so PR CI runs the named spec. A case that stays green under that mutation observes nothing.
 
 **Why:** a pass alone does not establish that the test observes its claim.
 
@@ -58,7 +59,9 @@ Replace hardware, OS I/O, hosted services, the desktop bridge and an injectable'
 
 ### 7. Reproduce a defect with a red test before the fix
 
-For a behavior change or bug fix, write or update the focused test before changing production code. Run it and observe it fail on the intended assertion. Make the production change, rerun the same test, and observe it pass. Paste both outputs with the verification evidence.
+For a behavior change or bug fix, write or update the focused test before changing production code.
+Push it so PR CI observes it fail on the intended assertion. Make the production change and push so
+PR CI observes the same test pass. Cite both CI runs with the verification evidence.
 
 Correct invalid tests and surface any defects they expose. Never change production solely to satisfy a bad test. Rule 1 probes the case's failure sensitivity during review.
 
@@ -68,24 +71,25 @@ For transport, scheduling and automation, assert frame or sample positions and p
 
 **Why:** wall-clock time varies by machine; the sample on which a change takes effect is the contract.
 
-### 9. Run through the wrapper and the guard
+### 9. Run through the CI wrapper
 
-Maintained E2E lives in `tests/e2e/`, asserts user-visible outcomes, and runs with one Playwright worker (`playwright.config.ts`). Commands:
+Maintained E2E lives in `tests/e2e/`, asserts user-visible outcomes, and runs with one Playwright worker (`playwright.config.ts`). Execution:
 
-```bash
-pnpm guard --profile focused -- pnpm test:run <spec>
-pnpm guard --profile broad -- pnpm test:e2e <spec>
-```
-
-Use `pnpm test:run` for every probe, never bare `vitest run`.
+PR CI runs unit probes through `pnpm test:run` and the bounded affected-unit job, and Nightly runs
+the complete unit suite and end-to-end shards. Every maintained configuration uses the wrapper,
+never bare Vitest run.
 
 **Why:** `scripts/runVitestZeroTestGuard.ts` fails a run that collected no case or executed no assertion; bare Vitest exits zero.
 
-**Enforced by:** `pnpm test:run`, `pnpm guard` and `playwright.config.ts`.
+**Enforced by:** `pnpm test:run` and `playwright.config.ts`.
 
 ### 10. A check can pass without observing
 
-Read what the run executed, not its exit code. A `cargo test <filter>` that matches nothing exits 0, so check the `running N tests` line. Never grep linter output to decide pass or fail; use the exit code. Under `set -o pipefail`, `grep -q` can fail a healthy producer on SIGPIPE; capture first, then match. `pnpm guard` prints no child output on success, so add `--show-output` and require the tool's own summary (`Test Files`, `Tests`, `test result:`).
+Read what the CI run executed, not its exit code. A `cargo test <filter>` that matches nothing exits
+0, so check the `running N tests` line in the job log. Never grep linter output to decide pass or
+fail; use the exit code. Under `set -o pipefail`, `grep -q` can fail a healthy producer on SIGPIPE;
+capture first, then match. Read the tool's own summary (`Test Files`, `Tests`, `test result:`) in
+the job log.
 
 **Why:** each of these reports green while observing nothing.
 
@@ -111,6 +115,6 @@ A test reporter or diagnostic harness must write bounded failure details (error 
 
 ### 14. Compose whole-case deadlines from sequential child timeouts and reject child errors
 
-When a test spawns sequential child processes with per-child timeouts, enumerate every child call and compute the outer case deadline from the sum of those child timeouts plus fixture and cleanup headroom — never a smaller arbitrary wall-clock constant. Verify the composed deadline also fits inside any outer guard or job timeout. Assert each child returned no spawn or timeout error (`result.error === undefined`) before checking exit status or output; lowering the child timeout to `1` ms must fail that assertion rather than pass or fail only downstream. Raising a parent deadline never excuses swallowing a child error.
+When a test spawns sequential child processes with per-child timeouts, enumerate every child call and compute the outer case deadline from the sum of those child timeouts plus fixture and cleanup headroom — never a smaller arbitrary wall-clock constant. Verify the composed deadline also fits inside the job timeout. Assert each child returned no spawn or timeout error (`result.error === undefined`) before checking exit status or output; lowering the child timeout to `1` ms must fail that assertion rather than pass or fail only downstream. Raising a parent deadline never excuses swallowing a child error.
 
 **Why:** an outer deadline shorter than the sum of valid child timeouts aborts slow-but-healthy runs without naming the child cause, while checking only exit status or stdout can mask spawn and timeout errors.

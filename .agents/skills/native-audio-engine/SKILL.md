@@ -95,14 +95,12 @@ existing terminal policy. Lengths at or below 2048 emit no points; a longer inpu
 
 Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination.
 
-### 12. Verify focused, in debug
+### 12. Verify focused, in debug through PR CI
 
-```bash
-pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
-pnpm cargo:fmt --package <crate>
-```
-
-Never add `--release`: it compiles every allocation guard away. Read the `running N tests` line; a filter that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and clippy run in PR CI.
+PR CI runs the focused crate tests and formatting under the debug profile. Never add `--release`:
+it compiles every allocation guard away. Read the `running N tests` line in the CI log; a filter
+that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and
+clippy run in PR CI.
 
 **Why:** a green run that executed no guard proves nothing.
 
