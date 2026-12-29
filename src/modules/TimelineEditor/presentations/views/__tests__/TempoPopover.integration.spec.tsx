@@ -222,7 +222,9 @@ describe('Tempo popover dismissal', () => {
         await waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
         listen.mockRestore();
 
-        press(inside);
+        await act(async () => {
+            press(inside);
+        });
         expect(popover()).toBeInTheDocument();
 
         press(document.body);
