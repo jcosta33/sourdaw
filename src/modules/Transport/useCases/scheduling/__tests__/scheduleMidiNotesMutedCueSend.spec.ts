@@ -318,8 +318,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
 
 // A solo-gated pad's own strip is closed, but its notes would still reach the
 // kit, whose shared reverb and delay leave through the folder strip the soloed
-// pad keeps open. The same solo cases and pads are pinned for the export in
-// `toasterSoloKitAudio.spec.ts`.
+// pad keeps open. The same solo cases and pads are pinned for the export.
 describe('scheduleMidiNotes — Toaster pads under solo', () => {
     const noteOn = vi.fn<(pad: number, velocity: number, note: number, sampleFrame?: number) => void>();
     const padIds = ['pad-a', 'pad-b', 'pad-c'];

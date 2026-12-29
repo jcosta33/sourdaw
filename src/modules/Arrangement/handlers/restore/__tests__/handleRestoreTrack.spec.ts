@@ -117,7 +117,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     setTrackSoloGate: vi.fn(),
 }));
 
-// The re-plan after both commit outcomes is pinned by removeTrackUnderSolo.integration.spec.ts.
+// Both commit outcomes re-plan the solo.
 vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
     applySoloLogic: vi.fn(),
 }));

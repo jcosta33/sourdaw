@@ -529,7 +529,7 @@ fn routed_to_effectively_soloed(
 ///
 /// `explicit_solo_gated` (`SetTrackSoloGate` / `SetBusSoloGate`) is the explicit
 /// external gate override (used for disabled strips even when `solo_safe` is true,
-/// per `applySoloLogic.ts`, and for legacy external SIP gating). When
+/// per the shared solo planner's disabled-strip rule, and for legacy external SIP gating). When
 /// `solo_gate_authoritative` is set, that override is the shared planner's
 /// complete answer and is used as-is, including when it opens a strip under an
 /// active solo. Otherwise `solo_safe` protects against native/VCA solo cascades.

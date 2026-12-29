@@ -2,7 +2,7 @@
  * Soloing a track must be audible: every strip it plays through stays open, on
  * the live graph and on the export graph alike. Measured in samples.
  *
- * Both legs run the production paths on the model in `nullTestRenderHarness`:
+ * Both legs run the production paths on the null-render test harness model:
  *
  *   live     real `TrackNode` strips wired by `setOutput`, gated by what the
  *            real solo rule (`deriveEffectiveAudibility`) says about the tracks.
@@ -40,7 +40,7 @@ import {
 const SAMPLE_RATE = 48_000;
 const DURATION_SECONDS = 0.25;
 const FRAMES = SAMPLE_RATE * DURATION_SECONDS;
-/** The live/offline null budget (`liveOfflineNullTest.spec.ts`). */
+/** The live/offline null budget. */
 const RESIDUAL_BUDGET_DBFS = -90;
 
 /** Each source sounds its own frequency, so one leaking into another's render shows. */

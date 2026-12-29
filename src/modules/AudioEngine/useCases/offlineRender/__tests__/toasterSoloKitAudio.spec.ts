@@ -6,7 +6,7 @@
  * The export path is production code: `renderOffline`, its mix plan, solo gates,
  * strips, routing, pad-output wiring and note scheduling, into the real Toaster
  * processor running the shipped WASM. Only device-chain construction is replaced,
- * because the graph model (`nullTestRenderHarness`) has no multi-output worklet
+ * because the test harness's graph model has no multi-output worklet
  * node: the processor runs just before the graph renders and each of its outputs
  * feeds the graph where the Toaster node's output would.
  */
