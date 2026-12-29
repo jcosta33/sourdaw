@@ -132,7 +132,7 @@ describe('TrackMidiOutputSection', () => {
         expect(optionTexts).not.toContain('Test Track');
     });
 
-    it('excludes non-MIDI, disabled, frozen, and cycle-forming MIDI tracks from select options', () => {
+    it('excludes non-MIDI, disabled, frozen states, and cycle-forming MIDI destinations', () => {
         const audioTrack: Track = { ...mockTrack, id: 'audio-1', name: 'Audio Track', kind: 'audio' };
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus Track', kind: 'bus' };
         const disabledTrack: Track = { ...mockTrack, id: 'disabled-1', name: 'Disabled Track', disabled: true };
@@ -140,7 +140,28 @@ describe('TrackMidiOutputSection', () => {
             ...mockTrack,
             id: 'frozen-1',
             name: 'Frozen Track',
+            frozen: true,
             freezeState: { status: 'frozen', frozenBufferId: 'buf-1' },
+        };
+        const staleFrozenTrack: Track = {
+            ...mockTrack,
+            id: 'stale-frozen-1',
+            name: 'Stale Frozen Track',
+            frozen: true,
+            freezeState: { status: 'stale', frozenBufferId: 'buf-stale' },
+        };
+        const errorFrozenTrack: Track = {
+            ...mockTrack,
+            id: 'error-frozen-1',
+            name: 'Error Frozen Track',
+            frozen: true,
+            freezeState: { status: 'error', frozenBufferId: 'buf-error', errorMessage: 'Freeze failed' },
+        };
+        const freezingTrack: Track = {
+            ...mockTrack,
+            id: 'freezing-1',
+            name: 'Freezing Track',
+            freezeState: { status: 'freezing', renderProgress: 0.5 },
         };
         const directCycleTrack: Track = {
             ...mockTrack,
@@ -164,6 +185,9 @@ describe('TrackMidiOutputSection', () => {
                     busTrack,
                     disabledTrack,
                     frozenTrack,
+                    staleFrozenTrack,
+                    errorFrozenTrack,
+                    freezingTrack,
                     directCycleTrack,
                     indirectCycleHop,
                 ]}
@@ -249,10 +273,55 @@ describe('TrackMidiOutputSection', () => {
                         ...mockTrack,
                         id: 'frozen-dest',
                         name: 'Frozen Dest',
+                        frozen: true,
                         freezeState: { status: 'frozen', frozenBufferId: 'buf-1' },
                     },
                 ],
                 label: 'Unavailable (Frozen Dest)',
+            },
+            {
+                name: 'frozen stale',
+                targetId: 'stale-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'stale-dest',
+                        name: 'Stale Dest',
+                        frozen: true,
+                        freezeState: { status: 'stale', frozenBufferId: 'buf-stale' },
+                    },
+                ],
+                label: 'Unavailable (Stale Dest)',
+            },
+            {
+                name: 'frozen error',
+                targetId: 'error-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'error-dest',
+                        name: 'Error Dest',
+                        frozen: true,
+                        freezeState: { status: 'error', errorMessage: 'Freeze failed' },
+                    },
+                ],
+                label: 'Unavailable (Error Dest)',
+            },
+            {
+                name: 'freezing',
+                targetId: 'freezing-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'freezing-dest',
+                        name: 'Freezing Dest',
+                        freezeState: { status: 'freezing', renderProgress: 0.5 },
+                    },
+                ],
+                label: 'Unavailable (Freezing Dest)',
             },
             {
                 name: 'non-MIDI',
@@ -310,7 +379,46 @@ describe('TrackMidiOutputSection', () => {
                         ...mockTrack,
                         id: 'frozen-c',
                         name: 'Frozen C',
+                        frozen: true,
                         freezeState: { status: 'frozen', frozenBufferId: 'buf-c' },
+                    },
+                ],
+            },
+            {
+                name: 'frozen stale',
+                hopTarget: 'stale-c',
+                tailTracks: [
+                    {
+                        ...mockTrack,
+                        id: 'stale-c',
+                        name: 'Stale C',
+                        frozen: true,
+                        freezeState: { status: 'stale', frozenBufferId: 'buf-stale-c' },
+                    },
+                ],
+            },
+            {
+                name: 'frozen error',
+                hopTarget: 'error-c',
+                tailTracks: [
+                    {
+                        ...mockTrack,
+                        id: 'error-c',
+                        name: 'Error C',
+                        frozen: true,
+                        freezeState: { status: 'error', errorMessage: 'Freeze failed' },
+                    },
+                ],
+            },
+            {
+                name: 'freezing',
+                hopTarget: 'freezing-c',
+                tailTracks: [
+                    {
+                        ...mockTrack,
+                        id: 'freezing-c',
+                        name: 'Freezing C',
+                        freezeState: { status: 'freezing', renderProgress: 0.5 },
                     },
                 ],
             },

@@ -43,10 +43,14 @@ function lanesSpareLiveClips(
 }
 
 function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
+    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
+        return false;
+    }
+    // Pre-MIDI-routing patches omitted this field; such a patch constrains only
+    // outputId and sends and leaves whatever MIDI route the track already had.
     if (
-        current.outputId !== expected.outputId ||
-        (current.midiOutputTrackId ?? null) !== (expected.midiOutputTrackId ?? null) ||
-        current.sends.length !== expected.sends.length
+        Object.hasOwn(expected, 'midiOutputTrackId') &&
+        (current.midiOutputTrackId ?? null) !== (expected.midiOutputTrackId ?? null)
     ) {
         return false;
     }

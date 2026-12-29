@@ -549,7 +549,7 @@ describe('stored restoreTrack routing patch arguments', () => {
         incomingModulationMappingSnapshots: [],
     };
 
-    it('admits a pre-MIDI-routing patch as null MIDI route state on both sides', () => {
+    it('admits a pre-MIDI-routing patch with the MIDI field absent on both sides', () => {
         expect(validateVersionedCommandArguments('restoreTrack', legacyPayload)).toBe(true);
     });
 

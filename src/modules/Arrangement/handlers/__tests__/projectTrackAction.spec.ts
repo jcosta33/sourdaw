@@ -427,5 +427,27 @@ describe('projectTrackAction', () => {
             expect(skipped.outputId).toBe('master');
             expect(skipped.sends).toEqual(base.sends);
         });
+
+        it('leaves the projected MIDI route untouched when a legacy routing patch omits the field', () => {
+            const routed = { ...base, midiOutputTrackId: 'preserved-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: base.sends },
+                            replacement: {
+                                outputId: 'gone',
+                                sends: [{ busId: 'gone', level: 0.75, preFader: true }],
+                            },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.outputId).toBe('gone');
+            expect(routed.midiOutputTrackId).toBe('preserved-destination');
+        });
     });
 });

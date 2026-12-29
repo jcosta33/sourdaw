@@ -20,6 +20,11 @@ type TrackMidiOutputSectionProps = {
     allTracks: Track[];
 };
 
+/** `frozen` is the write-protection truth; a running freeze is also unavailable. */
+function isFrozenForMidiRouting(track: Track): boolean {
+    return track.frozen || track.freezeState.status === 'freezing';
+}
+
 function renderRoutingNotice(selectedId: string, isRoutingUnavailable: boolean): ReactElement | null {
     if (!selectedId) {
         return null;
@@ -44,7 +49,7 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
         (candidate) =>
             canTrackReceiveMidi(candidate) &&
             !candidate.disabled &&
-            candidate.freezeState.status !== 'frozen' &&
+            !isFrozenForMidiRouting(candidate) &&
             candidate.id !== track.id &&
             !wouldCreateMidiOutputCycle({
                 sourceTrackId: track.id,
@@ -60,7 +65,7 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
         (!hasMatchingOption ||
             !resolvedDestination ||
             Boolean(resolvedDestination.disabled) ||
-            resolvedDestination.freezeState.status === 'frozen');
+            isFrozenForMidiRouting(resolvedDestination));
     const unavailableLabel = selectedTarget ? `Unavailable (${selectedTarget.name})` : 'Unavailable (missing track)';
 
     return (

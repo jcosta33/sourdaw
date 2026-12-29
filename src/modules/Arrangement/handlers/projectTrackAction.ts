@@ -35,7 +35,9 @@ function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected:
     if (patchedRouting) {
         projected.outputId = patchedRouting.outputId;
         projected.sends = patchedRouting.sends;
-        projected.midiOutputTrackId = patchedRouting.midiOutputTrackId ?? null;
+        if (patchedRouting.midiOutputTrackId !== undefined) {
+            projected.midiOutputTrackId = patchedRouting.midiOutputTrackId;
+        }
     }
     const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
     if (patchedVca) {
