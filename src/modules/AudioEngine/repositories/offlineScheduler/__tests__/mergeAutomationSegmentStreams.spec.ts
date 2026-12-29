@@ -10,10 +10,11 @@ import { type OfflineAutomationSegment } from '../../deviceStrategy/AudioDeviceS
 import { mergeAutomationSegmentStreams, type AutomationSegmentStream } from '../mergeAutomationSegmentStreams';
 
 /**
- * The contiguity law every merge this file accepts is checked against: the
- * first frame is exactly `0`, every frame is a non-negative integer, every
- * segment's `endFrame >= startFrame`, each segment after the first starts
- * exactly where the previous one ended, and every value is finite.
+ * The production schedule-contiguity law, restated here so every merge this
+ * file accepts is checked against it: the first frame is exactly `0`, every
+ * frame is a non-negative integer, every segment's `endFrame >= startFrame`,
+ * each segment after the first starts exactly where the previous one ended,
+ * and every value is finite.
  */
 function isContiguousAutomationSchedule(segments: readonly OfflineAutomationSegment[]): boolean {
     if (segments.length === 0 || segments[0]?.startFrame !== 0) {

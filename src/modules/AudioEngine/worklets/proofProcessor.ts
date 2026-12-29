@@ -62,9 +62,9 @@ type ProofParamAutomationSchedule = {
 };
 
 /**
- * Telemetry slot geometry. The slot is read as both `Float32Array` and
- * `Int32Array`, so its start must carry 4-byte alignment and the whole slot must
- * sit inside the shared buffer.
+ * Telemetry slot geometry, mirroring the main-thread telemetry allocator. The
+ * slot is read as both `Float32Array` and `Int32Array`, so its start must carry
+ * 4-byte alignment and the whole slot must sit inside the shared buffer.
  */
 const TELEMETRY_SLOT_FLOATS = 32;
 const TELEMETRY_SLOT_ALIGNMENT = Float32Array.BYTES_PER_ELEMENT;
@@ -233,9 +233,10 @@ class ProofProcessor extends AudioWorkletProcessor {
      * Map the telemetry slot that starts at `byteOffset` inside `sab`.
      *
      * A malformed slot description is ignored, never thrown on. A negative,
-     * fractional, non-finite, misaligned or out-of-bounds offset would make
+     * fractional, Infinity, misaligned or out-of-bounds offset would make
      * `new Float32Array` throw into the onmessage catch, which marks the
-     * processor faulted for the rest of its life. A bad initialization message
+     * processor faulted for the rest of its life. NaN does not throw: it coerces
+     * to offset 0 and silently maps the wrong slot. A bad initialization message
      * must cost telemetry, not the audio the device was passing perfectly well.
      * Both views must fit whole, so the offset is bounded by the buffer minus
      * one complete slot.

@@ -77,10 +77,10 @@ type KneadMsg =
     | { type: 'bypass'; bypassed: boolean }
     | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
-// Transport SAB layout: the eight f64 data fields are guarded by a seqlock
-// counter in the Int32 view; the reader retries while the counter is odd (write
-// in progress) or changes across the read, so it never consumes a snapshot torn
-// across the field writes.
+// Transport SAB layout, kept in lockstep with the app-side writer: the eight f64
+// data fields are guarded by a seqlock counter in the Int32 view; the reader
+// retries while the counter is odd (write in progress) or changes across the
+// read, so it never consumes a snapshot torn across the field writes.
 const TRANSPORT_BEAT_F64 = 0;
 const TRANSPORT_IS_PLAYING_F64 = 5;
 const TRANSPORT_POSITION_SECONDS_F64 = 8;
