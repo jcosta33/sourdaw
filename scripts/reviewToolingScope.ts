@@ -33,6 +33,7 @@ export const REVIEW_TOOLING = new Set([
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewApprovalAuthorization',
     'reviewFreshAdmission',
     'reviewAfterApproval',
     'healthGateProvenance',

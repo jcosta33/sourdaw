@@ -691,7 +691,7 @@ export function registerReviewReapprovalScenarios(): void {
                         failure = error;
                     }
                     if (!(failure instanceof Error)) {
-                        throw new Error('expected native recovery to refuse uncertain mergeability');
+                        throw new TypeError('expected native recovery to refuse uncertain mergeability');
                     }
                     expect(failure.message).toContain('requires live MERGEABLE');
                     expect(transitionReads).toBe(transition === 'review-comments' ? 1 : 0);

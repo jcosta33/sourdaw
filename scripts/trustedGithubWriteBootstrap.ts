@@ -185,7 +185,7 @@ const reviewPublicationCoreSources = [
 ] as const;
 const reviewPublicationVerificationSources = [
     'scripts/reviewPublicationRemoteInspection.ts',
-    'scripts/reviewPublicationBinding.ts',
+    ...['scripts/reviewPublicationBinding.ts', 'scripts/reviewApprovalAuthorization.ts'],
     'scripts/reviewFreshAdmission.ts',
     'scripts/reviewGeneralPublication.ts',
     'scripts/prepareReview.ts',

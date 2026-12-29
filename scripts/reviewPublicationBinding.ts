@@ -17,6 +17,7 @@ import {
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
+import { approvalCanAuthorize } from './reviewApprovalAuthorization.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
@@ -41,7 +42,6 @@ import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './revi
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
-import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
 import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
@@ -436,16 +436,6 @@ export function recordedPublicationReplay(
     return recorded;
 }
 
-function assertCompleteReviewerIdentityForBinding(state: ReviewState, reviewId: number): void {
-    if (
-        state.latestReviewerCommitOid === null ||
-        state.latestReviewerCommitOid === undefined ||
-        (state.latestReviewerStateOnHead === 'APPROVED' && state.latestReviewerReviewDatabaseId === null)
-    ) {
-        fail(`review ${reviewId} has incomplete reviewer approval identity; retry when the live state is complete`);
-    }
-}
-
 function assertExpectedGeneralFormat(
     dossier: ReturnType<typeof parseNativeReviewDossier>,
     expectedGeneral: boolean
@@ -476,65 +466,6 @@ function requiresPublicationBinding(
         return false;
     }
     return true;
-}
-
-function supplementalApprovalCanAuthorize(
-    number: number,
-    head: string,
-    reviewId: number,
-    bundle: string,
-    port: PublishReviewPort
-): boolean {
-    if (port.supplementalApprovalContext === undefined) {
-        fail('supplemental approval requires a complete final context reader');
-    }
-    const context = port.supplementalApprovalContext(number, head, bundle);
-    if (context.kind === 'historical') {
-        return false;
-    }
-    assertCompleteReviewerIdentityForBinding(context.review, reviewId);
-    if (
-        context.review.latestReviewerStateOnHead !== 'APPROVED' ||
-        context.review.latestReviewerReviewDatabaseId !== reviewId ||
-        context.review.latestReviewerCommitOid !== head ||
-        context.review.unresolvedThreads !== 0
-    ) {
-        return false;
-    }
-    if (context.mergeable !== 'MERGEABLE') {
-        fail(
-            `supplemental approval binding requires live MERGEABLE before authorization; observed ${context.mergeable}`
-        );
-    }
-    return true;
-}
-
-function approvalCanAuthorize(
-    number: number,
-    head: string,
-    reviewId: number,
-    bundle: string,
-    port: PublishReviewPort,
-    roundBundle?: string
-): boolean {
-    if (roundBundle !== undefined) {
-        return supplementalApprovalCanAuthorize(number, head, reviewId, bundle, port);
-    }
-    if (port.reviewState === undefined) {
-        fail(
-            `review ${reviewId} approved a plan-carrying bundle but the port has no review-state reader to bind its delivery authorization`
-        );
-    }
-    const state = port.reviewState(number, head);
-    assertCompleteReviewerIdentityForBinding(state, reviewId);
-    const current = port.pullRequest(number);
-    return (
-        current.state === 'OPEN' &&
-        current.head === head &&
-        state.latestReviewerStateOnHead === 'APPROVED' &&
-        state.latestReviewerReviewDatabaseId === reviewId &&
-        state.unresolvedThreads === 0
-    );
 }
 
 /**

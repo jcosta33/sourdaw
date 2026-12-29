@@ -250,6 +250,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/reviewDossierReassessed.ts',
     'scripts/reviewDossierViews.ts',
     'scripts/reviewPublicationBinding.ts',
+    'scripts/reviewApprovalAuthorization.ts',
     'scripts/reviewFreshAdmission.ts',
     'scripts/reviewPublicationLegacyIncidents.ts',
     'scripts/reviewPublicationReceiptAdoption.ts',
