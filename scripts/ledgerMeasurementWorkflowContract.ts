@@ -1,8 +1,8 @@
 /**
- * The shape of `ledger-measurement.yml`, the measurement `pnpm deliver` admits for a lint-ledger
- * crossing. Its run executes pull-request code, so it must stay dispatch-only on its pair branch at
- * a commit main contains, read-only, secret-free and cache-write-free; and it must stay off the
- * required check, so no pull-request gate may wait on it or read it.
+ * The shape of the ledger-measurement workflow, the measurement that delivery admits for a
+ * lint-ledger crossing. Its run executes pull-request code, so it must stay dispatch-only on its
+ * pair branch at a commit main contains, read-only, secret-free and cache-write-free; and it must
+ * stay off the required check, so no pull-request gate may wait on it or read it.
  */
 
 import {
@@ -14,7 +14,7 @@ import {
 type UnknownRecord = Record<string, unknown>;
 
 export { LEDGER_MEASUREMENT_JOB_NAME };
-/** The file `deliver` looks for runs of, so the contract and the admission cannot name different files. */
+/** The workflow name the admission looks for runs of, so the contract and the admission cannot name different workflows. */
 export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
 
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
@@ -26,13 +26,13 @@ type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the
 /**
  * Where a file that names a lint ledger, or imports a module that reads one, stands against the
  * measurement:
- * - `spec`: reads a live ledger and runs in the `Ledger consistency specs` step;
+ * - `spec`: a test that reads a live ledger and runs in the `Ledger consistency specs` step;
  * - `step`: a script that reads a live ledger and runs in the named step;
  * - `partial`: reads a subset; the named step enforces the complete ledger;
- * - `helper`: a test helper that reads a live ledger and is reached only through listed specs;
+ * - `helper`: a test helper that reads a live ledger and is reached only through listed tests;
  * - `excluded`: opens no ledger of the merged tree, for the stated reason.
- * `healthGatesWorkflow.spec.ts` derives every such file under `scripts/` and the repository root and
- * fails on one this map leaves out; importers of `step` and `helper` files are derived too.
+ * A contract test derives every such module under the tooling tree and the repository root and fails
+ * on one this map leaves out; importers of `step` and `helper` entries are derived too.
  */
 export type LedgerReader =
     | { readonly kind: 'spec' }
@@ -107,7 +107,7 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     },
 };
 
-/** The specs that read a live ledger, run on the merged tree; derived from `LEDGER_READERS`. */
+/** The tests that read a live ledger, run on the merged tree; derived from `LEDGER_READERS`. */
 export const LEDGER_CONSISTENCY_SPECS: readonly string[] = Object.entries(LEDGER_READERS)
     .filter(([, reader]) => reader.kind === 'spec')
     .map(([path]) => path);
