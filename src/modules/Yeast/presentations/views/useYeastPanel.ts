@@ -5,6 +5,8 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
 import { setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 
+import { usePhraseFocusRecovery } from '../hooks/usePhraseFocusRecovery';
+
 import { defaultYeastState, resolvePreviewBinding, type RackTask } from './yeastPanelModel';
 
 export function useYeastPanel(deviceId: string | null) {
@@ -29,6 +31,10 @@ export function useYeastPanel(deviceId: string | null) {
 
     const arp = state.processors.find((processor) => processor.type === 'arpeggiator');
     const enabledCount = state.processors.filter((processor) => !processor.bypassed).length;
+    const { addArpeggiatorRef, phraseModeRef, handlePhraseFocus, handlePhraseBlur } = usePhraseFocusRecovery({
+        hasArp: arp !== undefined,
+        active: task === 'Phrase',
+    });
 
     function selectTask(nextTask: RackTask): void {
         if (task === nextTask) {
@@ -48,6 +54,10 @@ export function useYeastPanel(deviceId: string | null) {
         previewBinding,
         arp,
         enabledCount,
+        addArpeggiatorRef,
+        phraseModeRef,
+        handlePhraseFocus,
+        handlePhraseBlur,
         soundingNotes,
         setSoundingNotes,
     };

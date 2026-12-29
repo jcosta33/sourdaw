@@ -58,6 +58,8 @@ function transport(options: { render?: NativeGraphTransport['renderGraphOffline'
         })),
         mapGraphBatch: vi.fn(async () => ({ acceptance: 'accepted', application: 'applied', reports: [] })),
         renderGraphOffline: vi.fn(options.render ?? (async ({ frames }) => new Uint8Array(frames * 8))),
+        beginGraphOffline: vi.fn(),
+        nextGraphOfflineSection: vi.fn(),
     });
     return {
         ...base,

@@ -1,9 +1,11 @@
-import { createStore } from '#/infra/store/createStore';
+import { batchStoreUpdates, createStore } from '#/infra/store/createStore';
 
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 import { hasExactAgentCommandBatchAuthority } from '../../validators/hasExactAgentCommandBatchAuthority';
 
+import { readPreparedStemReplacement } from './preparedStemReplacementAdmission';
 import {
+    replacePendingStemResourceLease,
     pendingActionResourceLeaseFits,
     registerPendingActionResourceLease,
     releaseAllPendingActionResourceLeases,
@@ -185,10 +187,77 @@ export function proposePendingActionConfirmation(
     const approvalSnapshot = buildPendingActionApprovalSnapshot(input);
     const confirmation = buildPendingActionConfirmation(input, approvalSnapshot);
     if (input.resourceLease) {
-        registerPendingActionResourceLease(confirmation.id, input.resourceLease);
+        registerPendingActionResourceLease(confirmation.id, input.resourceLease, confirmation.actions);
     }
     storeProposedConfirmation(state.confirmations, confirmation);
     return clonePendingActionConfirmation(confirmation);
+}
+
+type ReplacePreparedStemConfirmationInput = ProposePendingActionConfirmationInput & {
+    expectedOriginal: PendingAppActionConfirmation;
+    reason: string;
+    commitRun: (replacement: PendingAppActionConfirmation) => void;
+};
+
+/** Transfer the exact pending resource owner while publishing both card states together. */
+export function replacePreparedStemConfirmation(
+    input: ReplacePreparedStemConfirmationInput
+): PendingAppActionConfirmation | null {
+    const state = pendingActionConfirmationStore.value;
+    const admission = readPreparedStemReplacement(state, input);
+    if (!state || !admission) {
+        return null;
+    }
+    const { original, bytes, partitionRequired } = admission;
+    const snapshot = buildPendingActionApprovalSnapshot(input);
+    const replacement = buildPendingActionConfirmation(input, snapshot);
+    const result = clonePendingActionConfirmation(replacement);
+    const retired: PendingAppActionConfirmation = {
+        ...original,
+        status: 'invalidated',
+        error: input.reason,
+        supersededBy: replacement.id,
+        resolvedAt: Date.now(),
+    };
+    const combined = [
+        ...state.confirmations.map((candidate) => (candidate.id === original.id ? retired : candidate)),
+        replacement,
+    ];
+    const confirmations =
+        combined.length > MAX_CONFIRMATIONS ? combined.filter((candidate) => candidate.id !== original.id) : combined;
+    const retainedIds = new Set(confirmations.map((candidate) => candidate.id));
+    const transfer = replacePendingStemResourceLease({
+        sourceId: original.id,
+        destinationId: replacement.id,
+        expectedBytes: bytes,
+        expectedActions: original.actions,
+        retainedActions: input.actions,
+        partitionRequired,
+    });
+    if (!transfer) {
+        return null;
+    }
+    batchStoreUpdates(() => {
+        let published = false;
+        try {
+            pendingActionConfirmationStore.set({ confirmations });
+            published = true;
+            input.commitRun(replacement);
+        } catch (error) {
+            if (published) {
+                pendingActionConfirmationStore.set(state);
+            }
+            transfer.rollback();
+            throw error;
+        }
+    });
+    transfer.commit();
+    for (const evicted of combined) {
+        if (!retainedIds.has(evicted.id)) {
+            void releasePendingActionResourceLease(evicted.id).catch(reportResourceReleaseFailure);
+        }
+    }
+    return result;
 }
 
 export function getPendingActionConfirmation(confirmationId: string): PendingAppActionConfirmation | null {

@@ -2581,6 +2581,15 @@ type NativeHostAddon = {
         pcm: Uint8Array
     ) => Promise<unknown>;
     renderGraphOffline: (batch: NativeGraphWireBatch, frames: number, sampleRate: number) => Promise<Uint8Array>;
+    beginGraphOffline: (
+        batch: NativeGraphWireBatch,
+        frames: number,
+        sampleRate: number,
+        renderId: string,
+        printsCompensationHead?: boolean
+    ) => Promise<unknown>;
+    nextGraphOfflineSection: (renderId: string) => Promise<Uint8Array>;
+    cancelGraphOffline: (renderId: string) => Promise<unknown>;
     mapGraphBatch: (
         prior: unknown,
         batch: NativeGraphWireBatch,
@@ -2657,6 +2666,21 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
         },
         async renderGraphOffline(input) {
             return host.renderGraphOffline(input.batch, input.frames, input.sampleRate);
+        },
+        async beginGraphOffline(input) {
+            return host.beginGraphOffline(
+                input.batch,
+                input.frames,
+                input.sampleRate,
+                input.renderId,
+                input.printsCompensationHead ?? false
+            );
+        },
+        async nextGraphOfflineSection(input) {
+            return host.nextGraphOfflineSection(input.renderId);
+        },
+        async cancelGraphOfflineRender(renderId) {
+            await host.cancelGraphOffline(renderId);
         },
         async mapGraphBatch(input) {
             return host.mapGraphBatch(input.prior, input.batch, input.sampleRate, input.session ?? null);

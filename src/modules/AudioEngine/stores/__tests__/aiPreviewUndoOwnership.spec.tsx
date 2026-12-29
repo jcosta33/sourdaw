@@ -320,8 +320,8 @@ describe('AI preview undo ownership', () => {
         expectPlaybackResolvesPcm(bufferId, RENDERED_PCM);
     });
 
-    // deleteTimeRange files a callback-kind entry whose closures flip whole
-    // track states; only its push-time buffer declaration can own the history.
+    // deleteTimeRange dispatches deleteTime with trackIds; its restore plan
+    // carries whole track state in the time-operation codec's encoded form.
     it('keeps the buffer alive through deleteTimeRange, and undo restores audible audio', async () => {
         givenAudioTrack();
         const preview = renderPreview(RENDERED_PCM);
@@ -331,7 +331,7 @@ describe('AI preview undo ownership', () => {
         const bufferId = droppedBufferId(payload);
         const trackId = selectedTrackId();
 
-        deleteTimeRange(0, 4, [trackId]);
+        await deleteTimeRange(0, 4, [trackId]);
         expect(liveClipById(clip.id)).toBeUndefined();
 
         preview.unmount();

@@ -1,10 +1,12 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type RefObject } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Grid, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 
 import { type YeastProcessorInfo } from '../../stores/yeastStore';
 import { StepPatternEditor } from '../components/StepPatternEditor';
+import { dispatchAddYeastProcessor } from '../helpers/rackActions';
 import { useYeastArpPattern } from '../hooks/useYeastArpPattern';
 import { useYeastParamActions, type YeastParamActions } from '../hooks/useYeastParamActions';
 
@@ -20,15 +22,19 @@ import {
 import type { YeastPanelModel } from './useYeastPanel';
 
 type PhraseControlsProps = {
-    arp: YeastProcessorInfo | undefined;
+    arp: YeastProcessorInfo;
     paramActions: YeastParamActions;
 };
 
-function PhraseModeAndRate({ arp, paramActions }: PhraseControlsProps): ReactElement {
+type PhraseModeControlsProps = PhraseControlsProps & {
+    modeRef: RefObject<HTMLSelectElement | null>;
+};
+
+function PhraseModeAndRate({ arp, paramActions, modeRef }: PhraseModeControlsProps): ReactElement {
     // Latch is processor param state, not view state: the guarded param action
     // commits it to yeastStore, and a reload or undo that restores the
     // arpeggiator must restore its latch with it.
-    const latchOn = arp?.params?.latch === 1;
+    const latchOn = arp.params?.latch === 1;
 
     return (
         <>
@@ -36,16 +42,15 @@ function PhraseModeAndRate({ arp, paramActions }: PhraseControlsProps): ReactEle
             <Stack align="center" gap={1}>
                 <span className="text-micro text-muted-foreground uppercase tracking-widest">Mode</span>
                 <DawCompactSelect
+                    ref={modeRef}
                     size="micro"
                     tone="inset"
                     className="w-full max-w-32"
                     aria-label="Mode"
                     onChange={(event) => {
-                        if (arp) {
-                            paramActions.applyParam(arp.id, 'mode', parseInt(event.target.value));
-                        }
+                        paramActions.applyParam(arp.id, 'mode', parseInt(event.target.value));
                     }}
-                    value={arp?.params?.mode ?? 0}
+                    value={arp.params?.mode ?? 0}
                 >
                     <option value={0}>Up</option>
                     <option value={1}>Down</option>
@@ -63,14 +68,12 @@ function PhraseModeAndRate({ arp, paramActions }: PhraseControlsProps): ReactEle
                 <YeastKnob
                     aria-label="Rate"
                     value={paramActions.displayValue(
-                        arp?.id ?? '',
+                        arp.id,
                         'rate_denom',
-                        arp?.params?.rate_denom ?? ARPEGGIATOR_DEFAULT_RATE_DENOM
+                        arp.params?.rate_denom ?? ARPEGGIATOR_DEFAULT_RATE_DENOM
                     )}
                     onChange={(value, isTransient) => {
-                        if (arp) {
-                            paramActions.applyParam(arp.id, 'rate_denom', Math.round(value), isTransient);
-                        }
+                        paramActions.applyParam(arp.id, 'rate_denom', Math.round(value), isTransient);
                     }}
                     min={1}
                     max={32}
@@ -79,7 +82,7 @@ function PhraseModeAndRate({ arp, paramActions }: PhraseControlsProps): ReactEle
                     size="lg"
                 />
                 <span className="text-micro text-muted-foreground font-mono">
-                    1/{arp?.params?.rate_denom ?? ARPEGGIATOR_DEFAULT_RATE_DENOM}
+                    1/{arp.params?.rate_denom ?? ARPEGGIATOR_DEFAULT_RATE_DENOM}
                 </span>
             </Stack>
             {/* Latch */}
@@ -89,9 +92,7 @@ function PhraseModeAndRate({ arp, paramActions }: PhraseControlsProps): ReactEle
                 className="place-self-center"
                 onClick={() => {
                     const next = !latchOn;
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'latch', next ? 1 : 0);
-                    }
+                    paramActions.applyParam(arp.id, 'latch', next ? 1 : 0);
                 }}
             >
                 Latch
@@ -105,11 +106,9 @@ function PhraseTimingKnobs({ arp, paramActions }: PhraseControlsProps): ReactEle
         <>
             <KnobCol
                 label="Gate"
-                value={paramActions.displayValue(arp?.id ?? '', 'gate', arp?.params?.gate ?? ARPEGGIATOR_DEFAULT_GATE)}
+                value={paramActions.displayValue(arp.id, 'gate', arp.params?.gate ?? ARPEGGIATOR_DEFAULT_GATE)}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'gate', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'gate', value, isTransient);
                 }}
                 min={0.01}
                 max={2}
@@ -124,14 +123,12 @@ function PhraseTimingKnobs({ arp, paramActions }: PhraseControlsProps): ReactEle
             <KnobCol
                 label="Swing"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'swing',
-                    arp?.params?.swing ?? ARPEGGIATOR_DEFAULT_SWING
+                    arp.params?.swing ?? ARPEGGIATOR_DEFAULT_SWING
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'swing', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'swing', value, isTransient);
                 }}
                 min={0}
                 max={1}
@@ -149,14 +146,12 @@ function PhraseRangeKnobs({ arp, paramActions }: PhraseControlsProps): ReactElem
             <KnobCol
                 label="Octaves"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'octave_range',
-                    arp?.params?.octave_range ?? ARPEGGIATOR_DEFAULT_OCTAVE_RANGE
+                    arp.params?.octave_range ?? ARPEGGIATOR_DEFAULT_OCTAVE_RANGE
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'octave_range', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'octave_range', value, isTransient);
                 }}
                 min={1}
                 max={4}
@@ -167,14 +162,12 @@ function PhraseRangeKnobs({ arp, paramActions }: PhraseControlsProps): ReactElem
             <KnobCol
                 label="Velocity"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'fixed_velocity',
-                    arp?.params?.fixed_velocity ?? ARPEGGIATOR_DEFAULT_FIXED_VELOCITY
+                    arp.params?.fixed_velocity ?? ARPEGGIATOR_DEFAULT_FIXED_VELOCITY
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'fixed_velocity', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'fixed_velocity', value, isTransient);
                 }}
                 min={1}
                 max={127}
@@ -186,12 +179,18 @@ function PhraseRangeKnobs({ arp, paramActions }: PhraseControlsProps): ReactElem
     );
 }
 
-function PhraseControls({ arp }: { arp: YeastProcessorInfo | undefined }): ReactElement {
+function PhraseControls({
+    arp,
+    modeRef,
+}: {
+    arp: YeastProcessorInfo;
+    modeRef: RefObject<HTMLSelectElement | null>;
+}): ReactElement {
     const paramActions = useYeastParamActions();
 
     return (
         <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]">
-            <PhraseModeAndRate arp={arp} paramActions={paramActions} />
+            <PhraseModeAndRate arp={arp} paramActions={paramActions} modeRef={modeRef} />
             <PhraseTimingKnobs arp={arp} paramActions={paramActions} />
             <PhraseRangeKnobs arp={arp} paramActions={paramActions} />
         </Grid>
@@ -227,10 +226,25 @@ function ArpPatternSection({ state }: { state: YeastPanelModel['state'] }): Reac
 }
 
 export function YeastPhraseSection({ panel }: { panel: YeastPanelModel }): ReactElement {
+    const arp = panel.arp;
+    if (!arp) {
+        return (
+            <section className="yeast-window rounded-lg p-2">
+                <Button
+                    type="button"
+                    ref={panel.addArpeggiatorRef}
+                    onClick={() => dispatchAddYeastProcessor('arpeggiator')}
+                >
+                    Add Arpeggiator
+                </Button>
+            </section>
+        );
+    }
+
     return (
         <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <section aria-label="Arpeggiator controls" className="yeast-window min-w-0 rounded-lg p-2">
-                <PhraseControls arp={panel.arp} />
+                <PhraseControls arp={arp} modeRef={panel.phraseModeRef} />
             </section>
             <section aria-label="Arp step pattern" className="yeast-window min-w-0 rounded-lg p-2">
                 <ArpPatternSection state={panel.state} />

@@ -29,7 +29,12 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                     tabIndex={0}
                     className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
-                    <div hidden={task !== 'Phrase'} className="shrink-0">
+                    <div
+                        hidden={task !== 'Phrase'}
+                        className="shrink-0"
+                        onFocus={panel.handlePhraseFocus}
+                        onBlur={panel.handlePhraseBlur}
+                    >
                         <YeastPhraseSection panel={panel} />
                     </div>
                     <div hidden={task !== 'Rack'} className="shrink-0">
