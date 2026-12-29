@@ -460,6 +460,40 @@ type HostedProbeContext = {
     platform: NodeJS.Platform;
 };
 
+async function admitHostedSource(context: {
+    environment: NodeJS.ProcessEnv;
+    checkout: string;
+    status: string;
+    nightly: boolean;
+    git: GitCommand;
+}): Promise<string | undefined> {
+    const { environment, checkout, status, nightly, git } = context;
+    if (nightly) {
+        return assertNightlyNativeSourceBinding({
+            commit: environment.GITHUB_SHA,
+            checkout,
+            status,
+        }).commit;
+    }
+    const binding = assertNativeSourceBinding({
+        head: environment.HEAD_SHA,
+        base: environment.BASE_SHA,
+        integration: environment.GITHUB_SHA,
+        checkout,
+        status,
+    });
+    if (
+        (await git('rev-parse', `${binding.head}^{commit}`)) !== binding.head ||
+        (await git('rev-parse', `${binding.base}^{commit}`)) !== binding.base
+    ) {
+        throw new Error('Event commits were not fetched by the isolated checkout');
+    }
+    if (!(await hasFeatureTransportChanges(git, binding.base, binding.head))) {
+        return undefined;
+    }
+    return binding.head;
+}
+
 export async function hostedProbe(
     context: HostedProbeContext = {
         root: resolvePath(import.meta.dirname, '..'),
@@ -522,37 +556,15 @@ export async function hostedProbe(
         }
         const checkout = await git('rev-parse', 'HEAD');
         const status = await git('status', '--porcelain');
-        let head: string;
-        if (nightly) {
-            head = assertNightlyNativeSourceBinding({
-                commit: environment.GITHUB_SHA,
-                checkout,
-                status,
-            }).commit;
-        } else {
-            const binding = assertNativeSourceBinding({
-                head: environment.HEAD_SHA,
-                base: environment.BASE_SHA,
-                integration: environment.GITHUB_SHA,
-                checkout,
-                status,
-            });
-            if (
-                (await git('rev-parse', `${binding.head}^{commit}`)) !== binding.head ||
-                (await git('rev-parse', `${binding.base}^{commit}`)) !== binding.base
-            ) {
-                throw new Error('Event commits were not fetched by the isolated checkout');
-            }
-            if (!(await hasFeatureTransportChanges(git, binding.base, binding.head))) {
-                record.result = 'not-scheduled';
-                record.reason = 'owning source unchanged';
-                record.restored = true;
-                save();
-                output('restored=true');
-                console.log('native-transport-mutations: not-scheduled; owning source unchanged');
-                return;
-            }
-            head = binding.head;
+        const head = await admitHostedSource({ environment, checkout, status, nightly, git });
+        if (head === undefined) {
+            record.result = 'not-scheduled';
+            record.reason = 'owning source unchanged';
+            record.restored = true;
+            save();
+            output('restored=true');
+            console.log('native-transport-mutations: not-scheduled; owning source unchanged');
+            return;
         }
         const graphDigest = await nativeGraphDigest(git, head);
         record.graphDigest = graphDigest;
