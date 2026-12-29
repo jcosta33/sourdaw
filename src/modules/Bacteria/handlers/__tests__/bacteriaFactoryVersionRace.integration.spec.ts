@@ -1,5 +1,5 @@
 import { change, clone } from '@automerge/automerge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     configureAutomergeStoragePort,
@@ -52,7 +52,13 @@ describe('Bacteria factory publication version race', () => {
         removeCrdtDoc('root');
     });
 
-    it.each([0, 2, 'missing', 1] as const)('handles a peer envelope version %s after the handler executes', (version) => {
+    it.each([
+        [0, false],
+        [2, false],
+        ['missing', false],
+        [1, false],
+        [2, true],
+    ] as const)('handles peer envelope version %s with late mutation %s', (version, lateMutation) => {
         const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
         const before = { version: 1, data: { modAssignments: [], futureKey: 'original' } };
         const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
@@ -96,15 +102,7 @@ describe('Bacteria factory publication version race', () => {
         }
         const result = transaction.value;
         const guard = result.commitValidation;
-        transaction.validateCommit(guard.beforeCommit);
-        transaction.validateDocument('root', (document) => {
-            const failure = guard.validateDocument(document);
-            if (failure) {
-                throw new Error(failure);
-            }
-            return null;
-        }, guard.beforeMutation);
-        try {
+        const installPeer = (): void => {
             const peer = change(clone(root()), (document) => {
                 const device = document.tracks.tracks[0]?.devices[0];
                 if (!device) {
@@ -120,11 +118,38 @@ describe('Bacteria factory publication version race', () => {
             });
             replaceCrdtDocInLineage({ id: 'root', doc: peer });
             trackStore.hydrate({ keepLocalRuntimeState: true });
+        };
+        transaction.validateCommit(() => {
+            const failure = guard.beforeCommit();
+            if (lateMutation) {
+                expect(failure).toBeNull();
+                installPeer();
+            }
+            return failure;
+        });
+        const beforeMutation = vi.fn((document: Parameters<NonNullable<typeof guard.beforeMutation>>[0]) =>
+            guard.beforeMutation?.(document) ?? null
+        );
+        transaction.validateDocument('root', (document) => {
+            const failure = guard.validateDocument(document);
+            if (failure) {
+                throw new Error(failure);
+            }
+            return null;
+        }, beforeMutation);
+        try {
+            if (!lateMutation) {
+                installPeer();
+            }
             if (version === 1) {
                 transaction.commit();
             } else {
                 expect(() => transaction.commit()).toThrow();
                 transaction.abort();
+            }
+            if (lateMutation) {
+                expect(beforeMutation).toHaveBeenCalled();
+                expect(beforeMutation.mock.results[0]?.value).toBeTruthy();
             }
             const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
             const data = { modAssignments: version === 1 ? rows : [], futureKey: 'peer' };
