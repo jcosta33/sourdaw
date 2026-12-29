@@ -32,6 +32,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/crdtPersistence.native.spec.ts',
     'tests/e2e/crumbsCompactLayout.spec.ts',
     'tests/e2e/crumbsProjectReplacement.spec.ts',
+    'tests/e2e/crustSatMixReopen.spec.ts',
     'tests/e2e/e2eStartupDiagnostics.spec.ts',
     'tests/e2e/elasticTransientWorkerPerformance.spec.ts',
     'tests/e2e/flowCoverage.spec.ts',
