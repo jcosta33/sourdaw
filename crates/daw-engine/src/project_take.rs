@@ -91,6 +91,7 @@ struct SourceMapping {
     domain_id: u64,
     engine_epoch: u64,
     stream_epoch: u64,
+    engine_domain_offset: i128,
     offset: i128,
 }
 
@@ -108,13 +109,14 @@ impl SourceMapping {
         {
             return None;
         }
+        let engine_domain_offset = i128::from(engine.engine_frame) - i128::from(engine.domain_frame);
         let offset = i128::from(input.domain_frame) - i128::from(input.source_frame)
-            + i128::from(engine.engine_frame)
-            - i128::from(engine.domain_frame);
+            + engine_domain_offset;
         Some(Self {
             domain_id: input.domain_id,
             engine_epoch: engine.engine_epoch,
             stream_epoch: input.stream_epoch,
+            engine_domain_offset,
             offset,
         })
     }
@@ -220,6 +222,7 @@ impl<S> ProjectTakeController<S> {
         let mut streams = Vec::new();
         let mut routes = Vec::new();
         let mut domain = None;
+        let mut engine_domain_offset = None;
         let mut prepared = Vec::new();
         let mut stream_epochs = Vec::new();
         let legacy_plan;
@@ -272,11 +275,15 @@ impl<S> ProjectTakeController<S> {
             if domain.is_some_and(|id| id != q.domain_id) {
                 return Err(ProjectTakeError::UnqualifiedClock);
             }
+            if engine_domain_offset.is_some_and(|offset| offset != q.engine_domain_offset) {
+                return Err(ProjectTakeError::UnqualifiedClock);
+            }
             if stream_epochs.contains(&q.stream_epoch) {
                 return Err(ProjectTakeError::UnqualifiedClock);
             }
             stream_epochs.push(q.stream_epoch);
             domain = Some(q.domain_id);
+            engine_domain_offset = Some(q.engine_domain_offset);
             prepared.push((open, format, q, endpoint.selections.clone()));
         }
         check_pending(&pending)?;
@@ -468,7 +475,10 @@ mod layout_tests {
         assert_eq!(translate(199, mapping), None);
         assert_eq!(translate(u64::MAX, mapping), Some(u64::MAX - 200));
 
-        let positive = SourceMapping { offset: 1, ..mapping };
+        let positive = SourceMapping {
+            offset: 1,
+            ..mapping
+        };
         assert_eq!(translate(u64::MAX, positive), None);
     }
 

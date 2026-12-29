@@ -1013,6 +1013,7 @@ mod tests {
             "foreign",
             "wrong-engine-domain",
             "stale-engine",
+            "conflicting-anchor",
         ] {
             let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
             let state = AppState::default();

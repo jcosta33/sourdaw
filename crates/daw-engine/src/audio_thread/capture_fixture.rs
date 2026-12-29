@@ -120,7 +120,7 @@ impl InputBackend for FixtureInput {
         let (domain_frame, source_frame) = match endpoint {
             "first" | "wide-first" => (950, 50),
             "second" | "wide-second" | "missing" | "degraded" | "foreign"
-            | "wrong-engine-domain" | "stale-engine" => (1060, 260),
+            | "wrong-engine-domain" | "stale-engine" | "conflicting-anchor" => (1060, 260),
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
         FIXTURE_OPENS.with(|count| count.set(count.get() + 1));
@@ -150,8 +150,18 @@ impl InputBackend for FixtureInput {
                         } else {
                             1
                         },
-                        domain_frame: 1000,
-                        engine_frame: 12,
+                        domain_frame: if endpoint == "wide-second" {
+                            1010
+                        } else {
+                            1000
+                        },
+                        engine_frame: if endpoint == "wide-second" {
+                            22
+                        } else if endpoint == "conflicting-anchor" {
+                            13
+                        } else {
+                            12
+                        },
                         engine_epoch: if endpoint == "stale-engine" {
                             engine_epoch.wrapping_add(1)
                         } else {
