@@ -5,6 +5,7 @@ import { digest } from '#/utils/canonicalDigest';
 import { agentRunStore } from '../stores/agentRunStore';
 import { getPendingActionConfirmation, pendingActionConfirmationStore } from '../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
+import { compileAgentRiskApproval } from '../useCases/compileAgentRiskApproval';
 import { measureAuditionLoudness } from '../useCases/measureAuditionLoudness';
 import { metricGoalStateCodec } from '../useCases/metricGoalStateCodec';
 import { resolveMeasuredPreviewAudition } from '../useCases/resolveMeasuredPreviewAudition';
@@ -55,20 +56,6 @@ export function rewriteAuditionRange(
         }
         return { ...receipt, data: { ...receipt.data, range } };
     });
-    agentRunStore.update((state) => {
-        if (state === null) {
-            throw new Error('Missing admitted run store.');
-        }
-        return {
-            ...state,
-            runs: state.runs.map((entry) => {
-                if (entry.runId !== run.runId) {
-                    return entry;
-                }
-                return { ...entry, plan: { ...plan, applicationToolReceipts: receipts } };
-            }),
-        };
-    });
     const updated = {
         ...goals,
         proofs: goals.proofs.map((proof) => {
@@ -79,6 +66,31 @@ export function rewriteAuditionRange(
             return { ...proof, preview: { ...proof.preview, range }, receiptDigest: digest(receipt) };
         }),
     };
+    const metricGoalState = JSON.stringify(updated);
+    const commandBatch = confirmation.approvalSnapshot.commandBatch;
+    const originalApproval = confirmation.approvalSnapshot.agentApproval;
+    if (commandBatch === undefined || originalApproval === undefined || originalApproval === null) {
+        throw new Error('Missing admitted command approval.');
+    }
+    const agentApproval = compileAgentRiskApproval({
+        commandBatch,
+        requireExplicitApproval: originalApproval.explicitApprovalRequired,
+        metricGoalState,
+    });
+    agentRunStore.update((state) => {
+        if (state === null) {
+            throw new Error('Missing admitted run store.');
+        }
+        return {
+            ...state,
+            runs: state.runs.map((entry) => {
+                if (entry.runId !== run.runId) {
+                    return entry;
+                }
+                return { ...entry, plan: { ...plan, applicationToolReceipts: receipts, metricGoalState } };
+            }),
+        };
+    });
     pendingActionConfirmationStore.update((state) => {
         if (state === null) {
             throw new Error('Missing admitted confirmation store.');
@@ -91,7 +103,7 @@ export function rewriteAuditionRange(
                 }
                 return {
                     ...entry,
-                    approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(updated) },
+                    approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState, agentApproval },
                 };
             }),
         };
