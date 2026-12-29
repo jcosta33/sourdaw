@@ -51,13 +51,12 @@ Module-wide dummies, fixtures, and module-local mocks that are not a single-spec
 
 **Enforced by:** `pnpm test:barrel-mocks` (PR CI) for contract-barrel factory coverage and `injectDependencies()` for missing declared DI mocks; does not enforce choosing `injectDependencies` over `vi.mock`.
 
-### 6. Hard gate: run the targeted spec and see it pass
+### 6. Hard gate: the targeted spec passes in CI
 
-```bash
-pnpm guard --profile focused -- pnpm test:run path/to/__tests__/file.spec.ts
-```
+PR CI's bounded affected-unit job runs the changed product spec and its failure fails `Gate`. Read
+the job log to observe the assertion it executed.
 
-**Why:** an unrun test is not a test.
+**Why:** an unexecuted test is not a test.
 
 **Enforced by:** `scripts/runVitestZeroTestGuard.ts` fails a run that collects no case or executes no assertion.
 
