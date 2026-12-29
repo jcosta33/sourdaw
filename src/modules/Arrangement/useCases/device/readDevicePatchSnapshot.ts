@@ -36,7 +36,12 @@ function readDeviceChain(track: Record<string, unknown>) {
     return { rows, ids };
 }
 
-function captureDeviceOwner(snapshot: Snapshot, trackId: string, device: Record<string, unknown>, input: Input): boolean {
+function captureDeviceOwner(
+    snapshot: Snapshot,
+    trackId: string,
+    device: Record<string, unknown>,
+    input: Input
+): boolean {
     if (!isRecord(device.parameterValues)) {
         return false;
     }

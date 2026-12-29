@@ -230,7 +230,10 @@ describe('versionedCommandArgumentKeys — dense array admission (#4938)', () =>
             })
         ).toBe(true);
         expect(
-            validateVersionedCommandArguments('setDeviceState', { ...payload, precondition: { trackId: 'track', version: 1 } })
+            validateVersionedCommandArguments('setDeviceState', {
+                ...payload,
+                precondition: { trackId: 'track', version: 1 },
+            })
         ).toBe(false);
         expect(
             validateVersionedCommandArguments('setDeviceState', {

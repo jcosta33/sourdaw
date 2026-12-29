@@ -28,12 +28,12 @@ import { fromBacteriaModAssignmentsState } from '../../models/BacteriaModAssignm
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, toBacteriaSnapshotsState } from '../../models/BacteriaSnapshotsState';
 import { bacteriaStore, setBacteriaModAssignments } from '../../stores/bacteriaStore';
-import * as engine from '../../useCases/bacteriaParamBridge/pushBacteriaModAssignmentsToEngine';
+import { bacteriaFactoryPatchPublication } from '../../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
+import * as engine from '../../useCases/bacteriaParamBridge/pushBacteriaModAssignmentsToEngine';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { hydrateBacteriaPatchFromProject } from '../../useCases/hydrateBacteriaPatchFromProject';
 import { initBacteriaModAssignmentsPersistence } from '../../useCases/initBacteriaModAssignmentsPersistence';
-import { bacteriaFactoryPatchPublication } from '../../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { handleSetBacteriaFactoryPatch } from '../handleSetBacteriaFactoryPatch';
 
 type Root = { tracks: TrackStoreState };
@@ -89,9 +89,19 @@ describe('Bacteria factory publication version race', () => {
         const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
         const before = { version: 1, data: { sibling: 'original' } };
         trackStore.set({
-            tracks: [{ ...track, devices: [{
-                id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {}, deviceState: before,
-            }] }],
+            tracks: [
+                {
+                    ...track,
+                    devices: [{
+                        id: 'bacteria-1',
+                        type: 'bacteria',
+                        name: 'Bacteria',
+                        bypassed: false,
+                        parameterValues: {},
+                        deviceState: before,
+                    }],
+                },
+            ],
             selectedTrackId: 'owner',
         });
         const action = {
@@ -331,7 +341,12 @@ describe('Bacteria factory publication version race', () => {
             const before = { version: 1, data: { modAssignments: [], sibling: 'original' } };
             const initial = changeKind === 'creation' ? undefined : before;
             const device = {
-                id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {}, deviceState: before,
+                id: 'bacteria-1',
+                type: 'bacteria',
+                name: 'Bacteria',
+                bypassed: false,
+                parameterValues: {},
+                deviceState: before,
             };
             if (!initial) {
                 Reflect.deleteProperty(device, 'deviceState');
@@ -395,10 +410,14 @@ describe('Bacteria factory publication version race', () => {
                 expect(() => transaction.commit()).toThrow();
                 expect(beforeMutation).toHaveBeenCalled();
                 const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
-                expect(saved).toEqual(changeKind === 'replacement' ? before : {
-                    version: typeof changeKind === 'number' ? changeKind : 1,
-                    data: { modAssignments: [], sibling: 'peer' },
-                });
+                let expected = before;
+                if (changeKind !== 'replacement') {
+                    expected = {
+                        version: typeof changeKind === 'number' ? changeKind : 1,
+                        data: { modAssignments: [], sibling: 'peer' },
+                    };
+                }
+                expect(saved).toEqual(expected);
             } finally {
                 transaction.abort();
                 guard.release();
@@ -439,7 +458,11 @@ describe('Bacteria factory publication version race', () => {
                 deviceIds: ['bacteria-1'],
                 label: 'Load Bacteria',
                 before: { name: 'Bacteria', deviceState: before, parameterValues: {} },
-                after: { name: 'Preset', deviceState: { version: 1, data: { ...before.data, modAssignments: rows } }, parameterValues: {} },
+                after: {
+                    name: 'Preset',
+                    deviceState: { version: 1, data: { ...before.data, modAssignments: rows } },
+                    parameterValues: {},
+                },
             },
         };
         const context = { actions: [action], actionIndex: 0 };
@@ -505,7 +528,7 @@ describe('Bacteria factory publication version race', () => {
             expect(commitError instanceof Error).toBe(version !== 1);
             expect(lateFailure).toBe(lateMutation ? null : undefined);
             expect(lateMutation && beforeMutation.mock.calls.length > 0).toBe(lateMutation);
-            expect(lateMutation && beforeMutation.mock.results[0]?.value).toEqual(lateMutation ? expect.any(String) : false);
+            expect(lateMutation && typeof beforeMutation.mock.results[0]?.value === 'string').toBe(lateMutation);
             const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
             const data = { modAssignments: version === 1 ? rows : [], futureKey: 'peer' };
             expect(saved).toEqual(version === 'missing' ? { data } : { version, data });

@@ -201,7 +201,8 @@ function resolveSkippedStep(input: {
     if (captureProjectRootIdentity() !== beforeRoot) {
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }
-    const concurrentStateChanged = input.trackChanged === true || !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
+    const concurrentStateChanged =
+        input.trackChanged === true || !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
     if (concurrentStateChanged && isDeviceInProject(deviceId) && concurrentRetries < MAX_CONCURRENT_STATE_RETRIES) {
         return { continueLoop: true, nextConcurrentRetries: concurrentRetries + 1 };
     }
@@ -227,27 +228,14 @@ function resolveUnsupportedRestoration(deviceId: string, runtime: PersistenceRun
     return { modBaseline, snapshotBaseline, restoreMod, restoreSnapshots };
 }
 
-function retireUnsupportedCommit(
+function publishUnsupportedRestoration(
     deviceId: string,
     runtime: PersistenceRuntimeState,
-    root: ReturnType<typeof captureProjectRootIdentity>
+    state: BacteriaState,
+    restoration: ReturnType<typeof resolveUnsupportedRestoration>
 ): void {
-    if (captureProjectRootIdentity() !== root || isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
-        return;
-    }
-    const state = bacteriaStore.value?.[deviceId];
-    if (!state || !isDeviceInProject(deviceId)) {
-        return;
-    }
-
-    const { modBaseline, snapshotBaseline, restoreMod, restoreSnapshots } = resolveUnsupportedRestoration(
-        deviceId, runtime, state
-    );
-    if (!restoreMod && !restoreSnapshots) {
-        return;
-    }
-
-    retireRestoredFields(deviceId, runtime, restoreMod, restoreSnapshots);
+    const { modBaseline, snapshotBaseline, restoreMod, restoreSnapshots } = restoration;
+    retireRestoredFields(deviceId, runtime, restoration);
     const patch = {
         ...state.patch,
         modAssignments: restoreMod && modBaseline ? modBaseline.value : state.patch.modAssignments,
@@ -262,12 +250,30 @@ function retireUnsupportedCommit(
     notifyUser('This Bacteria device state version is unsupported. Pending changes were not saved.', 'warning');
 }
 
+function retireUnsupportedCommit(
+    deviceId: string,
+    runtime: PersistenceRuntimeState,
+    root: ReturnType<typeof captureProjectRootIdentity>
+): void {
+    if (captureProjectRootIdentity() !== root || isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+        return;
+    }
+    const state = bacteriaStore.value?.[deviceId];
+    if (!state || !isDeviceInProject(deviceId)) {
+        return;
+    }
+    const restoration = resolveUnsupportedRestoration(deviceId, runtime, state);
+    if (restoration.restoreMod || restoration.restoreSnapshots) {
+        publishUnsupportedRestoration(deviceId, runtime, state, restoration);
+    }
+}
+
 function retireRestoredFields(
     deviceId: string,
     runtime: PersistenceRuntimeState,
-    restoreMod: boolean,
-    restoreSnapshots: boolean
+    restoration: ReturnType<typeof resolveUnsupportedRestoration>
 ): void {
+    const { restoreMod, restoreSnapshots } = restoration;
     if (restoreMod) {
         runtime.editedModDevices.delete(deviceId);
         runtime.modBaselines.delete(deviceId);

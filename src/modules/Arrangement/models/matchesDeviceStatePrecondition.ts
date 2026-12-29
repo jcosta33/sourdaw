@@ -46,8 +46,11 @@ function isChunk(value: unknown): value is { version: number; data: Record<strin
         isRecord(value) &&
         Object.getPrototypeOf(value) === Object.prototype &&
         hasExactKeys(value, ['version', 'data']) &&
-        typeof value.version === 'number' && Number.isFinite(value.version) &&
-        Object.hasOwn(value, 'data') && isRecord(value.data) && isJsonValue(value.data)
+        typeof value.version === 'number' &&
+        Number.isFinite(value.version) &&
+        Object.hasOwn(value, 'data') &&
+        isRecord(value.data) &&
+        isJsonValue(value.data)
     );
 }
 
@@ -66,8 +69,10 @@ function validGuardedPayload(payload: Action['payload']): boolean {
         return false;
     }
     return (
-        typeof precondition.version === 'number' && Number.isFinite(precondition.version) &&
-        isChunk(state) && state.version === precondition.version
+        typeof precondition.version === 'number' &&
+        Number.isFinite(precondition.version) &&
+        isChunk(state) &&
+        state.version === precondition.version
     );
 }
 
@@ -84,6 +89,7 @@ export function matchesDeviceStatePrecondition(device: Device | undefined, actio
     }
     return (
         isChunk(precondition.before) &&
-        precondition.before.version === precondition.version && valuesEqual(device.deviceState, precondition.before)
+        precondition.before.version === precondition.version &&
+        valuesEqual(device.deviceState, precondition.before)
     );
 }

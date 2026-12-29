@@ -72,49 +72,50 @@ function startGuardedWrite(action: DeviceStateAction, owningTrack: Track | undef
     })?.start() ?? null;
 }
 
+function describeDeviceStateWrite(before: Track, deviceId: string, proof: ReturnType<typeof startGuardedWrite>) {
+    const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
+    const commitValidation = proof?.validation;
+    if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
+        return commitValidation ? { status: 'written' as const, commitValidation } : { status: 'written' as const };
+    }
+    const mirror = (): void => mirrorNativeBankSwap(before, after);
+    const result = { status: 'written' as const, afterCommit: mirror, afterAmbiguousCommit: mirror };
+    return commitValidation ? { ...result, commitValidation } : result;
+}
+
+function executeDeviceStateWrite(action: DeviceStateAction) {
+    const { deviceId, state } = action.payload;
+    const owningTrack = findOwningTrack(deviceId);
+    let proof: ReturnType<typeof startGuardedWrite> = null;
+    if (Object.hasOwn(action.payload, 'precondition')) {
+        proof = startGuardedWrite(action, owningTrack);
+        if (!proof) {
+            return { status: 'conflict' as const };
+        }
+    }
+    let validationTransferred = false;
+    try {
+        const before = owningTrack ? structuredClone(owningTrack) : undefined;
+        const didWrite = setDeviceState({ deviceId, state });
+        if (!didWrite || !before) {
+            return toHandlerExecutionResult(didWrite);
+        }
+        if (proof && !proof.captureWrittenState({ deviceState: state, parameterValues: {} })) {
+            return { status: 'conflict' as const };
+        }
+        const result = describeDeviceStateWrite(before, deviceId, proof);
+        validationTransferred = true;
+        return result;
+    } finally {
+        if (!validationTransferred) {
+            proof?.validation.release();
+        }
+    }
+}
+
 export const handleSetDeviceState = createHandler<'setDeviceState'>({
     canReportConflict: true,
-    execute: (action) => {
-        const { deviceId, state } = action.payload;
-        const owningTrack = findOwningTrack(deviceId);
-        const precondition = action.payload.precondition;
-        let proof: ReturnType<NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>['start']> = null;
-        if (Object.hasOwn(action.payload, 'precondition')) {
-            proof = startGuardedWrite(action, owningTrack);
-            if (!proof) {
-                return { status: 'conflict' };
-            }
-        }
-        let validationTransferred = false;
-        try {
-            const before = owningTrack ? structuredClone(owningTrack) : undefined;
-            const didWrite = setDeviceState({ deviceId, state });
-            if (!didWrite || !before) {
-                return toHandlerExecutionResult(didWrite);
-            }
-            if (proof && !proof.captureWrittenState({ deviceState: state, parameterValues: {} })) {
-                return { status: 'conflict' };
-            }
-            const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
-            const commitValidation = proof?.validation;
-            if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
-                validationTransferred = true;
-                return commitValidation ? { status: 'written', commitValidation } : { status: 'written' };
-            }
-            const mirror = (): void => mirrorNativeBankSwap(before, after);
-            validationTransferred = true;
-            const result = {
-                status: 'written' as const,
-                afterCommit: mirror,
-                afterAmbiguousCommit: mirror,
-            };
-            return commitValidation ? { ...result, commitValidation } : result;
-        } finally {
-            if (!validationTransferred) {
-                proof?.validation.release();
-            }
-        }
-    },
+    execute: executeDeviceStateWrite,
     // Not undoable, for the same reason as `setExternalPluginState`: this action
     // mirrors state a device already holds live rather than expressing a user edit.
     // Undoing it would rewind project truth while the device's own session store kept

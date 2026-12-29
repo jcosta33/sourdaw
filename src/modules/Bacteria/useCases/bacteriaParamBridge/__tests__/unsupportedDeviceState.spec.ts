@@ -106,7 +106,9 @@ describe('unsupported Bacteria device state', () => {
             },
         };
         const track = createTrack({ id: 'track-1', name: 'Track', kind: 'audio', withoutDefaultDevice: true });
-        track.devices = [{ id: deviceId, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {}, deviceState }];
+        track.devices = [
+            { id: deviceId, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {}, deviceState },
+        ];
         trackStore.set({ tracks: [track], selectedTrackId: null });
         setBacteriaParam(deviceId, 'mix', 0.25);
         markBacteriaPatchHydrated(deviceId, deviceState);
@@ -369,7 +371,10 @@ describe('unsupported Bacteria device state', () => {
 
     it('edits supported partial snapshots while preserving sibling data', () => {
         seed(1);
-        const partial = { version: 1, data: { snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }], futureKey: 42 } };
+        const partial = {
+            version: 1,
+            data: { snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }], futureKey: 42 },
+        };
         setDeviceState({ deviceId, state: partial });
         markBacteriaPatchHydrated(deviceId, partial);
         const snapshots = structuredClone(DEFAULT_PATCH.snapshots);

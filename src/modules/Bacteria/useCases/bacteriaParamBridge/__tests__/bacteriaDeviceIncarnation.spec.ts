@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setDeviceState } from '#/modules/Arrangement/useCases';
 import {
@@ -80,7 +83,8 @@ describe('Bacteria device incarnation authority', () => {
             setBacteriaModAssignmentsWithAudio(device.id, rows);
             expect(getBacteriaState(device.id).patch.modAssignments).toBe(rows);
             expect(pushBacteriaModAssignmentsToEngine).toHaveBeenCalledWith(device.id, rows);
-            const options: { shouldExecute: () => boolean; shouldCommit: () => boolean } = mocks.execute.mock.calls[0]?.[2];
+            const options: { shouldExecute: () => boolean; shouldCommit: () => boolean } =
+                mocks.execute.mock.calls[0]?.[2];
             expect(options.shouldExecute()).toBe(true);
             expect(options.shouldCommit()).toBe(true);
 
