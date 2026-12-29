@@ -552,23 +552,6 @@
             "count": 1
         }
     },
-    "scripts/checkReleaseInventory.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "scripts/checkVitestCollectionScope.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1

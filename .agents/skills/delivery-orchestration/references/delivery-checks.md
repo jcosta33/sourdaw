@@ -299,7 +299,7 @@ job rebuilds affected packages and compares the output with committed artifacts.
 ### Release tracked sets
 
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
-  `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
+  `scripts/release-inventory/grand-boule-release.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument
   keys. Two boundaries pin admitted bytes (`pinsAdmittedBytes`): the DSP source under
   `crates/daw-dsp/src/grand_boule` and ADR 0036. After committing an edit to either, run

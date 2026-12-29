@@ -202,6 +202,20 @@ describe('project license', () => {
             'public/samples/levain/provenance.tsv',
             'scripts/checkLevainProvenance.ts',
             'scripts/checkReleaseInventory.ts',
+            'scripts/release-inventory/contracts.ts',
+            'scripts/release-inventory/ddsp.ts',
+            'scripts/release-inventory/distribution-contracts.ts',
+            'scripts/release-inventory/grand-boule-measurement.ts',
+            'scripts/release-inventory/grand-boule-release.ts',
+            'scripts/release-inventory/grand-boule.ts',
+            'scripts/release-inventory/inventory.ts',
+            'scripts/release-inventory/owner-icon-decoding.ts',
+            'scripts/release-inventory/owner-visual-assets.ts',
+            'scripts/release-inventory/repository-read.ts',
+            'scripts/release-inventory/repository-snapshot.ts',
+            'scripts/release-inventory/source-analysis.ts',
+            'scripts/release-inventory/surfaces.ts',
+            'scripts/release-inventory/wasm.ts',
         ]) {
             write(root, path, 'current');
         }

@@ -320,7 +320,6 @@
                 "scripts/checkLevainUpstreamProof.ts",
                 "scripts/checkLgplRuntimeProvenance.ts",
                 "scripts/checkProjectLicense.ts",
-                "scripts/checkReleaseInventory.ts",
                 "scripts/checkVitestCollectionScope.ts",
                 "scripts/deliverPullRequest.ts",
                 "scripts/dependencyLicenseReport.ts",
