@@ -4,7 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type Clip, type Track } from '../../models/Track';
 import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { planRippleDelete } from '../rippleDelete/planRippleDelete';
 
 import { resolveClipRestoreInsertionIndex } from './resolveClipRestoreInsertionIndex';
