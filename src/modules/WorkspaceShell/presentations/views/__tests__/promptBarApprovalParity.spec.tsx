@@ -142,7 +142,7 @@ describe('Prompt Bar canonical approval parity', () => {
         const endpoint = 'http://127.0.0.1:4444/v1';
 
         const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
-            expect(String(url)).toBe(`${endpoint}/chat/completions`);
+            expect(url).toBe(`${endpoint}/chat/completions`);
             expect(init?.method).toBe('POST');
             if (typeof init?.body !== 'string') {
                 throw new TypeError('Expected a JSON tool request.');

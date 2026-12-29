@@ -269,7 +269,7 @@ test.describe('Prompt Bar provider route reporting', () => {
 
         expect(provider.failures).toEqual([]);
         expect(provider.requests).toHaveLength(1);
-        const request = provider.requests[0]!;
+        const request = provider.requests[0];
         expect(request.model).toBe(provider.model);
         expect(request.messages.find((message) => message.role === 'user')?.content).toContain(
             `user_request:\n${JSON.stringify({ trust: 'untrusted_user_string', value: question, truncated: false })}`
