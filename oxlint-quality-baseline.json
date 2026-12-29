@@ -2803,11 +2803,6 @@
             "count": 3
         }
     },
-    "src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/explainRouteTools.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 9
-        }
-    },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/reduceAgentRunTransition.spec.ts": {
         "vitest/expect-expect": {
             "count": 1
