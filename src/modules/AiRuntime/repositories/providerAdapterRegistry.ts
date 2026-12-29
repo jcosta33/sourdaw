@@ -12,7 +12,7 @@ export type ProviderProtocolFamily = 'openai-chat-completions' | 'openai-respons
 export type ProviderRequestPath = '/v1/chat/completions' | '/v1/responses';
 
 /**
- * `generateOpenAiCompatibleToolCalls.ts` targets arbitrary third-party servers and sends no
+ * The OpenAI-compatible adapter targets arbitrary third-party servers and sends no
  * `parallel_tool_calls` field, so parallel tool-call support is unknown and refused.
  */
 const OPENAI_COMPATIBLE_CAPABILITIES: ModelProviderCapabilities = Object.freeze({
@@ -30,10 +30,9 @@ const OPENAI_COMPATIBLE_CAPABILITIES: ModelProviderCapabilities = Object.freeze(
 });
 
 /**
- * `generateOpenAiResponsesToolCalls.ts` supports per-turn `parallel_tool_calls` control —
+ * The first-party OpenAI Responses adapter supports per-turn `parallel_tool_calls` control —
  * independently of the `allowed_tools` name subset. Ordinary final workflow turns still allow
- * multiple calls. This first-party adapter reports the capability the compatible adapter
- * above cannot promise.
+ * multiple calls. It reports the capability the compatible adapter above cannot promise.
  */
 const OPENAI_RESPONSES_CAPABILITIES: ModelProviderCapabilities = Object.freeze({
     ...OPENAI_COMPATIBLE_CAPABILITIES,

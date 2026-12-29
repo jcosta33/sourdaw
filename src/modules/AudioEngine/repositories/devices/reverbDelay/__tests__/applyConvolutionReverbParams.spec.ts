@@ -9,7 +9,8 @@ import { applyConvolutionReverbParams, IR_NAMES } from '../applyConvolutionRever
 import { createConvolutionReverb } from '../createConvolutionReverb';
 import { IR_GENERATORS } from '../helpers';
 
-// generateIR() in helpers.ts uses the `new AudioBuffer(...)` constructor form; jsdom omits it.
+// The impulse generator (`generateIR`) uses the `new AudioBuffer(...)` constructor
+// form; jsdom omits it.
 vi.stubGlobal('AudioBuffer', MockAudioBuffer);
 
 function param(node: unknown, property: string): { value: number } {
@@ -68,9 +69,9 @@ describe('applyConvolutionReverbParams', () => {
         const device = createConvolutionReverb(asBaseAudioContext(ctx));
         const convolver = device.nodes[3] as unknown as ConvolverNode & { context: BaseAudioContext | null };
         const before = convolver.buffer;
-        (convolver as { context: BaseAudioContext | null }).context = null; // break the guard
+        (convolver as { context: BaseAudioContext | null }).context = null;
         applyConvolutionReverbParams(device, { 'conv-ir': 0 });
-        expect(convolver.buffer).toBe(before); // unchanged
+        expect(convolver.buffer).toBe(before);
     });
 
     it('leaves values untouched when params object is empty', () => {

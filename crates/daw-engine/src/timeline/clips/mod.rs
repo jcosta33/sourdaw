@@ -221,14 +221,13 @@ pub(super) enum ClipMaterial {
 
 /// Which stretch of a longer parent clip this clip sounds.
 ///
-/// A producer that cuts a clip (`src/modules/AudioEngine`: at a loop seam,
-/// `splitPlaybackAtLoopSeam`, or at the region end of an export) sends each
-/// part as a window onto the whole parent, so the fade, the source read and the
-/// gain are evaluated at the part's position inside the parent rather than as a
-/// clip of their own: a fade that spans a cut keeps its slope across it, and
-/// the parts together sound exactly the frames the parent would. The
-/// placement's `source_offset_frames` is the parent's, and its `length_frames`
-/// is the window's own.
+/// A producer that cuts a clip (at a loop seam or at the region end of an
+/// export) sends each part as a window onto the whole parent, so the fade, the
+/// source read and the gain are evaluated at the part's position inside the
+/// parent rather than as a clip of their own: a fade that spans a cut keeps its
+/// slope across it, and the parts together sound exactly the frames the parent
+/// would. The placement's `source_offset_frames` is the parent's, and its
+/// `length_frames` is the window's own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClipWindow {
     /// Frames from the parent's first frame to the window's first frame.

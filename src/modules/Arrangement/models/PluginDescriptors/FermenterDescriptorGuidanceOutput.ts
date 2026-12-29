@@ -6,20 +6,17 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 /**
  * Per-parameter guidance for Fermenter's shared chain and layer mix — reverb,
  * EQ, delay, chorus, phaser, distortion, compressor, stereo width, layer
- * controls and master gain — taken from `crates/daw-dsp/src/fermenter`
- * (`synth.rs`, `effects.rs`, `layer.rs`). `MasterSynth::process_block` runs
- * the summed layers through distortion → compressor → reverb → delay → chorus
- * → phaser → EQ → stereo width → `masterGain`; each mix stage is skipped
- * while its mix is at or below 0.001. The three EQ bands are all peaking
- * bells. `layerLevel` and `layerPan` are per layer; everything else here is
- * global. The text stays terse so each eight-parameter manifest page fits one
- * tool receipt.
+ * controls and master gain. `MasterSynth::process_block` runs the summed
+ * layers through distortion → compressor → reverb → delay → chorus → phaser →
+ * EQ → stereo width → `masterGain`; each mix stage is skipped while its mix is
+ * at or below 0.001. The three EQ bands are all peaking bells. `layerLevel`
+ * and `layerPan` are per layer; everything else here is global. The text stays
+ * terse so each eight-parameter manifest page fits one tool receipt.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;
 
 export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, DeviceParameterGuidance>> = {
-    // ── Reverb ─────────────────────────────────────────────────────────────
     reverbType: parameterGuidance(
         'Reverb algorithm: plate or feedback delay network',
         'Selects 0 plate (two diffusers into a cross-coupled tank) or 1 four-line delay network (25–41 ms lines); both damp at a fixed 0.5.',
@@ -48,7 +45,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── EQ ─────────────────────────────────────────────────────────────────
     eqLowFreq: parameterGuidance(
         'Low EQ band centre frequency',
         'Sets the centre of the low band, a peaking bell rather than a shelf.',
@@ -131,7 +127,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Delay ──────────────────────────────────────────────────────────────
     delayTime: parameterGuidance(
         'Ping-pong delay time in milliseconds',
         'Sets the repeat spacing in ms, not tempo-synced; 375 ms is a dotted eighth at 120 BPM, and 125–750 ms spans a sixteenth to a dotted quarter there.',
@@ -162,7 +157,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Chorus ─────────────────────────────────────────────────────────────
     chorusRate: parameterGuidance(
         'Chorus modulation rate',
         'Sets the sine rate of the two delay lines, 90° apart, from 0.1 to 5 Hz.',
@@ -191,7 +185,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Phaser ─────────────────────────────────────────────────────────────
     phaserRate: parameterGuidance(
         'Phaser sweep rate',
         'Sets the sweep rate of four allpass stages, the right channel a quarter cycle ahead.',
@@ -220,7 +213,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Distortion ─────────────────────────────────────────────────────────
     distDrive: parameterGuidance(
         'Distortion input gain',
         'Multiplies the summed layers by 1 + 3 × drive, clamps to ±4 and soft-clips at 2× oversampling; at 1 (gain 4) full scale reaches the clamp.',
@@ -249,7 +241,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Compressor ─────────────────────────────────────────────────────────
     compThreshold: parameterGuidance(
         'Compressor threshold in dB',
         'Sets the peak level where reduction starts and the auto makeup, (1 − 1/ratio) × (−threshold)/2 dB: 7.5 dB at −20 dB and 4:1.',
@@ -296,7 +287,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Width and layers ───────────────────────────────────────────────────
     stereoWidth: parameterGuidance(
         'Mid/side stereo width',
         'Scales the side of the summed output: 0 mono, 1 unchanged, 2 doubled (+6 dB).',
@@ -343,7 +333,6 @@ export const FERMENTER_OUTPUT_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Master ─────────────────────────────────────────────────────────────
     masterGain: parameterGuidance(
         'Final output gain',
         'Multiplies the whole instrument after stereo width, smoothed; 0.5 to 1 is −6 dB to unity.',

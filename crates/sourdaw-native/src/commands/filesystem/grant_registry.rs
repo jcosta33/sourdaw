@@ -1,11 +1,10 @@
 //! The paths the user actually picked, and nothing else.
 //!
-//! The native file commands used to admit whole user directories — Documents,
-//! Downloads, Desktop, Music — so any renderer script that reached
-//! `write_file_bytes` could rewrite a document the musician never offered the
-//! app. This registry replaces that blanket with a record of individual
-//! grants: one entry per path a user chose in a native dialog, carrying the
-//! access that choice implied and nothing wider.
+//! Admitting whole user directories — Documents, Downloads, Desktop, Music —
+//! would let any renderer script that reached `write_file_bytes` rewrite a
+//! document the musician never offered the app. This registry records
+//! individual grants instead: one entry per path a user chose in a native
+//! dialog, carrying the access that choice implied and nothing wider.
 //!
 //! Production code has exactly one way to add a grant, [`grant`], and it is
 //! reachable only from the desktop shell's main process — the command that
@@ -22,13 +21,14 @@
 //! already performs component-wise.
 //!
 //! What it is trusted for is the set of paths themselves, and that is why it
-//! lives in [`super::private_state_directory`] rather than beside the app's
-//! other data. The app data directory is a built-in root, so a document stored
-//! there is one `write_file_bytes` away from saying whatever a renderer wants
-//! it to say — including a recursive read-write grant on `/`, which the next
-//! launch would read back as something the user had chosen. The private
-//! directory is refused by the resolver ahead of every root and every grant, so
-//! the only writer of this file is the code that owns it.
+//! lives in [`private_state_directory`](super::private_state_directory) rather
+//! than beside the app's other data. The app data directory is a built-in root,
+//! so a document stored there is one `write_file_bytes` away from saying
+//! whatever a renderer wants it to say — including a recursive read-write grant
+//! on the filesystem root, which the next launch would read back as something
+//! the user had chosen. The private directory is refused by the resolver ahead
+//! of every root and every grant, so the only writer of this file is the code
+//! that owns it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -85,8 +85,8 @@ pub struct FileGrant {
 impl FileGrant {
     /// Whether this grant admits `path` at `mode`.
     ///
-    /// `starts_with` is component-wise, so a grant on `/samples/kit` never
-    /// admits `/samples/kit-backup` the way a string prefix would.
+    /// `starts_with` is component-wise, so a grant on a directory never admits a
+    /// sibling whose name extends it the way a string prefix would.
     fn admits(&self, path: &Path, mode: GrantMode) -> bool {
         if mode == GrantMode::ReadWrite && self.mode == GrantMode::Read {
             return false;
@@ -185,7 +185,8 @@ pub(crate) fn admits(path: &Path, mode: GrantMode) -> bool {
 /// Compared component by component, so a sibling sharing a name prefix is not
 /// inside, and with names compared the way the platform's filesystem compares
 /// them. A folder that does not exist yet keeps whatever spelling the renderer
-/// sent, and `Plug-Ins/clap` is the CLAP folder on a case-insensitive volume.
+/// sent, so a differently cased CLAP folder still names the CLAP folder on a
+/// case-insensitive volume.
 pub(crate) fn plugin_folder_containing<'a>(
     path: &Path,
     plugin_folders: &'a [PathBuf],
@@ -532,7 +533,7 @@ mod tests {
     #[test]
     fn a_non_recursive_grant_admits_nothing_below_the_file_it_names() {
         // A save target is one file. Were the match a prefix regardless of
-        // `recursive`, granting `/samples/loop.wav` would also grant every path
+        // `recursive`, granting one file path would also grant every path
         // spelled beneath it — which is what a directory that later replaced
         // that file would be.
         let registry = GrantRegistry::with_grants(vec![FileGrant {

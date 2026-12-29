@@ -105,8 +105,8 @@ function isHeadsEntries(value: unknown): value is HeadsEntry[] {
 
 /**
  * The worker's document replica, mirrored here so repository-level tests can
- * exercise the `compactShadow` round trip. The real replica logic lives in
- * `workers/crdtWorker.ts` and is pinned directly by `crdtWorker.spec.ts`.
+ * exercise the `compactShadow` round trip. The real replica logic lives in the
+ * worker and is pinned directly by the worker's tests.
  */
 const shadowReplica = new Map<string, ReturnType<typeof load<Record<string, unknown>>>>();
 

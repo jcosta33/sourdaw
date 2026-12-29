@@ -3,11 +3,10 @@
  * suspends at.
  *
  * Blink rounds the requested time UP to the render quantum: it computes
- * `frame = when * sampleRate()` and then `RoundUpToMultiple(frame, 128)`. A
- * live headless-Chromium probe confirmed the direction — `suspend(24000/48000)`
- * fired at frame 24064 = `ceil(24000 / 128) * 128` (evidence:
- * ~/.agents/artifacts/4489-suspend-quantisation/RESULTS.md). Rounding DOWN
- * would give 23936, which is wrong (MDN describes it wrongly too).
+ * `frame = when * sampleRate()` and then `RoundUpToMultiple(frame, 128)`.
+ * Rounding down would land on the preceding render-quantum boundary (23936 for
+ * a request of 24000 at 48 kHz), not on the immediately preceding frame. (MDN
+ * describes the direction wrongly too.)
  *
  * The offline frame scheduler keys its batches on this frame so two calls that
  * land inside one quantum register a single suspend. A second suspend for an

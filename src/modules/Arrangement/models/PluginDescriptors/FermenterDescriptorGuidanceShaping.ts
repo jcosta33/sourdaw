@@ -6,10 +6,8 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 /**
  * Per-parameter guidance for Fermenter's per-voice shaping — filter,
  * amplitude and filter envelopes, LFO, MSEG and step-sequencer routes, glide
- * and chaotic modulation — taken from `crates/daw-dsp/src/fermenter`
- * (`voice.rs`, `filter.rs`, `envelope.rs`, `lfo.rs`, `modulation.rs`,
- * `mseg.rs`, `stepseq.rs`, `chaos.rs`, `layer.rs`). The cutoff each sample is
- * `filterCutoff × keytracking × (1 + 4·filter env·filterEnvAmount +
+ * and chaotic modulation. The cutoff each sample is `filterCutoff ×
+ * keytracking × (1 + 4·filter env·filterEnvAmount +
  * 2·LFO·lfoFilterAmount + 4·MSEG·msegToFilter + audio-rate and chaos terms)`,
  * clamped to 20 Hz–20 kHz. Envelopes are one-pole stages whose time
  * parameters are time constants. Every id here is per layer. The text stays
@@ -19,7 +17,6 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;
 
 export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, DeviceParameterGuidance>> = {
-    // ── Filter ─────────────────────────────────────────────────────────────
     filterModel: parameterGuidance(
         'Filter model selector',
         'Selects 0 state-variable, 1 ladder low-pass, 2 diode low-pass, 3 vowel formant, 4 high-pass into low-pass, 5 morphing state-variable.',
@@ -84,7 +81,6 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         noExternalModulation
     ),
 
-    // ── Amp envelope ───────────────────────────────────────────────────────
     ampAttack: parameterGuidance(
         'Amplitude attack time constant',
         'Rises with ampAttack as time constant (63 % after one, 95 % after three) and hands to decay at 0.999, about 6.9 × ampAttack.',
@@ -122,7 +118,6 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         noExternalModulation
     ),
 
-    // ── Filter envelope ───────────────────────────────────────────────────
     filterAttack: parameterGuidance(
         'Filter envelope attack time constant',
         'Rises toward 1 with filterAttack as time constant.',
@@ -160,7 +155,6 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         noExternalModulation
     ),
 
-    // ── LFO and modulation routes ─────────────────────────────────────────
     lfoRate: parameterGuidance(
         'Per-voice LFO rate',
         'Sets the LFO from 0 to 5000 Hz; it restarts each note-on, and at 0 its phase never moves.',
@@ -225,7 +219,6 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         noExternalModulation
     ),
 
-    // ── Glide ──────────────────────────────────────────────────────────────
     portamentoTime: parameterGuidance(
         'Glide time',
         'Glides from the last played pitch, about 99.8 % complete after portamentoTime; 0.001 s or less snaps.',
@@ -245,7 +238,6 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         noExternalModulation
     ),
 
-    // ── Chaos ──────────────────────────────────────────────────────────────
     chaosAmount: parameterGuidance(
         'Chaotic modulation amount',
         'Scales a Lorenz pitch drift of ±0.1 × amount octaves, a Lorenz cutoff term of ±0.5 × amount and a Perlin gain of ±0.3 × amount.',

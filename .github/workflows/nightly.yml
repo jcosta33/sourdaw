@@ -675,8 +675,7 @@ jobs:
     name: Native audio backend (Windows)
     needs: decide
     # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above. The desktop package smoke separately
-    # builds the Windows addon and scan helper in release mode and launches the installer output.
+    # reason `native-macos` records above.
     #
     # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
     # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
@@ -699,7 +698,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # This job checks the Windows audio crates. `native-windows-crate` below lints and
-      # tests sourdaw-native; the desktop package smoke builds it for the installer.
+      # tests sourdaw-native.
       - name: Lint the Windows audio crates
         run: cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features
 
@@ -737,8 +736,7 @@ jobs:
       # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
-      # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # only when pkg-config finds it.
       # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
       # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
@@ -911,8 +909,7 @@ jobs:
       # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
       # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
       # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
-      # image. The Windows desktop package smoke builds this crate on the same
-      # image with nothing added.
+      # image.
       - name: Install the pinned Rust toolchain
         run: rustup show
 

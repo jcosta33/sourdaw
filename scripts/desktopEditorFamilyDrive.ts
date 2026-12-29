@@ -43,7 +43,7 @@ async function browserCard(browser: Locator, row: DeviceObservation): Promise<Lo
         await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
         if (row.navigation === 'midi-effect') {
             await search.fill('');
-            await browser.getByRole('button', { name: /^MIDI FX\b/u }).click();
+            await browser.getByRole('button', { name: /^MIDI Effects\b/u }).click();
         } else {
             await search.fill(row.device);
         }
