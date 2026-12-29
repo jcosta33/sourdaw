@@ -493,7 +493,7 @@ function readParenthesised(source: string, openIndex: number): string {
  *   - `paramId="distMix"`
  *   - `k="lfo1Rate"`
  *   - `onChange={(v, transient) => setParam(CRUST_PARAM_IDS.lookahead, v,
- *     transient)}` — Crumbs, Crust, ProofChamber
+ *     transient)}` — Crumbs, Crust, Dutch Oven
  *   - `onChange={panel.actions.setLidPosition}` — the id is the action's
  *     explicit `paramId` literal
  *

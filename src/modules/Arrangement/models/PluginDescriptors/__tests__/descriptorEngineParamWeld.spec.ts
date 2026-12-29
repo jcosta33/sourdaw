@@ -150,8 +150,8 @@ const ENGINE_SOURCES: Record<NativeDspDeviceType, DeviceEngines> = {
     bacteria: singleEngine('crates/daw-dsp/src/bacteria'),
     grinder: singleEngine('crates/daw-dsp/src/grinder'),
     proof: singleEngine('crates/daw-dsp/src/proof'),
-    // The ProofChamber reverb ships under its bakery name in device ids, and is
-    // the one device whose descriptor writes cross an exclusive dispatch.
+    // The Dutch Oven reverb uses its bakery name as its device id, and is the
+    // one device whose descriptor writes cross an exclusive dispatch.
     // Shared keeps the dispatcher's own arms and the stages every engine sees.
     'dutch-oven': {
         sharedSources: [PROOF_CHAMBER],

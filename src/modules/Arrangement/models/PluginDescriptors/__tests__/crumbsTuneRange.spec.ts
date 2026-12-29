@@ -16,9 +16,9 @@ import { clampDeviceParameterValue } from '../../DeviceParameterLaw';
  *   semitone.
  *
  * The declared range is not cosmetic: `clampDeviceParameterValue` is what binds
- * an automation curve (`applyAutomation`), a loaded preset (`presetLoading`)
- * and a direct `setDeviceParameter` write. So a lane drawn on Tune was bounded
- * by a number that had to agree with both the knob and the engine.
+ * an automation curve (`applyAutomation`), a loaded preset and a direct
+ * `setDeviceParameter` write. So a lane drawn on Tune was bounded by a number
+ * that had to agree with both the knob and the engine.
  *
  * Both ends are read from production source rather than restated here, so this
  * reds when *either* side drifts — including a well-meant edit that moves only

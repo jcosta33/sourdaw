@@ -135,9 +135,9 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * ride to engine index 6 stalls at 5 and never arrives. The filter has to run in
  * the continuous domain; quantisation is a property of the *delivery*, applied
  * once at the point the value leaves for the DSP. The clamp is also on the
- * persistence path (`persistDeviceParam`, `presetLoading`, `setDeviceParameter`),
- * where rounding would silently rewrite stored project data for every stepped
- * parameter.
+ * persistence paths (`persistDeviceParam`, `setDeviceParameter`, preset
+ * loads), where rounding would silently rewrite stored project data for every
+ * stepped parameter.
  *
  * **What this does NOT cover.** Only the delivery path. A value that arrives by
  * a *persistence* route is clamped and not rounded, and that includes the most
