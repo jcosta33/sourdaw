@@ -62,7 +62,6 @@ impl TubeParams {
 pub struct TriodeStage {
     params: TubeParams,
 
-    // Operating point
     vgk: f64,
     vpk: f64,
     plate_voltage: f64,
@@ -70,18 +69,15 @@ pub struct TriodeStage {
     supply_voltage: f64,
     plate_resistor: f64,
 
-    // Grid conduction state
     grid_current: f64,
     grid_conduction_amount: f64,
     coupling_cap_charge: f64,
     coupling_cap_tau: f64,
     oversampler: StageOversampler2x,
 
-    // Miller capacitance
     miller_cap_factor: f64,
     miller_lp_state: f64,
 
-    // Bias and aging
     bias_offset: f64,
     age_factor: f64,
 
@@ -187,7 +183,6 @@ impl TriodeStage {
         // Grid voltage = input signal + bias + coupling cap charge offset
         let vgk = self.vgk + input_d * 50.0 + self.bias_offset - self.coupling_cap_charge;
 
-        // Grid conduction
         let ig = self.grid_current_model(vgk);
         self.grid_current = ig;
 
@@ -197,7 +192,6 @@ impl TriodeStage {
             dt * (ig * charge_drive - self.coupling_cap_charge / self.coupling_cap_tau);
         self.coupling_cap_charge = self.coupling_cap_charge.clamp(-5.0, 5.0);
 
-        // Plate current
         let conduction_drop = ig * (420.0 + self.grid_conduction_amount * 980.0);
         let effective_vgk = vgk - conduction_drop;
         let vpk = self.plate_voltage;
@@ -220,7 +214,7 @@ impl TriodeStage {
             .clamp(0.0, 10.0);
         let miller_freq = 20000.0 / (1.0 + self.miller_cap_factor * stage_gain * 2.0);
         let miller_coeff = (-2.0 * std::f64::consts::PI * miller_freq * dt).exp();
-        // DSP-2: Miller low-pass state trails `output` to zero on silence.
+        // The Miller low-pass state trails `output` to zero on silence.
         self.miller_lp_state =
             flush_denormal_f64(output + miller_coeff * (self.miller_lp_state - output));
 
@@ -229,9 +223,8 @@ impl TriodeStage {
 
     /// Process a single sample through the triode stage.
     ///
-    /// DSP-3: the ODE still takes two substeps per host sample, but the rate
-    /// conversion around it is now a real half-band pair instead of linear
-    /// interpolation up and a 2-tap box average down.
+    /// The ODE takes two substeps per host sample; a half-band pair converts
+    /// the rate around it.
     pub fn process_sample(&mut self, input: f32) -> f32 {
         let (first_input, second_input) = self.oversampler.upsample(input);
         let substep_dt = 0.5 / self.sample_rate;
@@ -451,15 +444,15 @@ impl Preamp {
             final_out = final_out * (1.0 - post_mix) + post_shaped * post_mix;
         }
 
-        // DSP-10: `model_low_end` voices the cascade output, not the cascade
-        // input. Lifted before the stages, high-gain grid clamping absorbs the
-        // boost and every model comes out with the same low band. Applied
-        // after the oversampled nonlinearity it survives, as a first-order
-        // tilt around 180 Hz: the low band gains (1 + model_low_end), the
-        // upper band loses model_low_end against a 2.3:1 scoop — the
-        // high-gain voice trades edge for body. Positive values fatten the
-        // lows and darken the top (Rectifier); negative values tighten the
-        // lows and chime the top (Lead JCM, Clean Twin, AC30).
+        // `model_low_end` voices the cascade output, not the cascade input.
+        // Lifted before the stages, high-gain grid clamping absorbs the boost
+        // and every model comes out with the same low band. Applied after the
+        // oversampled nonlinearity it survives, as a first-order tilt around
+        // 180 Hz: the low band gains (1 + model_low_end), the upper band loses
+        // model_low_end against a 2.3:1 scoop — the high-gain voice trades edge
+        // for body. Positive values fatten the lows and darken the top
+        // (Rectifier); negative values tighten the lows and chime the top (Lead
+        // JCM, Clean Twin, AC30).
         if model_low_end.abs() > 0.01 {
             let dt = 1.0 / self.sample_rate;
             let low_coeff = (2.0 * std::f32::consts::PI * 180.0 * dt).min(0.35);
@@ -814,39 +807,10 @@ mod tests {
         );
     }
 
-    /// DSP-10: `model_low_end` must deliver the low-band separation it names,
-    /// asserted as a measurable ordering per ADR 0022.
-    ///
-    /// Rectifier sets `model_low_end` 0.32 against Lead JCM's -0.06 (see the
-    /// per-model table in `Preamp::process_sample`), so Rectifier must come out
-    /// measurably fatter in the low band and Lead JCM must keep at least
-    /// Rectifier's share of content above 220 Hz.
-    ///
-    /// History: an earlier version of this test asserted
-    /// `rectifier_balance - lead_balance > 0.14` and passed — but it passed on
-    /// aliasing. Before DSP-3 replaced Grinder's 2-tap box-average
-    /// "oversampling" with a real half-band FIR, fold-back from the high-order
-    /// harmonics landed below 220 Hz and was counted as body. With the FIR in
-    /// place the models tied and the surviving edge difference ran backward,
-    /// because the lift acted *before* the cascade where high-gain grid
-    /// clamping absorbs it. Measured on this exact fixture, before the retune:
-    ///
-    /// | model     | body  | edge  |
-    /// |-----------|-------|-------|
-    /// | Lead JCM  | 387.2 | 192.3 |
-    /// | Rectifier | 386.3 | 212.5 |
-    ///
-    /// The fix voices the cascade output: a first-order tilt around 180 Hz
-    /// driven by `model_low_end`, lifting the low band by
-    /// (1 + model_low_end) against a 2.3:1 scoop of the upper band. With the
-    /// parameter live, Lead JCM's inert-era 0.05 no longer matched its named
-    /// edge-forward voice and was retuned to -0.06. Measured on this exact
-    /// fixture after the retune:
-    ///
-    /// | model     | body  | edge  | body ratio |
-    /// |-----------|-------|-------|------------|
-    /// | Lead JCM  | 400.1 | 211.9 | 1.00       |
-    /// | Rectifier | 441.3 | 182.2 | 1.103      |
+    /// `model_low_end` must deliver the low-band separation it names:
+    /// Rectifier sets `model_low_end` 0.32 against Lead JCM's -0.06, so
+    /// Rectifier must come out measurably fatter in the low band and Lead JCM
+    /// must keep at least Rectifier's share of content above 220 Hz.
     #[test]
     fn rectifier_low_band_body_exceeds_lead_jcm_on_the_oversampled_path() {
         let (lead_body, lead_edge) = body_and_edge_for_amp_model(2.0);
@@ -887,9 +851,9 @@ mod tests {
     ///
     /// The density is measured on the low band — a 150 Hz low-pass of the
     /// output — because that is the band a palm-mute chug lives in, and the
-    /// DSP-10 output voicing deliberately adds low-band body to the attack
-    /// kick, which would otherwise inflate the raw wideband peak and bury the
-    /// density ordering the subject names.
+    /// output voicing deliberately adds low-band body to the attack kick, which
+    /// would otherwise inflate the raw wideband peak and bury the density
+    /// ordering the subject names.
     #[test]
     fn rectifier_preamp_has_lower_peak_to_sustain_ratio_than_lead_jcm() {
         let (lead_peak, lead_sustain) = low_band_density_for_amp_model(2.0);

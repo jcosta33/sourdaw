@@ -69,12 +69,10 @@ type InterpolateAutomationValueInput = {
 /**
  * Value of the live automation curve on [firstPoint, secondPoint] at `beat`.
  *
- * The curve math is the shared {@link evaluateAutomationCurve} kernel in
- * `#/utils/automationCurve` — the single implementation the offline compile
- * path (`compileAutomationEvents`) also routes through. Collapsing the two
- * former copies is finding AU-1's fix: they had drifted on `stairs` clamping
- * and no cross-conformance gate caught it. Do not reintroduce local curve math
- * here; the automation curve-conformance specs guard against re-divergence.
+ * The curve math is the shared {@link evaluateAutomationCurve} kernel — the
+ * single implementation the offline compile path (`compileAutomationEvents`)
+ * also routes through. Do not reintroduce local curve math here; both runtimes
+ * must evaluate the same curve.
  */
 export function interpolateAutomationPointValue({
     firstPoint,

@@ -137,6 +137,7 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await chooseProjectDirectory(page);
 
     await page.getByTestId('project-name').click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const projectName = page.locator('input:focus');
     await projectName.fill(PROJECT_NAME);
     await projectName.press('Enter');

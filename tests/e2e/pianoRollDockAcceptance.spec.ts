@@ -4,7 +4,7 @@ import { type Frame, type Locator, type Page, type TestInfo } from '@playwright/
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const RULER_HEIGHT = 22;
@@ -14,7 +14,6 @@ const GRID_SNAP = 1;
 const MIN_USABLE_VIEWPORT_HEIGHT = RULER_HEIGHT + 3 * ROW_HEIGHT;
 const DEFAULT_DOCK_REQUESTED_HEIGHT = '360px';
 const MIN_DOCK_HEIGHT = 280;
-const COMPACT_TRANSPORT_MAX_WIDTH = 1199;
 const CONTROL_VISIBILITY_TOLERANCE = 0.5;
 // Snap pills are labeled by note value (#4801): grids 1, 0.5, 0.25, 0.125
 // beats render as the 1/4, 1/8, 1/16, 1/32 pills, in this order.
@@ -103,16 +102,7 @@ async function findApplicationFrame(page: Page): Promise<Frame> {
 }
 
 async function setDisplayScale(frame: Frame, scale: number): Promise<void> {
-    const compactTransport = await frame.evaluate(
-        (maxWidth) => window.innerWidth <= maxWidth,
-        COMPACT_TRANSPORT_MAX_WIDTH
-    );
-    if (compactTransport) {
-        await frame.getByRole('button', { name: 'View and panel controls' }).click();
-        await frame.getByRole('button', { name: 'Preferences', exact: true }).click();
-    } else {
-        await frame.getByRole('button', { name: 'Open Preferences' }).click();
-    }
+    await choose_view_entry(frame, 'toggle-preferences');
     const dialog = frame.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();

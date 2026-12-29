@@ -11,11 +11,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 /// A candidate replaced after its helper read it, while the walk was still
-/// running, must not be recorded at all. The fingerprint used to be taken
-/// after the walk, from whatever sat at the path by then, so the
-/// replacement was recorded as the scanned file and every later load
-/// vetted it as unchanged and opened it in process — a file no helper had
-/// ever read.
+/// running, must not be recorded at all. Fingerprinting after the walk would
+/// take whatever sat at the path by then, recording the replacement as the
+/// scanned file; every later load would vet it as unchanged and open in process
+/// a file no helper ever read.
 ///
 /// Mutation this catches: fingerprinting at publish or persist again, or
 /// dropping the comparison of the before-and-after fingerprints, which
@@ -164,11 +163,11 @@ fn a_candidate_swapped_during_its_instance_pass_is_not_recorded() {
     );
 }
 
-/// The defect (#3505): every scan spawned a descriptor helper and an
-/// instance helper for every candidate, so a settled plugin folder paid the
-/// whole per-candidate cost again on every run and a large one could not
-/// finish inside the walk's budget at all. A DAW rescans what is new or
-/// changed.
+/// An unchanged candidate whose row is reusable must not spawn a descriptor
+/// helper or an instance helper: a settled plugin folder would otherwise pay
+/// the whole per-candidate cost on every run, and a large one could not finish
+/// inside the walk's budget at all. A DAW rescans what is new or changed, an
+/// unanswered prior inspection, or a candidate the user explicitly retries.
 ///
 /// Mutation this catches: removing the `reusable_rows` branch from the
 /// candidate loop makes the second scan's call counts non-zero; publishing
@@ -523,11 +522,11 @@ fn a_bundle_whose_module_changed_is_rescanned_though_its_directory_did_not() {
     );
 }
 
-/// macOS loads a bundle through `CFBundleCreate`, which takes the
-/// executable `Info.plist` names and is under no obligation to name it
-/// after the bundle. Resolving only the stem-named path would leave such a
-/// plugin with no resolvable binary, and the module that actually changes
-/// on an update would never be the one fingerprinted.
+/// macOS loads a bundle through `CFBundleCreate`, which takes the executable
+/// the bundle's property list names and is under no obligation to name it after
+/// the bundle. Resolving only the stem-named path would leave such a plugin
+/// with no resolvable binary, and the module that actually changes on an update
+/// would never be the one fingerprinted.
 ///
 /// The directory holds more than the module, which is why the pick has to
 /// be both filtered and ordered: a dot-prefixed sidecar is not an

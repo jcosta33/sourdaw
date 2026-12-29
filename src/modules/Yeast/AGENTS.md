@@ -19,7 +19,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 - Removing or bypassing a processor mid-playback emits explicit channel-complete Note Off identities via `yeast.notesOff` to prevent hanging synthesizer voices downstream.
 - Live MIDI processing runs asynchronously in `yeastWorker.ts`; offline audio rendering creates a synchronous offline processor (`createOfflineYeastMidiProcessor`).
 - Randomization in arpeggiation and pattern mutation uses seed-deterministic linear congruential generators (`lcgRandom.ts`).
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

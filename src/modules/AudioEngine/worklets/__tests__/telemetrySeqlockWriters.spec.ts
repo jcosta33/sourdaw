@@ -3,15 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
 /**
- * Audit RT-2 — every SAB telemetry device must publish its multi-field snapshot
- * under the seqlock the slot layout documents, not with bare float stores.
+ * Every SAB telemetry device must publish its multi-field snapshot under the
+ * seqlock the slot layout documents, not with bare float stores.
  *
- * Proof already did (`proofProcessor.spec.ts`); this covers the remaining four
- * SAB devices. Each spec drives the real processor over a full telemetry cadence
- * and then reads the slot exactly the way the main thread does — sampling the
- * generation counter around the field read — so a writer that skipped the
- * bracketing fails on the counter assertion, and a writer that bracketed the
- * wrong range fails on the field values.
+ * Each spec drives the real processor over a full telemetry cadence and then
+ * reads the slot exactly the way the main thread does — sampling the generation
+ * counter around the field read — so a writer that skipped the bracketing fails
+ * on the counter assertion, and a writer that bracketed the wrong range fails on
+ * the field values.
  */
 
 type ProcessorLike = {
@@ -207,7 +206,8 @@ vi.mock('../../wasm/scoring.js', () => ({
 
 const MINIMAL_WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
-// Mirrors TELEMETRY_SEQ_IDX / FLOATS_PER_SLOT in engine/telemetryAllocator.ts.
+// Mirrors the main-thread telemetry slot geometry (`TELEMETRY_SEQ_IDX` /
+// `FLOATS_PER_SLOT`).
 const TELEMETRY_SEQ_IDX = 31;
 const FLOATS_PER_SLOT = 32;
 

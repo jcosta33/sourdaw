@@ -340,9 +340,9 @@ function isPrivateMember(member) {
     );
 }
 
-// Anchored to a package's own lib directory. A repository file that happens to be named
-// `lib.something.d.ts` is project code, and the type walk skips whole categories of member for a
-// library type — misfiling one project file here makes it invisible.
+// Anchored to a package's own lib directory. A repository file named like a TypeScript library
+// declaration is project code, and the type walk skips whole categories of member for a library
+// type — misfiling one project file here makes it invisible.
 function isTypeScriptLibraryFile(fileName) {
     const posixPath = toPosixPath(fileName);
     return /\/typescript\/lib\//.test(posixPath) || /\/node_modules\/.*\/lib\.[^/]+\.d\.ts$/.test(posixPath);
@@ -446,7 +446,7 @@ function isMemberNamePosition(node) {
     return false;
 }
 
-// `src` is `"type": "module"` and contains no CommonJS: no `module.exports`, no `require`, and its
+// The source tree is `"type": "module"` and contains no CommonJS: no `module.exports`, no `require`, and its
 // only three `.js` files are ESM wasm-bindgen glue. Refusing the runtime names outright is a
 // stronger guarantee than analysing what is done with them. The interpreter this replaced modelled
 // export-object identity through aliases, destructuring, `Object.assign` and immediately-invoked
@@ -1337,7 +1337,7 @@ function collectVendorModulesFromType(context, type, location, modules, seenType
     // descending into `Uint8Array<ArrayBufferLike>`'s methods finds nothing new and costs
     // everything. A package in `node_modules` is different: its `.d.ts` can name a type from
     // another package, with no type-argument path to it, and the syntax pass never reads a file
-    // outside `src`. Skipping those signatures would lose the only route to a Tauri type carried by
+    // outside the source tree. Skipping those signatures would lose the only route to a Tauri type carried by
     // a third-party callable interface.
     if (!isLibraryType) {
         for (const signature of [...(type.getCallSignatures?.() ?? []), ...(type.getConstructSignatures?.() ?? [])]) {
@@ -1582,7 +1582,7 @@ function walkFiles(directory, symlinkPaths = []) {
 
 // `walkFiles` records a symbolic link and does not follow it, so a linked source file or a linked
 // directory keeps everything behind it out of every check below. Only the ones that hide source matter,
-// which leaves documentation links (e.g. AGENTS.md, CLAUDE.md, GEMINI.md) alone across src.
+// which leaves documentation links alone across the source tree.
 function hidesSourceFromTheWalk(absolutePath, file) {
     if (sourceFilePath.test(file)) {
         return true;
@@ -1610,7 +1610,7 @@ const contractReexportRule = {
     severity: 'error',
     name: 'no-models-repos-transformers-in-contract-folders',
 };
-// A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0075).
+// A ports/ file holds a registered-port fill that only the composition root may reach.
 // Re-exported from any other production file, the fill could be relayed onto a contract barrel
 // and reach every importer, so only the module's own ports/ folder and test helpers may re-export it.
 const portsFolderPath = /^src\/modules\/[^/]+\/ports\//;
@@ -1772,15 +1772,15 @@ export function findContractReexportFindings(repositoryRoot = root) {
     );
 }
 
-// Module tiers: `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
-// tiers it may depend on. File-level `no-circular` cannot see a cycle that runs through many modules,
+// Module tiers: the tier manifest places every module in a tier and says which tiers it may depend
+// on. File-level `no-circular` cannot see a cycle that runs through many modules,
 // so this gate aggregates imports to module pairs and checks the pairs, not the files.
 //
 // The edge set is every import, re-export, dynamic `import()` and `import()` type from production
-// code of one module into another. Type-only edges stay in: the issue that introduced this gate
-// (#6059) measured that value-only edges give the same cycle, and a type edge still couples the
-// modules' languages. Presentation code on either end is excluded because a presentation projection
-// is a layer allowed to read widely, and tests, `testing/` helpers and specs are not shipped.
+// code of one module into another. Type-only edges stay in: measurement showed that value-only
+// edges give the same cycle, and a type edge still couples the modules' languages. Presentation
+// code on either end is excluded because a presentation projection is a layer allowed to read
+// widely, and tests, test helpers and specs are not shipped.
 //
 // The gate has no baseline file. Its only known rows are the manifest's `allowedCycles` and
 // `acceptedTierEdges`, each carrying its reason, so an allowance is a reviewed manifest change and
@@ -2069,7 +2069,7 @@ function loadModuleTierManifest(repositoryRoot) {
 // Worker spawns: dependency-cruiser sees `import` edges, and `new Worker(new URL('./x.ts', import.meta.url))`
 // is a URL reference, so the `workers-*` isolation rules reach a Worker entry only by where its file lives.
 // An entry outside a `workers/` folder escapes them, so this gate reads every spawn site, resolves its
-// target and requires the target under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`.
+// target and requires the target under a module's `workers/` folder or an infra area's `workers/` folder.
 //
 // A spawn is `new Worker(...)` or `new SharedWorker(...)`; an import specifier whose query carries a
 // `worker` or `sharedworker` parameter in any position (`?worker&inline`, `?foo&sharedworker`), which is
@@ -2781,7 +2781,7 @@ function writeBaseline(name, gate, cruise) {
     console.log(`Wrote ${rows.length} ${name} baseline row(s) to ${gate.baseline}`);
 }
 
-// Scan only the checked-in ui-scripts source under `.agents`, never other lanes or worktrees.
+// Scan only the checked-in ui-scripts source, never other lanes or worktrees.
 const warningReferenceRoots = [
     'src',
     'tests',

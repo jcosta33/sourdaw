@@ -19,7 +19,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, and `
 - Oversampling factor is strictly limited to 1×, 2×, or 4× (`clampOversampling` floors 3 to 2); the engine and Arrangement descriptor (`GlutenDescriptor.ts`) mirror this law and are validated by `DeviceLegalParameterValues.json`.
 - Gain reduction telemetry uses a decoupled store to avoid triggering React component re-renders during high-rate audio metering updates.
 - Audio DSP in `crates/daw-dsp/src/gluten/` executes with zero allocations and zero locks on the real-time render thread.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

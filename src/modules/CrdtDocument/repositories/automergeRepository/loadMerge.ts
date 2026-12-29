@@ -178,9 +178,7 @@ function mergeBundleEntries(context: LoadContext, bundle: DocumentBundle, result
             const local = context.state.docs.get(id);
             if (local) {
                 // Bare merge() is deliberate — no load(save()) round-trip.
-                // Automerge v3 merge() already returns a canonical doc: the
-                // "fix 4: misdiagnosed" block in
-                // __tests__/automergeRepository.transact.spec.ts pins that
+                // Automerge v3 merge() already returns a canonical doc:
                 // save(merge(...)) is byte-identical to the worker path's
                 // compacted output (the worker's save→load exists only because
                 // a live WASM Doc cannot cross postMessage). mergeRemoteDoc
@@ -227,12 +225,12 @@ function mergeBundleSync(context: LoadContext, bundle: DocumentBundle): MergeRes
 /**
  * Decode a bundle without mutating the repository.
  *
- * Heavy WASM parsing (load + loadIncremental loops) runs in
- * crdtWorker.ts. The worker returns compacted binaries; main thread calls
+ * Heavy WASM parsing (load + loadIncremental loops) runs off the main
+ * thread. The worker returns compacted binaries; the main thread calls
  * load() once per doc (fast — no incremental chain to replay).
  *
  * `retainShadow` tells the worker to keep the decoded documents as its
- * replica for `compactShadow` (CC-8). Only pass it when the caller is about
+ * replica for `compactShadow`. Only pass it when the caller is about
  * to install this bundle as repository state — decoding a foreign bundle
  * (merge input, validation) must leave the replica alone.
  */
@@ -453,7 +451,7 @@ async function mergeNormalizedBundle(
  * Merge an external bundle into current state.
  * Documents with matching IDs are merged; new documents are inserted.
  *
- * Heavy WASM parsing runs in crdtWorker.ts. The current in-memory docs are
+ * Heavy WASM parsing runs in the worker. The current in-memory docs are
  * serialised once (save — fast), sent to the worker alongside the
  * incoming bundle, then the worker returns merged compacted binaries.
  */
