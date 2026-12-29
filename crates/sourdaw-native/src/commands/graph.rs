@@ -180,6 +180,7 @@ mod ledger;
 mod live;
 mod mapping;
 mod offline;
+mod offline_session;
 mod probe;
 mod registry;
 mod samples;
@@ -189,7 +190,9 @@ pub(crate) use device::hosted::{BoundHostedInstance, EngineOwnedDevice, HostedIn
 pub use live::apply::apply_graph_commands;
 pub use mapping::preview::GrandBoulePreviewAddress;
 pub use offline::render_graph_offline;
+pub use offline::session::{begin_graph_offline, next_graph_offline_section};
 pub(crate) use offline::{render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest};
+pub(crate) use offline::session::begin_graph_offline_with;
 pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
 pub use registry::native_grinder::GrinderModelReceipt;
@@ -218,7 +221,7 @@ pub use wire::strips::{
 };
 
 pub(crate) use mapping::units::{finite, seconds_to_frames};
-pub(crate) use offline::OFFLINE_RENDER_SAMPLE_RATES;
+pub(crate) use offline::{OFFLINE_RENDER_SAMPLE_RATES, OFFLINE_SECTION_FRAMES};
 pub(crate) use registry::lifecycle::EngineReleaseResult;
 pub(crate) use registry::reports::live_strip_reports;
 pub(crate) use samples::pcm_frame_count;

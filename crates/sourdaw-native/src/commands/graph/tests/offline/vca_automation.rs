@@ -9,6 +9,7 @@ use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{AutomationTarget, MAX_TIMELINE_VCAS};
 use serde_json::json;
+use std::sync::Arc;
 use crate::commands::graph::tests::offline::{decode_interleaved_stereo, register_constant_sample, schedule_clip_json};
 
 
@@ -290,7 +291,7 @@ fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("unassign from muted VCA offline render");
@@ -331,7 +332,7 @@ fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("strip-solo settled offline render");

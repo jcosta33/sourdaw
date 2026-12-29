@@ -1,6 +1,7 @@
 /**
  * AudioEngine-local view shape of Automation's lane/point models
- * (AGENTS.md §95 — model isolation). Only the fields the scheduler consumes.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Only the fields the scheduler consumes.
  */
 
 export type AutomationCurveType = 'linear' | 'exponential' | 'step' | 's-curve' | 'stairs' | 'smooth' | 'bezier';

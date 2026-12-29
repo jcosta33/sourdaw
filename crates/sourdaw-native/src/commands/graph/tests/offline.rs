@@ -6,6 +6,8 @@ mod mix;
 
 mod render_invariance;
 
+mod sectioned;
+
 mod vca;
 
 mod vca_automation;

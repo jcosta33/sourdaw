@@ -9,12 +9,12 @@ use crate::commands::plugins::{
 };
 use crate::host::native_bridge::{HostedPluginSlot, SharedHostedPlugin};
 use crate::host::ui_thread::{release_on_ui_thread, UiThread};
-use crate::state::AppState;
+use crate::state::{retain_retired_engine_plugin_in, AppState};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::pdc::CompensationDelay;
 use daw_engine::scheduler::{GraphCommand, HOSTED_PLUGIN_RESERVE};
 use daw_plugin_host::{AudioPlugin, HostedPluginRuntime, HostedRuntime, ProcessMode};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// One offline instance: the runtime owner the render's slot shares, under the
@@ -33,13 +33,13 @@ pub(crate) struct OfflinePluginInstance {
 /// plugin's teardown. That drop runs on the UI thread, or the runtime goes to
 /// the retirement vec for the next sweep, exactly as
 /// `plugins::tear_down_runtime_on_ui_thread` hands a runtime over: never here.
-pub(crate) struct OfflinePluginInstances<'a> {
+pub(crate) struct OfflinePluginInstances {
     instances: Vec<OfflinePluginInstance>,
-    state: &'a AppState,
-    ui: &'a dyn UiThread,
+    ui: Arc<dyn UiThread>,
+    retired_engine_plugins: Arc<Mutex<Vec<Arc<SharedHostedPlugin>>>>,
 }
 
-impl OfflinePluginInstances<'_> {
+impl OfflinePluginInstances {
     pub(crate) fn resolve_clap_detector(
         &self,
         effect_id: usize,
@@ -98,7 +98,7 @@ impl OfflinePluginInstances<'_> {
     /// Leave every instance's processing state. Called by the render thread
     /// after the render's last block, cancelled or not — through
     /// [`leaves_processing_on_drop`], so no way out of the block loop skips it.
-    fn leave_processing(&self) {
+    pub(crate) fn leave_processing(&self) {
         for instance in &self.instances {
             instance.runtime.leave_processing_after_last_block();
         }
@@ -160,16 +160,17 @@ impl OfflinePluginInstances<'_> {
     }
 }
 
-impl Drop for OfflinePluginInstances<'_> {
+impl Drop for OfflinePluginInstances {
     fn drop(&mut self) {
         for instance in self.instances.drain(..) {
-            if let Err((runtime, reason)) = release_on_ui_thread(self.ui, instance.runtime) {
+            if let Err((runtime, reason)) = release_on_ui_thread(self.ui.as_ref(), instance.runtime)
+            {
                 eprintln!(
                     "[Plugin] offline instance of '{}' teardown deferred to the next sweep: \
                      {reason}",
                     instance.bound.plugin_name
                 );
-                self.state.retain_retired_engine_plugin(runtime);
+                retain_retired_engine_plugin_in(&self.retired_engine_plugins, runtime);
             }
         }
     }
@@ -252,7 +253,7 @@ pub(crate) fn capture_live_state(
     runtime: &SharedHostedPlugin,
     state: &AppState,
     seams: &OfflinePluginSeams,
-    render: &InFlightRender<'_>,
+    render: &InFlightRender,
 ) -> Result<Vec<u8>, OfflineRenderError> {
     if runtime.has_pending_parameter_writes() {
         return Err(refusal_unless_cancelled(
@@ -273,7 +274,7 @@ pub(crate) fn capture_live_state(
 /// The refusal for one instance, or the cancelled refusal when the render was
 /// cancelled: a cancel is never reported as a plugin's failure.
 pub(crate) fn refusal_unless_cancelled(
-    render: &InFlightRender<'_>,
+    render: &InFlightRender,
     bound: &BoundHostedInstance,
     reason: OfflinePluginRefusal,
 ) -> OfflineRenderError {
@@ -286,20 +287,18 @@ pub(crate) fn refusal_unless_cancelled(
 /// Leaves every offline instance's processing state when dropped; see
 /// [`leaves_processing_on_drop`]. A drop runs once, so
 /// the state is left exactly once.
-pub(crate) struct LeavesProcessing<'plugins, 'state>(
-    Option<&'plugins OfflinePluginInstances<'state>>,
-);
+pub(crate) struct LeavesProcessing<'plugins>(Option<&'plugins OfflinePluginInstances>);
 
 /// Taken by the render thread before the first block: its drop leaves every
 /// instance's processing state on that thread, however the render ends — the
 /// last block, a cancel, a `?` or a panic unwinding through it.
-pub(crate) fn leaves_processing_on_drop<'plugins, 'state>(
-    plugins: Option<&'plugins OfflinePluginInstances<'state>>,
-) -> LeavesProcessing<'plugins, 'state> {
+pub(crate) fn leaves_processing_on_drop<'plugins>(
+    plugins: Option<&'plugins OfflinePluginInstances>,
+) -> LeavesProcessing<'plugins> {
     LeavesProcessing(plugins)
 }
 
-impl Drop for LeavesProcessing<'_, '_> {
+impl Drop for LeavesProcessing<'_> {
     fn drop(&mut self) {
         if let Some(plugins) = self.0 {
             plugins.leave_processing();
@@ -335,18 +334,18 @@ pub(crate) fn refusal(
 /// construction posted before the cancel and run after it opens nothing. The
 /// restore into the fresh instance waits on no gate — nothing else holds it —
 /// so it has no wait to cut short.
-pub(crate) async fn build_offline_instances<'a>(
+pub(crate) async fn build_offline_instances(
     bound: &[BoundHostedInstance],
     sample_rate: f64,
-    state: &'a AppState,
-    ui: &'a dyn UiThread,
+    state: &AppState,
+    ui: Arc<dyn UiThread>,
     seams: &OfflinePluginSeams,
-    render: &InFlightRender<'_>,
-) -> Result<OfflinePluginInstances<'a>, OfflineRenderError> {
+    render: &InFlightRender,
+) -> Result<OfflinePluginInstances, OfflineRenderError> {
     let mut built = OfflinePluginInstances {
         instances: Vec::with_capacity(bound.len()),
-        state,
-        ui,
+        ui: Arc::clone(&ui),
+        retired_engine_plugins: Arc::clone(&state.retired_engine_plugins),
     };
     if bound.is_empty() {
         return Ok(built);
@@ -406,7 +405,7 @@ pub(crate) async fn build_offline_instances<'a>(
                 return Err(render.cancelled());
             }
             construct_runtime_on_ui_thread(
-                ui,
+                ui.as_ref(),
                 backend,
                 PreOpenChecks {
                     scan_policy: seams.scan_policy.clone(),
@@ -495,7 +494,7 @@ pub(crate) async fn build_offline_instances<'a>(
                 .and_then(|visit| {
                     visit
                         .on_ui_thread_within(
-                            ui,
+                            ui.as_ref(),
                             OFFLINE_CONTROL_TIMEOUT,
                             OFFLINE_CONTROL_TIMEOUT,
                             |plugin| plugin.re_read_controller(),

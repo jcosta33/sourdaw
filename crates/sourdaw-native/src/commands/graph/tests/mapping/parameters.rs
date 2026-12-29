@@ -455,7 +455,7 @@ fn set_transport_maps_is_refused_on_offline_paths() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ));
     let err = rendered.expect_err("offline render must refuse set-transport-maps");

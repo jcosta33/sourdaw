@@ -5,23 +5,40 @@ use super::wire::{GraphBatchPayload, GraphCommandPayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::{
-    build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
-    OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
+    build_offline_instances, offline_note_store, InFlightRender, OfflinePluginSeams,
+    ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
 };
 use crate::host::ui_thread::UiThread;
 use crate::state::{AppState, TimelineSamplePool};
-use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
-use daw_engine::timeline::{DetectorPort, TimelineRtDiagnosticsSnapshot};
 use serde_json::Value;
+use std::sync::Arc;
 
-/// The one refusal-free ceiling on an offline render: ten minutes at 48 kHz.
-/// A null test renders windows, not albums, and an unbounded frame count is an
-/// unbounded allocation. The sample pool applies the same ceiling per channel
-/// on registration for the same reason: `register_timeline_sample` copies the
+pub(super) mod renderer;
+pub(super) mod session;
+
+pub(in crate::commands::graph) use self::renderer::render_offline_ops;
+
+/// The largest frame count one *single-reply* offline render accepts: ten
+/// minutes at 48 kHz. `render_graph_offline` allocates its whole output in one
+/// reply, so this bounds that allocation. It is not a programme-length limit
+/// on an export: the sectioned render sessions pull the same programme in
+/// fixed-size sections with no ceiling but the frame-count type's own. The
+/// sample pool applies the same single-reply ceiling per channel on
+/// registration for the same reason: `register_timeline_sample` copies the
 /// material it accepts, so an unbounded payload is an unbounded allocation
 /// twice over.
 pub(in crate::commands) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
+
+/// The frames one sectioned render pulls at most per reply: 2048 offline
+/// blocks of [`daw_engine::offline::OFFLINE_BLOCK_FRAMES`]. A whole multiple
+/// keeps every block boundary, and therefore the rendered output, identical
+/// to a one-shot render of the same programme.
+pub(crate) const OFFLINE_SECTION_FRAMES: usize = 1_048_576;
+const _: () = assert!(
+    OFFLINE_SECTION_FRAMES.is_multiple_of(daw_engine::offline::OFFLINE_BLOCK_FRAMES),
+    "a section must end on an offline block boundary"
+);
 
 /// The text a trimmed render starts with when its requested frames fit the
 /// ceiling but the master's compensation head rendered ahead of them does not.
@@ -127,7 +144,8 @@ pub(in crate::commands::graph) fn check_offline_note_totals(
 /// Replace the note store each built-in instrument is registered with by one
 /// sized for the events the batch schedules at it, after refusing a batch
 /// past the offline ceiling. Hosted instruments are sized at registration
-/// ([`OfflinePluginInstances::register`]) from the same count.
+/// ([`OfflinePluginInstances::register`](crate::commands::offline_plugins::OfflinePluginInstances::register))
+/// from the same count.
 pub(in crate::commands::graph) fn size_offline_note_stores(
     ops: &mut [GraphCommand],
 ) -> Result<(), GraphRefusal> {
@@ -170,129 +188,6 @@ impl OfflineRenderHead {
             Self::EngineFrameZero
         }
     }
-}
-
-/// Drive one mapped batch through the offline scheduler, refusing a render
-/// the engine did not take whole, one a hosted instance missed a block of, or
-/// one cancelled before its last block.
-///
-/// The renderer is built and dropped inside this call, so it — and with it the
-/// scheduler's clone of every hosted slot — is gone before the caller's
-/// `plugins` releases the instances, on every path out, an unwinding panic
-/// included.
-///
-/// A trimmed head settles the graph before the first block, reads the master's
-/// compensation depth from it, renders that many frames more and drops them
-/// from the front, so the answer is always `frames` long. This runs on the
-/// calling worker, never on an audio callback.
-pub(in crate::commands::graph) fn render_offline_ops(
-    ops: Vec<GraphCommand>,
-    frames: usize,
-    head: OfflineRenderHead,
-    sample_rate: f32,
-    plugins: Option<&OfflinePluginInstances<'_>>,
-    render: &InFlightRender<'_>,
-) -> Result<(Vec<f32>, Vec<f32>), GraphRefusal> {
-    let plugin_commands = plugins.map_or(0, OfflinePluginInstances::command_count);
-    // A render is playback by construction: the transport rolls from frame 0
-    // unless the batch itself says otherwise (its own set-transport commands
-    // are mapped after this preamble and override it).
-    let mut renderer = OfflineRenderer::new(sample_rate, ops.len() + 1 + plugin_commands);
-    renderer
-        .push(GraphCommand::SetTransportPlayback {
-            is_playing: true,
-            song_pos_seconds: 0.0,
-        })
-        .map_err(GraphRefusal::OfflineCommand)?;
-    // Ahead of the batch: its splices name these ids, and the graph refuses an
-    // id its table does not hold yet.
-    if let Some(plugins) = plugins {
-        plugins
-            .register(&mut renderer, &scheduled_note_events(&ops))
-            .map_err(GraphRefusal::OfflineRender)?;
-    }
-    for mut op in ops {
-        if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
-            let DetectorPort::Clap {
-                port_id,
-                layout,
-                channel,
-            } = &mut route.port
-            else {
-                return Err(GraphRefusal::DetectorOfflineVst3);
-            };
-            let binding = plugins
-                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, *port_id))
-                .ok_or(GraphRefusal::DetectorOfflinePort)?;
-            *layout = binding.layout;
-            *channel = binding.channel;
-        }
-        renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
-    }
-    let head_frames = match head {
-        OfflineRenderHead::EngineFrameZero => 0,
-        OfflineRenderHead::MasterCompensationTrimmed => {
-            renderer.settle_graph();
-            renderer.master_summing_depth()
-        }
-    };
-    let rendered_frames = frames + head_frames;
-    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
-        return Err(GraphRefusal::OfflineHeadPastCeiling {
-            frames,
-            head_frames,
-        });
-    }
-
-    // This thread processes every block, so it is every instance's audio
-    // thread, and the one that leaves their processing state — taken before
-    // the first block so no way out of the loop can skip it.
-    let leaving_processing = leaves_processing_on_drop(plugins);
-    let rendered = renderer.render_controlled(rendered_frames, render.control());
-    drop(leaving_processing);
-    let Ok((mut left, mut right)) = rendered else {
-        return Err(GraphRefusal::OfflineRender(render.cancelled()));
-    };
-    left.drain(..head_frames);
-    right.drain(..head_frames);
-    let rendered = (left, right);
-    if let Some(plugins) = plugins {
-        plugins
-            .ensure_every_block_processed()
-            .map_err(GraphRefusal::OfflineRender)?;
-    }
-
-    // Belt and braces under refuse-don't-drop: `map_batch` refuses anything
-    // the graph's fixed capacities could not take, so these counters stay
-    // zero — but a nonzero counter means the engine dropped part of the
-    // admitted batch, and success here would launder that drop into a clean
-    // render. `pdc_max_arrival_frames` is the one field that is no refusal:
-    // it states the deepest latency the graph compensates, which a render
-    // carrying a latent hosted effect has. A clamped route still refuses,
-    // because that print would sound misaligned.
-    let diagnostics = renderer.timeline_diagnostics();
-    let refusals = TimelineRtDiagnosticsSnapshot {
-        pdc_max_arrival_frames: 0,
-        ..diagnostics
-    };
-    if refusals != TimelineRtDiagnosticsSnapshot::default() {
-        return Err(GraphRefusal::OfflineDroppedCommands { diagnostics });
-    }
-
-    // Scheduled notes have their own refusal counters, and a refusal there is
-    // a rest in the print where the project has a note: a batch the device's
-    // store could not hold whole (two batches that each passed the per-batch
-    // check can still exceed it together), or notes past the block's event
-    // buffer. Late notes are no refusal: a render located past a note's frame
-    // stores it behind the playhead on purpose.
-    let midi = renderer.midi_diagnostics();
-    if midi.midi_note_batches_refused != 0 || midi.scheduler_event_buffer_overflows != 0 {
-        return Err(GraphRefusal::OfflineDroppedMidi {
-            batches_refused: midi.midi_note_batches_refused,
-            event_buffer_overflows: midi.scheduler_event_buffer_overflows,
-        });
-    }
-    Ok(rendered)
 }
 
 /// One offline render: map, apply, render — with no live engine involved.
@@ -362,15 +257,15 @@ pub async fn render_graph_offline(
     sample_rate: f64,
     render_id: Option<String>,
     prints_compensation_head: Option<bool>,
-    ui: &dyn UiThread,
+    ui: Arc<dyn UiThread>,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
-    super::render_graph_offline_with(
+    render_graph_offline_with(
         batch,
-        super::OfflineRenderRequest {
+        OfflineRenderRequest {
             frames,
             sample_rate,
-            head: super::OfflineRenderHead::from_request(prints_compensation_head),
+            head: OfflineRenderHead::from_request(prints_compensation_head),
         },
         render_id,
         ui,
@@ -381,30 +276,13 @@ pub async fn render_graph_offline(
     .map_err(|refusal| refusal.to_string())
 }
 
-/// What one offline render prints: how many frames, at which rate, and from
-/// which engine frame the answer starts.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct OfflineRenderRequest {
-    pub(crate) frames: u32,
-    pub(crate) sample_rate: f64,
-    pub(crate) head: OfflineRenderHead,
-}
-
-/// [`render_graph_offline`] over chosen plugin seams.
-pub(crate) async fn render_graph_offline_with(
-    batch: Value,
-    request: OfflineRenderRequest,
-    render_id: Option<String>,
-    ui: &dyn UiThread,
-    state: &AppState,
-    seams: &OfflinePluginSeams,
-) -> Result<Vec<u8>, GraphRefusal> {
-    let OfflineRenderRequest {
-        frames,
-        sample_rate,
-        head,
-    } = request;
-    let batch = parse_batch(batch)?;
+/// Parse and validate the parts of an offline request that are the same for a
+/// one-shot render and a sectioned session: the batch's live-only refusals and
+/// the export rate. The frame ceilings differ by entry point and stay there.
+pub(in crate::commands::graph) fn validate_offline_batch(
+    batch: &GraphBatchPayload,
+    sample_rate: f64,
+) -> Result<(), GraphRefusal> {
     if batch.commands.iter().any(|command| {
         matches!(
             command,
@@ -424,6 +302,53 @@ pub(crate) async fn render_graph_offline_with(
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
+    Ok(())
+}
+
+/// Map one offline batch against the state's material stores under the shared
+/// lock order: timeline samples first, then levain banks.
+pub(in crate::commands::graph) fn map_offline_batch_in_state(
+    batch: &GraphBatchPayload,
+    sample_rate: f32,
+    state: &AppState,
+    hosted: &mut HostedInstances,
+) -> Result<Vec<GraphCommand>, GraphRefusal> {
+    let samples = state
+        .timeline_samples
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
+    let mut levain_banks = state
+        .levain_banks
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
+    map_offline_batch(batch, &samples, &mut levain_banks, sample_rate, hosted)
+}
+
+/// What one offline render prints: how many frames, at which rate, and from
+/// which engine frame the answer starts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfflineRenderRequest {
+    pub(crate) frames: u32,
+    pub(crate) sample_rate: f64,
+    pub(crate) head: OfflineRenderHead,
+}
+
+/// [`render_graph_offline`] over chosen plugin seams.
+pub(crate) async fn render_graph_offline_with(
+    batch: Value,
+    request: OfflineRenderRequest,
+    render_id: Option<String>,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+    seams: &OfflinePluginSeams,
+) -> Result<Vec<u8>, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
+    let batch = parse_batch(batch)?;
+    validate_offline_batch(&batch, sample_rate)?;
     let frames = frames as usize;
     if frames == 0 {
         return Err(GraphRefusal::OfflineFrameCountZero);
@@ -447,23 +372,7 @@ pub(crate) async fn render_graph_offline_with(
     // Lock order, here and in `apply_graph_commands` and `map_graph_batch`:
     // timeline samples first, then levain banks. All three sites take both, and
     // a site that took them the other way round would deadlock against these.
-    let ops = {
-        let samples = state
-            .timeline_samples
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
-        let mut levain_banks = state
-            .levain_banks
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
-        map_offline_batch(
-            &batch,
-            &samples,
-            &mut levain_banks,
-            sample_rate as f32,
-            &mut hosted,
-        )?
-    };
+    let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
     // A render cancelled before it starts builds no plugin instance.
     if render.control().is_cancelled() {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));

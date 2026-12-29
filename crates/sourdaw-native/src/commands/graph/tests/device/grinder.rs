@@ -13,6 +13,7 @@ use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
+use std::sync::Arc;
 use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate, max_abs_difference, render_builtin_clip, set_device_parameters_batch};
 use crate::commands::graph::tests::live::preparation::native_preparation_revalidates_exact_timeline_lease;
 use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, batch, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device};
@@ -236,7 +237,7 @@ fn grinder_model_wire2_uses_actual_network_and_wire1_cannot_silently_drop_it() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state
     ))
     .is_err());

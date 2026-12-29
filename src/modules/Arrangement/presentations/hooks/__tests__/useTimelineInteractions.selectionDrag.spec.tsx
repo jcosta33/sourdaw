@@ -70,6 +70,7 @@ const mocks = vi.hoisted(() => {
         rippleMoveClip: vi.fn(),
         broadcastPresence: vi.fn(),
         setWorkspaceMode: vi.fn(),
+        showBottomDockEditor: vi.fn(),
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
@@ -128,6 +129,7 @@ vi.mock('../../../stores/timelineEditingStore', () => ({
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     setWorkspaceMode: mocks.setWorkspaceMode,
+    showBottomDockEditor: mocks.showBottomDockEditor,
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,

@@ -3,6 +3,7 @@ use crate::block_on_test;
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::AppState;
 use serde_json::json;
+use std::sync::Arc;
 use crate::commands::graph::tests::offline::{decode_interleaved_stereo, register_constant_sample, schedule_clip_json};
 
 
@@ -42,7 +43,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("unsoloed-before-solo-strip offline render");
@@ -76,7 +77,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("unsoloed-before-solo-vca offline render");
@@ -124,7 +125,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("fed-to-solo-bus offline render");
@@ -173,7 +174,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("fed-to-vca-solo-bus offline render");
@@ -209,7 +210,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("late-assign muted VCA offline render");
@@ -245,7 +246,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("late set-vca-mute offline render");
@@ -281,7 +282,7 @@ fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_orde
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("remove muted VCA in same batch offline render");

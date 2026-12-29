@@ -4444,17 +4444,31 @@ export async function runReleaseProofCli(
         }
         return `${label} valid: ${expectedRevision}\n`;
     }
-    if (mode === 'assemble' || mode === 'assemble-source') {
-        const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
-        const label = mode === 'assemble-source' ? 'corresponding source proof' : 'release proof';
-        await assemble(
+    if (mode === 'assemble-source') {
+        const lgplCheckouts = {
+            faust: resolve(argument(args, '--faust-source')),
+            faustlibraries: resolve(argument(args, '--faustlibraries-source')),
+            lamejs: resolve(argument(args, '--lamejs-source')),
+        };
+        await assembleCorrespondingSourceProof(
+            root,
+            resolve(argument(args, '--output')),
+            resolve(argument(args, '--electron-source')),
+            resolve(argument(args, '--ffmpeg-source')),
+            runtimeContract,
+            lgplCheckouts
+        );
+        return `corresponding source proof assembled: ${gitRevision(root)}\n`;
+    }
+    if (mode === 'assemble') {
+        await assembleReleaseProof(
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
             resolve(argument(args, '--ffmpeg-source')),
             runtimeContract
         );
-        return `${label} assembled: ${gitRevision(root)}\n`;
+        return `release proof assembled: ${gitRevision(root)}\n`;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);
 }

@@ -6,6 +6,7 @@ use crate::state::AppState;
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::timeline::TimelineRtDiagnosticsSnapshot;
 use serde_json::json;
+use std::sync::Arc;
 use crate::commands::graph::tests::offline::{decode_interleaved_stereo, register_constant_sample, schedule_clip_json};
 use crate::commands::graph::tests::support::{admit_and_send, sample_pool, strip_state};
 
@@ -384,7 +385,7 @@ fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("base offline render");
@@ -394,7 +395,7 @@ fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("unity VCA offline render");
@@ -446,7 +447,7 @@ fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("scaled VCA offline render");
@@ -484,7 +485,7 @@ fn vca_offline_mute_solo_solo_safe_and_vca_fader_automation() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("muted VCA offline render");
@@ -542,7 +543,7 @@ fn vca_offline_mute_solo_solo_safe_and_vca_fader_automation() {
         48_000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     ))
     .expect("solo + vca-fader offline render");

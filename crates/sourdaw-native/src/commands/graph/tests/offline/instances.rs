@@ -135,7 +135,7 @@ async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_
         48000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state,
     )
     .await
@@ -179,7 +179,7 @@ async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_
         48000.0,
         None,
         None,
-        &NoWindowHost,
+        Arc::new(NoWindowHost),
         &state
     )
     .await
@@ -274,7 +274,7 @@ async fn native_timeline_residency_eviction_reacquires_and_history_keeps_exact_s
         {"kind": "schedule-clip", "playback": {"trackId": "t1", "source": {"sourceId": "take", "materialVersion": "v2"},
             "startTime": 4.0 / 48000.0, "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0, "playbackRate": 1, "gain": 1, "fade": {"microFadeSeconds": 0}}}
     ]});
-    let output = render_graph_offline(wire, 8, 48000.0, None, None, &NoWindowHost, &state)
+    let output = render_graph_offline(wire, 8, 48000.0, None, None, Arc::new(NoWindowHost), &state)
         .await
         .unwrap();
     let first = f32::from_le_bytes(output[0..4].try_into().unwrap());

@@ -15,6 +15,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
+import { isAddSendSessionEntry } from './isAddSendSessionEntry';
+
 type AddSendAction = Extract<AppAction, { type: 'addSend' }>;
 
 /**
@@ -52,6 +54,7 @@ export const handleAddSend = createHandler<'addSend'>({
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;
     },
+    validateSessionEntry: isAddSendSessionEntry,
     execute: (alpha, context) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);
