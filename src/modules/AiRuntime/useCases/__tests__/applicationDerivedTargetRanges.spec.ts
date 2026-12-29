@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -17,9 +18,12 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { subscribeToProjectIdentityChanges } from '#/modules/CrdtDocument/stores';
 import {
+    captureProjectIdentity,
     createCrdtDoc,
     getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -488,7 +492,7 @@ describe('application-derived plan target ranges', () => {
         expect(getPendingMidiClipPreviewSource().getSnapshot()).toBeNull();
     });
 
-    it('removes a proposal when Chat association or project content changes', async () => {
+    it('removes a proposal when its Chat association is removed', async () => {
         await proposeMidiPreview();
         const source = getPendingMidiClipPreviewSource();
         const chat = chatStore.value!;
@@ -496,18 +500,79 @@ describe('application-derived plan target ranges', () => {
         expect(source.getSnapshot()).toBeNull();
         chatStore.set(chat);
         expect(source.getSnapshot()).not.toBeNull();
-        trackStore.set({
-            ...trackStore.value!,
-            tracks: trackStore.value!.tracks.map((track) => ({ ...track, name: 'Changed' })),
-        });
-        flushAutomergeStorageWrites();
-        expect(source.getSnapshot()).toBeNull();
     });
 
-    it('removes the preview on project replacement without relying on a content edit', async () => {
-        await proposeMidiPreview();
-        resetCrdtProjectAuthority('another project');
-        expect(getPendingMidiClipPreviewSource().getSnapshot()).toBeNull();
+    it('notifies preview subscribers when authoritative root content changes without a track-store event', async () => {
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        expect(source.getSnapshot()).toBe(preview);
+        const identity = captureProjectIdentity();
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        const trackChanges = vi.fn();
+        const unsubscribeTracks = trackStore.subscribe(trackChanges);
+        try {
+            expect(observed).toEqual([]);
+            mutateCrdtDoc<Record<string, unknown>>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.previewContentWitness = 'edited after proposal';
+                },
+            });
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).toBe(identity);
+            expect(trackChanges).not.toHaveBeenCalled();
+        } finally {
+            unsubscribeTracks();
+            unsubscribe();
+        }
+    });
+
+    it('notifies preview subscribers on project replacement from a live pending preview', async () => {
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        expect(source.getSnapshot()).toBe(preview);
+        const identity = captureProjectIdentity();
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        try {
+            expect(observed).toEqual([]);
+            resetCrdtProjectAuthority('another project');
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).not.toBe(identity);
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('notifies preview subscribers on non-root removal even when another identity observer fails', async () => {
+        const childId = 'pending-midi-preview-child';
+        createCrdtDoc(childId);
+        const preview = await proposeMidiPreview();
+        const source = getPendingMidiClipPreviewSource();
+        const identity = captureProjectIdentity();
+        expect(source.getSnapshot()).toBe(preview);
+        expect(getCrdtDoc(childId)).toBeDefined();
+        const failure = new Error('Identity observer failure fixture');
+        const warning = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const unsubscribeFailure = subscribeToProjectIdentityChanges(() => {
+            throw failure;
+        });
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        try {
+            expect(observed).toEqual([]);
+            removeCrdtDoc(childId);
+            await vi.waitFor(() => expect(observed).toContain(null));
+            expect(captureProjectIdentity()).not.toBe(identity);
+            expect(getCrdtDoc(childId)).toBeUndefined();
+            expect(warning).toHaveBeenCalledWith('[CrdtDocument] Project identity listener error:', failure);
+        } finally {
+            unsubscribe();
+            unsubscribeFailure();
+            warning.mockRestore();
+            removeCrdtDoc(childId);
+        }
     });
 
     afterEach(() => {

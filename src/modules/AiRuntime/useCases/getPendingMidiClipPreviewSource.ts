@@ -2,6 +2,7 @@ import { type ReadableStore } from '#/infra/store/types';
 import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { subscribeToProjectIdentityChanges } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectIdentity,
     captureProjectRevision,
@@ -142,7 +143,11 @@ function getSnapshot(): Preview | null {
 
 function subscribeReact(listener: () => void): () => void {
     const subscriptions = authorities.map((store) => store.subscribeReact(listener));
-    subscriptions.push(subscribeToCrdtChanges(listener), subscribeToActiveRootInstallations(listener));
+    subscriptions.push(
+        subscribeToCrdtChanges(listener),
+        subscribeToActiveRootInstallations(listener),
+        subscribeToProjectIdentityChanges(listener)
+    );
     return () => {
         for (const unsubscribe of subscriptions) {
             unsubscribe();
