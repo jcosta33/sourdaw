@@ -76,6 +76,112 @@ async function exportWav(page: Page, path: string): Promise<Float32Array[]> {
     throw new Error('Exported WAV has no PCM data');
 }
 
+const LIVE_MONITOR = `
+class GlutenMonitor extends AudioWorkletProcessor {
+    constructor() {
+        super();
+        this.input = new Float32Array(Math.ceil(sampleRate * 0.55));
+        this.output = new Float32Array(this.input.length);
+        this.index = -1;
+    }
+    process(inputs) {
+        const input = inputs[0]?.[0];
+        const output = inputs[1]?.[0];
+        if (!input || !output) return true;
+        for (let i = 0; i < input.length; i++) {
+            if (this.index < 0 && Math.abs(input[i]) > 0.0001) this.index = 0;
+            if (this.index < 0) continue;
+            this.input[this.index] = input[i];
+            this.output[this.index] = output[i];
+            this.index++;
+            if (this.index === this.input.length) {
+                this.port.postMessage([this.input, this.output], [this.input.buffer, this.output.buffer]);
+                return false;
+            }
+        }
+        return true;
+    }
+}
+registerProcessor('gluten-live-monitor', GlutenMonitor);
+`;
+
+type LiveCapture = { input: number[]; output: number[]; rate: number };
+
+declare global {
+    interface Window {
+        glutenLiveCapture?: Promise<LiveCapture>;
+        glutenLiveCleanup?: () => void;
+        glutenMonitorContext?: AudioContext;
+    }
+}
+
+async function installLiveMonitor(page: Page, trackId: string, deviceId: string) {
+    await page.evaluate(
+        async ({ entry, trackId, deviceId, source }) => {
+            const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const device = audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId);
+            if (!device) throw new Error('Gluten live device is unavailable');
+            const context = device.outputNode.context;
+            if (!(context instanceof AudioContext)) throw new Error('Expected a live audio context');
+            await context.resume();
+            if (window.glutenMonitorContext !== context) {
+                const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+                try {
+                    await context.audioWorklet.addModule(url);
+                    window.glutenMonitorContext = context;
+                } finally {
+                    URL.revokeObjectURL(url);
+                }
+            }
+            const monitor = new AudioWorkletNode(context, 'gluten-live-monitor', {
+                numberOfInputs: 2,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                channelCount: 1,
+                channelCountMode: 'explicit',
+            });
+            const capture = Promise.withResolvers<LiveCapture>();
+            void capture.promise.catch(() => undefined);
+            const timeout = window.setTimeout(() => capture.reject(new Error('Gluten live capture timed out')), 15000);
+            monitor.port.onmessage = ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
+                capture.resolve({ input: Array.from(data[0]), output: Array.from(data[1]), rate: context.sampleRate });
+            };
+            monitor.onprocessorerror = () => capture.reject(new Error('Gluten monitor failed'));
+            device.inputNode.connect(monitor, 0, 0);
+            device.outputNode.connect(monitor, 0, 1);
+            monitor.connect(context.destination);
+            window.glutenLiveCapture = capture.promise;
+            window.glutenLiveCleanup = () => {
+                window.clearTimeout(timeout);
+                device.inputNode.disconnect(monitor);
+                device.outputNode.disconnect(monitor);
+                monitor.disconnect();
+                monitor.port.close();
+                delete window.glutenLiveCapture;
+                delete window.glutenLiveCleanup;
+            };
+        },
+        { entry: ENTRY, trackId, deviceId, source: LIVE_MONITOR }
+    );
+}
+
+async function captureLive(page: Page, trackId: string, deviceId: string): Promise<LiveCapture> {
+    await installLiveMonitor(page, trackId, deviceId);
+    try {
+        await page.getByTestId('transport-play').click();
+        try {
+            return await page.evaluate(async () => {
+                if (!window.glutenLiveCapture) throw new Error('Missing live capture');
+                return window.glutenLiveCapture;
+            });
+        } finally {
+            await page.getByTestId('transport-play').click();
+        }
+    } finally {
+        await page.evaluate(() => window.glutenLiveCleanup?.());
+    }
+}
+
 test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms lookahead', async ({
     page,
 }, testInfo) => {
@@ -203,11 +309,48 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         await page.getByTestId('transport-play').click();
     }
 
+    await page.keyboard.press('Home');
+    const liveDry = await captureLive(page, trackId, deviceId);
     const dry = await exportWav(page, testInfo.outputPath('dry.wav'));
     await setMix(0.5);
+    await page.keyboard.press('Home');
+    const liveMixed = await captureLive(page, trackId, deviceId);
     const mixed = await exportWav(page, testInfo.outputPath('mixed.wav'));
     await setMix(1);
+    await page.keyboard.press('Home');
+    const liveWet = await captureLive(page, trackId, deviceId);
     const wet = await exportWav(page, testInfo.outputPath('wet.wav'));
+
+    const delayFrames = Math.round(liveDry.rate * 0.01);
+    expect(liveMixed.rate).toBe(liveDry.rate);
+    expect(liveWet.rate).toBe(liveDry.rate);
+    let liveEnergy = 0;
+    let dryError = 0;
+    let mixError = 0;
+    let wetEnergyLive = 0;
+    let liveHighDry = 0;
+    let liveHighWet = 0;
+    for (let frame = delayFrames; frame < liveDry.input.length; frame++) {
+        const input = liveDry.input[frame - delayFrames]!;
+        const drySample = liveDry.output[frame]!;
+        const mixedSample = liveMixed.output[frame]!;
+        const wetSample = liveWet.output[frame]!;
+        liveEnergy += input * input;
+        dryError += (drySample - input) ** 2;
+        mixError += (mixedSample - (drySample + wetSample) * 0.5) ** 2;
+        wetEnergyLive += wetSample * wetSample;
+        const elapsed = frame / liveDry.rate;
+        if (elapsed > 0.13 && elapsed < 0.20) {
+            liveHighDry += drySample * drySample;
+            liveHighWet += wetSample * wetSample;
+        }
+    }
+    expect(liveEnergy).toBeGreaterThan(1);
+    expect(wetEnergyLive).toBeGreaterThan(0.1);
+    expect(Math.sqrt(dryError / liveEnergy)).toBeLessThan(0.04);
+    expect(Math.sqrt(mixError / liveEnergy)).toBeLessThan(0.04);
+    expect(liveHighDry).toBeGreaterThan(0.1);
+    const liveGain = Math.sqrt(liveHighWet / liveHighDry);
 
     expect(dry[0]!.length).toBe(baseline[0]!.length);
     expect(dry[0]!.length).toBe(wet[0]!.length);
@@ -249,7 +392,9 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         expect(Math.sqrt(timelineError / dryEnergy)).toBeLessThan(0.04);
         expect(highDryEnergy).toBeGreaterThan(0.1);
         expect(lowDryEnergy).toBeGreaterThan(0.001);
-        expect(Math.sqrt(highWetEnergy / highDryEnergy)).toBeLessThan(0.7);
+        const exportGain = Math.sqrt(highWetEnergy / highDryEnergy);
+        expect(exportGain).toBeLessThan(0.7);
+        expect(Math.abs(exportGain - liveGain)).toBeLessThan(0.08);
         expect(Math.sqrt(lowWetEnergy / lowDryEnergy)).toBeGreaterThan(0.85);
         expect(highCross / Math.sqrt(highDryEnergy * highWetEnergy)).toBeGreaterThan(0.98);
         expect(lowCross / Math.sqrt(lowDryEnergy * lowWetEnergy)).toBeGreaterThan(0.98);
