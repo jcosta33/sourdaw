@@ -309,13 +309,13 @@ export function loadCrdtProject({
     const isRollback = rollbackRootOwnerId !== undefined || rollbackLocalRoot !== undefined;
     // A landed list commit already attributes the reload to the captured branch,
     // while a refused commit needs the durable lineage to prove ownership too.
-    const playbackContinuity: PlaybackContinuity | undefined =
-        preservesLivePlayback && rollbackLocalRoot
-            ? {
-                  capturedRoot: rollbackLocalRoot.doc,
-                  requiredOwnerId: rollbackRootOwnerId === undefined ? rollbackLocalRoot.branchId : undefined,
-              }
-            : undefined;
+    let playbackContinuity: PlaybackContinuity | undefined;
+    if (preservesLivePlayback && rollbackLocalRoot) {
+        playbackContinuity = {
+            capturedRoot: rollbackLocalRoot.doc,
+            requiredOwnerId: rollbackRootOwnerId === undefined ? rollbackLocalRoot.branchId : undefined,
+        };
+    }
     const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue, adoptInstalledSnapshot }) => {
         function canCommit(): boolean {
             return shouldCommitQueue() && shouldCommit?.() !== false;

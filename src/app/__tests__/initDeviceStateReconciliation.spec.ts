@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type RootInstallation =
-    | { kind: 'installed'; preservesLivePlayback?: boolean }
-    | { kind: 'reset' };
+type RootInstallation = { kind: 'installed'; preservesLivePlayback?: boolean } | { kind: 'reset' };
 
 const mocks = vi.hoisted(() => ({
     subscribe: vi.fn((_listener: (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void) =>

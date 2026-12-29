@@ -130,8 +130,7 @@ async function applySavedRollbackResult({
     let updatedHeads: Map<string, string[]> | undefined;
     const savedStored = storedProjectSnapshot.fromSnapshot(saved);
     const preservedRoot =
-        rollbackLocalRoot.preservesLivePlayback === true &&
-        saved.authority.rootLineage === rollbackLocalRoot.branchId
+        rollbackLocalRoot.preservesLivePlayback === true && saved.authority.rootLineage === rollbackLocalRoot.branchId
             ? rollbackLocalRoot.doc
             : undefined;
     let finalStored = savedStored;
