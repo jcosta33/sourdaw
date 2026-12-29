@@ -257,6 +257,30 @@ describe('unsupported Bacteria device state', () => {
         expect(pushBacteriaModAssignmentsToEngine).not.toHaveBeenCalled();
     });
 
+    it.each(['device', 'root'] as const)('revokes dispatch and commit when the %s changes', async (change) => {
+        seed(1);
+        const pending = Promise.withResolvers<'skipped'>();
+        mocks.execute.mockReturnValueOnce(pending.promise);
+        setBacteriaModAssignmentsWithAudio(deviceId, [
+            { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true },
+        ]);
+        const options: { shouldExecute: () => boolean; shouldCommit: () => boolean } = mocks.execute.mock.calls[0]?.[2];
+        expect(options.shouldExecute()).toBe(true);
+        expect(options.shouldCommit()).toBe(true);
+        if (change === 'device') {
+            mocks.incarnation.current += 1;
+        } else {
+            mocks.root.mockReturnValue('root-2');
+        }
+        expect(options.shouldExecute()).toBe(false);
+        expect(options.shouldCommit()).toBe(false);
+        vi.mocked(pushBacteriaModAssignmentsToEngine).mockClear();
+        pending.resolve('skipped');
+        await pending.promise;
+        await Promise.resolve();
+        expect(pushBacteriaModAssignmentsToEngine).not.toHaveBeenCalled();
+    });
+
     it('does not replay a replaced device’s pending routing after v1 returns', async () => {
         const original = seed(1);
         const pending = Promise.withResolvers<'skipped'>();

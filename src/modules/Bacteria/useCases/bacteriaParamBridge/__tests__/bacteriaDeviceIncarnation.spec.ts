@@ -50,7 +50,7 @@ describe('Bacteria device incarnation authority', () => {
         removeCrdtDoc('root');
     });
 
-    it('revokes the captured authority when a routing device is replaced under the same ID', () => {
+    it('revokes queued dispatch and commit when a device is replaced under the same ID', async () => {
         const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
         const device = {
             id: 'bacteria-1',
@@ -64,6 +64,7 @@ describe('Bacteria device incarnation authority', () => {
         flushAutomergeStorageWrites();
         const authority = captureBacteriaDeviceIncarnation(device.id);
         expect(authority?.matchesCommittedParameters({})).toBe(true);
+        setBacteriaModAssignments(device.id, []);
         markBacteriaPatchHydrated(device.id, device.deviceState);
         injectDependencies(setBacteriaModAssignmentsWithAudio, {
             updateDeviceParam: vi.fn(),
@@ -71,19 +72,35 @@ describe('Bacteria device incarnation authority', () => {
             persistDeviceParam: vi.fn(),
             resolveEligibleDeviceWriteTarget: () => ({ status: 'eligible', trackId: 'owner', deviceId: device.id }),
         });
-        const rows = [
-            { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true },
-        ];
-        setBacteriaModAssignmentsWithAudio(device.id, rows);
-        expect(getBacteriaState(device.id).patch.modAssignments).toBe(rows);
-        expect(pushBacteriaModAssignmentsToEngine).toHaveBeenCalledWith(device.id, rows);
+        const pending = Promise.withResolvers<'skipped'>();
+        mocks.execute.mockReturnValueOnce(pending.promise);
+        const stop = initBacteriaModAssignmentsPersistence();
+        try {
+            const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
+            setBacteriaModAssignmentsWithAudio(device.id, rows);
+            expect(getBacteriaState(device.id).patch.modAssignments).toBe(rows);
+            expect(pushBacteriaModAssignmentsToEngine).toHaveBeenCalledWith(device.id, rows);
+            const options: { shouldExecute: () => boolean; shouldCommit: () => boolean } = mocks.execute.mock.calls[0]?.[2];
+            expect(options.shouldExecute()).toBe(true);
+            expect(options.shouldCommit()).toBe(true);
 
-        trackStore.set({ tracks: [{ ...track, devices: [] }], selectedTrackId: 'owner' });
-        flushAutomergeStorageWrites();
-        trackStore.set({ tracks: [{ ...track, devices: [{ ...device }] }], selectedTrackId: 'owner' });
-        flushAutomergeStorageWrites();
-        expect(authority?.matchesCommittedParameters({})).toBe(false);
-        expect(authority?.isSameIncarnation()).toBe(false);
+            trackStore.set({ tracks: [{ ...track, devices: [] }], selectedTrackId: 'owner' });
+            flushAutomergeStorageWrites();
+            trackStore.set({ tracks: [{ ...track, devices: [{ ...device }] }], selectedTrackId: 'owner' });
+            flushAutomergeStorageWrites();
+            expect(authority?.matchesCommittedParameters({})).toBe(false);
+            expect(authority?.isSameIncarnation()).toBe(false);
+            expect(options.shouldExecute()).toBe(false);
+            expect(options.shouldCommit()).toBe(false);
+            vi.mocked(pushBacteriaModAssignmentsToEngine).mockClear();
+            pending.resolve('skipped');
+            await pending.promise;
+            await Promise.resolve();
+            expect(pushBacteriaModAssignmentsToEngine).not.toHaveBeenCalled();
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(device.deviceState);
+        } finally {
+            stop();
+        }
     });
 
     it('retains a pending routing edit across sibling insertion and reordering', async () => {

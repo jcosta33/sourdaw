@@ -301,7 +301,18 @@ async function runSingleDeviceCommitStep(
     const committedSnapshots = latest.patch.snapshots;
     const dispatchedModBaseline = runtime.modBaselines.get(deviceId);
     const dispatchedSnapshotBaseline = runtime.snapshotBaselines.get(deviceId);
-    const outcome = await commitBacteriaDeviceState(deviceId, runtime.episodes, flags);
+    const outcome = await commitBacteriaDeviceState(deviceId, runtime.episodes, {
+        ...flags,
+        isSameIncarnation: () => {
+            if (flags.writeModAssignments && !dispatchedModBaseline?.authority.isSameIncarnation()) {
+                return false;
+            }
+            if (flags.writeSnapshots && !dispatchedSnapshotBaseline?.authority.isSameIncarnation()) {
+                return false;
+            }
+            return true;
+        },
+    });
     if (runtime.isDisposed()) {
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }

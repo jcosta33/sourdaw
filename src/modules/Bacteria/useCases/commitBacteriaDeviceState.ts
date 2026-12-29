@@ -18,6 +18,7 @@ import { findProjectDeviceState } from './findProjectDeviceState';
 type CommitBacteriaDeviceStateOptions = {
     writeModAssignments: boolean;
     writeSnapshots: boolean;
+    isSameIncarnation: () => boolean;
 };
 
 type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>>;
@@ -50,7 +51,7 @@ export async function commitBacteriaDeviceState(
     options: CommitBacteriaDeviceStateOptions
 ): Promise<CommitOutcome> {
     const state = bacteriaStore.value?.[deviceId];
-    if (!state || (!options.writeModAssignments && !options.writeSnapshots)) {
+    if (!state || (!options.writeModAssignments && !options.writeSnapshots) || !options.isSameIncarnation()) {
         return Promise.resolve('skipped');
     }
 
@@ -65,7 +66,7 @@ export async function commitBacteriaDeviceState(
     const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
 
     function isLiveStateCurrent(): boolean {
-        if (captureProjectRootIdentity() !== projectRoot) {
+        if (captureProjectRootIdentity() !== projectRoot || !options.isSameIncarnation()) {
             return false;
         }
         const liveState = bacteriaStore.value?.[deviceId];
