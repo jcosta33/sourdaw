@@ -103,8 +103,8 @@ impl InstrumentFamily {
     /// bank ships no recorded release samples, so the modelled release stops
     /// like the instrument rather than like a gate.
     ///
-    /// **Why a ratio, and why in the engine.** The per-zone `release` in every
-    /// shipped manifest comes from articulation type alone — `sustain || tremolo
+    /// **Why a ratio, and why in the engine.** The per-zone `release` the sample
+    /// generator writes comes from articulation type alone — `sustain || tremolo
     /// ? 0.5 : 0.15` — so it carries no instrument information at all, and a
     /// marimba and a horn get the same number. The manifest is still the right
     /// *override* channel and stays authoritative for a bank that authors real
@@ -128,8 +128,8 @@ impl InstrumentFamily {
     /// | Brass            | staccato: horn 0.34, trombone 0.43, trumpet 0.54, tuba 0.45 | 0.45 s  | 0.9     |
     /// | Woodwinds        | staccato: bassoon 0.39, clarinet 0.33, flute 0.36, oboe 0.38 | 0.36 s  | 0.7     |
     ///
-    /// The divisor is the 0.5 s every sustaining zone carries, which is what
-    /// makes the ratio a correction of that constant.
+    /// The divisor is the 0.5 s the sample generator writes for every sustaining
+    /// zone, which is what makes the ratio a correction of that constant.
     ///
     /// **Why timpani is not a struck bar.** A marimba or glockenspiel bar is
     /// undamped: lifting the key does not stop it, so a long modelled release

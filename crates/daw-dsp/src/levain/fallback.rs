@@ -1,13 +1,13 @@
-//! Fallback tone generator — a simple sine wave covering the window between the
-//! start of a sample load and the arrival of real zone content.
+//! Fallback tone generator — a simple sine wave used after a direct `clear_zones`
+//! reset arms it.
 //!
-//! Scope, precisely: `LevainEngine::clear_zones` arms it and `build_zone_map`
-//! disarms it, so it sounds only while a load is in flight. It is **not** a
-//! guarantee that the instrument always responds to MIDI — an engine that has
-//! never begun a load renders silence by design, because a sine standing in for
-//! missing sample content is audible garbage that reads as working. The tone is
-//! a warm sine with a gentle amplitude envelope, useful for confirming MIDI
-//! connectivity while content streams in.
+//! Scope, precisely: `LevainEngine::clear_zones` is the only operation that arms
+//! it, and `build_zone_map` disarms it. The sample loader's `begin_sample_bank`
+//! path does not arm it; starting a load does not itself arm the fallback. It
+//! is **not** a guarantee that the instrument always responds to MIDI: an
+//! engine that has never begun a load and never called `clear_zones` renders
+//! silence by design, because a sine standing in for missing content is audible
+//! garbage that reads as working. The warm, gently enveloped sine confirms MIDI connectivity.
 
 use std::f32::consts::TAU;
 
@@ -113,10 +113,10 @@ impl FallbackToneEngine {
             voices: [FallbackVoice::new(); MAX_FALLBACK_VOICES],
             sample_rate,
             // Deliberately disarmed at construction. `LevainEngine::clear_zones`
-            // is the only writer that arms it and it is the first step of the
-            // sample loader, so the fallback covers the window between "a load
-            // has begun" and "zones exist" — not the window before any load was
-            // requested.
+            // is the only writer that arms it; the current sample loader path
+            // through `begin_sample_bank` does not, so starting a load does not
+            // arm it. The fallback only sounds after that direct reset, not
+            // merely because a load has begun.
             //
             // Arming at construction would make an engine that never began a
             // load sing a sine instead of rendering silence, which substitutes a
