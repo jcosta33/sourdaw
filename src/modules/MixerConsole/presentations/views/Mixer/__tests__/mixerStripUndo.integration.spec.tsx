@@ -98,7 +98,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),

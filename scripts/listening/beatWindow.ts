@@ -12,7 +12,7 @@ import type { BeatRange, ScenarioExpectation, ScenarioStep } from './scenarioTyp
 /** The tempo of a fixture, and the last beat up to which it and 4/4 hold if they do not hold throughout. */
 type FixtureTempo = { bpm: number; lastConstantBeat?: number };
 
-/** Nebula Drift changes meter and starts a tempo ramp at beat 148 (createNebulaDriftDemo.ts). */
+/** Nebula Drift changes meter and starts a tempo ramp at beat 148. */
 const FIXTURE_TEMPOS: ReadonlyMap<string, FixtureTempo> = new Map([
     ['demo-amber-crumb', { bpm: 84 }],
     ['demo-concrete-pulse', { bpm: 132 }],

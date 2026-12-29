@@ -1,12 +1,7 @@
-/**
- * Chord progression generation algorithm.
- * Accepts an optional seed for deterministic, reproducible output.
- */
+/** Deterministic generation: the same seed reproduces the same output. */
 
 import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRandom';
 
-// See `AiGeneration/models/GenerationStyles.ts` for the canonical
-// AiGeneration style unions.
 import type { ChordProgressionStyle, ChordVoicing } from '../../models/GenerationStyles';
 
 /**

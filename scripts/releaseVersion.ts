@@ -15,9 +15,9 @@ export type ConventionalTitle = {
 };
 
 /**
- * The conventional types this repository writes, mirroring the set `TITLE_PATTERN` in `prContract`
- * accepts. A type outside this set never contributes an increment and lands under the catch-all
- * notes heading, so an unrecognized title can never quietly raise a version.
+ * The conventional types this repository writes, mirroring the set `TITLE_PATTERN` accepts. A type
+ * outside this set never contributes an increment and lands under the catch-all notes heading, so
+ * an unrecognized title can never quietly raise a version.
  */
 export const CONVENTIONAL_TYPES = ['build', 'chore', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'test'] as const;
 
@@ -35,9 +35,9 @@ const ISO_DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
 
 /**
- * Where a squash merge records the pull request it came from. `deliver` squash-merges, and GitHub
- * writes the pull-request number at the end of the resulting subject, so the trailing group is the
- * only reliable reference. A `(#N)` earlier in a subject is prose, not a merge record.
+ * Where a squash merge records the pull request it came from. The delivery squash-merges, and
+ * GitHub writes the pull-request number at the end of the resulting subject, so the trailing group
+ * is the only reliable reference. A `(#N)` earlier in a subject is prose, not a merge record.
  */
 const SQUASHED_PULL_REQUEST_PATTERN = /\(#([1-9][0-9]*)\)$/;
 
@@ -126,7 +126,7 @@ export function aggregateIncrement(pullRequests: readonly MergedPullRequest[]): 
  * feature are both "notable" and both take the minor position; only a fix or a performance change
  * takes the patch position. Crossing to 1.0.0 declares a stable product surface, which is an owner
  * decision rather than an arithmetic consequence of a title, so a zero-major line never leaves its
- * major behind here: the operator edits `package.json` for that release deliberately.
+ * major behind here: the operator edits the manifest for that release deliberately.
  */
 export function nextVersion(base: SemanticVersion, increment: ReleaseIncrement): SemanticVersion | undefined {
     if (increment === 'none') {

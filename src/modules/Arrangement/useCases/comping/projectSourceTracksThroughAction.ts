@@ -183,6 +183,7 @@ const sourceTrackStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,
@@ -436,6 +437,10 @@ const sourceTrackStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

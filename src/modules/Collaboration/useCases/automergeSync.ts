@@ -8,6 +8,7 @@ import { AutomergeSyncPersistence } from './automergeSyncPersistence';
 import { AutomergeSyncSanitation } from './automergeSyncSanitation';
 
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
+import type { Doc, SyncState } from '@automerge/automerge';
 
 export type { AutomergeSyncHooks } from './automergeSyncContracts';
 
@@ -49,7 +50,7 @@ export class AutomergeSync {
             transport: peerManager,
             peerState: this.peerState,
             hooks,
-            isQuarantined: (peerId, docId) => this.sanitation.isQuarantined(peerId, docId),
+            isChannelClosed: (peerId, docId) => this.sanitation.isChannelClosed(peerId, docId),
             getGeneration: () => this.lifecycleGeneration,
         });
         this.persistence = new AutomergeSyncPersistence({
@@ -173,6 +174,24 @@ export class AutomergeSync {
         syncMessageBase64: string;
     }): void {
         this.inbound.receiveSync({ peerId, docId, syncMessageBase64 });
+    }
+
+    /**
+     * Take over a peer whose root arrived before this session was live. The root
+     * is merged in like any delivery, because the peer's SyncState counts those
+     * changes as delivered and never sends them again. The reply that follows
+     * carries whatever only this side holds.
+     */
+    adoptPeer({
+        peerId,
+        syncState,
+        receivedRoot,
+    }: {
+        peerId: PeerId;
+        syncState: SyncState;
+        receivedRoot: Doc<unknown>;
+    }): void {
+        this.inbound.adoptPeer({ peerId, syncState, receivedRoot });
     }
 
     /** Handle an incoming peer message. */

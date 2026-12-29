@@ -311,6 +311,7 @@ const projectTakeLaneActionByActionType: {
     removeShortMidiOverlaps: keepLanes,
     createDrumPreviewBranches: keepLanes,
     deleteDrumPreviewBranches: keepLanes,
+    pruneUnreachableYeastRacks: keepLanes,
     copyMidiArticulations: keepLanes,
     restoreMidiClipNotes: keepLanes,
     quantizeNoteLengths: keepLanes,
@@ -564,6 +565,10 @@ const projectTakeLaneActionByActionType: {
     discardRecording: keepLanes,
     restoreRecording: keepLanes,
     appendOverdubControllers: keepLanes,
+    addMidiFx: keepLanes,
+    removeMidiFx: keepLanes,
+    bypassMidiFx: keepLanes,
+    updateMidiFxParam: keepLanes,
     removeOverdubControllers: keepLanes,
 };
 

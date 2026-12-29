@@ -2373,7 +2373,15 @@ pub fn capture_lifecycle_fixture_at_rate(
     engine.capture_period_revoked = parts.revoked;
     engine.input_latency_frames = parts.latency;
     engine.retrospective = parts.retrospective;
-    Ok((engine, parts.driver))
+    let mut driver = parts.driver;
+    driver.engine_clock = Some(device::EngineClockObservation {
+        domain_id: 1,
+        domain_frame: 1000,
+        engine_frame: 12,
+        engine_epoch: engine.instance_id(),
+        valid: true,
+    });
+    Ok((engine, driver))
 }
 
 #[cfg(test)]

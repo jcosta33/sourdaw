@@ -1,6 +1,6 @@
 /**
  * ContentBrowser-local view shape of Arrangement's PluginDescriptor /
- * DeviceParameter (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * DeviceParameter.
  * These are NOT re-exports;
  * ContentBrowser owns its own types here containing the fields its views render.
  */

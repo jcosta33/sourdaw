@@ -47,10 +47,9 @@ import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Port message discriminants, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminants restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, and parity tests pin them equal to the
+ * main-thread values.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';

@@ -299,6 +299,60 @@ export function administrationDirectory(path: string, shell: GitCapture, primary
     return match;
 }
 
+export function absentLaneIndexIsDirty(path: string, head: string, shell: GitCapture, primaryRoot: string): boolean {
+    const administration = administrationDirectory(path, shell, primaryRoot);
+    const indexPath = join(administration, 'index');
+    const gitOptions = ['--no-optional-locks', '--no-replace-objects', '--git-dir', administration];
+    const resolvedIndex = shell.capture('git', [
+        ...gitOptions,
+        'rev-parse',
+        '--path-format=absolute',
+        '--git-path',
+        'index',
+    ]);
+    if (resolvedIndex !== indexPath) {
+        throw new LaneSafetyRefusal(
+            'cannot prove retained index is clean: Git index path differs; preserve registration'
+        );
+    }
+    const before = lstatSync(indexPath, { throwIfNoEntry: false });
+    if (before === undefined || !before.isFile() || before.isSymbolicLink() || before.size === 0) {
+        throw new LaneSafetyRefusal(
+            'cannot prove retained index is clean: index is missing or invalid; preserve registration'
+        );
+    }
+
+    const changes = shell.capture('git', [
+        ...gitOptions,
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-renames',
+        '--no-relative',
+        '--ignore-submodules=none',
+        head,
+        '--',
+    ]);
+    const after = lstatSync(indexPath, { throwIfNoEntry: false });
+    if (
+        after === undefined ||
+        !after.isFile() ||
+        after.isSymbolicLink() ||
+        !sameDirectoryStat(before, after) ||
+        before.size !== after.size ||
+        before.mtimeMs !== after.mtimeMs ||
+        before.ctimeMs !== after.ctimeMs
+    ) {
+        throw new LaneSafetyRefusal(
+            'cannot prove retained index is clean: index changed during inspection; preserve registration'
+        );
+    }
+    return changes !== '';
+}
+
 function operationMarkerPath(path: string, marker: string, shell: GitCapture, primaryRoot: string): string {
     if (folderIsAbsent(path)) {
         const gitDirectory = administrationDirectory(path, shell, primaryRoot);
