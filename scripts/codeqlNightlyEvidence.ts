@@ -1,5 +1,5 @@
 /**
- * Trusted consumer for the nightly evidence report. The future Nightly producer
+ * Trusted consumer for the nightly evidence report. The future nightly producer
  * must upload one ZIP artifact containing exactly the evidence document. Its
  * JSON must bind `codeqlSarifId` to the actual `sarif-id` output from this run
  * attempt's successful CodeQL analysis step, never a lookup by SHA or time. The

@@ -28,7 +28,7 @@ fi
 # real violation aborts, so it surfaces as SIGABRT rather than as a test
 # failure.
 #
-# clippy runs first, and with `--all-targets`, because it is the cheap
+# clippy runs with `--all-targets`, because it is the cheap
 # check-only pass that catches a test or bench that stopped compiling.
 #
 # The workspace lint tables decide what fails this run: a lint at `deny` is an

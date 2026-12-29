@@ -95,9 +95,9 @@ export type DesktopLatencyRecord = {
         path: string;
         bundleVersion: string;
         /**
-         * SHA-256 folding together the app bundle, the native addon, and the
+         * SHA-256 folding together the packed app archive, the native addon, and the
          * plugin-scan helper — the measured artefact's own identity, not the
-         * checkout's. See {@link readPayloadIdentity} for why the app bundle
+         * checkout's. See {@link readPayloadIdentity} for why the packed app archive
          * alone cannot serve this purpose.
          */
         payloadSha256: string;
@@ -193,8 +193,8 @@ const SCAN_HELPER_FILE = (platform: NodeJS.Platform): string =>
  * The files a run actually loads and can sound through, relative to the app
  * bundle, in the fixed sorted order `readPayloadIdentity` hashes them in. The
  * packaging carries the native addon and the plugin-scan helper unpacked
- * beside the app bundle; a native-only rebuild — the cutover this measures —
- * packs a byte-identical app bundle, so these two are what actually changes.
+ * beside the app archive; a native-only rebuild — the cutover this measures —
+ * packs a byte-identical app archive, so these two are what actually changes.
  */
 export function payloadRelativePaths(platform: NodeJS.Platform): string[] {
     return [
@@ -206,11 +206,11 @@ export function payloadRelativePaths(platform: NodeJS.Platform): string[] {
 
 /**
  * The measured artefact's own identity: a digest folding in every file the
- * run loads, not just the renderer bundle inside the app bundle.
+ * run loads, not just the renderer bundle inside the app archive.
  * `MachineRecord.checkoutGitSha` cannot serve that purpose because nothing
  * ties a checkout's HEAD to whatever binary actually sits at the app path;
- * hashing the app bundle alone cannot either, because a native-only rebuild
- * packs a byte-identical app bundle while the addon and the scan helper it
+ * hashing the app archive alone cannot either, because a native-only rebuild
+ * packs a byte-identical app archive while the addon and the scan helper it
  * ships beside it change — either would silently make two different builds
  * report the same identity.
  */
