@@ -19,10 +19,14 @@ const wasm = initSync({ module: shippedWasmModule('/wasm/daw-dsp/daw_dsp_bg.wasm
 function configure(preset: (typeof GRINDER_PRESETS)[number]): GrinderInstance {
     const instance = new GrinderInstance(SAMPLE_RATE);
     const target = { status: 'eligible' as const, trackId: 'guitar', deviceId: 'amp' };
+    const engineModes: number[] = [];
     injectDependencies(loadGrinderPatchWithAudio, {
         getAllTracks: () => [],
         resolveEligibleDeviceWriteTarget: () => target,
         updateDeviceParam: (_track: string, _device: string, key: string, value: number) => {
+            if (key === 'engineMode') {
+                engineModes.push(value);
+            }
             instance.set_param(key, value);
         },
         updateDevicePatch: () => {},
@@ -30,6 +34,7 @@ function configure(preset: (typeof GRINDER_PRESETS)[number]): GrinderInstance {
     });
     try {
         loadGrinderPatchWithAudio(target.deviceId, preset.patch);
+        expect(engineModes).toEqual([0]);
         return instance;
     } catch (error) {
         instance.free();
