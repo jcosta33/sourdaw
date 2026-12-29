@@ -56,7 +56,11 @@ async function importSource(page: Page): Promise<void> {
     const addTrack = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
     await expect(addTrack).toBeVisible();
     await addTrack.click();
-    const row = page.getByRole('grid', { name: /Track list/i }).first().getByRole('row').first();
+    const row = page
+        .getByRole('grid', { name: /Track list/i })
+        .first()
+        .getByRole('row')
+        .first();
     await expect(row).toBeVisible();
     await row.click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
