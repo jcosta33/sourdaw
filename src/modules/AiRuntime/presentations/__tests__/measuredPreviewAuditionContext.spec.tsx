@@ -147,63 +147,59 @@ describe('receipt-backed measured comparison context', () => {
         vi.restoreAllMocks();
     });
 
-    it(
-        'renders admitted context, fallback and stale approval',
-        async () => {
-            const input = await admitMeasuredSection();
-            const approval = getAgentApprovalView({ confirmationId: input.confirmationId });
-            if (approval === null) {
-                throw new Error('Missing genuine admitted approval.');
-            }
-            const selectedIntentGroupIds = approval.intentGroups.map((group) => group.id);
-            expect(selectedIntentGroupIds.length).toBeGreaterThan(0);
-            render(
-                <MeasuredPreviewAudition
-                    confirmationId={input.confirmationId}
-                    selectedIntentGroupIds={selectedIntentGroupIds}
-                    surface="chat"
-                />
-            );
-            const complete = 'Plays the complete Chorus (beats 4–8)';
-            expect(screen.getByText(complete)).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
-            expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+    it('renders admitted context, fallback and stale approval', async () => {
+        const input = await admitMeasuredSection();
+        const approval = getAgentApprovalView({ confirmationId: input.confirmationId });
+        if (approval === null) {
+            throw new Error('Missing genuine admitted approval.');
+        }
+        const selectedIntentGroupIds = approval.intentGroups.map((group) => group.id);
+        expect(selectedIntentGroupIds.length).toBeGreaterThan(0);
+        render(
+            <MeasuredPreviewAudition
+                confirmationId={input.confirmationId}
+                selectedIntentGroupIds={selectedIntentGroupIds}
+                surface="chat"
+            />
+        );
+        const complete = 'Plays the complete Chorus (beats 4–8)';
+        expect(screen.getByText(complete)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
 
-            await act(async () => {
-                keepAsExcerpt(input, 1);
-            });
+        await act(async () => {
+            keepAsExcerpt(input, 1);
+        });
 
-            const excerpt = 'Plays an excerpt of Chorus (beats 4–8). The baseline excerpt lasts about 1 second.';
-            expect(screen.queryByText(complete)).toBeNull();
-            expect(screen.getByText(excerpt)).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+        const excerpt = 'Plays an excerpt of Chorus (beats 4–8). The baseline excerpt lasts about 1 second.';
+        expect(screen.queryByText(complete)).toBeNull();
+        expect(screen.getByText(excerpt)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
 
-            await act(async () => {
-                rewriteAuditionRange(input, { ...RANGE, sectionId: 'conflicting-section' }, false);
-            });
+        await act(async () => {
+            rewriteAuditionRange(input, { ...RANGE, sectionId: 'conflicting-section' }, false);
+        });
 
-            const fallback = 'Plays the loudest 1 seconds of the measured part';
-            expect(screen.queryByText(excerpt)).toBeNull();
-            expect(screen.getByText(fallback)).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
-            expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+        const fallback = 'Plays the loudest 1 seconds of the measured part';
+        expect(screen.queryByText(excerpt)).toBeNull();
+        expect(screen.getByText(fallback)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
 
-            await act(async () => {
-                rewriteAuditionRange(input, RANGE, false);
-            });
-            expect(screen.getByText(excerpt)).toBeInTheDocument();
+        await act(async () => {
+            rewriteAuditionRange(input, RANGE, false);
+        });
+        expect(screen.getByText(excerpt)).toBeInTheDocument();
 
-            await act(async () => {
-                moveTrackFader('bass', 0.5);
-            });
+        await act(async () => {
+            moveTrackFader('bass', 0.5);
+        });
 
-            expect(screen.queryByText(complete)).toBeNull();
-            expect(screen.queryByText(excerpt)).toBeNull();
-            expect(screen.queryByText(fallback)).toBeNull();
-            expect(screen.getByText('Measure the exact current proposal before auditioning it.')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
-            expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
-        },
-        20_000
-    );
+        expect(screen.queryByText(complete)).toBeNull();
+        expect(screen.queryByText(excerpt)).toBeNull();
+        expect(screen.queryByText(fallback)).toBeNull();
+        expect(screen.getByText('Measure the exact current proposal before auditioning it.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
+    }, 20_000);
 });
