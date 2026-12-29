@@ -79,6 +79,26 @@ fn parallel_mix_blends_sample_aligned_dry_and_compressed_stereo_with_lookahead()
             compression_difference > 0.1,
             "channel {channel}: compression changed the signal by only {compression_difference}"
         );
+
+        let mut dry_energy = 0.0_f32;
+        let mut wet_energy = 0.0_f32;
+        let mut cross_product = 0.0_f32;
+        for frame in onset + TRANSIENT - 1_024..onset + TRANSIENT {
+            let dry_sample = sample(dry[frame]);
+            let wet_sample = sample(wet[frame]);
+            dry_energy += dry_sample * dry_sample;
+            wet_energy += wet_sample * wet_sample;
+            cross_product += dry_sample * wet_sample;
+        }
+        assert!(dry_energy > 1.0, "channel {channel}: insufficient dry signal");
+        assert!(
+            wet_energy > dry_energy * 0.001 && wet_energy < dry_energy * 0.81,
+            "channel {channel}: expected sustained attenuation, dry energy {dry_energy}, wet energy {wet_energy}"
+        );
+        assert!(
+            cross_product > 0.8 * (dry_energy * wet_energy).sqrt(),
+            "channel {channel}: wet signal must positively correlate with aligned dry"
+        );
     }
 }
 
