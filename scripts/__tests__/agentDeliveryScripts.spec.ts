@@ -1297,13 +1297,18 @@ describe('interrupted review bundle preparation', () => {
                     'retain artifacts and inspect its type before retrying'
                 );
 
-                const actualCanonical: CanonicalEvidence = lstatSync(destination).isSymbolicLink()
-                    ? { kind: 'link', contents: readlinkSync(destination) }
-                    : { kind: 'file', contents: readFileSync(destination, 'utf8') };
-                const expectedCanonical: CanonicalEvidence =
-                    originalLink === undefined
-                        ? { kind: 'file', contents: 'Retained canonical file evidence\n' }
-                        : { kind: 'link', contents: originalLink };
+                let actualCanonical: CanonicalEvidence;
+                if (lstatSync(destination).isSymbolicLink()) {
+                    actualCanonical = { kind: 'link', contents: readlinkSync(destination) };
+                } else {
+                    actualCanonical = { kind: 'file', contents: readFileSync(destination, 'utf8') };
+                }
+                let expectedCanonical: CanonicalEvidence;
+                if (originalLink === undefined) {
+                    expectedCanonical = { kind: 'file', contents: 'Retained canonical file evidence\n' };
+                } else {
+                    expectedCanonical = { kind: 'link', contents: originalLink };
+                }
                 expect(actualCanonical).toEqual(expectedCanonical);
                 expect(existsSync(destination)).toBe(
                     condition === 'foreign directory link' || condition === 'regular file'
