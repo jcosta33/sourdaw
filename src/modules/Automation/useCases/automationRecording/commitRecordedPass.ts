@@ -44,13 +44,13 @@ function prepareRecordedPass(key: string) {
     withdrawWithheldTouchAutomation(key);
     const session = activeRecording.get(key);
     if (!session) {
-        return;
+        return null;
     }
 
     const laneId = findRecordingLaneId(session);
     if (!laneId && session.lanePin) {
         retireRecordingSession(key);
-        return;
+        return null;
     }
     if (laneId) {
         // Write mode buffers everything until the pass ends, so its lanes reach
@@ -90,7 +90,7 @@ function prepareRecordedPass(key: string) {
  */
 export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
     const prepared = prepareRecordedPass(key);
-    if (!prepared) {
+    if (prepared === null) {
         return;
     }
     const { session, laneId } = prepared;
