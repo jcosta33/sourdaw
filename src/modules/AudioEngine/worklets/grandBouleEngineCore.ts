@@ -23,10 +23,10 @@
  * no app module graph; the other is a Worker under the same rule. An import
  * added here that reaches into app, helper or module code breaks both.
  *
- * The isolated worklet and worker layers may import each other, but a Worker
- * cannot import the services layer; the shared core therefore lives in the
- * worklet layer so one implementation can serve both hosts without crossing that
- * boundary.
+ * The worker layer may import the worklet layer, but a Worker cannot import
+ * services and a worklet cannot import worker code; the shared core therefore
+ * lives in the worklet layer so one implementation can serve both hosts without
+ * crossing that boundary.
  *
  * ## What compile-time enforcement buys
  *
