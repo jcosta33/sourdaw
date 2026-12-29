@@ -101,7 +101,6 @@ type MonitorState = {
     stopProcessGroup: GroupSnapshot | undefined;
     cleanupProcessGroup: GroupSnapshot | undefined;
     forceKillTimer: NodeJS.Timeout | undefined;
-    stopDiagnosticWriteFailed: boolean;
     processSamplerFailures: number;
     publishFailures: number;
     hostSamplerFailures: number;
@@ -121,7 +120,6 @@ function createMonitorState(): MonitorState {
         stopProcessGroup: undefined,
         cleanupProcessGroup: undefined,
         forceKillTimer: undefined,
-        stopDiagnosticWriteFailed: false,
         processSamplerFailures: 0,
         publishFailures: 0,
         hostSamplerFailures: 0,
@@ -185,6 +183,17 @@ type StopControls = {
     stop: (reason: NonNullable<GuardedCommandResult['reason']>) => void;
 };
 
+type StopDiagnosticWriteOutcome = 'written' | 'not-written';
+
+function writeStopDiagnostic(diagnostic: string): StopDiagnosticWriteOutcome {
+    try {
+        process.stderr.write(diagnostic);
+        return 'written';
+    } catch {
+        return 'not-written';
+    }
+}
+
 function createStopControls(context: GuardMonitorContext, state: MonitorState): StopControls {
     const terminateTree = (signal: NodeJS.Signals) => {
         if (context.child.pid !== undefined) {
@@ -215,11 +224,7 @@ function createStopControls(context: GuardMonitorContext, state: MonitorState): 
             processGroup: state.stopProcessGroup,
         })}\n`;
         context.output.append(Buffer.from(diagnostic));
-        try {
-            process.stderr.write(diagnostic);
-        } catch {
-            state.stopDiagnosticWriteFailed = true;
-        }
+        writeStopDiagnostic(diagnostic);
         terminateTree('SIGTERM');
         state.forceKillTimer = setTimeout(() => terminateTree('SIGKILL'), 5_000);
     };
