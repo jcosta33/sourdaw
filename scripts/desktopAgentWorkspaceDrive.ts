@@ -10,9 +10,10 @@
  * Preferences form — the same `configureCloudProvider` call the browser E2E
  * makes, reached the way a user reaches it.
  *
- * This file drives a live `Page`, so it is not unit-testable without Playwright.
- * The pure parts — argument parsing, the verdict, the record — are tested
- * separately.
+ * Split from the CLI to keep it under the repository's per-file line budget;
+ * this file drives a live `Page`, so it is not unit-testable without Playwright.
+ * The pure parts the CLI owns — argument parsing, the verdict, the record — are
+ * tested separately.
  */
 
 import { type Locator, type Page } from 'playwright';

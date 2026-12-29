@@ -27,7 +27,7 @@ export type GateProvenanceFacts = {
         appNodeId: string | null;
         checkSuiteId: number | null;
     }>;
-    /** The health-gates `pull_request` runs for the head, each with every attempt it made. */
+    /** The required-check workflow's `pull_request` runs for the head, each with every attempt it made. */
     workflowRuns: Array<{
         id: number;
         path: string;
@@ -45,7 +45,7 @@ export type GateProvenanceFacts = {
 };
 
 /**
- * The health-gates `scope` job, which a draft run skips by design. A draft run's `Gate` fails
+ * The required-check workflow's `scope` job, which a draft run skips by design. A draft run's `Gate` fails
  * without having judged anything, so only a failed attempt whose scope job did not skip is a verdict.
  */
 const DRAFT_SKIPPED_SCOPE_JOB_NAME = 'Plan required checks';
@@ -58,7 +58,7 @@ const REAL_JOB_FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out']);
 
 /**
  * Positively identifies the `Gate` deliver relies on: no commit status may claim the name, every
- * `Gate` check run must be a GitHub Actions job in a health-gates `pull_request` run for this
+ * `Gate` check run must be a GitHub Actions job in a required-check workflow `pull_request` run for this
  * exact head, and the newest of them must be the succeeded `Gate` job of the newest run's latest
  * attempt. Check-run ids are allocated in increasing order, so the highest id is the newest run.
  *

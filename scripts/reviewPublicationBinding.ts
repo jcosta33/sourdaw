@@ -47,7 +47,7 @@ import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
- * The point when `review:prepare` began writing risk plans. A pull request opened at or after it
+ * The point when risk plans began being written. A pull request opened at or after it
  * has always been prepared with a plan, so a plan-less bundle for it is a deleted plan.
  */
 export const PLANLESS_REVIEW_BUNDLE_CUTOVER = '2026-09-19T06:51:45Z';
