@@ -26,6 +26,7 @@ import {
     type EffectPlugin,
     Music2,
 } from './effectsTabHelpers';
+import { SearchPremiumEffectCard } from './searchInstrumentCards';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 import { useRouteReturnFocus } from './useRouteReturnFocus';
 
@@ -89,6 +90,45 @@ export const EffectsTab = ({
         });
     };
 
+    const addProof = (): void => {
+        addSelectedTrackDevice('proof', (deviceId) => panelActions?.showProof(deviceId));
+    };
+
+    const addGluten = (): void => {
+        addSelectedTrackDevice('gluten', (deviceId) => panelActions?.showGluten(deviceId));
+    };
+
+    const addCrust = (): void => {
+        addSelectedTrackDevice('crust', (deviceId) => panelActions?.showCrust(deviceId));
+    };
+
+    const addDutchOven = (): void => {
+        addSelectedTrackDevice('dutch-oven', (deviceId) => panelActions?.showDutchOven(deviceId));
+    };
+
+    const addScoring = (): void => {
+        addSelectedTrackDevice('native-scoring', (deviceId) => panelActions?.showScoring(deviceId));
+    };
+
+    const addGrinder = (): void => {
+        addSelectedTrackDevice('grinder', (deviceId) => panelActions?.showDevice('grinder', deviceId));
+    };
+
+    const addBacteria = (): void => {
+        addSelectedTrackDevice('bacteria', (deviceId) => panelActions?.showBacteria(deviceId));
+    };
+
+    const addYeast = (): void => {
+        // The new device's own id, not `null`: Yeast rack state is per device instance, so the panel must
+        // open bound to the device it just added (issue #2422). A refused add opens nothing: a null id would
+        // make the shell fall back to the track's existing Yeast and open that panel instead.
+        addSelectedTrackDevice('yeast', (deviceId) => {
+            if (deviceId !== null) {
+                panelActions?.showYeast(deviceId);
+            }
+        });
+    };
+
     const groupedEffects = new Map<string, EffectPlugin[]>();
     const uncategorized: EffectPlugin[] = [];
 
@@ -121,9 +161,7 @@ export const EffectsTab = ({
                         label="Proof"
                         kind="Mastering"
                         description="EQ · Multiband Dynamics · Imager"
-                        onClick={() => {
-                            addSelectedTrackDevice('proof', (deviceId) => panelActions?.showProof(deviceId));
-                        }}
+                        onClick={addProof}
                     />
                 );
             case 'gluten':
@@ -133,9 +171,7 @@ export const EffectsTab = ({
                         label="Gluten"
                         kind="Compressor"
                         description="Bus compressor · SSL-style"
-                        onClick={() => {
-                            addSelectedTrackDevice('gluten', (deviceId) => panelActions?.showGluten(deviceId));
-                        }}
+                        onClick={addGluten}
                     />
                 );
             case 'crust':
@@ -145,9 +181,7 @@ export const EffectsTab = ({
                         label="Crust"
                         kind="Limiter"
                         description="Mastering-grade limiter"
-                        onClick={() => {
-                            addSelectedTrackDevice('crust', (deviceId) => panelActions?.showCrust(deviceId));
-                        }}
+                        onClick={addCrust}
                     />
                 );
             case 'dutch-oven':
@@ -157,9 +191,7 @@ export const EffectsTab = ({
                         label="Dutch Oven"
                         kind="Reverb"
                         description="Dattorro plate · FDN · Convolution"
-                        onClick={() => {
-                            addSelectedTrackDevice('dutch-oven', (deviceId) => panelActions?.showDutchOven(deviceId));
-                        }}
+                        onClick={addDutchOven}
                     />
                 );
             case 'native-scoring':
@@ -169,9 +201,7 @@ export const EffectsTab = ({
                         label="Scoring"
                         kind="Tuner"
                         description="Peterson-grade strobe · Polyphonic"
-                        onClick={() => {
-                            addSelectedTrackDevice('native-scoring', (deviceId) => panelActions?.showScoring(deviceId));
-                        }}
+                        onClick={addScoring}
                     />
                 );
             case 'grinder':
@@ -181,11 +211,7 @@ export const EffectsTab = ({
                         label="Grinder"
                         kind="Guitar amp"
                         description="Tube amp · Cabinet · Pedalboard · Neural capture"
-                        onClick={() => {
-                            addSelectedTrackDevice('grinder', (deviceId) =>
-                                panelActions?.showDevice('grinder', deviceId)
-                            );
-                        }}
+                        onClick={addGrinder}
                     />
                 );
             case 'bacteria':
@@ -195,9 +221,7 @@ export const EffectsTab = ({
                         label="Bacteria"
                         kind="Multi-effect"
                         description="Multi-band mangler · Distortion · Granular · Spectral"
-                        onClick={() => {
-                            addSelectedTrackDevice('bacteria', (deviceId) => panelActions?.showBacteria(deviceId));
-                        }}
+                        onClick={addBacteria}
                     />
                 );
             case 'yeast':
@@ -207,21 +231,32 @@ export const EffectsTab = ({
                         label="Yeast"
                         kind="MIDI FX"
                         description={YEAST_DESCRIPTION}
-                        onClick={() => {
-                            // The new device's own id, not `null`: Yeast rack
-                            // state is per device instance, so the panel must
-                            // open bound to the device it just added
-                            // (issue #2422). A refused add opens nothing: a null
-                            // id would make the shell fall back to the track's
-                            // existing Yeast and open that panel instead.
-                            addSelectedTrackDevice('yeast', (deviceId) => {
-                                if (deviceId !== null) {
-                                    panelActions?.showYeast(deviceId);
-                                }
-                            });
-                        }}
+                        onClick={addYeast}
                     />
                 );
+            default:
+                return null;
+        }
+    };
+
+    const renderSearchPremiumCard = (id: string) => {
+        switch (id) {
+            case 'proof':
+                return <SearchPremiumEffectCard id="proof" onClick={addProof} />;
+            case 'gluten':
+                return <SearchPremiumEffectCard id="gluten" onClick={addGluten} />;
+            case 'crust':
+                return <SearchPremiumEffectCard id="crust" onClick={addCrust} />;
+            case 'dutch-oven':
+                return <SearchPremiumEffectCard id="dutch-oven" onClick={addDutchOven} />;
+            case 'native-scoring':
+                return <SearchPremiumEffectCard id="native-scoring" onClick={addScoring} />;
+            case 'grinder':
+                return <SearchPremiumEffectCard id="grinder" onClick={addGrinder} />;
+            case 'bacteria':
+                return <SearchPremiumEffectCard id="bacteria" onClick={addBacteria} />;
+            case 'yeast':
+                return <SearchPremiumEffectCard id="yeast" onClick={addYeast} />;
             default:
                 return null;
         }
@@ -248,16 +283,17 @@ export const EffectsTab = ({
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
-        const total = filteredEffects.length + filteredFxPresets.length + midiCards.length;
+        const searchMidiCards = matches.map(({ id }) => <Fragment key={id}>{renderSearchPremiumCard(id)}</Fragment>);
+        const total = filteredEffects.length + filteredFxPresets.length + searchMidiCards.length;
 
         return (
-            <BrowserRouteBody>
+            <BrowserRouteBody variant="search">
                 <SearchSummary count={total} query={query} />
                 {total === 0 ? <EmptyState message="No effects found." /> : null}
                 {filteredEffects.length > 0 ? (
                     <BrowserRouteSection label="Audio FX" lineClassName="bg-border/15">
                         {filteredEffects.map((plugin) => {
-                            const card = renderPremiumCard(plugin.id);
+                            const card = renderSearchPremiumCard(plugin.id);
                             if (card) {
                                 return <Fragment key={plugin.id}>{card}</Fragment>;
                             }
@@ -272,7 +308,9 @@ export const EffectsTab = ({
                         })}
                     </BrowserRouteSection>
                 ) : null}
-                {midiCards.length > 0 ? <BrowserRouteSection label="MIDI FX">{midiCards}</BrowserRouteSection> : null}
+                {searchMidiCards.length > 0 ? (
+                    <BrowserRouteSection label="MIDI FX">{searchMidiCards}</BrowserRouteSection>
+                ) : null}
                 {filteredFxPresets.length > 0 ? (
                     <BrowserRouteSection
                         label="FX Chain Presets"
@@ -418,7 +456,7 @@ export const EffectsTab = ({
                     onClick={() => openRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}
                 />
             </RouteGroup>
-            <BrowserRouteFooter>
+            <BrowserRouteFooter bleedRight>
                 <PluginBrowser selectedTrackId={selectedTrackId} searchQuery={searchQuery} />
             </BrowserRouteFooter>
         </BrowserRouteBody>

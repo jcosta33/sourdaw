@@ -10,6 +10,7 @@ import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { NavCard } from '../effectsTabHelpers';
+import { SearchPremiumInstrumentCards } from '../searchInstrumentCards';
 import { type SidebarRoute } from '../SidebarTypes';
 
 import {
@@ -44,11 +45,11 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
     const totalCount = allResults.length + premiumMatches.length;
 
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant="search">
             <SearchSummary count={totalCount} query={catalog.query} />
             {totalCount > 0 ? (
                 <>
-                    <PremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
+                    <SearchPremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
                     {allResults.map((preset) => (
                         <PresetItem
                             key={preset.id}

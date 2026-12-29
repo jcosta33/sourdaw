@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Upload } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
@@ -42,6 +42,8 @@ type UserSample = {
 
 type SidebarProps = {
     style?: CSSProperties;
+    /** Close the browser panel. Owned by Workspace; injected by the composition shell. */
+    onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
 };
@@ -66,7 +68,7 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
-const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -82,8 +84,6 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     const browserPanelId = `browser-panel-${activeTab}`;
     const currentStack = navStacks[activeTab] ?? [];
     const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
-    // Instruments and Effects keep the shared inset; the other tabs cancel it to restore their base content boxes.
-    const usesInsetLayout = activeTab === 'instruments' || activeTab === 'effects';
 
     const pushRoute = (route: SidebarRoute) => {
         setNavStacks((prev) => ({
@@ -103,6 +103,9 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     };
 
     const [searchQuery, setSearchQuery] = useState('');
+    // Instruments and Effects use the shared inset at rest; the other tabs and active
+    // searches cancel it to restore their prior content boxes.
+    const usesInsetLayout = (activeTab === 'instruments' || activeTab === 'effects') && searchQuery.trim() === '';
     const [userSamples, setUserSamples] = useState<UserSample[]>([]);
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
@@ -272,15 +275,20 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 tabClassName="my-0 px-[7px]"
                 equalWidth
             />
-            <DawSearchInput
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search"
-                aria-label="Search browser"
-                data-testid="browser-search"
-                containerClassName="h-[30px] shrink-0 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
-                inputClassName="px-0.5 text-[13px]"
-            />
+            <Row gap={1.5} className="shrink-0">
+                <DawSearchInput
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Search"
+                    aria-label="Search browser"
+                    data-testid="browser-search"
+                    containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
+                    inputClassName="px-0.5 text-[13px]"
+                />
+                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
+                    <X className="size-3.5" aria-hidden="true" />
+                </Button>
+            </Row>
             {currentStack.length > 1 ? (
                 <RailBackBar
                     title={currentRoute.title}

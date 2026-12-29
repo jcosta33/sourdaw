@@ -25,6 +25,16 @@ async function contentBoxOf(locator: Locator, panelLeft: number): Promise<Conten
     }, panelLeft);
 }
 
+async function expectClassicSearchCard(card: Locator, panelLeft: number, label: string): Promise<void> {
+    const padding = await card.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { left: Number.parseFloat(style.paddingLeft), right: Number.parseFloat(style.paddingRight) };
+    });
+    expect(Math.abs(padding.left - 13), `${label} left padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    expect(Math.abs(padding.right - 13), `${label} right padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    expectContentBox(await contentBoxOf(card, panelLeft), { left: 23, width: 177 }, `${label} content`);
+}
+
 test.describe('Browser Panel', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -53,9 +63,15 @@ test.describe('Browser Panel', () => {
         await searchInput.fill('Synth');
         await expect(searchInput).toHaveValue('Synth');
 
-        // Test closing the browser panel from the top bar toggle
-        await toggleButton.click();
+        // Close from the in-panel control, then reopen and close from the top bar toggle.
+        const closeButton = browserPanel.getByRole('button', { name: /Close browser/i });
+        await expect(closeButton).toBeVisible();
+        await closeButton.click();
+        await expect(browserPanel).not.toBeVisible();
 
+        await toggleButton.click();
+        await expect(browserPanel).toBeVisible();
+        await toggleButton.click();
         await expect(browserPanel).not.toBeVisible();
     });
 
@@ -102,5 +118,77 @@ test.describe('Browser Panel', () => {
         await expect(projectTab).toBeVisible();
         await expect(browserPanel.getByText('Project Meta', { exact: true })).toBeVisible();
         expectContentBox(await contentBoxOf(projectTab, panel.left), { left: 4, width: 215 }, 'Project tab content');
+    });
+
+    test('restores classic search cards and PluginBrowser footer geometry at the default sidebar width', async ({
+        page,
+    }) => {
+        const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
+        if (!(await browserPanel.isVisible())) {
+            await page.getByRole('button', { name: /Toggle browser/i }).click();
+        }
+        await expect(browserPanel).toBeVisible();
+
+        const panel = await browserPanel.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, width: rect.width };
+        });
+        expect(Math.abs(panel.width - 222), 'default sidebar width').toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+
+        const searchInput = browserPanel.getByRole('searchbox', { name: 'Search browser' });
+        await expect(searchInput).toHaveValue('');
+
+        await browserPanel.getByRole('tab', { name: 'Effects', exact: true }).click();
+        await expect(searchInput).toHaveValue('');
+        const effectsRootBody = browserPanel.getByTestId('browser-route-body');
+        await expect(effectsRootBody).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(effectsRootBody, panel.left),
+            { left: 10, width: 201 },
+            'Effects root body'
+        );
+        const effectsRootFooter = browserPanel.getByTestId('browser-route-footer');
+        await expect(effectsRootFooter).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(effectsRootFooter, panel.left),
+            { left: 10, width: 203 },
+            'Effects root footer'
+        );
+
+        await searchInput.fill('Gluten');
+        const glutenCard = browserPanel.getByRole('button', { name: /^Gluten Dynamics/i });
+        await expect(glutenCard).toBeVisible();
+        await expect(browserPanel.getByRole('button', { name: /^Gluten Compressor/i })).toHaveCount(0);
+
+        const effectsSearchBody = browserPanel.getByTestId('browser-route-body');
+        await expect(effectsSearchBody).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(effectsSearchBody, panel.left),
+            { left: 10, width: 203 },
+            'Effects search body'
+        );
+        const effectsSearchFooter = browserPanel.getByTestId('browser-route-footer');
+        await expect(effectsSearchFooter).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(effectsSearchFooter, panel.left),
+            { left: 10, width: 203 },
+            'Effects search footer'
+        );
+        await expectClassicSearchCard(glutenCard, panel.left, 'Effects search Gluten card');
+
+        await browserPanel.getByRole('tab', { name: 'Instruments', exact: true }).click();
+        await searchInput.fill('Toaster');
+        const toasterCard = browserPanel.getByRole('button', { name: /^Toaster Drums/i });
+        await expect(toasterCard).toBeVisible();
+        await expect(browserPanel.getByRole('button', { name: /^Toaster Drum machine/i })).toHaveCount(0);
+
+        const instrumentsSearchBody = browserPanel.getByTestId('browser-route-body');
+        await expect(instrumentsSearchBody).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(instrumentsSearchBody, panel.left),
+            { left: 10, width: 203 },
+            'Instruments search body'
+        );
+        await expectClassicSearchCard(toasterCard, panel.left, 'Instruments search Toaster card');
     });
 });

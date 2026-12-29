@@ -16,6 +16,17 @@ describe('BrowserRouteBody', () => {
         expect(body).toHaveClass('gap-1.5');
         expect(body).not.toHaveClass('pb-4');
         expect(body).not.toHaveClass('px-1.5');
+        expect(body).not.toHaveClass('pt-1.5');
+    });
+
+    it('restores the padded search variant', () => {
+        render(
+            <BrowserRouteBody variant="search">
+                <span>Card</span>
+            </BrowserRouteBody>
+        );
+
+        expect(screen.getByTestId('browser-route-body')).toHaveClass('gap-1.5', 'px-1.5', 'pt-1.5', 'pb-4');
     });
 
     it('adds no route animation', () => {
@@ -45,7 +56,7 @@ describe('BrowserRouteSection', () => {
         const label = screen.getByText('Play Dough');
         const card = screen.getByText('Card');
         expect(label.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(card.parentElement).toHaveClass('gap-[5px]');
+        expect(card.parentElement).toHaveClass('gap-1.5');
     });
 });
 
@@ -58,5 +69,22 @@ describe('BrowserRouteFooter', () => {
         );
 
         expect(screen.getByText('Footer').parentElement).toHaveClass('border-t');
+    });
+
+    it('bleeds only the footer variant that asks for it', () => {
+        const { unmount } = render(
+            <BrowserRouteFooter>
+                <span>Default footer</span>
+            </BrowserRouteFooter>
+        );
+        expect(screen.getByText('Default footer').parentElement).not.toHaveClass('-mr-0.5');
+        unmount();
+
+        render(
+            <BrowserRouteFooter bleedRight>
+                <span>Bleeding footer</span>
+            </BrowserRouteFooter>
+        );
+        expect(screen.getByText('Bleeding footer').parentElement).toHaveClass('-mr-0.5');
     });
 });
