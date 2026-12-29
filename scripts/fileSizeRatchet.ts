@@ -78,7 +78,7 @@ function isMemberSource(path: string, workspace: Workspace): boolean {
     let directory = path;
     while (directory.includes('/')) {
         directory = directory.slice(0, directory.lastIndexOf('/'));
-        const manifest = directory + '/Cargo.toml';
+        const manifest = `${directory}/Cargo.toml`;
         if (workspace.manifests.has(manifest)) {
             return workspace.members.has(manifest);
         }

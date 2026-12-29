@@ -36,7 +36,7 @@ function scanString(
 ): ScanStep {
     let index = start;
     let code = false;
-    const end = state.kind === 'raw' ? '"' + '#'.repeat(state.hashes) : '"';
+    const end = state.kind === 'raw' ? `"${'#'.repeat(state.hashes)}` : '"';
 
     while (index < line.length) {
         if (line.startsWith(end, index)) {
@@ -123,7 +123,7 @@ export function countRustSourceLines(path: string, source: string): number {
     }
 
     if (state.kind !== 'code') {
-        throw new Error('Cannot measure Rust source ' + JSON.stringify(path) + ': unclosed ' + state.kind + '.');
+        throw new Error(`Cannot measure Rust source ${JSON.stringify(path)}: unclosed ${state.kind}.`);
     }
     return count;
 }
