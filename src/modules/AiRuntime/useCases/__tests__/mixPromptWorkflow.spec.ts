@@ -24,18 +24,18 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
     recordActionHistoryEntries,
     recordActionHistoryEntry,
-    settlePendingProjectWritesAndCaptureRevision,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
-import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
@@ -924,10 +924,14 @@ describe('mix prompt workflow', () => {
         runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage, ...rest) => {
             if (userMessage.includes('validation_failures:') && userMessage.includes('Proposal changes protected')) {
                 correctionRequests.push(userMessage);
-                return Promise.resolve(JSON.stringify([{
-                    name: 'command_batch_decline',
-                    arguments: { kind: 'unsupported', reason: 'The Drum Bus is protected.', questions: [] },
-                }]));
+                return Promise.resolve(
+                    JSON.stringify([
+                        {
+                            name: 'command_batch_decline',
+                            arguments: { kind: 'unsupported', reason: 'The Drum Bus is protected.', questions: [] },
+                        },
+                    ])
+                );
             }
             return originalProvider(systemPrompt, userMessage, ...rest);
         });
@@ -937,6 +941,9 @@ describe('mix prompt workflow', () => {
         expect(correctionRequests).toHaveLength(1);
         const correction = getProviderSection(correctionRequests[0] ?? '', 'validation_failures');
         expect(correction.correction).toMatchObject({ kind: 'constraint', reason: diagnostic });
+        expect(chatStore.value?.messages.findLast((message) => message.role === 'assistant')?.content).toContain(
+            'Not supported: The Drum Bus is protected.'
+        );
         expect(chatStore.value?.messages.every((message) => !message.pendingActionConfirmationId)).toBe(true);
         expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
         expect(getTrack('track-room-mic')).toEqual(otherBefore);
@@ -952,6 +959,7 @@ describe('mix prompt workflow', () => {
         expect(after.revision).not.toBe(before.revision);
         expect(after.history).not.toBe(before.history);
         expect(actionHistoryStore.value?.entries.at(-1)).toMatchObject({ actionKind: 'setTrackGain' });
+        expect(getCrdtDoc('root')?.actionHistory).toEqual(actionHistoryStore.value);
         expect(undoStore.value?.past.length).toBeGreaterThan(0);
     });
 
