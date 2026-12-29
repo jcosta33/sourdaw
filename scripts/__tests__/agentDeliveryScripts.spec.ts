@@ -33,6 +33,8 @@ import {
 import {
     ORCHESTRATOR_USER_NODE_ID,
     AUTHOR_BOT_NODE_ID,
+    AUTHOR_MINT_PERMISSIONS,
+    DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     REQUIRED_REPOSITORY,
     REVIEWER_BOT_NODE_ID,
 } from '../githubAppIdentity.ts';
@@ -357,6 +359,165 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
         createdAt: '2026-08-29T08:00:00Z',
         updatedAt: '2026-08-29T08:00:00Z',
     };
+}
+
+async function coordinateMovedDeliveryHead(headKind: 'ordinary' | 'workflow', alreadyMerged: boolean) {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
+    initializeDeliveryLockRepository(root);
+    const base = commitBase(root);
+    writeFileSync(join(root, 'ordinary.txt'), 'first head\n');
+    runGit(root, ['add', 'ordinary.txt']);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: ordinary head']);
+    const preliminaryHead = runGit(root, ['rev-parse', 'HEAD']);
+    const selectedPath = headKind === 'workflow' ? '.github/workflows/fixture.yml' : 'ordinary.txt';
+    mkdirSync(dirname(join(root, selectedPath)), { recursive: true });
+    writeFileSync(join(root, selectedPath), 'selected head\n');
+    runGit(root, ['add', selectedPath]);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: selected head']);
+    const selectedHead = runGit(root, ['rev-parse', 'HEAD']);
+    const restorePs = writeTrustedPsFixture(root);
+    const ordinary = pullRequestSnapshot({ baseRefOid: base, headRefOid: preliminaryHead });
+    const selected = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: selectedHead,
+        body: ordinary.body?.replace('Closes #2406', 'None.') ?? '',
+    });
+    const mintedPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const merges: Array<{ head: string; permissions: DeliveryAuthentication['minted']['permissions'] }> = [];
+    const receiptPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const sweptHeads: string[] = [];
+    const deletedRefs: string[] = [];
+    const queuedHeads: string[] = [];
+    let observedPreliminary = false;
+    let merged = alreadyMerged;
+    let receipt: DeliveryReceiptComment | undefined;
+    let authority: PersistedDeliveryReceiptAuthority | undefined;
+    const measurementRef = `refs/heads/ledger-measurement/${selectedHead}/${base}`;
+    const authentication = (permissions: DeliveryAuthentication['minted']['permissions']): DeliveryAuthentication => ({
+        minted: {
+            token: 'fixture-author',
+            login: 'sourdaw-author[bot]',
+            actorNodeId: AUTHOR_BOT_NODE_ID,
+            permissions,
+        },
+        session: { configDir: root, env: {}, dispose: () => undefined },
+    });
+    const dependencies: DeliveryCoordinatorDependencies = {
+        primaryRoot: () => root,
+        serializeDelivery: withPullRequestDeliveryLock,
+        authenticateAuthor: async (_root, permissions) => {
+            mintedPermissions.push({ ...permissions });
+            return authentication({ ...permissions });
+        },
+        authenticateTracker: async () => authentication({ issues: 'write' }),
+        repositoryName: () => 'jcosta33/sourdaw',
+        deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+            fetch: () => undefined,
+            lintLedgerCrossing: () => ({ main: base, mergeBase: base, paths: [] }),
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
+            pullRequest: (number) => {
+                expect(number).toBe(2495);
+                if (!observedPreliminary) {
+                    observedPreliminary = true;
+                    return ordinary;
+                }
+                if (merged) {
+                    return { ...selected, state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID };
+                }
+                return selected;
+            },
+            gateProvenance: (_number, head) => cleanGateProvenance(head),
+            gateRequiredCheckNames: () => new Set(['Gate']),
+            gateRequiredSkipAliases: () => new Map(),
+            headCheckRuns: () => [],
+            requiredStatusCheckContexts: () => ['Gate'],
+            reviewState: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return {
+                    latestReviewerReviewDatabaseId: null,
+                    latestReviewerStateOnHead: 'APPROVED',
+                    unresolvedThreads: 0,
+                };
+            },
+            reviewBundleDeliveryAuthorization: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return { kind: 'legacy' };
+            },
+            dependents: () => [],
+            repositoryDeletesMergedBranches: () => false,
+            mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
+            merge: (_number, head) => {
+                markRemoteMutationAttempt();
+                merges.push({ head, permissions: auth.minted.permissions });
+                merged = true;
+            },
+            retarget: () => expect.fail('there are no dependents'),
+            deliveryReceipts: () => (receipt === undefined ? [] : [receipt]),
+            deliveryReceiptProof: () => deliveryReceiptProof(receipt === undefined ? [] : [receipt]),
+            addDeliveryReceipt: (_number, body) => {
+                markRemoteMutationAttempt();
+                receiptPermissions.push(auth.minted.permissions);
+                receipt = deliveryReceiptComment(body);
+                return receipt;
+            },
+            readDeliveryReceiptAuthority: () => authority,
+            writeDeliveryReceiptAuthority: (_number, next) => {
+                authority = next;
+            },
+            clearDeliveryReceiptAuthority: () => {
+                authority = undefined;
+            },
+            log: () => undefined,
+        }),
+        ledgerMeasurementRefPort: () => ({
+            headRefs: (head) => {
+                sweptHeads.push(head);
+                return [{ ref: measurementRef, sha: base }];
+            },
+            liveLedgerMeasurementRuns: () => [],
+            mainContains: () => true,
+            createRef: () => expect.fail('delivery must not create a measurement'),
+            deleteRef: (ref) => deletedRefs.push(ref),
+            dispatch: () => expect.fail('delivery must not dispatch a measurement'),
+            log: () => undefined,
+        }),
+        trackerPort: () => ({
+            withMutationLease: (operation) => operation(),
+            inspect: () => expect.fail('there is no closing issue'),
+            update: () => expect.fail('there is no closing issue'),
+            comment: () => expect.fail('there is no closing issue'),
+            log: () => undefined,
+        }),
+        completeIssue: () => expect.fail('there is no closing issue'),
+        deliver: deliverPullRequest,
+        cleanupAfterDelivery: async (_root, head) => {
+            queuedHeads.push(head);
+        },
+    };
+
+    try {
+        await coordinateDelivery(2495, dependencies);
+        expect(deliveryLockExists(root, 2495)).toBe(false);
+        return {
+            preliminaryHead,
+            selectedHead,
+            mintedPermissions,
+            merges,
+            receiptPermissions,
+            sweptHeads,
+            deletedRefs,
+            queuedHeads,
+            measurementRef,
+            receipt,
+        };
+    } finally {
+        restorePs();
+        removeTemporaryDirectory(root);
+    }
 }
 
 type LockContender = {
@@ -1038,6 +1199,42 @@ describe('package scripts and gitignore', () => {
             'PR #2495 became merged during delivery; repaired 1 dependent(s)',
         ]);
     });
+
+    it.each(['workflow', 'ordinary'] as const)(
+        'reclassifies a moved %s head before merging and follows up only its verified delivery',
+        async (headKind) => {
+            const result = await coordinateMovedDeliveryHead(headKind, false);
+            const selectedPermissions =
+                headKind === 'workflow' ? DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS : AUTHOR_MINT_PERMISSIONS;
+
+            expect(result.selectedHead).not.toBe(result.preliminaryHead);
+            expect(result.merges).toEqual([{ head: result.selectedHead, permissions: selectedPermissions }]);
+            const expectedMints = [AUTHOR_MINT_PERMISSIONS, AUTHOR_MINT_PERMISSIONS];
+            if (headKind === 'workflow') {
+                expectedMints.push(DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS);
+            }
+            expect(result.mintedPermissions).toEqual(expectedMints);
+            expect(result.receiptPermissions).toEqual([selectedPermissions]);
+            expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
+            expect(result.sweptHeads).toEqual([result.selectedHead]);
+            expect(result.deletedRefs).toEqual([result.measurementRef]);
+            expect(result.queuedHeads).toEqual([result.selectedHead]);
+        },
+        30_000
+    );
+
+    it('sweeps and queues the verified merged recovery head after its preliminary classification moved', async () => {
+        const result = await coordinateMovedDeliveryHead('ordinary', true);
+
+        expect(result.selectedHead).not.toBe(result.preliminaryHead);
+        expect(result.merges).toEqual([]);
+        expect(result.receipt).toBeUndefined();
+        expect(result.receiptPermissions).toEqual([]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.deletedRefs).toEqual([result.measurementRef]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
+    }, 30_000);
 
     it('defines the trusted pnpm commands as direct node invocations', () => {
         const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
