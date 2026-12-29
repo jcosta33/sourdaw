@@ -303,8 +303,11 @@ fn stock_gain_bypassed_while_stopped_resumes_with_dry_stereo_output() {
 
         let setup = |bypassed| {
             let mut commands = vec![
-                strip("track", json!([{ "id": "gain", "type": "builtin-gain",
-                    "bypassed": bypassed, "parameterValues": { "gain_db": 20 } }])),
+                strip(
+                    "track",
+                    json!([{ "id": "gain", "type": "builtin-gain",
+                    "bypassed": bypassed, "parameterValues": { "gain_db": 20 } }]),
+                ),
                 json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
             ];
             for frame in [MARKER, BLOCK + MARKER] {
@@ -335,20 +338,32 @@ fn stock_gain_bypassed_while_stopped_resumes_with_dry_stereo_output() {
         assert!(position().playing);
         assert_eq!(position().playhead_frame, BLOCK as f64);
 
-        let transport = |playing| json!({ "kind": "set-transport", "playing": playing,
-            "positionSeconds": BLOCK as f64 / LIVE_RATE, "locate": false });
+        let transport = |playing| {
+            json!({ "kind": "set-transport", "playing": playing,
+            "positionSeconds": BLOCK as f64 / LIVE_RATE, "locate": false })
+        };
         apply(batch(vec![transport(false)]));
         output.service_owner_commands();
-        assert!(output.render_pcm(BLOCK).unwrap().iter().all(|sample| *sample == 0.0));
+        assert!(output
+            .render_pcm(BLOCK)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
         assert!(!position().playing);
         assert_eq!(position().playhead_frame, BLOCK as f64);
 
         if bypass {
-            apply(batch(vec![json!({ "kind": "set-device-bypass", "trackId": "track",
-                "deviceId": "gain", "bypassed": true })]));
+            apply(batch(vec![
+                json!({ "kind": "set-device-bypass", "trackId": "track",
+                "deviceId": "gain", "bypassed": true }),
+            ]));
         }
         output.service_owner_commands();
-        assert!(output.render_pcm(BLOCK).unwrap().iter().all(|sample| *sample == 0.0));
+        assert!(output
+            .render_pcm(BLOCK)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
         assert!(!position().playing);
         assert_eq!(position().playhead_frame, BLOCK as f64);
 
@@ -373,7 +388,10 @@ fn stock_gain_bypassed_while_stopped_resumes_with_dry_stereo_output() {
         .unwrap();
         let (samples, remainder) = print.as_chunks::<4>();
         assert!(remainder.is_empty());
-        let print: Vec<f32> = samples.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect();
+        let print: Vec<f32> = samples
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes))
+            .collect();
         assert_eq!(print.len(), 4 * BLOCK);
         assert_frames_equal(&resumed, &print[2 * BLOCK..]);
     }
