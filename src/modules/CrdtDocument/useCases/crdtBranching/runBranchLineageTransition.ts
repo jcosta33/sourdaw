@@ -8,6 +8,7 @@ type RunBranchLineageTransitionInput<TResult> = {
     affectedDocIds: DocId[];
     apply: () => { nextState?: BranchStoreState; result: TResult };
     from: string;
+    preservesLivePlayback?: boolean;
     previousState: BranchStoreState;
     stopTransportBeforeRollback?: () => Promise<void>;
     to: string;
@@ -17,6 +18,7 @@ export function runBranchLineageTransition<TResult>({
     affectedDocIds,
     apply,
     from,
+    preservesLivePlayback,
     previousState,
     stopTransportBeforeRollback,
     to,
@@ -24,6 +26,7 @@ export function runBranchLineageTransition<TResult>({
     return runBranchTransition({
         affectedDocIds,
         apply,
+        preservesLivePlayback,
         previousState,
         stopTransportBeforeRollback,
         persistenceOperation: () => runCrdtPersistenceOperation({ type: 'root-lineage-transition', from, to }),

@@ -86,6 +86,31 @@ function holdPinnedDeviceInProject(): void {
         ghostClips: [],
     });
 }
+
+/** Add one more track holding a Yeast device, so its rack stays reachable as a live project rack. */
+function holdExtraYeastDeviceInProject(trackId: string, deviceId: string): void {
+    const state = trackStore.value;
+    if (!state) {
+        throw new Error('Expected a hydrated track store');
+    }
+    const track = createTrack({
+        id: trackId,
+        initialAlternativeId: `${trackId}-alt`,
+        name: trackId,
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        ...state,
+        tracks: [
+            ...state.tracks,
+            {
+                ...track,
+                devices: [{ id: deviceId, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+    });
+}
 const TEMPLATE_ID = 'swing-undo';
 
 type RootDocument = Record<string, unknown> & { grooveTemplates?: unknown; yeast?: unknown };
@@ -465,6 +490,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
 
     it("lists the viewed device's first write while a transaction holds it, so the reconcile keeps the groove assignment, and drops it on rollback", () => {
         const unstoredDeviceId = 'device-never-stored';
+        holdExtraYeastDeviceInProject('never-stored-track', unstoredDeviceId);
         setActiveYeastDevice(unstoredDeviceId);
         flushAutomergeStorageWrites();
         const listedDeviceIds = (): string[] => readAllYeastRackEntries().map((entry) => entry.deviceId);
@@ -491,6 +517,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
     });
 
     function seedRacks(): void {
+        holdExtraYeastDeviceInProject('other-track', 'other-device');
         setActiveYeastDevice('other-device');
         yeastStore.set({ processors: [{ ...grooveProcessor(), id: 'other-groove' }], uiLevel: 3 });
         setActiveYeastDevice(DEVICE_ID);

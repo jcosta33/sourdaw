@@ -18,13 +18,13 @@ export type NativeMasterPcmRing = Readonly<{
 
 /**
  * Allocate the single-producer (main thread), single-consumer (worklet) SAB ring
- * shared by the native master PCM pump and `native-master-feed-processor`.
+ * shared by the native master PCM pump and the feed worklet.
  *
- * Layout matches `worklets/nativeMasterFeedProcessor.ts` byte for byte: 16-byte
- * Int32 header, 4-byte Float32 rate at byte 16, left and right planar rings from
- * byte 64. PCM samples are plain `Float32Array` writes completed BEFORE the
- * release-ordered `Atomics.store` of the write cursor, so a reader observing a
- * cursor value always observes the samples behind it.
+ * Layout matches the worklet processor byte for byte: 16-byte Int32 header,
+ * 4-byte Float32 rate at byte 16, left and right planar rings from byte 64.
+ * PCM samples are plain `Float32Array` writes completed BEFORE the release-
+ * ordered `Atomics.store` of the write cursor, so a reader observing a cursor
+ * value always observes the samples behind it.
  */
 export function createNativeMasterPcmRing(): NativeMasterPcmRing {
     const sab = new SharedArrayBuffer(PCM_BYTE_OFFSET + 2 * RING_CAPACITY_FRAMES * 4);

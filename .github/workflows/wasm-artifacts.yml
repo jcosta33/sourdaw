@@ -1,8 +1,7 @@
 name: Hosted WASM artifacts
 
-# The paths are exactly the plan's selection inputs (hostedWasmTriggerPaths in
-# scripts/hostedWasmWorkflowContract.ts): a pull request touching none of them
-# plans no build, so it never starts this workflow.
+# A pull request touching none of these paths plans no build, so it never
+# starts this workflow.
 on:
   pull_request:
     branches: [main]

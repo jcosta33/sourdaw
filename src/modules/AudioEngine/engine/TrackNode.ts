@@ -1,11 +1,13 @@
 import { runAllEffects } from '#/utils/runEffects';
 
 import { channelPeak } from './analyserFallbackMeter';
+import { createTrackCrumbsWorkletLifecycle } from './createTrackCrumbsWorkletLifecycle';
 import { TrackChannelStripOwner, type TrackChannelStripHost } from './trackChannelStrip';
 import { TrackDeviceChainOwner, type TrackDeviceChainHost } from './trackDeviceChain';
 import { TrackDeviceLoadsOwner, type DeviceLoadState, type TrackDeviceLoadsHost } from './trackDeviceLoads';
 import { TrackOutputRoutingOwner, type TrackOutputRoutingHost } from './trackOutputRouting';
 import { captureGrinderPresetReceipts } from './trackPendingParameterWrites';
+import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected } from './trackRuntimeGraphMutation';
 
 import type { BuiltinDeviceNode, DeviceController, SendNode, TrackChannelStrip } from '../models/AudioEngineState';
 import type { DeviceParameterWriteReceipt, EngineDeviceCollaborators } from '../models/EngineDeviceCollaborators';
@@ -71,6 +73,7 @@ export class TrackNode {
     private readonly _loads: TrackDeviceLoadsOwner;
     private readonly _chain: TrackDeviceChainOwner;
     private _disposed = false;
+    private readonly _crumbsLifecycle: ReturnType<typeof createTrackCrumbsWorkletLifecycle>;
 
     constructor(
         public trackId: string,
@@ -82,6 +85,24 @@ export class TrackNode {
         this._routing.routeOutput();
         this._loads = new TrackDeviceLoadsOwner(this.createLoadsHost());
         this._chain = new TrackDeviceChainOwner(this.createChainHost());
+        const retirement = this._loads.crumbsRetirementState();
+        this._crumbsLifecycle = createTrackCrumbsWorkletLifecycle({
+            isDisposed: () => this._disposed,
+            readDeviceNodes: () => this.strip.deviceNodes,
+            createGain: () => this.deps.context.createGain(),
+            readinessTokens: retirement.readinessTokens,
+            graphReadinessTokens: retirement.graphReadinessTokens,
+            pendingLoads: retirement.pendingLoads,
+            failedLoads: retirement.failedLoads,
+            diagnostics: () => this.deps.readinessDiagnostics,
+            invalidate: (input) => this._loads.invalidatePendingDeviceLoad(input),
+            disconnect: (device) => this._chain.disconnectRetiredDeviceNode(device),
+            rebuild: () => this.rebuildChain(),
+            addDevice: (slot, preceding) =>
+                this.addDevice(slot.deviceId, slot.type, slot.externalInstanceId, preceding, slot.parameterIds),
+            MutationFailure: RuntimeGraphMutationFailure,
+            MutationRejected: RuntimeGraphMutationRejected,
+        });
     }
 
     public addMidiFx(fxId: string, fxType: 'arp' | 'velocity' | 'probability'): void {
@@ -238,6 +259,18 @@ export class TrackNode {
             precedingDeviceIds,
             parameterIds,
         });
+    }
+
+    public retireCrumbsWorklets(token: symbol): { found: boolean; changed: boolean } {
+        return this._crumbsLifecycle.retire(token);
+    }
+
+    public hasRetiredCrumbsWorklets(token: symbol): boolean {
+        return this._crumbsLifecycle.has(token);
+    }
+
+    public rehydrateRetiredCrumbsWorklets(token: symbol): string[] {
+        return this._crumbsLifecycle.rehydrate(token);
     }
 
     public removeDevice(deviceId: string): boolean {

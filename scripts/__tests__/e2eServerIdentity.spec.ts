@@ -26,12 +26,12 @@ import {
 import type { PlaywrightTestConfig } from '@playwright/test';
 
 /**
- * Lane-scoped browser verification (scripts/e2eServerIdentity.ts). Proves
- * the port derivation feeding playwright's baseURL/webServer, the marker's
- * e2e-mode-only contract, and the identity assertion that aborts before a
- * foreign checkout's dev server gets reused. Servers here are plain
- * node:http listeners driving the same middleware the vite plugin installs,
- * so the mechanism is exercised over a real HTTP round trip.
+ * Lane-scoped browser verification. Proves the port derivation feeding
+ * playwright's baseURL/webServer, the marker's e2e-mode-only contract, and the
+ * identity assertion that aborts before a foreign checkout's dev server gets
+ * reused. Servers here are plain node:http listeners driving the same
+ * middleware the vite plugin installs, so the mechanism is exercised over a
+ * real HTTP round trip.
  */
 
 const runningServers: Server[] = [];
