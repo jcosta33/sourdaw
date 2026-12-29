@@ -49,6 +49,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectMutationAuthorization: mocks.captureProjectMutationAuthorization,
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     readExternalPluginStateForCapture: mocks.readExternalPluginStateForCapture,
     recordAcceptedExternalPluginState: mocks.recordAcceptedExternalPluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
