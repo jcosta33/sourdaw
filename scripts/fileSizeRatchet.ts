@@ -83,7 +83,7 @@ function isMemberSource(path: string, workspace: Workspace): boolean {
             return workspace.members.has(manifest);
         }
     }
-    return false;
+    return workspace.members.has('Cargo.toml');
 }
 
 function filePolicy(entry: SizeEntry, workspace: Workspace): FilePolicy | undefined {
@@ -135,6 +135,14 @@ export function readAdvisoryGit(root: string, args: string[]): Buffer {
     });
 }
 
+function isRelativeManifest(path: string): boolean {
+    if (path.includes('\\') || /^[A-Za-z]:/u.test(path)) {
+        return false;
+    }
+    const components = path.split('/');
+    return components.at(-1) === 'Cargo.toml' && components.every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
 function readWorkspace(
     entries: readonly SizeEntry[],
     readSource: (path: string, oid: string) => string
@@ -145,14 +153,14 @@ function readWorkspace(
     }
 
     const paths = cargoWorkspaceMemberManifestPaths(readSource(manifest.path, manifest.oid), manifest.path);
-    const manifestEntries = entries.filter((entry) => entry.path.endsWith('/Cargo.toml'));
+    const manifestEntries = entries.filter(
+        (entry) => entry.path === 'Cargo.toml' || entry.path.endsWith('/Cargo.toml')
+    );
     const manifests = new Set(manifestEntries.map((entry) => entry.path));
     const regular = new Set(
         manifestEntries.filter((entry) => /^100(?:644|755)$/u.test(entry.mode)).map((entry) => entry.path)
     );
-    const members = new Set(
-        paths.filter((path) => /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+Cargo\.toml$/u.test(path) && regular.has(path))
-    );
+    const members = new Set(paths.filter((path) => isRelativeManifest(path) && regular.has(path)));
     return { members, manifests };
 }
 

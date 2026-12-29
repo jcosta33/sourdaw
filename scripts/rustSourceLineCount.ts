@@ -129,6 +129,9 @@ export function countRustSourceLines(path: string, source: string): number {
         }
     }
 
+    if (state.kind === 'invalid-character') {
+        throw new Error(`Cannot measure Rust source ${JSON.stringify(path)}: incomplete character literal.`);
+    }
     if (state.kind !== 'code') {
         throw new Error(`Cannot measure Rust source ${JSON.stringify(path)}: unclosed ${state.kind}.`);
     }
