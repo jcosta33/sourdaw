@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
-import { getAddedDeviceParameterValues, normalizeTrack, projectTrackToLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import {
+    getAddedDeviceParameterValues,
+    normalizeTrack,
+    projectTrackToLiveStrip,
+    runtimeGraphTopology,
+} from '#/modules/Arrangement/useCases';
 import { trackStore } from '#/modules/Arrangement/stores';
 import {
     configureRuntimeGraphProjectRevisionValidator,
@@ -20,6 +25,10 @@ const { createMockAudioContext } = await vi.hoisted(async () => {
     const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');
     vi.stubGlobal('AudioContext', createMockAudioContext);
     return { createMockAudioContext };
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
 });
 
 describe('Bacteria construction revision in project files', () => {
@@ -123,7 +132,6 @@ describe('Bacteria construction revision in project files', () => {
             configureRuntimeGraphProjectRevisionValidator(null);
             configureRuntimeGraphTopologyValidator(null);
             trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-            vi.unstubAllGlobals();
         }
     });
 });
