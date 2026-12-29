@@ -2,19 +2,14 @@
 //!
 //! A Levain instance that has never begun a sample load renders *digital silence*,
 //! not a fallback tone. The fallback exists precisely to cover an unloaded
-//! instrument, but it is constructed `enabled: false` (`levain/fallback.rs:100`)
-//! and only `clear_zones()` arms it (`levain/engine.rs:112`) — and `clear_zones`
-//! is the first step of the sample loader, not of construction.
+//! instrument, but it is constructed `enabled: false` and only `clear_zones()`
+//! arms it — and `clear_zones` is the first step of the sample loader, not of
+//! construction.
 //!
-//! The offline render used to build Levain nodes without ever running that loader,
-//! so every export and every freeze of a Levain track wrote silence. Measured at
-//! the time of the fix: `peak=0.000000, voices=0` unloaded against
-//! `peak=0.225170, voices=1` once armed.
-//!
-//! These tests pin both halves. If someone later arms the fallback at construction
-//! the first test fails and this comment explains why that is not the fix: it
-//! substitutes a sine tone for orchestral samples, which is audible garbage that
-//! merely *looks* fixed. The load is the fix; this file guards the reason.
+//! These tests pin both halves. If someone later arms the fallback at
+//! construction the first test fails and this comment explains why that is not
+//! the fix: it substitutes a sine tone for orchestral samples, which is audible
+//! garbage that merely *looks* fixed. The load is the fix.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 

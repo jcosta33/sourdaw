@@ -68,7 +68,6 @@ fn first_hit_uses_pad_decay_before_the_voice_is_triggered() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Decay response — every engine, both sample rates.
 //
 // Each engine's DECAY arm maps the 0-1 control onto its own declared envelope
@@ -97,7 +96,6 @@ fn first_hit_uses_pad_decay_before_the_voice_is_triggered() {
 //   (`Perc808Engine::trigger`; only its Maracas mode maps Decay), matching a
 //   circuit with no decay control for those voices. Their pinned contract
 //   lives in `perc808_fixed_voices_keep_their_circuit_fixed_decay` below.
-// ---------------------------------------------------------------------------
 
 const MODAL_ENGINE: usize = 7;
 const CR78_DRUM_ENGINE: usize = 27;
@@ -171,8 +169,7 @@ fn hit_energy(wire_id: usize, decay: f32, sample_rate: f32, open: bool) -> f32 {
 /// bound how large this fixed window can make the ratio (cymbal 0.5-8.0 s and
 /// snare 808 50-300 ms measure 1.44x-1.49x, matching the integrals of their
 /// decay exponentials), so 1.2x separates an inert control from the fleet's
-/// honest physics with margin on both sides. Magnitude claims for
-/// narrow-range engines live in the audit spec.
+/// honest physics with margin on both sides.
 #[test]
 fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
     for (wire_id, engine_name) in ENGINE_CASES {
@@ -201,8 +198,8 @@ fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
 /// they model, and `Perc808Engine::trigger` decays them over fixed per-mode
 /// constants whatever the pad's Decay reads — only Maracas maps it. This pins
 /// that declared contract bit for bit: if the product later decides these
-/// pads must honour Decay, this assertion and `perc_808.rs`'s `trigger`
-/// change together in that fix.
+/// pads must honour Decay, this assertion and `Perc808Engine::trigger` change
+/// together in that fix.
 #[test]
 fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
     for (engine_type, engine_name) in ENGINE_CASES {
@@ -368,9 +365,9 @@ fn modal_wire_ids_render_their_existing_models() {
 
 /// Modal's DECAY arm scales the mode decay coefficients multiplicatively, so
 /// a recycled voice must restore the preset's base coefficients per hit or
-/// every hit decays differently than the pad states (#4856): with the reset
-/// missing, hit two's modes carry hit one's scaling on top and the render
-/// diverges from a fresh voice's from the first sample.
+/// every hit decays differently than the pad states: with the reset missing,
+/// hit two's modes carry hit one's scaling on top and the render diverges from
+/// a fresh voice's from the first sample.
 #[test]
 fn recycled_modal_voice_does_not_compound_decay_across_hits() {
     let resources = DrumEngineResources::new();
@@ -773,7 +770,6 @@ fn production_instance_offsets_stay_stable_and_processing_does_not_allocate() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Pad gating — solo and choke groups.
 //
 // Both controls are decided in `ToasterEngine::note_on`, and both used to be
@@ -781,7 +777,6 @@ fn production_instance_offsets_stay_stable_and_processing_does_not_allocate() {
 // from a construction default keyed on pad index because no kit message ever
 // carried the real grouping. These guards render, because "the parameter is
 // stored" is exactly the assertion that passed while nothing was audible.
-// ---------------------------------------------------------------------------
 
 /// Concatenated L,R of `blocks` render blocks, so a delta can be compared
 /// sample-for-sample rather than through a summary number.

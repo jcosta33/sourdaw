@@ -1,9 +1,8 @@
 //! Where a Fermenter glide starts *from*.
 //!
-//! `portamento_mode` (guarded by `fermenter_portamento_mode_legato.rs`) decides
-//! **whether** a note glides. This file decides **from what pitch**, which is a
-//! separate question and one the engine used to get wrong in two of its three
-//! cases.
+//! `portamento_mode` decides **whether** a note glides. These tests decide
+//! **from what pitch**, a separate question the engine used to get wrong in two
+//! of its three cases.
 //!
 //! # What was wrong
 //!
@@ -29,9 +28,9 @@
 //! per-voice slot state**, and **with no history the source equals the
 //! destination, so the note snaps.**
 //!
-//! Vital's `voice_handler.cpp` is the closest match to this engine — a
-//! polyphonic synth whose glide runs per voice from one shared source — and it
-//! is where both halves come from verbatim. Its note-on reads:
+//! Vital is the closest match to this engine — a polyphonic synth whose glide
+//! runs per voice from one shared source — and it is where both halves come
+//! from verbatim. Its note-on reads:
 //!
 //! ```text
 //! poly_float last_note = tuned_note;

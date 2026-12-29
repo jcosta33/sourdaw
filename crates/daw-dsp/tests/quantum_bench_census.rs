@@ -2,22 +2,20 @@
 //!
 //! # Why this test exists
 //!
-//! `benches/quantum.rs` opens by claiming it covers every native device wrapper
-//! and then lists them by hand. The list went
-//! stale: `crates/daw-dsp/src/crust/` shipped a `CrustInstance` with a
-//! `process` export, and the header went on asserting that Crust "[has] no Rust
-//! engine at all" while the table quietly measured one device fewer than it
-//! claimed. Nothing failed, because nothing compared the list to the crate.
+//! The native benchmark covers devices by hand. That list went stale: Crust
+//! shipped a `CrustInstance` with a `process` export, and the benchmark went on
+//! asserting that Crust "[has] no Rust engine at all" while the table quietly
+//! measured one device fewer than it claimed. Nothing failed, because nothing
+//! compared the list to the crate.
 //!
-//! That is ADR 0015 rule 2 exactly — a census whose population and whose
-//! expectation come from the same place tests nothing. So this test derives the
-//! population from the crate source and the verdict from the bench source: two
-//! independently-written files, per rule 3. Adding a device without a bench row
-//! now reds here.
+//! A census whose population and whose expectation come from the same place
+//! tests nothing. So this test derives the population from the crate source and
+//! the verdict from the bench source: two independently-written files. Adding a
+//! device without a bench row now reds here.
 //!
 //! # What counts as a device
 //!
-//! A directory under `src/` whose `mod.rs` declares a `#[wasm_bindgen]`
+//! A crate module whose declaration binds a `#[wasm_bindgen]`
 //! `pub struct <Name>Instance` **and** a `pub fn process(`. That is the shape
 //! every worklet drives, and it is the shape the bench's budget claim is about.
 //! The separate browser-WASM assertion pins Grand Boule's constructor, recipe,
@@ -44,7 +42,7 @@ use std::path::{Path, PathBuf};
 ///
 /// Empty today, and kept rather than deleted because the alternative to a
 /// reason-bearing exemption table is a silently shrinking census — which is the
-/// failure this file exists to stop. Adding an entry costs a written reason;
+/// failure these tests exist to stop. Adding an entry costs a written reason;
 /// that is the point of the cost.
 ///
 /// Note what is *not* here: ProofChamber and Scoring live in sibling crates and
@@ -214,15 +212,15 @@ fn source_without_comments(source: &str) -> String {
     result
 }
 
-/// A device found in the crate: its module directory name and its type name.
+/// A device found in the crate: its module name and its type name.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Device {
     module: String,
     type_name: String,
 }
 
-/// Pull `<Name>Instance` out of a `mod.rs` that declares one with a wasm
-/// binding and a render export.
+/// Pull `<Name>Instance` out of a module declaration that has a wasm binding and
+/// a render export.
 ///
 /// Kept as a free function over a `&str` so the broken-fixture tests at the
 /// bottom can drive it without writing files.
@@ -286,8 +284,7 @@ fn devices_in_crate(src: &Path) -> Vec<Device> {
 
 /// The census fails if it finds nobody. A population of zero satisfies every
 /// per-member assertion below and would report a clean run from an extraction
-/// that had gone blind — ADR 0015 rule 4, the presence pin for an absence
-/// claim.
+/// that had gone blind.
 #[test]
 fn the_crate_scan_finds_a_plausible_population() {
     let devices = devices_in_crate(&crate_root().join("src"));
@@ -301,7 +298,7 @@ fn the_crate_scan_finds_a_plausible_population() {
     );
     // Three named anchors so a rename that breaks the scan cannot pass on count
     // alone. Crust is here on purpose: it is the device whose absence from the
-    // bench motivated this file.
+    // bench motivated these tests.
     for anchor in ["crust", "fermenter", "levain"] {
         assert!(
             modules.contains(anchor),
@@ -423,7 +420,7 @@ fn grand_boule_remains_in_the_native_cost_bench() {
     }
 }
 
-/// The deliberately broken fixtures ADR 0015 rule 2 (iv) requires.
+/// The deliberately broken fixtures.
 ///
 /// Without these, every assertion above is satisfied by an extractor that
 /// returns `None` for everything, and the census would report a clean crate
@@ -506,7 +503,7 @@ mod the_extractor_can_go_red {
     ///
     /// The obvious cheaper predicate — does the bench source contain the device
     /// name — passes on a label, a comment, or a stale doc reference. Crust was
-    /// named in the bench header the whole time it had no row.
+    /// named in the bench the whole time it had no row.
     #[test]
     fn naming_the_device_without_constructing_it_is_not_coverage() {
         let device = device_type_in_module_source(WASM_DEVICE).expect("fixture is a device");

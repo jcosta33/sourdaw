@@ -330,11 +330,11 @@ fn tune_is_bounded_at_the_twenty_four_semitones_the_knob_travels() {
 ///
 /// Dropping `+ detune_cents` from it — which collapses every voice of a stack
 /// onto the identical master pitch and throws the whole point of the Detune
-/// knob away — passed all 620 tests in this crate. The stack guard in
-/// `device_process_rt.rs` runs at a detune spread of zero by its own comment,
-/// and every guard above this one runs at the shipped stack count of 1, so the
-/// stacking half of the summand had no coverage at all. Symmetrically, dropping
-/// `self.tune_cents` would leave a stack detuned but untransposed.
+/// knob away — would pass the other guards. The stack guard runs at a detune
+/// spread of zero, and every guard above this one runs at the shipped stack
+/// count of 1, so the stacking half of the summand had no coverage at all.
+/// Symmetrically, dropping `self.tune_cents` would leave a stack detuned but
+/// untransposed.
 ///
 /// One render, two controls, and nothing sitting at a default: the stack is 2
 /// voices (ships at 1), the spread is 40 cents (ships at 0) and the master tune
@@ -550,8 +550,6 @@ fn an_unknown_parameter_name_is_ignored_rather_than_silencing_the_engine() {
     assert_proportional_to(&left, &pcm[..BLOCK], "left channel after an unknown param");
 }
 
-// ── Filter resonance ───────────────────────────────────────────────────
-
 /// The frequency the resonance guards park both the tone and the cutoff on. A
 /// lowpass SVF's magnitude response *at* its own cutoff is its Q, so the peak of
 /// a steady tone sitting there reads back the Q the engine actually resolved —
@@ -652,9 +650,9 @@ fn the_knobs_ends_land_on_the_q_range_the_filter_documents() {
     // lifts it twentyfold (measured 19.9×).
     //
     // The top used to read 9.99×, half of its Q, because the SVF's 2×
-    // oversampling path — engaged above Q 10 — halved its input (audit F14).
-    // These are re-measurements against the corrected filter, not a widened
-    // band: the numbers moved because the level did.
+    // oversampling path — engaged above Q 10 — halved its input. These are
+    // re-measurements against the corrected filter, not a widened band: the
+    // numbers moved because the level did.
     let floor_lift = peak_at_resonance_knob(RESO_KNOB_MIN) / out_of_circuit;
     assert!(
         (0.4..0.65).contains(&floor_lift),

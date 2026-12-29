@@ -14,10 +14,9 @@ use std::f32::consts::TAU;
 /// Maximum fallback voices.
 const MAX_FALLBACK_VOICES: usize = 16;
 
-// 12-TET anchor, restated per the TS↔Rust lockstep rule (daw-dsp has no edge
-// to the owners): `daw_core::tuning::STANDARD_A4_HZ`/`A4_MIDI_NOTE`/
-// `SEMITONES_PER_OCTAVE` own the Rust figures and `src/utils/pitch.ts` owns
-// the TypeScript ones; every copy must stay equal.
+// 12-TET anchor, restated per the TS↔Rust lockstep rule (no crate edge
+// exists to the owners): every copy of these three constants must agree on
+// the A4 anchor.
 
 /// Concert-A reference frequency the 12-TET grid is anchored to.
 const STANDARD_A4_HZ: f32 = 440.0;
@@ -87,7 +86,6 @@ impl FallbackVoice {
             }
         }
 
-        // Sine oscillator
         self.phase += self.freq / sample_rate;
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -115,16 +113,15 @@ impl FallbackToneEngine {
             voices: [FallbackVoice::new(); MAX_FALLBACK_VOICES],
             sample_rate,
             // Deliberately disarmed at construction. `LevainEngine::clear_zones`
-            // is the only writer that arms this (`engine.rs:112`) and it is the
-            // first step of the sample loader, so the fallback covers the window
-            // between "a load has begun" and "zones exist" — not the window
-            // before any load was requested.
+            // is the only writer that arms it and it is the first step of the
+            // sample loader, so the fallback covers the window between "a load
+            // has begun" and "zones exist" — not the window before any load was
+            // requested.
             //
-            // Arming at construction was tried and rejected: it makes an engine
-            // that never began a load sing a sine instead of rendering silence,
-            // which substitutes a test tone for the instrument's actual content.
-            // Silence is a symptom a listener reports; a plausible tone is one
-            // they do not. See `tests/levain_unloaded_instance_is_silent.rs`.
+            // Arming at construction would make an engine that never began a
+            // load sing a sine instead of rendering silence, which substitutes a
+            // test tone for the instrument's actual content. Silence is a symptom
+            // a listener reports; a plausible tone is one they do not.
             enabled: false,
         }
     }
@@ -134,7 +131,6 @@ impl FallbackToneEngine {
             return;
         }
 
-        // Find free voice or steal oldest
         let idx = self.find_free();
         self.voices[idx].trigger(note, velocity, self.sample_rate);
     }
