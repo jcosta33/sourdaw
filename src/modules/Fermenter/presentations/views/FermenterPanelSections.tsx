@@ -203,21 +203,23 @@ function FermenterOutputSection({ deviceId }: { deviceId: string }): ReactElemen
 }
 
 export function FermenterPresetBench({ panel }: { panel: FermenterPanelModel }): ReactElement {
+    const { presetsId, presetsRef, currentPresetId, userPatches, loadPreset } = panel;
+
     return (
         <aside
-            id={panel.presetsId}
-            ref={panel.presetsRef}
+            id={presetsId}
+            ref={presetsRef}
             aria-label="Preset bench"
             tabIndex={-1}
             className="fermenter-window min-w-0 scroll-my-2 p-2"
         >
             <h3 className="px-1 text-xs font-semibold text-foreground">Preset bench</h3>
             <PresetBrowser
-                currentPresetId={panel.currentPresetId}
-                userPatches={panel.userPatches}
+                currentPresetId={currentPresetId}
+                userPatches={userPatches}
                 presets={FERMENTER_PRESETS}
-                onLoadPreset={panel.loadPreset}
-                onStepPreset={panel.loadPreset}
+                onLoadPreset={loadPreset}
+                onStepPreset={loadPreset}
             />
         </aside>
     );

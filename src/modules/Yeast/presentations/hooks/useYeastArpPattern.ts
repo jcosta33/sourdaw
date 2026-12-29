@@ -21,12 +21,6 @@ import { readYeastDeviceRack } from '../../useCases/readYeastDeviceRack';
  */
 const STEP_STROKE_COALESCE_WINDOW_MS = 500;
 
-type ArpPatternRefs = {
-    strokeDispatchCount: { current: number };
-    lastStrokeSettleTime: { current: number };
-    pendingPatternDispatch: { current: Promise<void> };
-};
-
 /**
  * The step-pattern gesture and write owner.
  *
@@ -39,7 +33,11 @@ type ArpPatternRefs = {
  * Dispatches serialize so a stroke's cells land in paint order and each
  * payload is built from the pattern the previous write just left behind.
  */
-function createYeastArpPatternActions(arpId: string | undefined, refs: ArpPatternRefs) {
+function useYeastArpPatternActions(arpId: string | undefined) {
+    const strokeDispatchCountRef = useRef(0);
+    const lastStrokeSettleTimeRef = useRef(0);
+    const pendingPatternDispatchRef = useRef<Promise<void>>(Promise.resolve());
+
     const commitPattern = (
         buildSteps: (live: readonly ArpStep[]) => readonly ArpStep[],
         withinStroke: boolean
@@ -49,18 +47,18 @@ function createYeastArpPatternActions(arpId: string | undefined, refs: ArpPatter
         }
         let coalesceWithPrevious = false;
         if (withinStroke) {
-            if (refs.strokeDispatchCount.current > 0) {
+            if (strokeDispatchCountRef.current > 0) {
                 coalesceWithPrevious = true;
-            } else if (performance.now() - refs.lastStrokeSettleTime.current <= STEP_STROKE_COALESCE_WINDOW_MS) {
+            } else if (performance.now() - lastStrokeSettleTimeRef.current <= STEP_STROKE_COALESCE_WINDOW_MS) {
                 coalesceWithPrevious = true;
-                refs.lastStrokeSettleTime.current = 0;
+                lastStrokeSettleTimeRef.current = 0;
             }
-            refs.strokeDispatchCount.current += 1;
+            strokeDispatchCountRef.current += 1;
         }
         // The edit names the device on screen when the cell is touched, not whichever device is pinned once the
         // queue reaches it.
         const deviceId = getActiveYeastDeviceId();
-        refs.pendingPatternDispatch.current = refs.pendingPatternDispatch.current
+        pendingPatternDispatchRef.current = pendingPatternDispatchRef.current
             .catch((error: unknown) => {
                 logger.warn('Yeast arp pattern dispatch chain recovered from a failed write', error);
             })
@@ -87,10 +85,10 @@ function createYeastArpPatternActions(arpId: string | undefined, refs: ArpPatter
 
     return {
         onStrokeStart: () => {
-            refs.strokeDispatchCount.current = 0;
+            strokeDispatchCountRef.current = 0;
         },
         onStrokeEnd: () => {
-            refs.lastStrokeSettleTime.current = performance.now();
+            lastStrokeSettleTimeRef.current = performance.now();
         },
         onStepChange: (index: number, step: ArpStep, source?: { stroke: boolean }) => {
             // A cell reached through a paint stroke coalesces; a discrete
@@ -117,17 +115,11 @@ function createYeastArpPatternActions(arpId: string | undefined, refs: ArpPatter
 export function useYeastArpPattern(state: YeastState) {
     const arp = state.processors.find((processor) => processor.type === 'arpeggiator');
     const steps = decodeArpPatternParams(arp?.params);
-    const strokeDispatchCount = useRef(0);
-    const lastStrokeSettleTime = useRef(0);
-    const pendingPatternDispatch = useRef<Promise<void>>(Promise.resolve());
+    const actions = useYeastArpPatternActions(arp?.id);
 
     return {
         arp,
         steps,
-        ...createYeastArpPatternActions(arp?.id, {
-            strokeDispatchCount,
-            lastStrokeSettleTime,
-            pendingPatternDispatch,
-        }),
+        ...actions,
     };
 }

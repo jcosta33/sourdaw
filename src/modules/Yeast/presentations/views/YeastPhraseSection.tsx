@@ -222,13 +222,14 @@ function ArpPatternSection({ state }: { state: YeastPanelModel['state'] }): Reac
 }
 
 export function YeastPhraseSection({ panel }: { panel: YeastPanelModel }): ReactElement {
-    const arp = panel.arp;
+    const { arp, addArpeggiatorRef, phraseModeRef, state } = panel;
+
     if (!arp) {
         return (
             <section className="yeast-window rounded-lg p-2">
                 <Button
                     type="button"
-                    ref={panel.addArpeggiatorRef}
+                    ref={addArpeggiatorRef}
                     onClick={() => dispatchAddYeastProcessor('arpeggiator')}
                 >
                     Add Arpeggiator
@@ -240,10 +241,10 @@ export function YeastPhraseSection({ panel }: { panel: YeastPanelModel }): React
     return (
         <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <section aria-label="Arpeggiator controls" className="yeast-window min-w-0 rounded-lg p-2">
-                <PhraseControls arp={arp} modeRef={panel.phraseModeRef} />
+                <PhraseControls arp={arp} modeRef={phraseModeRef} />
             </section>
             <section aria-label="Arp step pattern" className="yeast-window min-w-0 rounded-lg p-2">
-                <ArpPatternSection state={panel.state} />
+                <ArpPatternSection state={state} />
             </section>
         </Grid>
     );

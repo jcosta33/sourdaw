@@ -9,6 +9,7 @@ import { useGlutenPanel } from './useGlutenPanel';
 
 export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useGlutenPanel(deviceId);
+    const { workspaceRef, sectionId, sectionRef, section } = panel;
 
     return (
         <div className="gluten-faceplate @container grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] rounded-[26px]">
@@ -16,14 +17,14 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
             <Stack
                 as="section"
-                ref={panel.workspaceRef}
+                ref={workspaceRef}
                 aria-label="Gluten workspace"
                 tabIndex={0}
                 gap={3}
                 className="min-w-0 overflow-y-auto overscroll-contain p-3"
             >
                 <GlutenOverview panel={panel} />
-                <section id={panel.sectionId} ref={panel.sectionRef} aria-label={panel.section} className="shrink-0">
+                <section id={sectionId} ref={sectionRef} aria-label={section} className="shrink-0">
                     <GlutenSectionContent panel={panel} />
                 </section>
             </Stack>
