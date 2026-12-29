@@ -39,6 +39,19 @@
             "scripts/github-app/child-processes.ts",
             "scripts/github-app/trusted-source.ts"
         ],
+        "supersedePullRequest": [
+            "scripts/supersedePullRequest.ts",
+            "scripts/supersede-pr/contracts.ts",
+            "scripts/supersede-pr/validators.ts",
+            "scripts/supersede-pr/lineage.ts",
+            "scripts/supersede-pr/markers.ts",
+            "scripts/supersede-pr/parent-binding.ts",
+            "scripts/supersede-pr/provenance.ts",
+            "scripts/supersede-pr/stacked-proof.ts",
+            "scripts/supersede-pr/compensation.ts",
+            "scripts/supersede-pr/operation.ts",
+            "scripts/supersede-pr/cli.ts"
+        ],
         "reviewPublicationCore": [
             "scripts/pullRequestReviewState.ts",
             "scripts/reviewCommentDiffPreflight.ts",
@@ -91,7 +104,7 @@
             "entry": "scripts/supersedePullRequest.ts",
             "runner": "runSupersedePullRequestCli",
             "files": [
-                "scripts/supersedePullRequest.ts",
+                "@supersedePullRequest",
                 "scripts/supersedePullRequestGh.ts",
                 "scripts/supersedeStaleLineageRecovery.ts",
                 "scripts/stackedLanes.ts",
@@ -459,7 +472,7 @@
             "files": [
                 "scripts/retirePullRequest.ts",
                 "scripts/retirementRecord.ts",
-                "scripts/supersedePullRequest.ts",
+                "@supersedePullRequest",
                 "scripts/supersedePullRequestGh.ts",
                 "scripts/supersedeStaleLineageRecovery.ts",
                 "scripts/stackedLanes.ts",

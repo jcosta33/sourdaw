@@ -141,6 +141,18 @@ const githubAppModuleFiles = [
     'scripts/github-app/child-processes.ts',
     'scripts/github-app/trusted-source.ts',
 ];
+const supersedePrModuleFiles = [
+    'scripts/supersede-pr/contracts.ts',
+    'scripts/supersede-pr/validators.ts',
+    'scripts/supersede-pr/lineage.ts',
+    'scripts/supersede-pr/markers.ts',
+    'scripts/supersede-pr/parent-binding.ts',
+    'scripts/supersede-pr/provenance.ts',
+    'scripts/supersede-pr/stacked-proof.ts',
+    'scripts/supersede-pr/compensation.ts',
+    'scripts/supersede-pr/operation.ts',
+    'scripts/supersede-pr/cli.ts',
+];
 
 function removeTemporaryDirectory(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
@@ -1249,6 +1261,7 @@ describe('package scripts and gitignore', () => {
             'deliveryLockLegacyIncidents.ts',
             'deliveryRemoteInspection.ts',
             'supersedePullRequest.ts',
+            ...supersedePrModuleFiles.map((path) => path.slice('scripts/'.length)),
             'reconcileTrackerIssue.ts',
             'trackerIssueReconciliation.ts',
             'trustedGithubWriteBootstrap.ts',

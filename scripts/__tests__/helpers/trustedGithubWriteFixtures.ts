@@ -27,6 +27,16 @@ export const repositoryRoot = resolve(import.meta.dirname, '../../..');
 const supersessionPaths = [
     'scripts/trustedGithubWriteBootstrap.ts',
     'scripts/supersedePullRequest.ts',
+    'scripts/supersede-pr/contracts.ts',
+    'scripts/supersede-pr/validators.ts',
+    'scripts/supersede-pr/lineage.ts',
+    'scripts/supersede-pr/markers.ts',
+    'scripts/supersede-pr/parent-binding.ts',
+    'scripts/supersede-pr/provenance.ts',
+    'scripts/supersede-pr/stacked-proof.ts',
+    'scripts/supersede-pr/compensation.ts',
+    'scripts/supersede-pr/operation.ts',
+    'scripts/supersede-pr/cli.ts',
     'scripts/supersedePullRequestGh.ts',
     'scripts/supersedeStaleLineageRecovery.ts',
     'scripts/stackedLanes.ts',
@@ -245,7 +255,7 @@ export function withNativeSupersession(
             writeFileSync(path, source.replace(fence, ''));
         }
         if (mutation === 'dropped-parent-argument') {
-            const path = join(root, 'scripts/supersedePullRequest.ts');
+            const path = join(root, 'scripts/supersede-pr/cli.ts');
             const source = readFileSync(path, 'utf8');
             const forwarding = 'supersededParentNumber: parsed.supersededParentNumber,';
             expect(source).toContain(forwarding);
