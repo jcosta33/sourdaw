@@ -319,7 +319,7 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
+  "src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
