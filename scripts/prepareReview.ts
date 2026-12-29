@@ -524,6 +524,18 @@ export function isProcessAlive(pid: number): boolean {
     }
 }
 
+function bundleSiblingPid(name: string, prefix: string): number | undefined {
+    if (!name.startsWith(prefix)) {
+        return undefined;
+    }
+    const match = name.slice(prefix.length).match(/^(\d+)-\d+$/u);
+    const pid = Number(match?.[1]);
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+        return undefined;
+    }
+    return pid;
+}
+
 export function sweepStaleBundleSiblings(
     destination: string,
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
@@ -537,11 +549,10 @@ export function sweepStaleBundleSiblings(
         if (!entry.isDirectory() || !entry.name.startsWith(prefix)) {
             continue;
         }
-        const match = entry.name.slice(prefix.length).match(/^(\d+)-\d+$/u);
-        if (!match) {
+        const pid = bundleSiblingPid(entry.name, prefix);
+        if (pid === undefined) {
             continue;
         }
-        const pid = Number(match[1]);
         if (!checkProcessAlive(pid)) {
             try {
                 rmSync(join(parentDir, entry.name), { recursive: true, force: true });
@@ -561,25 +572,38 @@ function recoverInterruptedBundle(
     if (existsSync(destination) || !existsSync(parentDir)) {
         return false;
     }
+    const siblings = readdirSync(parentDir, { withFileTypes: true });
+    const recoveryMessage = `review bundle recovery uncertain: ${destination}; inspect preserved siblings before retrying`;
+    const stagingPrefix = `${basename(destination)}.staging-`;
+    for (const entry of siblings) {
+        if (!entry.name.startsWith(stagingPrefix)) {
+            continue;
+        }
+        const pid = bundleSiblingPid(entry.name, stagingPrefix);
+        if (!entry.isDirectory() || pid === undefined || checkProcessAlive(pid)) {
+            fail(recoveryMessage);
+        }
+    }
     const prefix = `${basename(destination)}.previous-`;
-    const candidates = readdirSync(parentDir, { withFileTypes: true }).filter((entry) => entry.name.startsWith(prefix));
+    const candidates = siblings.filter((entry) => entry.name.startsWith(prefix));
     if (candidates.length === 0) {
         return false;
     }
-    const recoveryMessage = `review bundle recovery uncertain: ${destination}; inspect preserved backups before retrying`;
     const candidate = candidates[0];
     if (candidates.length !== 1 || candidate === undefined || !candidate.isDirectory()) {
         fail(recoveryMessage);
     }
-    const match = candidate.name.slice(prefix.length).match(/^(\d+)-\d+$/u);
-    const pid = Number(match?.[1]);
-    if (!Number.isSafeInteger(pid) || pid <= 0 || checkProcessAlive(pid)) {
+    const pid = bundleSiblingPid(candidate.name, prefix);
+    if (pid === undefined || checkProcessAlive(pid)) {
         fail(recoveryMessage);
     }
     const previous = join(parentDir, candidate.name);
     const manifestPath = join(previous, 'manifest.json');
     const patchPath = join(previous, 'diff.patch');
-    if (!lstatSync(manifestPath).isFile() || !lstatSync(patchPath).isFile()) {
+    if (
+        !lstatSync(manifestPath, { throwIfNoEntry: false })?.isFile() ||
+        !lstatSync(patchPath, { throwIfNoEntry: false })?.isFile()
+    ) {
         fail(recoveryMessage);
     }
     const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);

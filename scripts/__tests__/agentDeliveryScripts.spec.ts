@@ -1084,7 +1084,7 @@ describe('interrupted review bundle preparation', () => {
         'preserves all artifacts when the interrupted backup is %s',
         (condition) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
-            const port = recoveryPort(root, () => condition === 'alive');
+            const port = recoveryPort(root, (pid) => condition === 'alive' && pid === 99999);
             try {
                 const destination = prepareReview(42, port);
                 writeFileSync(join(destination, 'review.json'), 'Original caller evidence\n');
@@ -1139,6 +1139,82 @@ describe('interrupted review bundle preparation', () => {
         },
         30_000
     );
+
+    it.each(['manifest.json', 'diff.patch'])(
+        'retains incomplete backup evidence with actionable guidance when %s is missing',
+        (missing) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-incomplete-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Incomplete backup caller evidence\n');
+                const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                rmSync(join(previous, missing));
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Incomplete backup staged evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(existsSync(join(previous, missing))).toBe(false);
+                for (const { path, bytes } of originalFiles.filter(({ path }) => path !== missing)) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Incomplete backup staged evidence\n');
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each([
+        { stage: 'active', previous: true },
+        { stage: 'active', previous: false },
+        { stage: 'uncertain', previous: true },
+        { stage: 'non-directory', previous: false },
+    ])('preserves absent canonical and $stage staging with previous=$previous', ({ stage, previous }) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
+        const port = recoveryPort(root, (pid) => pid === 99997);
+        try {
+            const destination = prepareReview(42, port);
+            writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
+            const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                path,
+                bytes: readFileSync(join(destination, path)),
+            }));
+            let retained = `${destination}.saved`;
+            if (previous) {
+                retained = `${destination}.previous-99999-1000`;
+            }
+            renameSync(destination, retained);
+            const suffix = stage === 'uncertain' ? 'unknown' : '99997-3000';
+            const staging = `${destination}.staging-${suffix}`;
+            let stagedEvidence = staging;
+            if (stage !== 'non-directory') {
+                mkdirSync(staging);
+                stagedEvidence = join(staging, 'evidence.bin');
+            }
+            const stageBytes = Buffer.from([0x53, 0xff, 0x00, 0x0a]);
+            writeFileSync(stagedEvidence, stageBytes);
+
+            expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+            expect(existsSync(destination)).toBe(false);
+            expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
+            for (const { path, bytes } of originalFiles) {
+                expect(readFileSync(join(retained, path))).toEqual(bytes);
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
 
     it.each(['previous', 'staging'])('preserves canonical and retained exact-name %s evidence', (kind) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
