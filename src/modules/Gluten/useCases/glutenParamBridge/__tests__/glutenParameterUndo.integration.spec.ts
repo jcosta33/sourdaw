@@ -36,6 +36,7 @@ import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { clearGlutenDevicePreviews } from '../../clearGlutenDevicePreviews';
 import { resetGlutenForProject } from '../../resetGlutenForProject';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
+import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 beforeEach(() => {
@@ -1168,6 +1169,152 @@ describe('Gluten parameter changes are undoable', () => {
         hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+    });
+
+    it('restores truth when a pending commit settles after the track becomes ineligible', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const commitStarted = Promise.withResolvers<void>();
+        const commitRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'threshold' && action.payload.value === -9) {
+                        commitStarted.resolve();
+                        await commitRelease.promise;
+                        return { status: 'no-write' };
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await commitStarted.promise;
+        const track = trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Expected the Gluten track');
+        }
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
+
+        commitRelease.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+            expect(lastEngineWrite('threshold')).toBe(-12);
+        });
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
+    });
+
+    it('keeps a newer live preview when a pending commit settles after eligibility loss', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const commitStarted = Promise.withResolvers<void>();
+        const commitRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'threshold' && action.payload.value === -9) {
+                        commitStarted.resolve();
+                        await commitRelease.promise;
+                        return { status: 'no-write' };
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await commitStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        const track = trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Expected the Gluten track');
+        }
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
+
+        commitRelease.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+            expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+        });
+    });
+
+    it('restores truth to the recorded track when an earlier duplicate device id makes it ineligible', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        const original = trackStore.value?.tracks[0];
+        if (!original) {
+            throw new Error('Expected the Gluten track');
+        }
+        const duplicate = {
+            ...original,
+            id: 'track-t0',
+            devices: [
+                {
+                    ...original.devices[0]!,
+                    parameterValues: { ...original.devices[0]!.parameterValues, threshold: -40, ratio: 6 },
+                },
+            ],
+        };
+        trackStore.set({ ...trackStore.value!, tracks: [duplicate, original] });
+        const writesBeforeRelease = engineWrites.length;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+
+        expect(engineWrites.slice(writesBeforeRelease)).toEqual([
+            { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -12 },
+        ]);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+        expect(storedThreshold()).toBe(-12);
+        expect(
+            trackStore.value?.tracks
+                .find((track) => track.id === 'track-t0')
+                ?.devices[0]?.parameterValues.threshold
+        ).toBe(-40);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
+    });
+
+    it('writes nothing when the recorded preview owner is missing', async () => {
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        trackStore.set({ ...trackStore.value!, tracks: [] });
+        const writesBeforeRelease = engineWrites.length;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+
+        expect(engineWrites).toHaveLength(writesBeforeRelease);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
     });
 
     it('clears one device preview and its pending frame without clearing another device', async () => {

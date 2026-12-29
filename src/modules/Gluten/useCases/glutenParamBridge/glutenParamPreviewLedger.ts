@@ -5,9 +5,9 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, findDeviceRefGluten, type GlutenBatchEntry, paramBatcher } from './helpers';
+import { bridgeDeps, type GlutenBatchEntry, paramBatcher } from './helpers';
 import { type GlutenLinkedParamId } from './isGlutenParamId';
-import { restingGlutenValue } from './restingGlutenValue';
+import { type GlutenPreviewOwner, restingGlutenValue, samePreviewOwner } from './restingGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
@@ -16,19 +16,20 @@ type GlutenPatchValue = GlutenPatch[GlutenPatchKey];
 
 export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: number };
 
-export type GlutenCommitMove = { paramId: GlutenPatchKey; sequence: number; generation: number };
-
 type ParameterPreview = { panel: GlutenPatchValue; engine: number };
 
 export type ParameterMove = {
     sequence: number;
     generation: number;
+    owner: GlutenPreviewOwner;
     preview: ParameterPreview | undefined;
     truthRevision: number;
     truthEncoded: number | undefined;
     gestureId: number | null;
     heldByCommits: number;
 };
+
+export type GlutenCommitMove = Pick<ParameterMove, 'sequence' | 'generation' | 'owner'> & { paramId: GlutenPatchKey };
 
 type ParameterEntry = {
     deviceId: string;
@@ -40,11 +41,11 @@ type ParameterEntry = {
     lastReplayRevision: number | undefined;
 };
 
-type TrackedTruth = { deviceId: string; paramId: GlutenPatchKey; encoded: number | undefined };
+type TrackedTruth = { owner: GlutenPreviewOwner; paramId: GlutenPatchKey; encoded: number | undefined };
 
-type GestureSource = { deviceId: string; paramId: GlutenPatchKey; sequence: number };
+type GestureSource = { deviceId: string; paramId: GlutenPatchKey; sequence: number; owner: GlutenPreviewOwner };
 
-type GestureTarget = { deviceId: string; paramId: GlutenPatchKey };
+type GestureTarget = { owner: GlutenPreviewOwner; paramId: GlutenPatchKey };
 
 type ScheduledMove = ParameterMove & { paramId: GlutenPatchKey; engine: number };
 
@@ -90,8 +91,8 @@ function entryFor(deviceId: string, paramId: GlutenPatchKey): ParameterEntry {
     return entry;
 }
 
-function effectiveTruth(deviceId: string, paramId: GlutenPatchKey): number | undefined {
-    return restingGlutenValue(deviceId, paramId)?.encoded;
+function effectiveTruth(owner: GlutenPreviewOwner, paramId: GlutenPatchKey): number | undefined {
+    return restingGlutenValue(owner.deviceId, paramId, owner)?.encoded;
 }
 
 function movesSurviveReplay(entry: ParameterEntry, move: ParameterMove): boolean {
@@ -129,18 +130,20 @@ function setPanelValue(deviceId: string, paramId: GlutenPatchKey, panel: GlutenP
 function noteParameterMove<Key extends GlutenPatchKey>(input: {
     deviceId: string;
     paramId: Key;
+    owner: GlutenPreviewOwner;
     panel: GlutenPatch[Key];
     engine: number | undefined;
     gestureId?: number | null;
 }): ParameterMove {
-    const { deviceId, paramId, panel, engine, gestureId = null } = input;
+    const { deviceId, paramId, owner, panel, engine, gestureId = null } = input;
     const entry = entryFor(deviceId, paramId);
     const sequence = entry.nextSequence + 1;
     entry.nextSequence = sequence;
-    const truthEncoded = effectiveTruth(deviceId, paramId);
+    const truthEncoded = effectiveTruth(owner, paramId);
     const move: ParameterMove = {
         sequence,
         generation: entry.generation,
+        owner,
         preview: engine === undefined ? undefined : { panel, engine },
         truthRevision: truthRevisionCounter,
         truthEncoded,
@@ -151,7 +154,7 @@ function noteParameterMove<Key extends GlutenPatchKey>(input: {
 
     const key = parameterKey(deviceId, paramId);
     if (replayTruthTracking) {
-        truthBeforeReplay.set(key, { deviceId, paramId, encoded: truthEncoded });
+        truthBeforeReplay.set(key, { owner, paramId, encoded: truthEncoded });
     }
     if (gestureId !== null) {
         const targets = gestureLinkedTargets.get(gestureId) ?? new Set<string>();
@@ -166,8 +169,12 @@ function applyLinkedPanelValues(
     writes: readonly GlutenLinkedParamWrite[],
     gestureId: number
 ): void {
+    const owner = gestureSources.get(gestureId)?.owner;
+    if (owner === undefined) {
+        return;
+    }
     for (const { paramId, engine } of writes) {
-        noteParameterMove({ deviceId, paramId, panel: engine, engine, gestureId });
+        noteParameterMove({ deviceId, paramId, owner, panel: engine, engine, gestureId });
         if (
             paramId === GLUTEN_PARAM_IDS.threshold ||
             paramId === GLUTEN_PARAM_IDS.ratio ||
@@ -205,8 +212,12 @@ function removeGestureTargetMoves(gestureId: number): GestureTarget[] {
         if (entry === undefined) {
             continue;
         }
+        const owner = entry.moves.at(-1)?.owner;
+        if (owner === undefined) {
+            continue;
+        }
         entry.moves = entry.moves.filter((move) => move.gestureId !== gestureId);
-        affected.push({ deviceId: entry.deviceId, paramId: entry.paramId });
+        affected.push({ owner, paramId: entry.paramId });
     }
     return affected;
 }
@@ -222,11 +233,11 @@ function abandonGesture(deviceId: string, paramId: GlutenPatchKey): void {
     openSourceGestures.delete(key);
     reconcilePreviewDecision(deviceId, paramId);
     for (const target of affected) {
-        reconcilePreviewDecision(target.deviceId, target.paramId);
+        reconcilePreviewDecision(target.owner.deviceId, target.paramId, target.owner);
     }
     pruneUnheldMoves(deviceId, paramId);
     for (const target of affected) {
-        pruneUnheldMoves(target.deviceId, target.paramId);
+        pruneUnheldMoves(target.owner.deviceId, target.paramId);
     }
 }
 
@@ -268,12 +279,12 @@ function movesForCommit(
     const moves: GlutenCommitMove[] = [];
     const source = entries.get(parameterKey(deviceId, key))?.moves.at(-1);
     if (source !== undefined) {
-        moves.push({ paramId: key, sequence: source.sequence, generation: source.generation });
+        moves.push({ paramId: key, sequence: source.sequence, generation: source.generation, owner: source.owner });
     }
     for (const { paramId } of linkedWrites) {
         const target = entries.get(parameterKey(deviceId, paramId))?.moves.at(-1);
         if (target !== undefined) {
-            moves.push({ paramId, sequence: target.sequence, generation: target.generation });
+            moves.push({ paramId, sequence: target.sequence, generation: target.generation, owner: target.owner });
         }
     }
     return moves;
@@ -285,7 +296,9 @@ function commitMoveFor(deviceId: string, commit: GlutenCommitMove) {
     if (entry === undefined || move === undefined || entry.generation !== commit.generation) {
         return undefined;
     }
-    return move.generation === commit.generation ? { entry, move } : undefined;
+    return move.generation === commit.generation && samePreviewOwner(move.owner, commit.owner)
+        ? { entry, move }
+        : undefined;
 }
 
 function holdCommitMoves(deviceId: string, key: GlutenPatchKey, moves: readonly GlutenCommitMove[]): void {
@@ -336,10 +349,9 @@ function pruneUnheldMoves(deviceId: string, paramId: GlutenPatchKey): void {
     }
 }
 
-function restoreParameterFromTruth(deviceId: string, paramId: GlutenPatchKey): void {
-    const resting = restingGlutenValue(deviceId, paramId);
-    const ref = findDeviceRefGluten(deviceId);
-    if (resting === undefined || ref === null) {
+function restoreParameterFromTruth(deviceId: string, paramId: GlutenPatchKey, owner: GlutenPreviewOwner): void {
+    const resting = restingGlutenValue(deviceId, paramId, owner);
+    if (resting === undefined) {
         return;
     }
     const latest = entries.get(parameterKey(deviceId, paramId))?.moves.at(-1);
@@ -348,14 +360,19 @@ function restoreParameterFromTruth(deviceId: string, paramId: GlutenPatchKey): v
         latest.truthEncoded = resting.encoded;
     }
     setPanelValue(deviceId, paramId, resting.panel);
-    bridgeDeps.updateDeviceParam(ref.trackId, ref.deviceId, paramId, resting.encoded);
+    bridgeDeps.updateDeviceParam(owner.trackId, owner.deviceId, paramId, resting.encoded);
 }
 
-function reconcilePreviewDecision(deviceId: string, paramId: GlutenPatchKey): void {
+function reconcilePreviewDecision(deviceId: string, paramId: GlutenPatchKey, fallbackOwner?: GlutenPreviewOwner): void {
     const entry = entries.get(parameterKey(deviceId, paramId));
-    const preview = entry?.moves.at(-1)?.preview;
+    const latest = entry?.moves.at(-1);
+    const preview = latest?.preview;
     if (entry === undefined || preview === undefined || !entryHasSurvivingLivePreview(deviceId, paramId, entry)) {
-        return restoreParameterFromTruth(deviceId, paramId);
+        const owner = latest?.owner ?? fallbackOwner;
+        if (owner !== undefined) {
+            restoreParameterFromTruth(deviceId, paramId, owner);
+        }
+        return;
     }
     setPanelValue(deviceId, paramId, preview.panel);
     previewSingle(deviceId, paramId, preview.engine);
@@ -365,30 +382,18 @@ function reapplyNewerPreviews(deviceId: string, moves: readonly GlutenCommitMove
     for (const move of moves) {
         const latest = entries.get(parameterKey(deviceId, move.paramId))?.moves.at(-1);
         if (latest === undefined || latest.sequence !== move.sequence) {
-            reconcilePreviewDecision(deviceId, move.paramId);
+            reconcilePreviewDecision(deviceId, move.paramId, move.owner);
         }
     }
 }
 
 function restoreSettledMove(deviceId: string, moves: readonly GlutenCommitMove[]): void {
-    const target = bridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
-    if (target.status !== 'eligible') {
-        return;
-    }
     for (const move of moves) {
         const entry = entries.get(parameterKey(deviceId, move.paramId));
         const latest = entry?.moves.at(-1);
-        if (latest === undefined || latest.sequence !== move.sequence) {
-            continue;
+        if (latest?.sequence === move.sequence) {
+            restoreParameterFromTruth(deviceId, move.paramId, latest.owner);
         }
-        const resting = restingGlutenValue(deviceId, move.paramId);
-        if (resting === undefined) {
-            continue;
-        }
-        latest.preview = { panel: resting.panel, engine: resting.encoded };
-        latest.truthEncoded = resting.encoded;
-        setPanelValue(deviceId, move.paramId, resting.panel);
-        previewSingle(deviceId, move.paramId, resting.encoded);
     }
     reapplyNewerPreviews(deviceId, moves);
 }
@@ -407,7 +412,7 @@ function settleCommit(
         try {
             restoreSettledMove(deviceId, moves);
             for (const paramId of reapplyParams) {
-                reconcilePreviewDecision(deviceId, paramId);
+                reconcilePreviewDecision(deviceId, paramId, moves.find((move) => move.paramId === paramId)?.owner);
             }
         } finally {
             for (const move of moves) {
@@ -424,13 +429,14 @@ function settleCommit(
 
 function snapshotTrackedTruth(): void {
     for (const [key, entry] of entries) {
-        if (entry.moves.length === 0) {
+        const latest = entry.moves.at(-1);
+        if (latest === undefined) {
             continue;
         }
         truthBeforeReplay.set(key, {
-            deviceId: entry.deviceId,
+            owner: latest.owner,
             paramId: entry.paramId,
-            encoded: effectiveTruth(entry.deviceId, entry.paramId),
+            encoded: effectiveTruth(latest.owner, entry.paramId),
         });
     }
 }
@@ -438,11 +444,11 @@ function snapshotTrackedTruth(): void {
 function invalidateGestureTargetsForSource(source: GestureTarget): GestureTarget[] {
     const affected = new Map<string, GestureTarget>();
     for (const [gestureId, owner] of gestureSources) {
-        if (owner.deviceId !== source.deviceId || owner.paramId !== source.paramId) {
+        if (!samePreviewOwner(owner.owner, source.owner) || owner.paramId !== source.paramId) {
             continue;
         }
         for (const target of removeGestureTargetMoves(gestureId)) {
-            affected.set(parameterKey(target.deviceId, target.paramId), target);
+            affected.set(parameterKey(target.owner.deviceId, target.paramId), target);
         }
     }
     return [...affected.values()];
@@ -451,7 +457,7 @@ function invalidateGestureTargetsForSource(source: GestureTarget): GestureTarget
 function recordReplayTruthChanges(): void {
     const changed: GestureTarget[] = [];
     for (const [key, before] of truthBeforeReplay) {
-        const encoded = effectiveTruth(before.deviceId, before.paramId);
+        const encoded = effectiveTruth(before.owner, before.paramId);
         if (Object.is(before.encoded, encoded)) {
             continue;
         }
@@ -461,7 +467,7 @@ function recordReplayTruthChanges(): void {
         if (entry !== undefined) {
             entry.lastReplayRevision = truthRevisionCounter;
         }
-        changed.push({ deviceId: before.deviceId, paramId: before.paramId });
+        changed.push({ owner: before.owner, paramId: before.paramId });
     }
     if (changed.length === 0) {
         return;
@@ -470,29 +476,20 @@ function recordReplayTruthChanges(): void {
     const affectedTargets = new Map<string, GestureTarget>();
     for (const source of changed) {
         for (const target of invalidateGestureTargetsForSource(source)) {
-            affectedTargets.set(parameterKey(target.deviceId, target.paramId), target);
+            affectedTargets.set(parameterKey(target.owner.deviceId, target.paramId), target);
         }
     }
     for (const source of changed) {
-        reconcilePreviewDecision(source.deviceId, source.paramId);
+        reconcilePreviewDecision(source.owner.deviceId, source.paramId, source.owner);
     }
     for (const target of affectedTargets.values()) {
-        reconcilePreviewDecision(target.deviceId, target.paramId);
+        reconcilePreviewDecision(target.owner.deviceId, target.paramId, target.owner);
     }
 }
 
 function reassertLivePreviewsAfterRevision(): void {
-    for (const [key, before] of truthBeforeReplay) {
-        const entry = entries.get(key);
-        if (entry !== undefined && entryHasSurvivingLivePreview(before.deviceId, before.paramId, entry)) {
-            const latest = entry.moves.at(-1);
-            if (latest?.preview !== undefined) {
-                setPanelValue(before.deviceId, before.paramId, latest.preview.panel);
-                previewSingle(before.deviceId, before.paramId, latest.preview.engine);
-            }
-            continue;
-        }
-        restoreParameterFromTruth(before.deviceId, before.paramId);
+    for (const before of truthBeforeReplay.values()) {
+        reconcilePreviewDecision(before.owner.deviceId, before.paramId, before.owner);
     }
 }
 
@@ -538,22 +535,24 @@ function scheduledMoveIsCurrent(deviceId: string, scheduled: ScheduledMove): boo
     if (!movesSurviveReplay(entry, latest)) {
         return false;
     }
-    if (!Object.is(effectiveTruth(deviceId, scheduled.paramId), scheduled.truthEncoded)) {
+    if (!Object.is(effectiveTruth(scheduled.owner, scheduled.paramId), scheduled.truthEncoded)) {
         return false;
     }
     if (scheduled.gestureId === null) {
         return true;
     }
-    const owner = gestureSources.get(scheduled.gestureId);
-    if (owner === undefined) {
+    const source = gestureSources.get(scheduled.gestureId);
+    if (source === undefined) {
         return false;
     }
-    const sourceEntry = entries.get(parameterKey(owner.deviceId, owner.paramId));
+    const sourceEntry = entries.get(parameterKey(source.deviceId, source.paramId));
     const sourceMove = sourceEntry?.moves.at(-1);
     return (
         sourceEntry !== undefined &&
         sourceMove !== undefined &&
-        sourceMove.sequence === owner.sequence &&
+        samePreviewOwner(source.owner, scheduled.owner) &&
+        samePreviewOwner(sourceMove.owner, source.owner) &&
+        sourceMove.sequence === source.sequence &&
         movesSurviveReplay(sourceEntry, sourceMove)
     );
 }
@@ -614,7 +613,7 @@ function clearDevicePreviews(deviceId: string): void {
         }
     }
     entries = new Map([...entries].filter(([, entry]) => entry.deviceId !== deviceId));
-    truthBeforeReplay = new Map([...truthBeforeReplay].filter(([, before]) => before.deviceId !== deviceId));
+    truthBeforeReplay = new Map([...truthBeforeReplay].filter(([, before]) => before.owner.deviceId !== deviceId));
     pendingSettlements = pendingSettlements.filter((pending) => pending.deviceId !== deviceId);
 
     const removedGestures = new Set<number>();

@@ -94,11 +94,13 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    const owner = { trackId: target.trackId, deviceId: target.deviceId };
     const compositeKey = `${deviceId}:${key}`;
     const encodedValue = encodeGlutenValue(key, value);
     const sourceMove = glutenPreviewLedger.noteParameterMove({
         deviceId,
         paramId: key,
+        owner,
         panel: value,
         engine: encodedValue ?? undefined,
     });
@@ -110,6 +112,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         deviceId,
         paramId: key,
         sequence: sourceMove.sequence,
+        owner,
     });
 
     // Amount sets Threshold and Ratio along with it, and VCA type sets Color,

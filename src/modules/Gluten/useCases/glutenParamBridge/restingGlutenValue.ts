@@ -10,6 +10,32 @@ export type RestingGlutenValue = {
     panel: GlutenPatch[keyof GlutenPatch];
 };
 
+export type GlutenPreviewOwner = { trackId: string; deviceId: string };
+
+export function samePreviewOwner(left: GlutenPreviewOwner, right: GlutenPreviewOwner): boolean {
+    return left.trackId === right.trackId && left.deviceId === right.deviceId;
+}
+
+function previewOwnerDevice(deviceId: string, owner: GlutenPreviewOwner) {
+    if (owner.deviceId !== deviceId) {
+        return undefined;
+    }
+    const tracks = (trackStore.value?.tracks ?? []).filter((track) => track.id === owner.trackId);
+    const track = tracks.length === 1 ? tracks[0] : undefined;
+    const devices = track?.devices.filter((device) => device.id === owner.deviceId) ?? [];
+    const device = devices.length === 1 ? devices[0] : undefined;
+    return device?.type === 'gluten' ? device : undefined;
+}
+
+function restingDevice(deviceId: string, owner?: GlutenPreviewOwner) {
+    if (owner !== undefined) {
+        return previewOwnerDevice(deviceId, owner);
+    }
+    return (trackStore.value?.tracks ?? [])
+        .flatMap((track) => track.devices)
+        .find((candidate) => candidate.id === deviceId);
+}
+
 function nameAtEncodedIndex(map: Readonly<Record<string, number>>, encoded: number): string | undefined {
     return Object.entries(map).find(([, index]) => index === encoded)?.[0];
 }
@@ -95,10 +121,12 @@ function savedOrDerivedEncodedValue(
 }
 
 /** What the project rests on for a parameter: its saved value, what a saved parameter derives, or its default. */
-export function restingGlutenValue(deviceId: string, key: keyof GlutenPatch): RestingGlutenValue | undefined {
-    const device = (trackStore.value?.tracks ?? [])
-        .flatMap((track) => track.devices)
-        .find((candidate) => candidate.id === deviceId);
+export function restingGlutenValue(
+    deviceId: string,
+    key: keyof GlutenPatch,
+    owner?: GlutenPreviewOwner
+): RestingGlutenValue | undefined {
+    const device = restingDevice(deviceId, owner);
     if (!device) {
         return undefined;
     }
