@@ -60,14 +60,14 @@ function writeLaneRecord(recordPath: string, record: WrittenLaneRecord): void {
 
 function recordedLaneName(record: LaneRecord): string {
     if (typeof record.id !== 'string') {
-        throw new Error('fixture record has no custom-lane id');
+        throw new TypeError('fixture record has no custom-lane id');
     }
     return record.id;
 }
 
 function identityParts(identity: unknown): IdentityParts {
     if (typeof identity !== 'string') {
-        throw new Error('fixture identity is not a string');
+        throw new TypeError('fixture identity is not a string');
     }
     const parsed: unknown = JSON.parse(identity);
     if (!Array.isArray(parsed) || parsed.length !== 3) {
@@ -75,7 +75,7 @@ function identityParts(identity: unknown): IdentityParts {
     }
     const [device, inode, birthtimeMs] = parsed;
     if (typeof device !== 'number' || typeof inode !== 'number' || typeof birthtimeMs !== 'number') {
-        throw new Error('fixture identity is not numeric');
+        throw new TypeError('fixture identity is not numeric');
     }
     return [device, inode, birthtimeMs];
 }
@@ -196,8 +196,9 @@ describe('custom-lane binding', () => {
 
     it('refuses a record whose binding omits the administration identity', () => {
         expectRefusalAfter((record) => {
-            const binding = { ...record.binding };
-            delete binding.administration;
+            const binding = Object.fromEntries(
+                Object.entries(record.binding).filter(([key]) => key !== 'administration')
+            );
             return { ...record, binding };
         });
     });
