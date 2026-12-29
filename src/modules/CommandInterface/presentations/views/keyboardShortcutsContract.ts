@@ -157,7 +157,6 @@ export const useGlobalKeyboardShortcuts = (): void => {
                 return;
             }
             if (popup && target === popup.trigger && popup.trigger.getAttribute('aria-expanded') !== 'true') {
-                pointerFocusedButton = popup.trigger;
                 restoredPointerOwner = popup.trigger;
                 popup = null;
                 pendingTrigger = null;
@@ -179,15 +178,8 @@ export const useGlobalKeyboardShortcuts = (): void => {
                 restoredPointerOwner = null;
             }
         };
-        const handler = (event: KeyboardEvent) => {
-            pointerPressedButton = null;
-            pendingTrigger = null;
-            if (event.key === 'Tab') {
-                pointerFocusedButton = null;
-                popup = null;
-                restoredPointerOwner = null;
-            }
-            if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerFocusedButton)) {
+        const dispatchShortcut = (event: KeyboardEvent, pointerButton: Element | null) => {
+            if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerButton)) {
                 return;
             }
             // A load that replaced the CRDT authority and then failed leaves the
@@ -243,24 +235,34 @@ export const useGlobalKeyboardShortcuts = (): void => {
                 keyTarget,
             });
 
-            if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerFocusedButton))) {
+            if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerButton))) {
                 event.preventDefault();
             }
         };
 
+        const handler = (event: KeyboardEvent) => {
+            pointerPressedButton = null;
+            if (event.key === 'Tab') {
+                pointerFocusedButton = null;
+                popup = null;
+                restoredPointerOwner = null;
+            }
+            dispatchShortcut(event, pointerFocusedButton);
+        };
+
         const captureRestoredActivation = (event: KeyboardEvent) => {
+            pendingTrigger = null;
             if (
                 !restoredPointerOwner ||
                 event.target !== restoredPointerOwner ||
                 !isFocusedButton(event.target) ||
                 !isUnmodifiedActivationKey(event) ||
                 event.defaultPrevented ||
-                !shouldDispatchShortcutAppActions() ||
-                isShortcutTextEntryTarget(event.target)
+                resolveKeyTarget(isShortcutTextEntryTarget(event.target), event.target) !== 'workspace'
             ) {
                 return;
             }
-            handler(event);
+            dispatchShortcut(event, restoredPointerOwner);
         };
 
         const keyupHandler = (event: KeyboardEvent) => {
