@@ -592,10 +592,10 @@ describe('TrackListView focus after a header menu removes its row', () => {
             fireEvent.mouseDown(screen.getByRole('button', { name: 'Close context menu' }));
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            expect(document.activeElement).toBe(more);
-            // The pressed backdrop is unmounted, so the browser's mousedown default leaves focus
-            // on the body after cleanup has already returned it to the opener.
-            more.blur();
+            // A pointer press focuses the row before opening, so the surface restores the row.
+            expect(document.activeElement).toBe(row);
+            // The pressed backdrop is unmounted; the browser's mousedown default then drops focus to body.
+            row.blur();
             expect(document.activeElement).toBe(document.body);
             expect(frames.pendingCount()).toBeGreaterThan(0);
 
@@ -645,6 +645,54 @@ describe('TrackListView focus after a header menu removes its row', () => {
             act(() => frames.runAll());
             expect(document.activeElement).toBe(getRow('c'));
             fireEvent.keyDown(getRow('c'), { key: 'ArrowDown' });
+            expect(selectTrack).toHaveBeenCalledWith('a');
+        } finally {
+            frames.restore();
+        }
+    });
+
+    it('focuses the first surviving row after a removal when focus was already on the body', async () => {
+        const frames = controlAnimationFrames();
+        try {
+            const { rerender } = renderList(threeTracks(), { confirmDialog: true });
+            answerConfirmWithDialog();
+            chooseFromMenu('b', 'Delete Track');
+            const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+            const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+            confirm.focus();
+            expect(confirm).toHaveFocus();
+
+            // Consume the menu-close frame while the dialog owns focus, leaving only Delete's frame.
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+            expect(confirm).toHaveFocus();
+
+            fireEvent.click(confirm);
+
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'b' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('b')).toHaveFocus());
+
+            getRow('b').blur();
+            await act(async () => {});
+            expect(document.activeElement).toBe(document.body);
+
+            finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
+
+            expect(document.activeElement).toBe(document.body);
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+
+            expect(getRow('a')).toHaveFocus();
+            expect(getRow('c')).not.toHaveFocus();
+            expect(selectTrack).not.toHaveBeenCalled();
+            fireEvent.keyDown(getRow('a'), { key: 'ArrowDown' });
             expect(selectTrack).toHaveBeenCalledWith('a');
         } finally {
             frames.restore();
