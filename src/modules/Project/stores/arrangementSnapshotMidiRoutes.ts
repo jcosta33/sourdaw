@@ -41,7 +41,7 @@ export function discardInvalidSnapshotMidiRoutes(snapshot: PlainObject): PlainOb
     if (!is_plain_object(tracks_section) || !Array.isArray(tracks_section.tracks)) {
         return snapshot;
     }
-    const rows = tracks_section.tracks;
+    const rows: unknown[] = tracks_section.tracks;
     const routing_tracks = rows
         .map(raw_routing_track)
         .filter((track): track is MidiOutputRoutingTrack => track !== null);
@@ -54,7 +54,7 @@ export function discardInvalidSnapshotMidiRoutes(snapshot: PlainObject): PlainOb
             .filter((track, index) => track.midiOutputTrackId !== routing_tracks[index]?.midiOutputTrackId)
             .map((track) => track.id)
     );
-    const next_rows = rows.map((row) => {
+    const next_rows = rows.map((row): unknown => {
         if (!is_plain_object(row) || typeof row.id !== 'string' || !invalid_ids.has(row.id)) {
             return row;
         }
