@@ -24,10 +24,7 @@ export function describeModulationDestination(tracks: Track[], mapping: MappingT
     return { trackName: track.name, deviceName: device.name, paramName: param.name };
 }
 
-export function formatModulationDestination(
-    mapping: MappingTarget,
-    destination: ModulationDestination | null
-): string {
+export function formatModulationDestination(mapping: MappingTarget, destination: ModulationDestination | null): string {
     if (destination) {
         return `${destination.trackName} · ${destination.deviceName} · ${destination.paramName}`;
     }

@@ -14,4 +14,3 @@ export type MappingTableRow = {
     mapping: ModulatorMapping;
     destination: DestinationLabel | null;
 };
-

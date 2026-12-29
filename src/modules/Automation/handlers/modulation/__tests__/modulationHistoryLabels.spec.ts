@@ -109,7 +109,9 @@ describe('modulation mapping history labels', () => {
             type: 'removeMapping',
             payload: { modulatorId: 'mod-1', target: unresolved },
         });
-        expect(removed.label).toBe('Remove Filter wobble mapping to track-1 · missing-device · filter-cutoff (unresolved)');
+        expect(removed.label).toBe(
+            'Remove Filter wobble mapping to track-1 · missing-device · filter-cutoff (unresolved)'
+        );
         expect(removed.inverseAction).toEqual({
             type: 'addMapping',
             payload: { modulatorId: 'mod-1', mapping: unresolved, expectedAbsent: true },

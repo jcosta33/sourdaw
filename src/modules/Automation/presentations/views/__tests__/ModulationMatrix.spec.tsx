@@ -192,7 +192,10 @@ describe('ModulationMatrix', () => {
         expect(screen.getByLabelText('Rename modulator Env 1')).toBeInTheDocument();
         const originalModState = mocks.modState;
         mocks.modState = {
-            modulators: [{ ...originalModState.modulators[0]!, name: 'Renamed LFO' }, ...originalModState.modulators.slice(1)],
+            modulators: [
+                { ...originalModState.modulators[0]!, name: 'Renamed LFO' },
+                ...originalModState.modulators.slice(1),
+            ],
         };
         view.rerender(<ModulationMatrix />);
         expect(screen.getByLabelText('Rename modulator Renamed LFO')).toBeInTheDocument();
