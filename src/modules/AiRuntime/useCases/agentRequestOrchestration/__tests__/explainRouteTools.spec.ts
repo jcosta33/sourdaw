@@ -492,7 +492,16 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
     });
 
-    it.each(['explain', 'plan'] as const)('grounds shortcut preferences navigation in %s', async (mode) => {
+    it.each([
+        {
+            mode: 'explain',
+            expected: [
+                'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+                'A current binding may differ from its default.',
+            ],
+        },
+        { mode: 'plan', expected: ['command.batch.propose'] },
+    ] as const)('grounds shortcut preferences navigation in $mode', async ({ mode, expected }) => {
         await selectHostedFixture();
         script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
         const verifyProject = observeProject();
@@ -505,13 +514,12 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(boundary.cloud).toHaveBeenCalledTimes(1);
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
-        if (mode === 'explain') {
-            expect(systemPrompt).toContain('Preferences → Shortcuts');
-            expect(systemPrompt).toContain('A current binding may differ from its default.');
-        } else {
-            expect(systemPrompt).toContain('command.batch.propose');
-            expect(systemPrompt).not.toContain('Preferences → Shortcuts');
-        }
+        const candidates = [
+            'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+            'A current binding may differ from its default.',
+            'command.batch.propose',
+        ];
+        expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
