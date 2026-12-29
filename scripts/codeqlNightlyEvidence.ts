@@ -1,14 +1,14 @@
 /**
- * Trusted consumer for `nightly-evidence-v1`. The future Nightly producer must
- * upload one ZIP named `nightly-evidence-v1` containing exactly `evidence.json`.
- * Its JSON must bind `codeqlSarifId` to the actual `sarif-id` output from this
- * run attempt's successful `github/codeql-action/analyze` step, never a lookup
- * by SHA or time. The default-branch producer is trusted for that mapping:
- * GitHub's analysis `sarif_id` proves upload identity, not workflow-run identity.
- * IDs are opaque ASCII letters, digits, underscores or hyphens, 1–128 characters.
- * Jobs and the declared upload's analysis are read again from GitHub. A missing
- * artifact remains unsupported; a present artifact without the ID is invalid.
- * This consumer is deliberately inert until that producer exists.
+ * Trusted consumer for the scheduled evidence report. The future scheduled producer
+ * must upload one ZIP artifact containing exactly the evidence document. Its
+ * JSON must bind `codeqlSarifId` to the actual `sarif-id` output from this run
+ * attempt's successful CodeQL analysis step, never a lookup by SHA or time. The
+ * default-branch producer is trusted for that mapping: GitHub's analysis
+ * `sarif_id` proves upload identity, not workflow-run identity. IDs are opaque
+ * ASCII letters, digits, underscores or hyphens, 1–128 characters. Jobs and the
+ * declared upload's analysis are read again from GitHub. A missing artifact
+ * remains unsupported; a present artifact without the ID is invalid. This
+ * consumer is deliberately inert until that producer exists.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -1,18 +1,8 @@
-/**
- * The measurement's own use of a packaged-app session: launch the shipped
- * binary through `launchPackagedApp`, take the two legs on the page it hands
- * back, and tear the session down however the run ends.
- *
- * The spawn, connect and teardown themselves live in `packagedAppSession.ts`,
- * shared with `proveDesktopAgentWorkspace.ts`; `stripPayloadOverrides` and
- * `removeProfileDir` are re-exported here because they are this driver's
- * documented surface and carry their spec under that name.
- */
-
 import { measureOnPage, type MeasuredLegs } from './desktopLatencyConnect.ts';
 import { printDiagnostics, type Diagnostics } from './desktopLatencyDiagnostics.ts';
 import { launchPackagedApp } from './packagedAppSession.ts';
 
+/** Re-exported as this driver's documented public surface. */
 export {
     removeProfileDir,
     stripPayloadOverrides,
