@@ -52,7 +52,7 @@ function readAssociatedRun(confirmation: Confirmation): Run | null {
     return run;
 }
 
-function readApprovedBatch(confirmation: Confirmation, projectId: string): Batch | null {
+function readBoundBatch(confirmation: Confirmation, projectId: string) {
     const { commandBatch, agentApproval } = confirmation.approvalSnapshot;
     if (commandBatch === undefined || agentApproval === undefined) {
         return null;
@@ -69,13 +69,7 @@ function readApprovedBatch(confirmation: Confirmation, projectId: string): Batch
     if (parsed.status !== 'valid') {
         return null;
     }
-    const validation = validateAgentRiskApproval({
-        approval: agentApproval,
-        commandBatch,
-        confirmationId: confirmation.id,
-        currentRevision: agentApproval.sourceRevision,
-    });
-    return validation.status === 'valid' ? parsed.envelope : null;
+    return { envelope: parsed.envelope, commandBatch, agentApproval };
 }
 
 function readMidiCommandPair(batch: Batch, run: Run): { clip: Command; phrase: Command } | null {
@@ -131,16 +125,25 @@ function projectConfirmation(confirmation: Confirmation, projectId: string): Pre
     if (run === null) {
         return null;
     }
-    const batch = readApprovedBatch(confirmation, projectId);
+    const batch = readBoundBatch(confirmation, projectId);
     if (batch === null) {
         return null;
     }
-    const pair = readMidiCommandPair(batch, run);
+    const pair = readMidiCommandPair(batch.envelope, run);
     if (pair === null) {
         return null;
     }
     const proposal = readMidiPayloads(pair);
     if (proposal === null || !isEligibleMidiTrack(proposal)) {
+        return null;
+    }
+    const validation = validateAgentRiskApproval({
+        approval: batch.agentApproval,
+        commandBatch: batch.commandBatch,
+        confirmationId: confirmation.id,
+        currentRevision: batch.agentApproval.sourceRevision,
+    });
+    if (validation.status !== 'valid') {
         return null;
     }
     return {
