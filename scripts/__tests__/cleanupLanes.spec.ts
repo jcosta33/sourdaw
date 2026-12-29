@@ -27,6 +27,7 @@ import {
     cleanupDirectory,
     cleanupLanes,
     readCleanupRecords,
+    retryQueuedLanes,
     withCleanupLock,
     type CleanupPort,
 } from '../cleanupLanes.ts';
@@ -533,6 +534,29 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
             expect(existsSync(f.lane)).toBe(true);
             expect(existsSync(foreign)).toBe(true);
             expect(existsSync(join(f.root, '.git'))).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retries only an existing queued lane after activity clears', () => {
+        const f = fixture();
+        try {
+            cleanupLanes(f.port, undefined, true);
+            const sibling = join(f.root, '.agents/worktrees/unqueued');
+            f.git(['worktree', 'add', '-b', 'fix/unqueued', sibling]);
+            let active = true;
+            const port = { ...f.port, removal: { ...f.port.removal, active: () => active } };
+
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(existsSync(f.lane)).toBe(true);
+            active = false;
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(sibling)).toBe(true);
+            expect(f.git(['worktree', 'list', '--porcelain'])).toContain(sibling);
+            expect(readCleanupRecords(f.root).some((record) => record.identity.path === sibling)).toBe(false);
         } finally {
             f.dispose();
         }

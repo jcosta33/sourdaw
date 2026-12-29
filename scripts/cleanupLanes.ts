@@ -432,7 +432,11 @@ function queueUnregisteredRecords(
     }
 }
 
-export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = false): CleanupOutcome[] {
+type CleanupSelection = { kind: 'discovery'; onlyHead?: string } | { kind: 'queued' };
+
+type CleanupPass = { outcomes: CleanupOutcome[]; due: boolean };
+
+function cleanupPass(port: CleanupPort, selection: CleanupSelection, queueOnly: boolean): CleanupPass {
     return port.serialize(() => {
         const primaryRoot = realpathSync(port.primaryRoot);
         const directory = cleanupDirectory(primaryRoot);
@@ -442,16 +446,66 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
         }
         assertRequiredRepository(port.removal.repository());
         const records = readCleanupRecords(primaryRoot);
-        const { candidates, outcomes } = queueCleanupCandidates(
-            port,
-            primaryRoot,
-            directory,
-            registered,
-            records,
-            onlyHead
-        );
+        let candidates: CleanupRecord[];
+        let outcomes: CleanupOutcome[];
         const replaced: CleanupOutcome[] = [];
-        queueUnregisteredRecords(records, registered, candidates, replaced, directory, onlyHead);
+        if (selection.kind === 'discovery') {
+            ({ candidates, outcomes } = queueCleanupCandidates(
+                port,
+                primaryRoot,
+                directory,
+                registered,
+                records,
+                selection.onlyHead
+            ));
+            queueUnregisteredRecords(records, registered, candidates, replaced, directory, selection.onlyHead);
+        } else {
+            candidates = [];
+            outcomes = [];
+            for (const record of records) {
+                if (record.status === 'removed') {
+                    continue;
+                }
+                const lane = registered.find((entry) => entry.path === record.identity.path);
+                if (lane !== undefined) {
+                    let current: LaneIdentity;
+                    try {
+                        if (!cleanupCandidate(primaryRoot, lane)) {
+                            throw new Error('queued worktree is outside managed cleanup roots');
+                        }
+                        current = laneIdentity(
+                            lane,
+                            readCustomLaneId(primaryRoot, lane.path),
+                            port.removal.administrationDirectory
+                        );
+                    } catch (error) {
+                        const outcome: CleanupOutcome = {
+                            lane: lane.path,
+                            status: 'protected',
+                            reason: cleanupFailureReason(error),
+                        };
+                        outcomes.push(outcome);
+                        port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                        continue;
+                    }
+                    if (!sameLaneIdentity(current, record.identity)) {
+                        delete record.removal;
+                        record.status = 'protected';
+                        record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
+                        writeRecord(directory, record);
+                        const outcome: CleanupOutcome = {
+                            lane: lane.path,
+                            status: record.status,
+                            reason: record.reason,
+                        };
+                        outcomes.push(outcome);
+                        port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                        continue;
+                    }
+                }
+                candidates.push(record);
+            }
+        }
         // Persist every candidate before network access or removal, including a killed first attempt.
         candidates.sort((left, right) => left.nextAttemptAt - right.nextAttemptAt);
         let attempted = 0;
@@ -463,6 +517,8 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
         if (!Number.isSafeInteger(circuit.nextAttemptAt)) {
             throw new TypeError('cleanup inspection backoff is invalid');
         }
+        const due =
+            circuit.nextAttemptAt <= port.now() && candidates.some((record) => record.nextAttemptAt <= port.now());
         let unavailable = queueOnly || circuit.nextAttemptAt > port.now();
         for (const record of candidates) {
             if (!unavailable && record.nextAttemptAt <= port.now() && attempted < MAX_ATTEMPTS_PER_RUN) {
@@ -494,8 +550,16 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
             outcomes.push(outcome);
             port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
         }
-        return [...outcomes, ...replaced];
+        return { outcomes: [...outcomes, ...replaced], due };
     });
+}
+
+export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = false): CleanupOutcome[] {
+    return cleanupPass(port, { kind: 'discovery', onlyHead }, queueOnly).outcomes;
+}
+
+export function retryQueuedLanes(port: CleanupPort, queueOnly = false): CleanupOutcome[] {
+    return cleanupPass(port, { kind: 'queued' }, queueOnly).outcomes;
 }
 
 export function authenticateCleanup(primaryRoot: string, authenticate: typeof authenticateRole = authenticateRole) {
@@ -503,6 +567,14 @@ export function authenticateCleanup(primaryRoot: string, authenticate: typeof au
 }
 
 export async function runCleanup(primaryRoot: string, onlyHead?: string): Promise<CleanupOutcome[]> {
+    return runCleanupSelection(primaryRoot, { kind: 'discovery', onlyHead });
+}
+
+export async function retryQueuedCleanup(primaryRoot: string): Promise<CleanupOutcome[]> {
+    return runCleanupSelection(primaryRoot, { kind: 'queued' });
+}
+
+async function runCleanupSelection(primaryRoot: string, selection: CleanupSelection): Promise<CleanupOutcome[]> {
     const root = realpathSync(primaryRoot);
     const gitEnv = githubAuthorizationGitEnv();
     const localShell: ShellRunner = {
@@ -530,13 +602,19 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
         serialize: (operation) => withCleanupLock(root, localShell, operation),
         log: () => {},
     };
-    cleanupLanes(queuedPort, onlyHead, true);
+    const prepass = cleanupPass(queuedPort, selection, true);
+    if (selection.kind === 'queued' && !prepass.due) {
+        for (const outcome of prepass.outcomes) {
+            console.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+        }
+        return prepass.outcomes;
+    }
     const circuitPath = join(cleanupDirectory(root), CIRCUIT_FILE);
     if (
         existsSync(circuitPath) &&
         (JSON.parse(readFileSync(circuitPath, 'utf8')) as { nextAttemptAt: number }).nextAttemptAt > Date.now()
     ) {
-        return cleanupLanes({ ...queuedPort, log: console.log }, onlyHead, true);
+        return cleanupPass({ ...queuedPort, log: console.log }, selection, true).outcomes;
     }
     // Use the author App's independent, read-only quota; no shared operator REST dependency.
     let auth: Awaited<ReturnType<typeof authenticateRole>>;
@@ -562,7 +640,7 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
         };
         const removal = { ...shellPort(shell, root), repository: () => REQUIRED_REPOSITORY };
         let fetched = false;
-        return cleanupLanes(
+        return cleanupPass(
             {
                 primaryRoot: root,
                 removal: {
@@ -579,8 +657,9 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
                 serialize: (operation) => withCleanupLock(root, shell, operation),
                 log: console.log,
             },
-            onlyHead
-        );
+            selection,
+            false
+        ).outcomes;
     } finally {
         auth.session.dispose();
     }

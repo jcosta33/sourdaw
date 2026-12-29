@@ -123,12 +123,37 @@ describe('lane:cleanup --retry-queued', () => {
         }
     }, 60_000);
 
+    it('honors shared inspection backoff for a due record without authentication', () => {
+        const f = fixture();
+        try {
+            const queued = f.addLane('queued');
+            const record = queuedRecord(f.root, f.identity(queued), 0);
+            const recordPath = f.seed(record);
+            const before = f.records();
+            writeFileSync(
+                join(f.root, '.agents', 'lane-cleanup', 'inspection-backoff.json'),
+                JSON.stringify({ nextAttemptAt: Date.now() + 86_400_000 })
+            );
+
+            const result = f.run();
+
+            expect(result.error).toBeUndefined();
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toEqual(record);
+            expect(f.records()).toEqual(before);
+            expect(existsSync(queued)).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    }, 60_000);
+
     it('protects a replaced queued identity without discovering or removing worktrees', () => {
         const f = fixture();
         try {
             const replaced = f.addLane('replaced');
             const unqueued = f.addLane('unqueued');
             const record = queuedRecord(f.root, f.identity(replaced), 0);
+            record.removal = { guardFailure: null };
             const recordPath = f.seed(record);
             const before = f.records();
             writeFileSync(join(replaced, 'replacement'), 'new head');
@@ -145,6 +170,7 @@ describe('lane:cleanup --retry-queued', () => {
                 status: 'protected',
                 reason: 'queued worktree identity was replaced; old bookkeeping authority retired',
             });
+            expect(JSON.parse(readFileSync(recordPath, 'utf8')).removal).toBeUndefined();
             expect(f.records()).toEqual(before);
             expect(existsSync(replaced)).toBe(true);
             expect(existsSync(unqueued)).toBe(true);

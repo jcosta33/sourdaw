@@ -628,6 +628,9 @@ jobs:
       - name: Queued lane cleanup CLI
         run: pnpm test:run scripts/__tests__/cleanupLanesRetryQueuedCli.spec.ts
 
+      - name: Queued lane cleanup retry
+        run: pnpm test:run scripts/__tests__/cleanupLanes.spec.ts -t "retries only an existing queued lane after activity clears"
+
       # Spawns multiple repository fixtures and subprocesses; isolated from the unit
       # shards to keep worker process memory bounded (#3459).
       - name: Agent delivery scripts
