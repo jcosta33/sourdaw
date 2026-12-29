@@ -7,6 +7,11 @@
  * audio engine's use cases without forming a static module cycle.
  */
 export type ModulationDependencies = {
+    resolveAutomationValues?: (device: {
+        type: string;
+        parameterValues: Readonly<Record<string, number>>;
+        deviceState?: unknown;
+    }) => Readonly<Record<string, number>> | null;
     updateDeviceParam: (trackId: string, deviceId: string, paramId: string, value: number) => void;
     /**
      * The parameter's declared contract, or null when the device declares none
@@ -55,3 +60,8 @@ export const modulationDependenciesPort = {
         return registeredDependencies;
     },
 };
+
+export function readAutomationValues(device: Parameters<NonNullable<ModulationDependencies['resolveAutomationValues']>>[0]) {
+    const resolve = modulationDependenciesPort.read().resolveAutomationValues;
+    return resolve ? resolve(device) : device.parameterValues;
+}

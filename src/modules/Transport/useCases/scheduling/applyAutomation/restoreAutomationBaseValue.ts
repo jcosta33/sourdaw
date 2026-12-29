@@ -1,3 +1,4 @@
+import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases';
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { keptLinkedDeviceParameterValues, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
@@ -27,6 +28,7 @@ type RestoreTargetDevice = {
     type: string;
     parameterValues: Record<string, number>;
     externalInstanceId?: string;
+    deviceState?: unknown;
 };
 
 type RestoreTargetTrack = {
@@ -206,7 +208,7 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
         if (targetOwner.status !== 'eligible' || targetOwner.trackId !== lane.trackId) {
             return;
         }
-        const baseValue = device.parameterValues[paramId];
+        const baseValue = engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId];
         if (baseValue === undefined) {
             return;
         }

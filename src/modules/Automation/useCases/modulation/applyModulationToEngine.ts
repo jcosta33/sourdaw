@@ -8,7 +8,7 @@ import { isRecordingAutomationByKey } from '../automationRecording/isRecordingAu
 import { makeKey } from '../automationRecording/makeKey';
 
 import { computeModulatorValue } from './computeModulatorValue';
-import { modulationDependenciesPort } from './modulationDependencies';
+import { modulationDependenciesPort, readAutomationValues } from './modulationDependencies';
 import {
     appliedModulationValues,
     modulationParamSlew,
@@ -57,10 +57,10 @@ const automationVisited = new Set<string>();
  * is unconstrained, as before.
  */
 function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number> },
+    device: { type: string; parameterValues: Record<string, number>; deviceState?: unknown },
     parameterId: string
 ): boolean {
-    if (device.parameterValues[parameterId] === undefined) {
+    if (readAutomationValues(device)?.[parameterId] === undefined) {
         return false;
     }
 

@@ -45,6 +45,8 @@ import {
 } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { type StripAutomationWritesEntry } from '../offlineRender/projectStripAutomationWrites';
 
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
+
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 
 /** The declared descriptor law, as the composition-root seam or an export's capture carries it. */
@@ -71,7 +73,7 @@ function builtinResolvesParameter(input: {
     if (!device) {
         return false;
     }
-    if (device.parameterValues[parameterId] === undefined) {
+    if (engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
         return false;
     }
     if (!nativeBuiltinBody(deviceType)?.addressesParameter(parameterId)) {
