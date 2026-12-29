@@ -11,6 +11,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -18,7 +19,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
-import { glutenStore } from '../../../stores/glutenStore';
+import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 beforeEach(() => {
@@ -163,6 +164,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
 const noActionHistoryMetadataPort = {
     record: () => [],
     markReverted: () => ({ status: 'unavailable' as const }),
@@ -171,6 +176,15 @@ const noActionHistoryMetadataPort = {
 
 const DEVICE_ID = 'gluten-1';
 const TRACK_ID = 'bus-1';
+const repairRequired = {
+    audioGraphValid: false,
+    detectedRevision: 'revision-1',
+    inspectionAvailable: true,
+    projectInvariantsValid: false,
+    rawProjectRetained: true,
+    repairCandidates: [],
+    status: 'repair-required',
+} as const;
 
 /**
  * Built here rather than imported from Arrangement's `TrackDummy`: a spec in
@@ -263,6 +277,7 @@ describe('Gluten parameter changes are undoable', () => {
         glutenStore.set({});
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        agentProjectRepairStateStore.set(null);
     });
 
     it('restores the previous parameter value after undo', async () => {
@@ -376,6 +391,28 @@ describe('Gluten parameter changes are undoable', () => {
         await undo();
 
         expect(storedThreshold()).toBe(-24);
+    });
+
+    it('puts the panel and the engine back when the project refuses a released threshold', async () => {
+        const before = undoDepth();
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        expect(engineWrites.at(-1)).toEqual({
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+            paramId: 'threshold',
+            value: -9,
+        });
+
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+            expect(engineWrites.at(-1)?.value).toBe(-24);
+        });
+        expect(storedThreshold()).toBe(-24);
+        expect(undoDepth()).toBe(before);
     });
 
     it('moves Color with VCA type and saves both in one undo step', async () => {
