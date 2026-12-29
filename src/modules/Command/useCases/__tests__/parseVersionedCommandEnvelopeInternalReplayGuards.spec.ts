@@ -11,20 +11,21 @@ import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope'
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
 
-type GuardedTrackAction =
+type GuardedAction =
     | Extract<AppAction, { type: 'foldTrack' }>
     | Extract<AppAction, { type: 'hideTrack' }>
     | Extract<AppAction, { type: 'setTrackHeight' }>
-    | Extract<AppAction, { type: 'setTrackNotes' }>;
+    | Extract<AppAction, { type: 'setTrackNotes' }>
+    | Extract<AppAction, { type: 'selectTake' }>;
 
 const INTERNAL_REPLAY_GUARD_REASON = 'Command arguments may not include internal replay guards';
 const BASE_REVISION = 'revision-1';
 
 const CASES: ReadonlyArray<{
     name: string;
-    operation: GuardedTrackAction['type'];
-    control: GuardedTrackAction;
-    guarded: GuardedTrackAction;
+    operation: GuardedAction['type'];
+    control: GuardedAction;
+    guarded: GuardedAction;
 }> = [
     {
         name: 'foldTrack.expectedFolded',
@@ -50,9 +51,18 @@ const CASES: ReadonlyArray<{
         control: { type: 'setTrackNotes', payload: { trackId: 'track-1', notes: 'updated' } },
         guarded: { type: 'setTrackNotes', payload: { trackId: 'track-1', notes: 'updated', expectedNotes: 'live' } },
     },
+    {
+        name: 'selectTake.selectedTakeIds',
+        operation: 'selectTake',
+        control: { type: 'selectTake', payload: { trackId: 'track-1', takeId: 'take-1' } },
+        guarded: {
+            type: 'selectTake',
+            payload: { trackId: 'track-1', takeId: 'take-1', selectedTakeIds: ['take-1', 'take-2'] },
+        },
+    },
 ];
 
-function serializeCommand(action: GuardedTrackAction): string {
+function serializeCommand(action: GuardedAction): string {
     const metadata = compileCommandArgumentMetadata(action.payload, action.type);
     const envelope = createVersionedCommandEnvelope({
         action,
@@ -80,7 +90,7 @@ function parseJsonRecord(serialized: string): Record<string, unknown> {
     return parsed;
 }
 
-function serializeBatchWithReplacedCommand(control: GuardedTrackAction, guarded: GuardedTrackAction): string {
+function serializeBatchWithReplacedCommand(control: GuardedAction, guarded: GuardedAction): string {
     const compiled = compileVersionedCommandBatchEnvelope({
         baseRevision: BASE_REVISION,
         batchId: `batch-${control.type}`,

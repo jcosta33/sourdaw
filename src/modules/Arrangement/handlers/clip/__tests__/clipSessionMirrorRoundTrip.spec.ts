@@ -7934,10 +7934,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         expect(splitLane.takes.some((take) => take.clipId === 'clip-right')).toBe(true);
         expect(splitLane.activeCompRegions).toHaveLength(2);
         syncPeerProject((project) => {
-            const take = project.takeLanes.lanes
-                .find((lane) => lane.id === 'comp-lane')!
-                .takes.find((row) => row.clipId === 'clip-a')!;
-            take.selected = true;
+            // Split-root selection is restored as a group, so the peer's saved
+            // choice selects both fragments of the comped split take.
+            const compLane = project.takeLanes.lanes.find((lane) => lane.id === 'comp-lane')!;
+            for (const take of compLane.takes) {
+                take.selected = true;
+            }
             project.takeLanes.lanes.find((lane) => lane.id === 'other-lane')!.takes[0]!.selected = true;
         });
         reloadSavedProject();

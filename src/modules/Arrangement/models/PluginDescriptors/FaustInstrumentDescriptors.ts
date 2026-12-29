@@ -101,7 +101,17 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             ],
         },
         parameters: [
-            fp('algorithm', 'faust-fm-synth', 'Algorithm', 0, 3, 0),
+            {
+                ...fp('algorithm', 'faust-fm-synth', 'Algorithm', 0, 3, 0),
+                type: 'choice',
+                choices: [
+                    'Cascade (4→3→2→1)',
+                    'Parallel modulators (4+3→2→1)',
+                    'Split modulation (4→3, 3+2→1)',
+                    'Parallel carriers (4→3, 2→1)',
+                ],
+                quantisation: 'floor',
+            },
             fp('op1_ratio', 'faust-fm-synth', 'OP1 Ratio', 0.5, 16, 1),
             fp('op1_level', 'faust-fm-synth', 'OP1 Level', 0, 1, 1),
             fp('op1_attack', 'faust-fm-synth', 'OP1 Attack', 0.001, 5, 0.01, 's'),

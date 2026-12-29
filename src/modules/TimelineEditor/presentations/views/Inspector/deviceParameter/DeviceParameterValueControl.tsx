@@ -89,24 +89,29 @@ type ChoiceParameterControlProps = DeviceParameterValueControlProps & { choices:
 
 const ChoiceParameterControl = ({
     param,
+    device,
     value,
     commitParameterValue,
     choices,
-}: ChoiceParameterControlProps): ReactElement => (
-    <DawCompactSelect
-        title={choices[Math.round(value)]}
-        className="w-full min-w-0 truncate focus-visible:ring-ring"
-        value={Math.round(value)}
-        onChange={(event) => commitParameterValue(Number(event.target.value))}
-        aria-label={param.name}
-    >
-        {choices.map((label, index) => (
-            <option key={label} value={index}>
-                {label}
-            </option>
-        ))}
-    </DawCompactSelect>
-);
+}: ChoiceParameterControlProps): ReactElement => {
+    const delivered = quantiseDeviceParameterValue({ deviceType: device.type, paramId: param.id, value });
+    const selected = Math.round(delivered);
+    return (
+        <DawCompactSelect
+            title={choices[selected]}
+            className="w-full min-w-0 truncate focus-visible:ring-ring"
+            value={selected}
+            onChange={(event) => commitParameterValue(Number(event.target.value))}
+            aria-label={param.name}
+        >
+            {choices.map((label, index) => (
+                <option key={label} value={index}>
+                    {label}
+                </option>
+            ))}
+        </DawCompactSelect>
+    );
+};
 
 type RangeMappingControlProps = DeviceParameterValueControlProps & { mapping: ParameterRangeMapping };
 
