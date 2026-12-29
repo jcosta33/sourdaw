@@ -82,6 +82,7 @@ export { zoomToUsedRange } from './automationZoom/zoomToUsedRange';
 export { getAutomationValueAtBeat } from './automation/getAutomationValueAtBeat';
 export { insertAutomationLanePoints } from './automation/insertAutomationLanePoints';
 export { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
+export { getScaledGainAutomationPreview } from './automation/getScaledGainAutomationPreview';
 export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationLane';
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 

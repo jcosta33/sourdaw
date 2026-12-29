@@ -111,3 +111,4 @@ export { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 export { getMeasuredPreviewAuditionView } from './getMeasuredPreviewAuditionView';
 
 export { getPendingMidiClipPreviewSource } from './getPendingMidiClipPreviewSource';
+export { getPendingGainAutomationPreviewSource } from './getPendingGainAutomationPreviewSource';
