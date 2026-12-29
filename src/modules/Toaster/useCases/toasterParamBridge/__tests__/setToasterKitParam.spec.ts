@@ -80,9 +80,9 @@ describe('setToasterKitParam rAF coalescing', () => {
     });
 
     it('flushes the kit param to the addressed Toaster, not the first one on the track', () => {
-        // A track can host two Toasters. The flush had `entry.deviceId` in scope
-        // and threw it away, taking whichever node exposed toaster controls
-        // first — so dragging Swing on the second panel retuned the first.
+        // A track can host two Toasters. The flush must use `entry.deviceId`
+        // rather than take whichever node exposes toaster controls first —
+        // otherwise dragging Swing on the second panel retunes the first.
         const otherSetParam = vi.fn();
         mockGetTrackStrip.mockReturnValue({
             deviceNodes: [
@@ -101,8 +101,7 @@ describe('setToasterKitParam rAF coalescing', () => {
     it('still writes through a Toaster that is not ready yet, because the placeholder buffers and replays', () => {
         // Deliberate asymmetry with the pad-param paths. A loading Toaster's
         // placeholder controller pushes `setParam` into `pendingParams` and the
-        // loader replays the buffer once the worklet is up
-        // (AudioEngine/engine/wasmDeviceRegistry.ts). Gating this flush on
+        // loader replays the buffer once the worklet is up. Gating this flush on
         // `ready` would silently discard every kit edit made during load.
         const loadingSetParam = vi.fn();
         mockGetTrackStrip.mockReturnValue({
@@ -116,20 +115,18 @@ describe('setToasterKitParam rAF coalescing', () => {
     });
 
     it('coalesces rapid writes of one param into a single worklet write', () => {
-        // Regression: kit params used to write the worklet synchronously on every
-        // call, flooding it at full pointer-event rate. They must coalesce via rAF
-        // like pad params do.
+        // Kit params must not write the worklet synchronously on every call —
+        // that floods it at full pointer-event rate. They coalesce via rAF like
+        // pad params do.
         setToasterKitParam('dev-1', 'swing', 0.1);
         setToasterKitParam('dev-1', 'swing', 0.2);
         setToasterKitParam('dev-1', 'swing', 0.3);
 
-        // No synchronous worklet writes; exactly one frame scheduled.
         expect(setParam).not.toHaveBeenCalled();
         expect(rafSpy).toHaveBeenCalledTimes(1);
 
         flushFrame();
 
-        // One write, carrying only the latest value.
         expect(setParam).toHaveBeenCalledTimes(1);
         expect(setParam).toHaveBeenCalledWith('swing', 0.3);
     });

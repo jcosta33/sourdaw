@@ -15,10 +15,11 @@ import { hydrateChamberStateFromProject } from '../../../useCases/proofChamber/h
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
 /**
- * The Dutch Oven's panel used to render every control on every algorithm, so on
- * the 35 `(engine, parameter)` pairs `NATIVE_DSP_ENGINE_GAPS` records the knob
- * turned, the automation lane recorded and persisted, and the DSP never heard
- * it.
+ * The Dutch Oven's panel must gate every control on every algorithm, so that a
+ * control the live algorithm cannot hear is not interactive: on the 35
+ * `(engine, parameter)` pairs `NATIVE_DSP_ENGINE_GAPS` records, the knob would
+ * otherwise turn, the automation lane record and persist, and the DSP never
+ * hear it.
  *
  * The population under test is **read out of that table**, not enumerated here.
  * A hand-written list of "controls that should be disabled" would drift the day
@@ -80,11 +81,10 @@ vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => (
  * band, carrying whatever `disabled` the panel handed down.
  *
  * The stub deliberately does **not** refuse the callback when it is disabled.
- * The real component does (`DecayEqOverlay.spec.tsx` covers that), and a stub
- * that also refused would make the "refuses writes from dead controls"
- * assertion below a statement about the stub. What is under test here is the
- * panel: it has to gate the write itself, so a child that forgot to check
- * cannot put a value the engine drops into project truth.
+ * The real component does, and a stub that also refused would make the "refuses
+ * writes from dead controls" assertion below a statement about the stub. What
+ * is under test here is the panel: it has to gate the write itself, so a child
+ * that forgot to check cannot put a value the engine drops into project truth.
  */
 vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
@@ -271,7 +271,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('records gaps for the algorithms this file exercises', () => {
-        // Presence pin (ADR 0015 rule 4). Every assertion below is derived from
+        // Presence pin. Every assertion below is derived from
         // `NATIVE_DSP_ENGINE_GAPS`, so an empty or mis-keyed table would make
         // the whole suite pass by finding nothing to disable.
         const perEngine = Object.fromEntries(
@@ -376,9 +376,9 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         );
 
         // Deliberately absent: any claim about what happens after an algorithm
-        // change. The engine resets the device on a switch, so a sentence
-        // promising the value comes back would be false — that was this
-        // change's original defect and it is not repeated in softer wording.
+        // change. A sentence promising the value comes back would be false in
+        // at least one case — the plate latches `shimmer` off — and is not
+        // repeated in softer wording.
         for (const title of [width?.getAttribute('title'), damp?.getAttribute('title')]) {
             expect(title).not.toMatch(/again|kept|automation/i);
         }
@@ -409,35 +409,13 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('writes the algorithm and nothing else; the engine-side replay is guarded in crates/proof-chamber/tests/algorithm_switch_parameter_retention.rs', () => {
-        // The name says what this row observes, and nothing more. It asserts
-        // the panel's *action payload* against a mocked `executeUserAppAction`;
-        // deleting `replay_cached_parameters()` from `lib.rs` leaves it green,
-        // so it is not a guard on engine retention and must not be read as one
-        // — a title is what a reader or a coverage census scans.
-        //
-        // It was planted during #1519 to red when the parameter cache landed,
-        // and it did not, because the cache is in Rust. Coming back to it is
-        // the point: the payload shape is unchanged, and what changed is that
-        // it is now the right shape.
-        //
-        // `ProofChamberInstance::set_param` used to construct a new engine when
-        // `algorithm` arrived and replay nothing into it, so this single write
-        // reset every parameter on the device — `mix` included, which no gate
-        // touches. Measured plate -> reverse -> plate: bit-identical to an
-        // engine nobody had ever written to.
-        //
-        // A panel-side replay was written to fix that and removed: sourced from
-        // the store it writes stale values over project truth, and sourced from
-        // project truth every action satisfies `handleSetDeviceParameter`'s
-        // `isNoop` (`parameterValues[paramId] === value`) so
-        // `executeAppActionBatch` skips all of them. The fix is the
-        // `ProofChamberInstance` parameter cache, replayed into each newly
-        // constructed engine (`crates/proof-chamber/src/lib.rs:363`), and it is
-        // guarded by render delta in
-        // `crates/proof-chamber/tests/algorithm_switch_parameter_retention.rs`.
-        //
-        // So a second write from here would be wrong, not missing: the panel
-        // sends the algorithm, and the engine keeps the rest.
+        // This row asserts the panel's *action payload* against a mocked
+        // `executeUserAppAction`; it is not a guard on engine retention and
+        // must not be read as one. A panel-side replay cannot work: sourced
+        // from the store it writes stale values over project truth, and sourced
+        // from project truth every action is a no-op that a batch skips. The
+        // panel sends the algorithm, and the engine keeps the rest, so a second
+        // write from here would be wrong, not missing.
         renderPanel('plate');
         vi.mocked(executeUserAppAction).mockClear();
 
@@ -454,7 +432,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('reads project truth back into the store on mount, so the gate opens against the saved algorithm', () => {
-        // The wiring half of the reload fix. `hydrateChamberStateFromProject`
+        // The wiring half of the hydration path. `hydrateChamberStateFromProject`
         // is tested on its own; this asserts the panel actually runs it, since
         // a correct hydration nobody calls leaves the gate trusting
         // `DEFAULT_PARAMS` and offering every reverse-dead control on a project

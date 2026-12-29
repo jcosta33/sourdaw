@@ -76,7 +76,7 @@ type DispatchGrandBouleParamInput = {
  * controlled knob tracks the pointer; the commit half dispatches one
  * `setDeviceParameter` through `executeUserAppAction`, which puts the move inside
  * an Automerge transaction and on the undo stack, then reconciles the session and
- * preview engine on success or conflict.
+ * preview engine on success, refusal, or conflict.
  *
  * The commit half does **not** also call `engine.setParam`. `setDeviceParameter`
  * calls `updateDeviceParam`, which reaches the same worklet controls through
