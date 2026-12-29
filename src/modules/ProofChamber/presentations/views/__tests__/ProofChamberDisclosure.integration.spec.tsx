@@ -157,19 +157,38 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         expect(trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)).toEqual(parameters);
     });
 
+    it('offers all six decay EQ bands on FDN 8 without stored Freeze', async () => {
+        const panel = render(<ProofChamberPanel deviceId="a" />);
+        const algorithms = within(panel.container).getByRole('group', { name: 'Reverb algorithm' });
+        fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
+        await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1));
+        openSection(panel.container, 'Decay EQ');
+
+        for (const name of ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air']) {
+            const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
+            expect(band).toBeVisible();
+            expect(band).toBeEnabled();
+        }
+    });
+
     it('edits and reopens all six FDN decay EQ bands after storing Plate Freeze', async () => {
         const panel = render(<ProofChamberPanel deviceId="a" />);
         openSection(panel.container, 'Decay EQ');
         const freeze = within(panel.container).getByRole('button', { name: 'Freeze' });
         fireEvent.click(freeze);
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1));
+        const names = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'];
+        for (const name of names) {
+            const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
+            expect(band).toBeDisabled();
+            expect(band).toHaveAccessibleDescription(/Freeze is engaged/i);
+        }
 
         const algorithms = within(panel.container).getByRole('group', { name: 'Reverb algorithm' });
         fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1));
         expect(freeze).toHaveAttribute('aria-disabled', 'true');
 
-        const names = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'];
         const values = [0.75, 1.25, 1.5, 1.75, 2, 2.25];
         for (const [index, name] of names.entries()) {
             const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
