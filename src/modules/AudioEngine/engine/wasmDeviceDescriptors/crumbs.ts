@@ -95,9 +95,19 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
             destroy,
         },
     };
+    if (!context.telemetry.isPending()) {
+        destroy();
+        onContentLoadSettled?.('cancelled');
+        return;
+    }
     const accepted = onLoaded(loadedNode);
     if (accepted === false) {
         context.telemetry.release();
+        onContentLoadSettled?.('cancelled');
+        return;
+    }
+    if (!context.telemetry.promote()) {
+        destroy();
         onContentLoadSettled?.('cancelled');
         return;
     }

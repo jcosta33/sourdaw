@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { crumbsStore, defaultCrumbsState } from '../crumbsStore';
 import { acquireCrumbsTelemetry, retireCrumbsTelemetry } from '../../useCases/acquireCrumbsTelemetry';
+import { crumbsStore, defaultCrumbsState } from '../crumbsStore';
+
+const reading = { activeVoices: 2 };
 
 describe('Crumbs telemetry ownership', () => {
     afterEach(() => {
@@ -9,21 +11,58 @@ describe('Crumbs telemetry ownership', () => {
         crumbsStore.set({});
     });
 
-    it('keeps instances independent and ignores retired or replaced publishers', () => {
-        crumbsStore.set({ a: { ...defaultCrumbsState }, b: { ...defaultCrumbsState } });
-        const old = acquireCrumbsTelemetry('a');
-        const b = acquireCrumbsTelemetry('b');
-        const reading = { peakLeft: 0.5, peakRight: 0.25, activeVoices: 2 };
-        old.publish(reading);
-        b.publish({ ...reading, activeVoices: 1 });
-        const current = acquireCrumbsTelemetry('a');
-        old.publish(reading);
-        old.release();
-        expect(crumbsStore.value?.a?.activeVoices).toBe(0);
-        expect(crumbsStore.value?.b?.activeVoices).toBe(1);
-        current.publish(reading);
-        retireCrumbsTelemetry();
-        current.publish({ ...reading, activeVoices: 7 });
+    it('keeps the accepted owner live while a candidate is pending or rejected', () => {
+        crumbsStore.set({ a: { ...defaultCrumbsState, peakLeft: 0.7, peakRight: 0.8 } });
+        const a = acquireCrumbsTelemetry('a');
+        expect(a.promote()).toBe(true);
+        a.publish(reading);
+        expect(crumbsStore.value?.a).toMatchObject({ peakLeft: 0.7, peakRight: 0.8 });
+
+        const b = acquireCrumbsTelemetry('a');
+        expect(a.isCurrent()).toBe(true);
         expect(crumbsStore.value?.a?.activeVoices).toBe(2);
+        b.release();
+        expect(b.promote()).toBe(false);
+        a.publish({ ...reading, activeVoices: 1 });
+        expect(crumbsStore.value?.a).toMatchObject({ activeVoices: 1, peakLeft: 0.7, peakRight: 0.8 });
+    });
+
+    it('fences the previous owner only when the replacement is accepted', () => {
+        crumbsStore.set({ a: { ...defaultCrumbsState }, b: { ...defaultCrumbsState } });
+        const a = acquireCrumbsTelemetry('a');
+        const other = acquireCrumbsTelemetry('b');
+        a.promote();
+        other.promote();
+        a.publish(reading);
+        other.publish({ ...reading, activeVoices: 1 });
+
+        const replacement = acquireCrumbsTelemetry('a');
+        expect(replacement.promote()).toBe(true);
+        expect(crumbsStore.value?.a?.activeVoices).toBe(0);
+        a.publish(reading);
+        a.release();
+        replacement.publish({ ...reading, activeVoices: 3 });
+        expect(crumbsStore.value?.a?.activeVoices).toBe(3);
+        expect(crumbsStore.value?.b?.activeVoices).toBe(1);
+    });
+
+    it('rejects stale reservations and invalidates pending and active owners on retirement', () => {
+        crumbsStore.set({ a: { ...defaultCrumbsState } });
+        const a = acquireCrumbsTelemetry('a');
+        a.promote();
+        const b = acquireCrumbsTelemetry('a');
+        const c = acquireCrumbsTelemetry('a');
+        expect(b.isPending()).toBe(false);
+        expect(b.promote()).toBe(false);
+        b.release();
+        expect(c.isPending()).toBe(true);
+        expect(c.promote()).toBe(true);
+        const pending = acquireCrumbsTelemetry('a');
+        retireCrumbsTelemetry();
+        expect(c.isCurrent()).toBe(false);
+        expect(pending.promote()).toBe(false);
+        expect(a.promote()).toBe(false);
+        c.publish(reading);
+        expect(crumbsStore.value?.a?.activeVoices).toBe(0);
     });
 });

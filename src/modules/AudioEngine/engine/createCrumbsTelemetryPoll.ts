@@ -34,12 +34,10 @@ export function createCrumbsTelemetryPoll(port: MessagePort, lease: TelemetryLea
             generation = before;
         } else if ((before & 1) === 0 && before !== 0 && before !== generation) {
             const voices = slot.view[CRUMBS_IDX.activeVoices] ?? 0;
-            const peakLeft = slot.view[CRUMBS_IDX.peakLeft] ?? 0;
-            const peakRight = slot.view[CRUMBS_IDX.peakRight] ?? 0;
             const after = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
             if (before === after && voices > 0) {
                 generation = before;
-                lease.publish({ activeVoices: voices - 1, peakLeft, peakRight });
+                lease.publish({ activeVoices: voices - 1 });
             }
         }
         if (!stopped) {

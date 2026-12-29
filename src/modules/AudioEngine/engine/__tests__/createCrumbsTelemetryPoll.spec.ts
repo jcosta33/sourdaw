@@ -23,6 +23,8 @@ describe('Crumbs live telemetry polling', () => {
         };
         let native = false;
         const lease = {
+            isPending: () => false,
+            promote: () => false,
             isCurrent: () => true,
             isNativeOwned: () => native,
             publish: vi.fn(),
@@ -46,14 +48,12 @@ describe('Crumbs live telemetry polling', () => {
                 throw new Error('No telemetry slot');
             }
             view[CRUMBS_IDX.activeVoices] = voices + 1;
-            view[CRUMBS_IDX.peakLeft] = 0.5;
-            view[CRUMBS_IDX.peakRight] = 0.25;
             Atomics.store(seq, TELEMETRY_SEQ_IDX, generation);
         };
         publish(2, 2);
         tick();
         tick();
-        expect(lease.publish).toHaveBeenCalledExactlyOnceWith({ activeVoices: 2, peakLeft: 0.5, peakRight: 0.25 });
+        expect(lease.publish).toHaveBeenCalledExactlyOnceWith({ activeVoices: 2 });
         native = true;
         tick();
         tick();
@@ -67,7 +67,7 @@ describe('Crumbs live telemetry polling', () => {
         expect(lease.publish).toHaveBeenCalledOnce();
         publish(4, 1);
         tick();
-        expect(lease.publish).toHaveBeenLastCalledWith({ activeVoices: 1, peakLeft: 0.5, peakRight: 0.25 });
+        expect(lease.publish).toHaveBeenLastCalledWith({ activeVoices: 1 });
         stop();
         expect(lease.release).toHaveBeenCalledOnce();
     });

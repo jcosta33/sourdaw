@@ -1,41 +1,49 @@
 import { crumbsStore, setMetering } from '../stores/crumbsStore';
 
 const owners = new Map<string, object>();
+const reservations = new Map<string, object>();
 
 export function acquireCrumbsTelemetry(deviceId: string) {
     const owner = {};
-    owners.set(deviceId, owner);
+    reservations.set(deviceId, owner);
 
     function clear(): void {
         if (owners.get(deviceId) !== owner) {
             return;
         }
         const state = crumbsStore.value?.[deviceId];
-        if (state && (state.peakLeft !== 0 || state.peakRight !== 0 || state.activeVoices !== 0)) {
-            setMetering(deviceId, 0, 0, 0);
+        if (state && state.activeVoices !== 0) {
+            setMetering(deviceId, state.peakLeft, state.peakRight, 0);
         }
     }
 
-    clear();
     return {
+        isPending: () => reservations.get(deviceId) === owner,
+        promote(): boolean {
+            if (reservations.get(deviceId) !== owner) {
+                return false;
+            }
+            reservations.delete(deviceId);
+            owners.set(deviceId, owner);
+            clear();
+            return true;
+        },
         isCurrent: () => owners.get(deviceId) === owner,
-        publish(reading: { peakLeft: number; peakRight: number; activeVoices: number }): void {
+        publish(reading: { activeVoices: number }): void {
             if (owners.get(deviceId) !== owner) {
                 return;
             }
             const state = crumbsStore.value?.[deviceId];
-            if (
-                !state ||
-                (state.peakLeft === reading.peakLeft &&
-                    state.peakRight === reading.peakRight &&
-                    state.activeVoices === reading.activeVoices)
-            ) {
+            if (!state || state.activeVoices === reading.activeVoices) {
                 return;
             }
-            setMetering(deviceId, reading.peakLeft, reading.peakRight, reading.activeVoices);
+            setMetering(deviceId, state.peakLeft, state.peakRight, reading.activeVoices);
         },
         clear,
         release(): void {
+            if (reservations.get(deviceId) === owner) {
+                reservations.delete(deviceId);
+            }
             if (owners.get(deviceId) !== owner) {
                 return;
             }
@@ -46,5 +54,6 @@ export function acquireCrumbsTelemetry(deviceId: string) {
 }
 
 export function retireCrumbsTelemetry(): void {
+    reservations.clear();
     owners.clear();
 }

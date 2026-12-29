@@ -124,7 +124,7 @@ describe('CrumbsProcessor scheduled note queue', () => {
         vi.restoreAllMocks();
     });
 
-    it('publishes measured voices and peaks for held, released and bypassed notes', async () => {
+    it('publishes measured voices for held, released and bypassed notes', async () => {
         const proc = await loadProcessor();
         const sab = new SharedArrayBuffer(32 * Float32Array.BYTES_PER_ELEMENT);
         const view = new Float32Array(sab);
@@ -135,8 +135,6 @@ describe('CrumbsProcessor scheduled note queue', () => {
         send(proc, { type: 'noteOn', note: 60, velocity: 100 });
         proc.process([], output);
         expect(view[0]).toBe(2);
-        expect(view[1]).toBeCloseTo(0.1);
-        expect(view[2]).toBeCloseTo(0.2);
         expect(Atomics.load(seq, 31)).toBe(2);
         vi.stubGlobal('currentFrame', 2048);
         send(proc, { type: 'noteOff', note: 60 });
@@ -146,8 +144,6 @@ describe('CrumbsProcessor scheduled note queue', () => {
         send(proc, { type: 'bypass', bypassed: true });
         proc.process([], output);
         expect(view[0]).toBe(1);
-        expect(view[1]).toBe(0);
-        expect(view[2]).toBe(0);
     });
 
     it('contains a scheduled note trap and does not dispatch it again', async () => {

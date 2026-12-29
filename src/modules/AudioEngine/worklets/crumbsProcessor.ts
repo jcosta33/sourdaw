@@ -276,24 +276,14 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _publishTelemetry(frame: number, left: Float32Array | null, right: Float32Array | null): void {
+    _publishTelemetry(frame: number, sounding: boolean): void {
         const view = this._telemetryView;
         if (!view || frame - this._lastTelemetryFrame < 2048) {
             return;
         }
-        let peakLeft = 0;
-        let peakRight = 0;
-        if (left && right) {
-            for (let index = 0; index < left.length; index++) {
-                peakLeft = Math.max(peakLeft, Math.abs(left[index] ?? 0));
-                peakRight = Math.max(peakRight, Math.abs(right[index] ?? 0));
-            }
-        }
-        const voices = left ? (this._instance?.active_voices() ?? 0) : 0;
+        const voices = sounding ? (this._instance?.active_voices() ?? 0) : 0;
         beginTelemetryPublish(this._telemetrySeq);
         view[0] = voices + 1;
-        view[1] = peakLeft;
-        view[2] = peakRight;
         endTelemetryPublish(this._telemetrySeq);
         this._lastTelemetryFrame = frame;
     }
@@ -304,7 +294,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             return false;
         }
         if (!this._ready || !this._instance || this._faulted || this._bypassed) {
-            this._publishTelemetry(blockStart, null, null);
+            this._publishTelemetry(blockStart, false);
             return true;
         }
 
@@ -339,7 +329,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             const out1 = output[1];
             if (out1) {
                 out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
-                this._publishTelemetry(blockStart, out0, out1);
+                this._publishTelemetry(blockStart, true);
             }
         } catch {
             this._faulted = true;

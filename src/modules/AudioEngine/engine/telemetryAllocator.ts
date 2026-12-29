@@ -151,8 +151,6 @@ export const PROOF_IDX = Object.freeze({
 
 export const CRUMBS_IDX = Object.freeze({
     activeVoices: 0,
-    peakLeft: 1,
-    peakRight: 2,
 });
 
 export const TOASTER_IDX = Object.freeze({
