@@ -1,6 +1,5 @@
 /**
- * AudioEngine-local view shape of Automation's lane/point models
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * AudioEngine-local view shape of Automation's lane/point models.
  * Only the fields the scheduler consumes.
  */
 
@@ -20,8 +19,8 @@ export type AutomationLane = {
     id: string;
     trackId: string;
     clipId?: string;
-    // F3.3 linked/inverted automation — offline follows these exactly as the
-    // live path does (AU-3), via the shared #/utils/automationLaneLink resolver.
+    // Linked/inverted automation: offline follows these exactly as the live
+    // path does.
     linkedLaneId?: string;
     linkScale?: number;
     parameterId: string;

@@ -62,6 +62,7 @@ pub struct CaptureLifecycleDriver {
     pub(super) output: Box<[f32; MAX_CALLBACK_FRAMES * 2]>,
     pub(super) refuse_input: bool,
     pub(super) sample_rate: f32,
+    pub(crate) engine_clock: Option<crate::device::EngineClockObservation>,
     pub(super) worker_shutdown: Sender<()>,
 }
 
@@ -78,7 +79,7 @@ pub struct ProjectFixtureStamp {
 pub(super) struct FixtureCaptureStream {
     pub(super) capture: CaptureFn,
     pub(super) _errors: StreamErrorFn,
-    pub(super) qualification: Option<crate::device::SourceQualification>,
+    pub(super) qualification: Option<crate::device::InputClockObservation>,
     pub(super) channels: usize,
     pub(super) sample_rate: f32,
 }
@@ -97,7 +98,7 @@ struct RefusedFixtureInput;
 struct FixtureOpenInput {
     rate: f32,
     channels: usize,
-    qualification: Option<crate::device::SourceQualification>,
+    qualification: Option<crate::device::InputClockObservation>,
 }
 
 #[cfg(feature = "command-capture-fixture")]
@@ -113,13 +114,13 @@ impl InputBackend for FixtureInput {
     fn open_project_input(
         request: InputOpenRequest,
         endpoint: &str,
-        engine_epoch: u64,
+        _engine_epoch: u64,
     ) -> Result<Self::Open, InputOpenRefusal> {
         static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
         let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-        let anchor = match endpoint {
-            "first" | "wide-first" => 100,
-            "second" | "wide-second" | "missing" | "degraded" | "foreign" => 200,
+        let (domain_frame, source_frame) = match endpoint {
+            "first" | "wide-first" => (950, 50),
+            "second" | "wide-second" | "missing" | "degraded" | "foreign" => (1060, 260),
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
         FIXTURE_OPENS.with(|count| count.set(count.get() + 1));
@@ -135,12 +136,11 @@ impl InputBackend for FixtureInput {
             qualification: if endpoint == "missing" {
                 None
             } else {
-                Some(crate::device::SourceQualification {
+                Some(crate::device::InputClockObservation {
                     domain_id: if endpoint == "foreign" { 2 } else { 1 },
-                    engine_epoch,
+                    domain_frame,
+                    source_frame,
                     stream_epoch,
-                    source_anchor_frame: anchor,
-                    engine_anchor_frame: 12,
                     valid: endpoint != "degraded",
                 })
             },
@@ -164,7 +164,7 @@ impl OpenInput for FixtureOpenInput {
             period_frames: 512,
         }
     }
-    fn qualification(&self) -> Option<crate::device::SourceQualification> {
+    fn qualification(&self) -> Option<crate::device::InputClockObservation> {
         self.qualification
     }
     fn start(
@@ -201,6 +201,7 @@ impl CaptureLifecycleDriver {
                 answer_project_or_capture::<RefusedFixtureInput>(
                     &mut self.project_take,
                     self.sample_rate,
+                    self.engine_clock,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -209,6 +210,7 @@ impl CaptureLifecycleDriver {
                 answer_project_or_capture::<FixtureInput>(
                     &mut self.project_take,
                     self.sample_rate,
+                    self.engine_clock,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -219,6 +221,7 @@ impl CaptureLifecycleDriver {
             answer_project_or_capture::<RefusedFixtureInput>(
                 &mut self.project_take,
                 self.sample_rate,
+                self.engine_clock,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
@@ -227,11 +230,16 @@ impl CaptureLifecycleDriver {
             answer_project_or_capture::<FixtureInput>(
                 &mut self.project_take,
                 self.sample_rate,
+                self.engine_clock,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
             );
         }
+    }
+
+    pub fn invalidate_fixture_engine_clock(&mut self) {
+        self.engine_clock = None;
     }
 
     pub fn fixture_open_count(&self) -> usize {
@@ -464,6 +472,7 @@ pub(crate) fn capture_lifecycle_driver(
         output: Box::new([0.0; MAX_CALLBACK_FRAMES * 2]),
         refuse_input,
         sample_rate,
+        engine_clock: None,
         worker_shutdown,
     };
     Ok(CaptureLifecycleParts {

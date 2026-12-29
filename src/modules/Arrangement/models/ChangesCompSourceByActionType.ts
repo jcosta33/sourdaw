@@ -404,6 +404,10 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
 
