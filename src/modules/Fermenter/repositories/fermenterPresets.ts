@@ -1,12 +1,7 @@
-/**
- * Fermenter factory presets — bread-themed, covering every sound imaginable.
- * Named after the sourdough theme: Sourdaw app, Fermenter synth.
- */
-
 import { type FermenterPatch, DEFAULT_PATCH } from '../models/FermenterPatch';
 
-// Consumer-local shapes (AGENTS.md §95 — model isolation). Structurally identical to
-// Arrangement's SoundPreset/DevicePreset for the fields this factory emits.
+// Consumer-local shapes, structurally identical to Arrangement's
+// SoundPreset/DevicePreset for the fields this factory emits.
 type DevicePreset = {
     type: string;
     name: string;
@@ -69,14 +64,8 @@ function p(
 }
 
 export const FERMENTER_PRESETS: SoundPreset[] = [
-    // ═══════════════════════════════════════════════════════════════════
-    // INIT / UTILITY
-    // ═══════════════════════════════════════════════════════════════════
     p('init', 'Blank Dough', 'synth', 'Clean init — raw sawtooth through lowpass', ['init', 'clean'], {}),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // BASS — The Foundation
-    // ═══════════════════════════════════════════════════════════════════
     p('sub-bass', 'Sourdough Starter', 'bass', 'Pure sine sub — the foundation every mix rises from', ['sub', 'deep'], {
         oscWaveform: 0,
         filterCutoff: 500,
@@ -185,9 +174,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         ampRelease: 0.5,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // LEADS — Sharp and Cutting
-    // ═══════════════════════════════════════════════════════════════════
     p('classic-lead', 'Baguette Edge', 'lead', 'Classic mono saw lead — cuts through any mix', ['classic', 'saw'], {
         oscWaveform: 1,
         filterCutoff: 3000,
@@ -275,9 +261,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         delayTime: 375,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // PADS — Warm and Enveloping
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'warm-pad',
         'Warm Proving',
@@ -473,9 +456,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         stereoWidth: 1.4,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // KEYS — Musical and Playable
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'fm-epiano',
         'Croissant Keys',
@@ -602,9 +582,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         reverbMix: 0.2,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // STRINGS / ORCHESTRAL
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'string-ensemble',
         'Whole Wheat Strings',
@@ -755,9 +732,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // SYNTH — Classic and Modern
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'supersaw',
         'Superloaf',
@@ -897,9 +871,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // DRUMS & PERCUSSION
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'metallic-perc',
         'Cookie Sheet',
@@ -993,9 +964,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         ampRelease: 0.03,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // FX / TEXTURES
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'talking-bass',
         'Talking Bread',
@@ -1086,9 +1054,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         reverbMix: 0.2,
     }),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // WORLD / ETHNIC
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'koto',
         'Rice Paper Koto',
@@ -1188,9 +1153,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // ADDITIVE / EXPERIMENTAL
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'additive-bells',
         'Church Bell',
@@ -1275,9 +1237,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // CLASSIC SYNTH EMULATIONS
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'minimoog-bass',
         'Mother Dough',
@@ -1441,9 +1400,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // VOCAL / FORMANT
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'robot-voice',
         'Robo-Baker',
@@ -1483,9 +1439,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // CINEMATIC / SCORING
-    // ═══════════════════════════════════════════════════════════════════
     p(
         'tension-drone',
         'Fermentation Tension',
@@ -1560,12 +1513,7 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ═══════════════════════════════════════════════════════════════════
-    // REALISTIC ACOUSTIC INSTRUMENTS
-    // Each uses the synthesis engine best suited to the instrument's physics.
-    // ═══════════════════════════════════════════════════════════════════
-
-    // ── Pianos & Keyboard Instruments ───────────────────────────────
+    // Each acoustic instrument uses the synthesis engine best suited to its physics.
     // Grand piano uses FM (DX7 piano algorithm: stacked operators with fast-decaying mod).
     // The key is ratio 1:1 with moderate mod index decaying faster than carrier.
     p(
@@ -1657,7 +1605,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ── Plucked Strings ─────────────────────────────────────────────
     // Karplus-Strong: the physics naturally model vibrating strings.
     p(
         'acoustic-guitar',
@@ -1838,7 +1785,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ── Brass & Woodwinds ───────────────────────────────────────────
     // Brass: saw + filter envelope simulates the lip reed excitation opening the spectrum.
     // Woodwinds: filtered noise + sine/square (tube resonance) with breath noise.
     p(
@@ -2065,7 +2011,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         reverbMix: 0.2,
     }),
 
-    // ── Mallet Percussion ───────────────────────────────────────────
     // Marimba/xylophone: FM with inharmonic ratios + fast decay. Additive for bells.
     p(
         'marimba',
@@ -2235,7 +2180,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ── World / Ethnic Instruments ──────────────────────────────────
     p(
         'sitar-deep',
         'Deep Naan Sitar',
@@ -2414,7 +2358,6 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
-    // ── Bowed Strings ───────────────────────────────────────────────
     // Bowed strings: saw + vibrato + slow attack (simulates bow pressure buildup).
     p(
         'cello-solo',

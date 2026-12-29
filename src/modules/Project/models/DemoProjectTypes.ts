@@ -1,6 +1,6 @@
 /**
- * Project-local view shapes used by demo-project builders (AGENTS.md §95 —
- * model isolation). These are NOT re-exports of MIDI / Arrangement models.
+ * Project-local view shapes used by demo-project builders.
+ * These are NOT re-exports of MIDI / Arrangement models.
  */
 
 export type MidiNote = {

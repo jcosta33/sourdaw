@@ -33,6 +33,8 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),

@@ -43,6 +43,7 @@ import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../../stores
 import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { findClipWriteRefusal } from '../../../useCases/findClipWriteRefusal';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
 import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
@@ -52,6 +53,7 @@ beforeEach(() => {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -63,9 +65,12 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -137,8 +142,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackSolo: vi.fn(),
         setTrackSoloGate: vi.fn(),
         unwireSidechainRoute: vi.fn(),
+        addMidiFxToStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),

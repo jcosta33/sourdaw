@@ -68,7 +68,7 @@ if (typeof globalThis.ImageData === 'undefined') {
     } as any;
 }
 
-// Mock matchMedia for JSDOM
+// JSDOM does not provide matchMedia.
 if (typeof window !== 'undefined') {
     Object.defineProperty(window, 'matchMedia', {
         writable: true,
@@ -76,8 +76,8 @@ if (typeof window !== 'undefined') {
             matches: false,
             media: query,
             onchange: null,
-            addListener: vi.fn(), // deprecated
-            removeListener: vi.fn(), // deprecated
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
             addEventListener: vi.fn(),
             removeEventListener: vi.fn(),
             dispatchEvent: vi.fn(),
@@ -85,7 +85,7 @@ if (typeof window !== 'undefined') {
     });
 }
 
-// Canvas2D used by `src/components/daw/visualizers/*` — jsdom does not implement drawing.
+// Canvas2D for canvas-drawn components — jsdom does not implement drawing.
 const gradientStub = {
     addColorStop: (): void => {},
 };
@@ -159,12 +159,28 @@ if (typeof HTMLCanvasElement !== 'undefined') {
     };
 }
 
-// Pointer capture — used by CrustGainStrip and other drag surfaces; jsdom omits it.
-if (typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.setPointerCapture !== 'function') {
-    HTMLElement.prototype.setPointerCapture = (): void => {};
-}
-if (typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.releasePointerCapture !== 'function') {
-    HTMLElement.prototype.releasePointerCapture = (): void => {};
+// Pointer capture: jsdom's native methods reject synthetic events with no active browser pointer.
+if (typeof Element !== 'undefined') {
+    const capturedPointers = new WeakMap<Element, Set<number>>();
+    const defineCaptureMethod = (name: string, method: (this: Element, pointerId: number) => boolean | void): void => {
+        Object.defineProperty(Element.prototype, name, {
+            configurable: true,
+            writable: true,
+            enumerable: true,
+            value: method,
+        });
+    };
+    defineCaptureMethod('setPointerCapture', function (this: Element, pointerId: number): void {
+        const held = capturedPointers.get(this) ?? new Set<number>();
+        held.add(pointerId);
+        capturedPointers.set(this, held);
+    });
+    defineCaptureMethod('releasePointerCapture', function (this: Element, pointerId: number): void {
+        capturedPointers.get(this)?.delete(pointerId);
+    });
+    defineCaptureMethod('hasPointerCapture', function (this: Element, pointerId: number): boolean {
+        return capturedPointers.get(this)?.has(pointerId) ?? false;
+    });
 }
 
 // Web Audio — the engine is composed over this stub when a spec asks for one; jsdom has no Audio APIs.

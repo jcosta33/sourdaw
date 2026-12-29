@@ -76,11 +76,16 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
-    // Amount sets Threshold and Ratio along with it, so the panel moves them too.
-    // Back at the saved Amount they show, and play, the saved ones.
+    // Amount sets Threshold and Ratio along with it, and VCA type sets Color,
+    // so the panel moves them too. Back at the saved source they show, and
+    // play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     for (const { paramId, engine } of linked.writes) {
-        if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
+        if (
+            paramId === GLUTEN_PARAM_IDS.threshold ||
+            paramId === GLUTEN_PARAM_IDS.ratio ||
+            paramId === GLUTEN_PARAM_IDS.vcaCharacter
+        ) {
             setGlutenParam(deviceId, paramId, engine);
         }
     }
@@ -102,7 +107,9 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // A gesture that ends where the project rests writes nothing, so the engine comes back from
     // the last preview here. Writing an unsaved default would derive over the values that play.
     // While an earlier commit is still saving, where the project rests is about to move.
-    if (!linked.changesProject && linked.writes.length > 0 && !commitsUnderWay.has(compositeKey)) {
+    const restsAtProjectValue =
+        linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
+    if (restsAtProjectValue && !commitsUnderWay.has(compositeKey)) {
         previewParam(compositeKey, entry);
         return;
     }

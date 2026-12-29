@@ -195,30 +195,63 @@ impl ExpressionState {
 /// `LevainVoice::update_vibrato_block` so that voices in a section have
 /// independent phases and slightly varying rates (spec §4.2).
 pub struct VibratoLfo {
-    rate: f32,            // Hz, derived from CC2
-    depth: f32,           // cents, derived from CC2
+    rate: f32,  // Hz, derived from the depth control
+    depth: f32, // cents, derived from the depth control
+    /// The last depth control input: the CC2 value, or `vibrato_depth`
+    /// converted to one. Depth and rate derive from it and the current config,
+    /// so a range change re-applies them without a new control message.
+    control: u8,
     pub onset_delay: f32, // seconds
-    pub config: ExpressionConfig,
+    config: ExpressionConfig,
 }
 
 impl VibratoLfo {
     pub fn new(_sample_rate: f32, config: &ExpressionConfig) -> Self {
-        Self {
-            rate: config.vibrato_rate_min,
+        let mut vibrato = Self {
+            rate: 0.0,
             depth: 0.0,
+            control: 0,
             onset_delay: config.vibrato_onset_delay,
             config: *config,
-        }
+        };
+        vibrato.apply_depth_control();
+        vibrato
     }
 
     /// Set vibrato depth from CC2 (0-127). Maps CC2 to a depth/rate point
     /// inside the configured range.
     pub fn set_depth_cc(&mut self, cc2: u8) {
-        let normalized = cc2 as f32 / 127.0;
+        self.control = cc2;
+        self.apply_depth_control();
+    }
+
+    /// Derive the active depth and rate from the last depth control input and
+    /// the configured range. A range change calls this so a sounding note
+    /// takes the new endpoints from the control it already holds.
+    fn apply_depth_control(&mut self) {
+        let normalized = self.control as f32 / 127.0;
         self.depth = self.config.vibrato_depth_min
             + normalized * (self.config.vibrato_depth_max - self.config.vibrato_depth_min);
         self.rate = self.config.vibrato_rate_min
             + normalized * (self.config.vibrato_rate_max - self.config.vibrato_rate_min);
+    }
+
+    /// Set the configured maximum depth (cents) and re-derive the active depth.
+    pub fn set_depth_max(&mut self, cents: f32) {
+        self.config.vibrato_depth_max = cents.max(0.0);
+        self.apply_depth_control();
+    }
+
+    /// Set the configured maximum rate (Hz) and re-derive the active rate.
+    pub fn set_rate_max(&mut self, hz: f32) {
+        self.config.vibrato_rate_max = hz.clamp(0.0, 20.0);
+        self.apply_depth_control();
+    }
+
+    /// Set the configured minimum rate (Hz) and re-derive the active rate.
+    pub fn set_rate_min(&mut self, hz: f32) {
+        self.config.vibrato_rate_min = hz.clamp(0.0, 20.0);
+        self.apply_depth_control();
     }
 
     /// Current depth in cents.
@@ -234,9 +267,48 @@ impl VibratoLfo {
 
 #[cfg(test)]
 mod tests {
-    use super::{dynamic_layer_gains, DynamicCrossfader};
+    use super::{dynamic_layer_gains, DynamicCrossfader, VibratoLfo};
+    use crate::levain::types::ExpressionConfig;
 
     const SAMPLE_RATE: f32 = 48_000.0;
+
+    /// The active vibrato is derived from the last depth control input and the
+    /// configured range: a range change re-derives it from the control the
+    /// note already holds, keeping the existing mapping law.
+    #[test]
+    fn a_range_change_reapplies_the_last_depth_control() {
+        let config = ExpressionConfig::default();
+        let mut vibrato = VibratoLfo::new(SAMPLE_RATE, &config);
+        assert_eq!(vibrato.depth_cents(), config.vibrato_depth_min);
+        assert_eq!(vibrato.rate_hz(), config.vibrato_rate_min);
+
+        vibrato.set_depth_cc(127);
+        assert_eq!(vibrato.depth_cents(), config.vibrato_depth_max);
+        assert_eq!(vibrato.rate_hz(), config.vibrato_rate_max);
+
+        vibrato.set_depth_max(10.0);
+        assert_eq!(vibrato.depth_cents(), 10.0);
+        assert_eq!(vibrato.rate_hz(), config.vibrato_rate_max);
+
+        vibrato.set_rate_max(2.0);
+        vibrato.set_rate_min(1.0);
+        assert_eq!(vibrato.depth_cents(), 10.0);
+        assert_eq!(vibrato.rate_hz(), 2.0);
+
+        vibrato.set_depth_cc(64);
+        let normalized = 64.0 / 127.0;
+        assert!((vibrato.depth_cents() - 10.0 * normalized).abs() < 1e-4);
+        assert!((vibrato.rate_hz() - (1.0 + normalized)).abs() < 1e-4);
+
+        // At a partial control every setter must follow the mapping, not jump
+        // to the range endpoint.
+        vibrato.set_depth_max(20.0);
+        assert!((vibrato.depth_cents() - 20.0 * normalized).abs() < 1e-4);
+        vibrato.set_rate_max(3.0);
+        assert!((vibrato.rate_hz() - (1.0 + normalized * (3.0 - 1.0))).abs() < 1e-4);
+        vibrato.set_rate_min(0.5);
+        assert!((vibrato.rate_hz() - (0.5 + normalized * (3.0 - 0.5))).abs() < 1e-4);
+    }
 
     fn curved_cc1(value: u8) -> f32 {
         let mut crossfader = DynamicCrossfader::new(SAMPLE_RATE, 0.1);

@@ -3,11 +3,16 @@ import { type Locator, type Page } from '@playwright/test';
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { startLoopbackOpenAiProvider, type LoopbackOpenAiProvider } from './loopbackOpenAiProvider';
+import {
+    createLoopbackAddTracksProposalToolCalls,
+    startLoopbackOpenAiProvider,
+    type LoopbackOpenAiProvider,
+} from './loopbackOpenAiProvider';
+import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const LOOPBACK_REPLY = 'Loopback provider reply for the agent workspace proof.';
 
-/** The multi-action fast path: enough actions to force a confirmation proposal rather than a direct apply. */
+/** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
 const PROMPT = 'create 3 audio tracks';
 
 /** `AgentApprovalSection.tsx` labels the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
@@ -95,7 +100,10 @@ test.describe('Agent workspace over an admitted loopback provider', () => {
 
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
-        provider = await startLoopbackOpenAiProvider({ reply: LOOPBACK_REPLY });
+        provider = await startLoopbackOpenAiProvider({
+            reply: LOOPBACK_REPLY,
+            toolCalls: createLoopbackAddTracksProposalToolCalls(3),
+        });
         await setupWorkspace(page);
         await launch_new_project(page);
         await admitLoopbackProvider(page, provider);
@@ -232,5 +240,119 @@ test.describe('Agent workspace over an admitted loopback provider', () => {
             .getByRole('button', { name: /^Compare agent changes / })
             .click();
         await expect(comparisonSection(workspace).getByRole('status')).toHaveCount(1);
+    });
+});
+
+test.describe('Prompt Bar provider route reporting', () => {
+    const question = 'Describe the project structure and tempo setting.';
+    const answer = 'The scripted provider answered the Prompt Bar request.';
+    let provider: Awaited<ReturnType<typeof startScriptedToolProvider>>;
+
+    test.beforeEach(async ({ page, context }) => {
+        test.setTimeout(120000);
+        provider = await startScriptedToolProvider(() => [
+            { id: 'prompt-route-answer', name: 'answer_respond', arguments: { answer, receiptIds: [] } },
+        ]);
+        let unavailableProbeResponses = 0;
+        const webGpuWorkerUrl = /\/src\/modules\/BrowserAi\/workers\/webGpuProbeWorker\.ts(?:\?.*)?$/;
+        await context.route(webGpuWorkerUrl, async (route) => {
+            await route.fulfill({
+                contentType: 'text/javascript',
+                body: `self.onmessage = (event) => {
+                    if (event.data.type !== 'probe-webgpu') {
+                        throw new Error('Unexpected WebGPU probe request.');
+                    }
+                    self.postMessage({
+                        type: 'webgpu-probe-result',
+                        result: { status: 'unavailable', reason: 'adapter-unavailable' },
+                        workerCrossOriginIsolated: self.crossOriginIsolated === true,
+                    });
+                };`,
+            });
+            unavailableProbeResponses += 1;
+        });
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await expect.poll(() => unavailableProbeResponses).toBeGreaterThan(0);
+        await admitLoopbackProvider(page, provider);
+    });
+
+    test.afterEach(async () => {
+        await provider.close();
+    });
+
+    test('reports the explicitly requested hosted route after a Prompt Bar answer', async ({ page }) => {
+        await page.getByTestId('prompt-input').fill(question);
+        await page.getByTestId('prompt-input').press('Enter');
+        await expect(page.getByText(answer, { exact: true })).toBeVisible({ timeout: 30_000 });
+
+        expect(provider.failures).toEqual([]);
+        expect(provider.requests).toHaveLength(1);
+        const request = provider.requests[0];
+        expect(request.model).toBe(provider.model);
+        expect(request.messages.find((message) => message.role === 'user')?.content).toContain(
+            `user_request:\n${JSON.stringify({ trust: 'untrusted_user_string', value: question, truncated: false })}`
+        );
+
+        const workspace = await openAgentWorkspace(page);
+        const runOption = workspace
+            .getByRole('listbox', { name: 'Agent runs' })
+            .getByRole('option')
+            .filter({ hasText: question });
+        await runOption.click();
+        await expect(runOption).toHaveAttribute('aria-selected', 'true');
+        await expect(workspace.getByRole('region', { name: 'Run summary' })).toContainText(question);
+
+        const route = workspace.getByRole('region', { name: 'Provider route' });
+        await expect(
+            route.getByText(`cloud / openai-compatible / ${provider.model} (remote)`, { exact: true })
+        ).toBeVisible();
+        await test.info().attach('prompt-bar-provider-route.json', {
+            contentType: 'application/json',
+            body: JSON.stringify({ request, renderedRoute: await route.innerText() }, null, 2),
+        });
+        await expect(route.getByText('cloud (remote)', { exact: true })).toBeVisible();
+        await expect(route).toContainText('hosted provider only, no local fallback');
+        const admittedOptions = route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]');
+        await expect(admittedOptions).toHaveText(['cloud']);
+    });
+
+    test('keeps Automatic local with a configured hosted provider after a Prompt Bar refusal', async ({ page }) => {
+        await page.getByTestId('toggle-preferences').click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: 'AI', exact: true }).click();
+        const backend = dialog.getByRole('combobox', { name: 'AI execution backend' });
+        await backend.selectOption('auto');
+        await expect(backend).toHaveValue('auto');
+        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+
+        await page.getByTestId('prompt-input').fill(question);
+        await page.getByTestId('prompt-input').press('Enter');
+        await expect(
+            page.getByText('Automatic uses only the local model and never sends requests to a hosted provider.', {
+                exact: false,
+            })
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId('prompt-input')).toBeEnabled();
+
+        const workspace = await openAgentWorkspace(page);
+        const runOption = workspace
+            .getByRole('listbox', { name: 'Agent runs' })
+            .getByRole('option')
+            .filter({ hasText: question });
+        await runOption.click();
+        await expect(runOption).toHaveAttribute('aria-selected', 'true');
+        await expect(workspace.getByRole('region', { name: 'Run summary' })).toContainText(question);
+
+        const route = workspace.getByRole('region', { name: 'Provider route' });
+        await expect(route.getByText('auto (unknown)', { exact: true })).toBeVisible();
+        await expect(route.getByText('none / none / none (unknown)', { exact: true })).toBeVisible();
+        await expect(route).toContainText('local only, never widens to a hosted provider');
+        const admittedOptions = route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]');
+        await expect(admittedOptions).toHaveCount(0);
+        expect(provider.requests).toEqual([]);
+        expect(provider.failures).toEqual([]);
     });
 });

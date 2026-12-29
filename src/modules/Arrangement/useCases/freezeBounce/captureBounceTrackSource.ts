@@ -23,8 +23,9 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
+import { encodeTracksForCrdt, trackCrdtEntityIdentity } from '../../stores/trackCrdtEncoding';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { encodeTracksForCrdt, trackCrdtEntityIdentity, trackStore } from '../../stores/trackStore';
+import { trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';
@@ -51,6 +52,7 @@ export type BounceTrackCommitValidationInput = {
     addedTrackIds?: readonly string[];
     addedClipIds: readonly string[];
     retiredAutomationLaneIds?: readonly string[];
+    addedAutomationLanes?: readonly AutomationLanes[number][];
     replacementTakeLanes?: unknown;
 };
 
@@ -169,17 +171,24 @@ function reconcileExpectedSlot(input: {
 function resolveExpectedAutomationSlot(
     rawAutomation: unknown,
     initialAutomationLanes: AutomationLanes,
-    retiredLaneIds: readonly string[] | undefined
+    retiredLaneIds: readonly string[] | undefined,
+    addedAutomationLanes: readonly AutomationLanes[number][] | undefined
 ): unknown {
-    if (!retiredLaneIds || retiredLaneIds.length === 0) {
+    const hasRetired = retiredLaneIds !== undefined && retiredLaneIds.length > 0;
+    const hasAdded = addedAutomationLanes !== undefined && addedAutomationLanes.length > 0;
+    if (!hasRetired && !hasAdded) {
         return rawAutomation;
     }
-    const retired = new Set(retiredLaneIds);
+    const retired = new Set(retiredLaneIds ?? []);
+    const nextLanes = initialAutomationLanes.filter((lane) => !retired.has(lane.id));
+    if (addedAutomationLanes) {
+        nextLanes.push(...addedAutomationLanes);
+    }
     return reconcileExpectedSlot({
         rawSlot: rawAutomation,
         key: 'automation',
         baseValue: { lanes: initialAutomationLanes },
-        value: { lanes: initialAutomationLanes.filter((lane) => !retired.has(lane.id)) },
+        value: { lanes: nextLanes },
     });
 }
 
@@ -254,7 +263,8 @@ function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommit
         automation: resolveExpectedAutomationSlot(
             root.automation,
             witness.initialAutomationLanes,
-            outcome.retiredAutomationLaneIds
+            outcome.retiredAutomationLaneIds,
+            outcome.addedAutomationLanes
         ),
         takeLanes: resolveExpectedTakeLanesSlot(root.takeLanes, witness.initialTakeLanes, outcome.replacementTakeLanes),
     });

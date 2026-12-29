@@ -17,7 +17,10 @@
  * before reopening the Web Audio gates.
  */
 
-import { nativeClapAuxReturnStatusStore } from '../../stores/nativeClapAuxReturnStatusStore';
+import {
+    captureNativeClapAuxReturnRecordingRelease,
+    nativeClapAuxReturnStatusStore,
+} from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
 import { claimCarriedStrips } from './claimCarriedStrips';
@@ -27,6 +30,7 @@ import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWr
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
+import { invalidateSavedClapDetectorStart } from './invalidateSavedClapDetectorStart';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
@@ -44,6 +48,7 @@ export function stopNativeLiveGraphSession(
     input: StopNativeLiveGraphSessionInput
 ): Promise<StopNativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
+    invalidateSavedClapDetectorStart();
     return queueOnNativeLiveGraphSession(async (): Promise<StopNativeLiveGraphSessionResult> => {
         const monitorTrackIds = nativeLiveGraphSession.inputMonitorTrackIds;
         if (monitorTrackIds.length === 0) {
@@ -74,6 +79,7 @@ export function stopNativeLiveGraphSession(
         if (!backend) {
             return { outcome: 'declined', reason: 'no live native graph session' };
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         const result = await backend.apply({
             schemaVersion: 1,
             commands: [
@@ -102,7 +108,8 @@ export function stopNativeLiveGraphSession(
             return { outcome: 'declined', reason: result.reason };
         }
         if (
-            Object.values(nativeClapAuxReturnStatusStore.value ?? {}).some((status) => status?.admission) &&
+            (releaseClapRecording ||
+                Object.values(nativeClapAuxReturnStatusStore.value ?? {}).some((status) => status?.admission)) &&
             !(await waitForNativeMonitorFence(
                 result,
                 () => nativeLiveGraphSession.backend === backend,
@@ -127,6 +134,7 @@ export function stopNativeLiveGraphSession(
         // still-rolling engine, and recording it as parked would be a claim
         // about the engine that the engine never made.
         nativeLiveGraphSession.rolling = false;
+        releaseClapRecording?.();
         // Forgotten with the roll it described. Nothing edits a parked chain —
         // the next play replaces the whole topology and records its own reports
         // — so a record kept past the stop could only outlive its truth.

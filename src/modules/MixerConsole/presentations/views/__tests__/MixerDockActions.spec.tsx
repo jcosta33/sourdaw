@@ -1,40 +1,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore } from '#/modules/Arrangement/stores';
-import {
-    createTrack,
-    deleteMixerSnapshot,
-    recallMixerSnapshot,
-    renameMixerSnapshot,
-    restoreMixerChannels,
-    saveMixerSnapshot,
-} from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
+import { mixerSnapshotStore, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { MixerDockActions } from '../MixerDockActions';
 
-const snapshotList = vi.hoisted(() => ({ current: [] as { id: string; name: string }[] }));
-
-vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
-    getMixerSnapshots: vi.fn(() => [...snapshotList.current]),
-    saveMixerSnapshot: vi.fn(),
-    recallMixerSnapshot: vi.fn(),
-    restoreMixerChannels: vi.fn(),
-    renameMixerSnapshot: vi.fn((id: string, name: string) => {
-        snapshotList.current = snapshotList.current.map((entry) => (entry.id === id ? { id, name } : entry));
-    }),
-    deleteMixerSnapshot: vi.fn((id: string) => {
-        snapshotList.current = snapshotList.current.filter((entry) => entry.id !== id);
-    }),
-}));
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
+    const stores = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
+    const { createStore } = await import('#/infra/store/createStore');
+    return { ...stores, mixerSnapshotStore: createStore<NonNullable<typeof stores.mixerSnapshotStore.value>>() };
+});
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
-    pushUndoEntry: vi.fn(),
 }));
 
 /** Three tracks, the first `soloCount` of them soloed. */
@@ -44,6 +27,21 @@ const setTracks = (soloCount: number): void => {
         soloed: index < soloCount,
     }));
     trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+};
+
+const setSnapshots = (entries: { id: string; name: string }[]): void => {
+    mixerSnapshotStore.set({
+        snapshots: entries.map(({ id, name }) => ({ id, name, createdAt: 0, channels: [] })),
+    });
+};
+
+const expectSnapshotAction = (
+    action: Extract<AppAction, { type: 'editMixerSnapshot' | 'applyMixerSnapshot' }>
+): void => {
+    expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+        action,
+        expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+    );
 };
 
 const options = (): HTMLElement => screen.getByRole('button', { name: 'Mixer options' });
@@ -63,10 +61,10 @@ const startRename = (): HTMLElement => {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    snapshotList.current = [
+    setSnapshots([
         { id: 'verse', name: 'Verse' },
         { id: 'chorus', name: 'Chorus' },
-    ];
+    ]);
     setTracks(0);
 });
 
@@ -173,13 +171,13 @@ describe('mixer menu', () => {
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'addTrack', payload: { kind: 'vca' } });
     });
 
-    it('saves a snapshot under the next number', () => {
+    it('saves a snapshot through the edit action', () => {
         render(<MixerDockActions />);
         openMenu();
 
         fireEvent.click(item('Save Snapshot'));
 
-        expect(saveMixerSnapshot).toHaveBeenCalledWith('Snapshot 3');
+        expectSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'save' } });
     });
 
     it('opens Mix Health and gives the focus back to the mixer options key when it closes', async () => {
@@ -197,28 +195,20 @@ describe('mixer menu', () => {
 
 describe('mixer snapshots', () => {
     it('cannot be recalled while there are none', () => {
-        snapshotList.current = [];
+        setSnapshots([]);
         render(<MixerDockActions />);
         openMenu();
 
         expect(screen.getByTestId('mixer-recall-snapshot')).toHaveAttribute('aria-disabled', 'true');
     });
 
-    it('recalls with one undo entry whose callbacks restore and recall again', () => {
-        const previous = [{ trackId: 'keys', gain: 0.8, pan: 0, muted: false, soloed: false }];
-        vi.mocked(recallMixerSnapshot).mockReturnValueOnce(previous);
+    it('recalls the snapshot through the apply action', () => {
         render(<MixerDockActions />);
         openRecall();
 
         fireEvent.click(item('Verse'));
 
-        expect(recallMixerSnapshot).toHaveBeenCalledWith('verse');
-        expect(pushUndoEntry).toHaveBeenCalledWith('Recall mixer snapshot', expect.any(Function), expect.any(Function));
-        const [, undo, redo] = vi.mocked(pushUndoEntry).mock.calls[0]!;
-        void undo();
-        expect(restoreMixerChannels).toHaveBeenCalledWith(previous);
-        void redo();
-        expect(recallMixerSnapshot).toHaveBeenNthCalledWith(2, 'verse');
+        expectSnapshotAction({ type: 'applyMixerSnapshot', payload: { kind: 'recall', snapshotId: 'verse' } });
     });
 
     it('commits a trimmed name on Enter and returns the focus to its row', () => {
@@ -228,7 +218,11 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: '  Drum bus ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+        expectSnapshotAction({
+            type: 'editMixerSnapshot',
+            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        });
+        act(() => setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]));
         expect(item('Drum bus')).toHaveFocus();
     });
 
@@ -239,7 +233,10 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: 'Drum bus' } });
         fireEvent.blur(input);
 
-        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+        expectSnapshotAction({
+            type: 'editMixerSnapshot',
+            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        });
     });
 
     it('commits the trimmed name once when the controls unmount while it is being typed', () => {
@@ -249,7 +246,10 @@ describe('mixer snapshots', () => {
 
         unmount();
 
-        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+        expectSnapshotAction({
+            type: 'editMixerSnapshot',
+            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        });
     });
 
     it('drops a blank name', () => {
@@ -259,7 +259,7 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.blur(input);
 
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(item('Verse')).toBeInTheDocument();
     });
 
@@ -272,7 +272,7 @@ describe('mixer snapshots', () => {
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
 
         expect(input).toHaveFocus();
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('cancels the rename alone on Escape', () => {
@@ -282,14 +282,14 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: 'Drum bus' } });
         fireEvent.keyDown(input, { key: 'Escape' });
 
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         expect(item('Verse')).toHaveFocus();
 
         fireEvent.keyDown(item('Verse'), { key: 'Escape' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -303,7 +303,11 @@ describe('mixer snapshots', () => {
         const leftToTheBrowser = fireEvent.keyDown(input, { key, shiftKey });
 
         expect(leftToTheBrowser).toBe(false);
-        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+        expectSnapshotAction({
+            type: 'editMixerSnapshot',
+            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        });
+        act(() => setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]));
         expect(item('Drum bus')).toHaveFocus();
     });
 
@@ -351,7 +355,10 @@ describe('mixer snapshots', () => {
             window.dispatchEvent(new Event('blur'));
         });
 
-        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+        expectSnapshotAction({
+            type: 'editMixerSnapshot',
+            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        });
     });
 
     it('moves the focus to the next snapshot when one is deleted, then to the mixer options key', async () => {
@@ -359,11 +366,13 @@ describe('mixer snapshots', () => {
         openRecall();
 
         fireEvent.click(item('Delete Verse'));
-        expect(deleteMixerSnapshot).toHaveBeenCalledWith('verse');
+        expectSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'delete', snapshotId: 'verse' } });
+        act(() => setSnapshots([{ id: 'chorus', name: 'Chorus' }]));
         expect(screen.queryByRole('menuitem', { name: 'Verse' })).not.toBeInTheDocument();
         expect(item('Chorus')).toHaveFocus();
 
         fireEvent.click(item('Delete Chorus'));
+        act(() => setSnapshots([]));
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         await waitFor(() => expect(options()).toHaveFocus());
 
@@ -376,6 +385,7 @@ describe('mixer snapshots', () => {
         openRecall();
 
         fireEvent.click(item('Delete Chorus'));
+        act(() => setSnapshots([{ id: 'verse', name: 'Verse' }]));
 
         expect(item('Verse')).toHaveFocus();
     });

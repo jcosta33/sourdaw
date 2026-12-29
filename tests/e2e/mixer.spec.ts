@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Mixer & Routing', () => {
     test.beforeEach(async ({ page }) => {
@@ -22,6 +22,43 @@ test.describe('Mixer & Routing', () => {
         // Wait for Mixer panel to render
         const mixerPanel = page.getByRole('region', { name: 'Mixer panel' });
         await expect(mixerPanel).toBeVisible();
+    });
+
+    test('keeps Master at the right edge when the channels do not fill the mixer', async ({ page }) => {
+        const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
+        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        const master = grid.getByRole('row', { name: 'Master channel', exact: true });
+        const channel = grid.getByRole('row', { name: /Audio 1 channel/i });
+        const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
+        await expect(grid).toBeVisible();
+        await expect(viewport).toBeVisible();
+        await expect(channel).toBeVisible();
+        await expect(master).toBeVisible();
+
+        const readGeometry = () =>
+            viewport.evaluate((element) => {
+                const row = element.querySelector('[role="grid"][aria-label="Mixer channels"]');
+                const masterRow = element.querySelector('[data-testid="channel-master"]');
+                if (!row || !masterRow) {
+                    throw new Error('Mixer geometry is unavailable');
+                }
+                const viewportBounds = element.getBoundingClientRect();
+                const rowBounds = row.getBoundingClientRect();
+                const masterBounds = masterRow.getBoundingClientRect();
+                const contentRight = viewportBounds.left + element.clientLeft + element.clientWidth;
+                return {
+                    horizontalOverflow: element.scrollWidth - element.clientWidth,
+                    masterWidth: masterBounds.width,
+                    masterRightGap: contentRight - masterBounds.right,
+                    rowRightGap: rowBounds.right - masterBounds.right,
+                };
+            });
+
+        await expect.poll(async () => (await readGeometry()).horizontalOverflow).toBe(0);
+        await expect.poll(async () => Math.abs((await readGeometry()).masterRightGap)).toBeLessThanOrEqual(1);
+        await expect.poll(async () => Math.abs((await readGeometry()).rowRightGap)).toBeLessThanOrEqual(1);
+        const finalGeometry = await readGeometry();
+        expect(finalGeometry.masterWidth).toBe(96);
     });
 
     test('Can toggle mute and solo on a channel strip', async ({ page }) => {
@@ -68,5 +105,98 @@ test.describe('Mixer & Routing', () => {
         // Assert that 'Master' is an option
         const masterOption = routingMenu.getByRole('menuitemradio', { name: /Master/i });
         await expect(masterOption).toBeVisible();
+    });
+});
+
+test.describe('Mixer default window capacity', () => {
+    test('keeps eight channel strips fully visible in the default mixer at 1440px', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await setupWorkspace(page);
+        await page.locator('#launch-demo-project').click();
+        await page.getByRole('button', { name: /Concrete Pulse/i }).click();
+        await wait_for_workspace_ready(page);
+
+        await expect(page.getByRole('complementary', { name: 'Browser panel' })).toBeVisible();
+        await expect(page.getByRole('complementary', { name: 'Inspector panel' })).toBeVisible();
+        await page.getByTestId('toggle-bottom-dock').click();
+
+        const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
+        await expect(mixer).toBeVisible();
+        await expect(page.getByTestId('mixer-channel-width')).toHaveAccessibleName('Channel width: normal');
+        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        await expect(grid).toBeVisible();
+        const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
+        await expect(viewport).toBeVisible();
+        await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).toBe(0);
+
+        await expect
+            .poll(() =>
+                viewport.evaluate((element) => {
+                    const bounds = element.getBoundingClientRect();
+                    const visibleLeft = bounds.left + element.clientLeft;
+                    const visibleTop = bounds.top + element.clientTop;
+                    const visibleRight = visibleLeft + element.clientWidth;
+                    const visibleBottom = visibleTop + element.clientHeight;
+                    const channelRows = Array.from(
+                        element.querySelectorAll('[role="row"][aria-label$="channel"]')
+                    ).filter((row) => row.getAttribute('aria-label') !== 'Master channel');
+                    return channelRows.filter((row) => {
+                        const rect = row.getBoundingClientRect();
+                        return (
+                            rect.left >= visibleLeft - 0.5 &&
+                            rect.right <= visibleRight + 0.5 &&
+                            rect.bottom > visibleTop &&
+                            rect.top < visibleBottom
+                        );
+                    }).length;
+                })
+            )
+            .toBeGreaterThanOrEqual(8);
+    });
+
+    test('keeps at least eight VCA strips fully visible in the default mixer at 1440px', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await page.getByTestId('toggle-bottom-dock').click();
+
+        const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
+        await expect(mixer).toBeVisible();
+        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        await expect(grid).toBeVisible();
+
+        const vcaRows = grid.locator('[role="row"][aria-label$="VCA channel"]');
+        for (let count = 1; count <= 9; count += 1) {
+            await page.getByTestId('mixer-add-vca').click();
+            await expect(vcaRows).toHaveCount(count);
+        }
+
+        const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
+        await expect(viewport).toBeVisible();
+        await expect
+            .poll(() =>
+                viewport.evaluate((element) => {
+                    const bounds = element.getBoundingClientRect();
+                    const visibleLeft = bounds.left + element.clientLeft;
+                    const visibleTop = bounds.top + element.clientTop;
+                    const visibleRight = visibleLeft + element.clientWidth;
+                    const visibleBottom = visibleTop + element.clientHeight;
+                    const vcaChannelRows = Array.from(
+                        element.querySelectorAll('[role="row"][aria-label$="VCA channel"]')
+                    );
+                    return vcaChannelRows.filter((row) => {
+                        const rect = row.getBoundingClientRect();
+                        return (
+                            rect.left >= visibleLeft - 0.5 &&
+                            rect.right <= visibleRight + 0.5 &&
+                            rect.bottom > visibleTop &&
+                            rect.top < visibleBottom
+                        );
+                    }).length;
+                })
+            )
+            .toBeGreaterThanOrEqual(8);
     });
 });

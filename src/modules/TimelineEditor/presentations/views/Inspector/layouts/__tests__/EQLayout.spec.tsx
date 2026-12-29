@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { beforeEach, describe, it, expect, vi, beforeAll } from 'vitest';
 
 import type { DeviceParameterView } from '../../../../../models/PluginDescriptorViewTypes';
 import type { Device } from '../../../../../models/TrackViewTypes';
@@ -27,9 +27,17 @@ vi.mock('../../../../hooks/useElementWidth', () => ({
     useElementWidth: (ref: unknown, fallback: number) => mockUseElementWidth(ref, fallback),
 }));
 
-const mockSetDeviceParameter = vi.fn();
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    setDeviceParameter: (...args: unknown[]) => mockSetDeviceParameter(...args),
+const mockGroupGesture = vi.hoisted(() => ({
+    previews: {} as Record<string, number>,
+    gestureOwner: undefined as number | undefined,
+    startGesture: vi.fn(() => 1),
+    isGestureCurrent: vi.fn((_token: number) => true),
+    change: vi.fn(),
+    settleGesture: vi.fn(),
+    cancel: vi.fn(),
+}));
+vi.mock('../../../../hooks/useDeviceParameterGroupGesture', () => ({
+    useDeviceParameterGroupGesture: () => mockGroupGesture,
 }));
 
 vi.mock('../../../../components/Inspector/SurfaceCard', () => ({
@@ -77,6 +85,17 @@ const makeDevice = (overrides: Partial<Device> = {}): Device => ({
 
 describe('EQLayout', () => {
     let Layout: React.ComponentType<DeviceLayoutProps>;
+
+    beforeEach(() => {
+        mockGroupGesture.previews = {};
+        mockGroupGesture.startGesture.mockClear();
+        mockGroupGesture.isGestureCurrent.mockClear();
+        mockGroupGesture.change.mockClear();
+        mockGroupGesture.settleGesture.mockClear();
+        mockGroupGesture.cancel.mockClear();
+        mockEQCurve.mockClear();
+        mockUseElementWidth.mockClear();
+    });
 
     beforeAll(async () => {
         await import('../EQLayout');
@@ -135,15 +154,37 @@ describe('EQLayout', () => {
         expect(grid).toContainElement(screen.getByText('eq-low-freq'));
     });
 
-    it('forwards EQCurve parameter changes to setDeviceParameter scoped to the device', () => {
+    it('feeds EQCurve the gesture previews over the device values', () => {
+        mockGroupGesture.previews = { 'eq-mid-gain': -7, 'eq-mid-freq': 640 };
+        const device = makeDevice({ parameterValues: { 'eq-mid-gain': 3, 'eq-mid-freq': 2000 } });
+        render(<Layout device={device} trackId="track-1" parameters={PARAM_IDS.map(makeParam)} />);
+
+        expect(mockEQCurve).toHaveBeenCalledWith(expect.objectContaining({ midGain: -7, midFreq: 640 }));
+    });
+
+    it('routes the EQCurve gesture through the grouped parameter gesture', () => {
         const device = makeDevice({ id: 'device-9' });
         render(<Layout device={device} trackId="track-1" parameters={PARAM_IDS.map(makeParam)} />);
 
-        const { onParamChange } = mockEQCurve.mock.calls.at(-1)![0] as {
-            onParamChange: (id: string, value: number) => void;
-        };
-        onParamChange('eq-mid-gain', -4);
+        const { onParamChange, onGestureStart, isGestureCurrent, onGestureCommit, onGestureCancel } =
+            mockEQCurve.mock.calls.at(-1)![0] as {
+                onParamChange: (id: string, value: number) => void;
+                onGestureStart: () => number;
+                isGestureCurrent: (token: number) => boolean;
+                onGestureCommit: () => void;
+                onGestureCancel: () => void;
+            };
+        expect(onGestureStart()).toBe(1);
+        expect(mockGroupGesture.startGesture).toHaveBeenCalled();
+        expect(isGestureCurrent(1)).toBe(true);
+        expect(mockGroupGesture.isGestureCurrent).toHaveBeenCalledWith(1);
 
-        expect(mockSetDeviceParameter).toHaveBeenCalledWith('device-9', 'eq-mid-gain', -4);
+        onParamChange('eq-mid-gain', -4);
+        expect(mockGroupGesture.change).toHaveBeenCalledWith('eq-mid-gain', -4);
+
+        onGestureCommit();
+        expect(mockGroupGesture.settleGesture).toHaveBeenCalled();
+        onGestureCancel();
+        expect(mockGroupGesture.cancel).toHaveBeenCalled();
     });
 });

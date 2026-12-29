@@ -149,6 +149,15 @@ describe('TimelineClipNavigator', () => {
         expect(listbox).not.toHaveClass('focus-visible:ring-2');
     });
 
+    it('describes Escape as going back from both the search field and the list', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveAccessibleDescription(/Escape goes back\./);
+        expect(screen.getByRole('searchbox', { name: 'Search clips' })).toHaveAccessibleDescription(
+            /Escape goes back\./
+        );
+    });
+
     it('browses without selecting, then toggles and commits through the real selection owners', () => {
         act(() => {
             trackStore.set({

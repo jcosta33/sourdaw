@@ -2,36 +2,39 @@
 /**
  * Shared fingerprint toolkit for the generated Rust→WASM artifacts.
  *
- * The wasm-bindgen "bindgen format" (schema) is unstable: the generated `.js`
- * glue and the paired `_bg.wasm` binary carry a matching 16-hex schema id and
- * MUST be regenerated together. A hand-committed pair produced from a different
- * crate revision or a different toolchain drifts silently — the class that fired
- * as #657 and left the mismatched `daw_dsp_bg.wasm` twin behind.
+ * The wasm-bindgen "bindgen format" (schema) is unstable: the generated JavaScript
+ * glue and the paired wasm binary carry a matching 16-hex schema id and MUST be
+ * regenerated together. A hand-committed pair produced from a different crate
+ * revision or a different toolchain drifts silently, leaving a mismatched pair
+ * behind.
  *
  * This module is the single source of truth for:
  *  - which packages / crates / artifacts are fingerprinted,
  *  - the pinned generation toolchain (wasm-pack / wasm-bindgen / rust / wasm-opt),
- *  - hashing crate source and committed artifacts,
+ *  - hashing crate source closures at a Git revision,
  *  - extracting the embedded wasm-bindgen schema id,
  *  - reading and validating the committed manifest.
  *
- * `gen-wasm-manifest.ts` writes the manifest during `pnpm wasm:all`;
- * `verify-wasm-artifacts.ts` (`pnpm wasm:verify`) reads it back and fails on any
- * drift between the committed artifacts, the crate sources, and the pins.
+ * The manifest generator writes the manifest during the full wasm build; the
+ * verifier reads it back and checks the committed artifacts' schema pairing,
+ * digest integrity, toolchain pins and metadata. Freshness of artifacts against
+ * their crate sources is proven by the required PR validation job that rebuilds
+ * affected packages and compares the generated output with the committed files.
  */
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { wasmToolchainPins } from './wasmToolchainPins.ts';
 import { workspaceDependencyNames, workspaceManifestFingerprintInput } from './workspaceManifestFingerprint.ts';
 
-/** Absolute path to the repository root (this file lives in `<root>/scripts`). */
+/** Absolute path to the repository root. */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Committed manifest that pairs artifacts ⇄ crate source ⇄ toolchain. */
+/** Committed manifest that pairs each package's artifacts ⇄ schema ⇄ toolchain pins. */
 const manifestPath = join(repoRoot, 'public/wasm/manifest.json');
 
 export type WasmToolchain = {
@@ -41,84 +44,46 @@ export type WasmToolchain = {
     wasmOpt: string;
 };
 
-/**
- * The generated TypeScript declaration files of a package. A `.d.ts` embeds no
- * wasm-bindgen schema id, so schema pairing cannot tie it to the build it
- * describes — the WB-4 / #732 blind spot. Each declaration therefore carries a
- * crate-source-provenance stamp (prepended at generation, see `stampDeclaration`)
- * that `pnpm wasm:verify` asserts against the live crate hash, so a `.d.ts` left
- * stale while the crate (and its `.js`/`.wasm`) regenerated fails even though
- * every byte hash is self-consistent in the freshly written manifest.
- */
+/** The generated TypeScript declaration files of a package. */
 export type WasmDeclarationFiles = {
     /** The public served API-surface declaration (wasm-pack output). */
     public: string;
-    /** The public raw-export declaration paired with `_bg.wasm` (wasm-pack output). */
+    /** The public raw-export declaration paired with the raw wasm binary (wasm-pack output). */
     publicBg: string;
-    /** The worklet-tree mirror, copied from `public` by the gen script. */
+    /** The worklet-tree mirror, copied from the public declaration by the generator. */
     src: string;
 };
 
 export type WasmPackageSpec = {
-    /** Package directory name under `public/wasm/`. */
+    /** Package directory name. */
     id: string;
     /** Crate directory, relative to the repo root. */
     crateDir: string;
     /**
-     * The `package.json` script that rebuilds this package. It is not derivable
-     * from `id` (`daw-dsp` builds via `wasm:dsp`, `daw-wasm-decoder` via
-     * `wasm:decoder`), and every drift message tells the reader to run it — a
-     * guessed name sends them to a script that does not exist.
+     * The build-script name that rebuilds this package. It is not derivable from
+     * `id`, and every drift message tells the reader to run it — a guessed name
+     * sends them to a script that does not exist.
      */
     buildScript: string;
     /**
      * Files that embed a wasm-bindgen schema id and must all agree. The glue
-     * `.js` and the `_bg.wasm` binary of a coherent build share one id; a
-     * mismatch is the #657 drift signature.
+     * JavaScript and the wasm binary of a coherent build share one id; a
+     * mismatch is glue/binary drift.
      */
     schemaSources: string[];
     /** Committed files fingerprinted for byte integrity, relative to the root. */
     artifacts: string[];
     /**
-     * Generated `.d.ts` files carrying a crate-source-provenance stamp, or
-     * `undefined` for packages with no declarations (`daw-wasm-decoder`).
+     * Generated TypeScript declaration files mirrored into the worklet tree, or `undefined`
+     * for packages with no declarations (`daw-wasm-decoder`).
      */
     declarations?: WasmDeclarationFiles;
 };
 
 export type WasmPackageManifest = {
     crate: string;
-    crateSourceHash: string;
     schemaHash: string;
     artifacts: Record<string, string>;
-};
-
-/**
- * What the generator is allowed to treat as freshly built.
- *
- * `crateSourceHash` is a *record of what the committed artifacts were built
- * from*, not a reading of the current crate. Recomputing it for every package on
- * every run turns it into the latter: a partial rebuild followed by
- * `pnpm wasm:manifest` re-stamps untouched packages with a source hash their
- * artifacts were never built from, and freshness rule 3 can no longer go red
- * (#2053; the incident is commit a8db18165).
- */
-export type WasmManifestOptions = {
-    /** The manifest as committed before this run, or `null` when none exists. */
-    previous: WasmManifest | null;
-    /**
-     * Package ids the caller asserts were just rebuilt. Only needed when a
-     * rebuild emitted byte-identical artifacts — otherwise the byte comparison
-     * against `previous` detects the rebuild on its own.
-     */
-    rebuilt: ReadonlySet<string>;
-};
-
-/** The provenance decision for one package, and why it was reached. */
-export type CrateSourceProvenance = {
-    crateSourceHash: string;
-    /** True when the hash was re-derived from the live crate source. */
-    refreshed: boolean;
 };
 
 export type WasmManifest = {
@@ -128,15 +93,9 @@ export type WasmManifest = {
 };
 
 /**
- * The four wasm packages built by `pnpm wasm:all`. `daw-wasm-decoder` has no
- * worklet glue (built `--no-typescript`, no gen script), so it fingerprints only
+ * The four wasm packages built by the full wasm build. `daw-wasm-decoder` has no
+ * worklet glue (built `--no-typescript`, no generator), so it fingerprints only
  * its served pair.
- *
- * That absence matters for provenance. A stamped `.d.ts` moves bytes on every
- * crate-source change, so "the artifacts moved" is a complete rebuild signal for
- * the other three. The decoder has no stamp, so a source edit that compiles to
- * identical bytes leaves no signal — which is why `pnpm wasm:decoder` declares
- * itself to the generator with `--package daw-wasm-decoder`.
  */
 const wasmPackages: readonly WasmPackageSpec[] = [
     {
@@ -276,11 +235,95 @@ function firstCapture(match: RegExpMatchArray, subject: string): string {
 const pathDepPattern = /path\s*=\s*"([^"]+)"/g;
 
 /**
- * Repo-relative crate directories in `crateDir`'s transitive path-dependency
- * closure, including `crateDir` itself. Only workspace path deps are walked;
- * registry deps are pinned by Cargo.lock and covered separately.
+ * The files and directories that determine one compiled cdylib, abstracted over
+ * the working tree (for generator triggers) and a Git revision (for PR
+ * selection). `read` and `exists` take repository-relative POSIX paths.
  */
-function pathDepClosure(crateDir: string): string[] {
+type WasmClosureTree = {
+    read(relPath: string): Buffer;
+    /** A content identity for hashing; need not be a cryptographic digest of the bytes. */
+    identity(relPath: string): string;
+    exists(relPath: string): boolean;
+    rustSources(relDir: string): string[];
+};
+
+function workingTreeClosureTree(): WasmClosureTree {
+    return {
+        read(relPath) {
+            return readFileSync(absolute(relPath));
+        },
+        identity(relPath) {
+            return createHash('sha256')
+                .update(readFileSync(absolute(relPath)))
+                .digest('hex');
+        },
+        exists(relPath) {
+            return existsSync(absolute(relPath));
+        },
+        rustSources(relDir) {
+            const found: string[] = [];
+            collectRustSources(absolute(relDir), found);
+            return found.map((path) => relative(repoRoot, path).replaceAll('\\', '/'));
+        },
+    };
+}
+
+function gitOutput(root: string, args: string[]): Buffer {
+    return execFileSync('git', ['-C', root, ...args], {
+        encoding: 'buffer',
+        maxBuffer: 64 * 1024 * 1024,
+    });
+}
+
+/** A cached read view of one Git revision, rooted at `root`. */
+function gitClosureTree(root: string, revision: string): WasmClosureTree {
+    let entries: Map<string, string> | undefined;
+    const objects = (): Map<string, string> => {
+        if (entries === undefined) {
+            entries = new Map();
+            for (const entry of gitOutput(root, ['ls-tree', '-r', '-z', revision]).toString('utf8').split('\0')) {
+                if (entry === '') {
+                    continue;
+                }
+                const tab = entry.indexOf('\t');
+                const [mode, type, object] = entry.slice(0, tab).split(' ');
+                if (tab === -1 || mode === undefined || type !== 'blob' || object === undefined) {
+                    continue;
+                }
+                entries.set(entry.slice(tab + 1), object);
+            }
+        }
+        return entries;
+    };
+    const contents = new Map<string, Buffer>();
+    return {
+        read(relPath) {
+            const cached = contents.get(relPath);
+            if (cached !== undefined) {
+                return cached;
+            }
+            const bytes = gitOutput(root, ['show', `${revision}:${relPath}`]);
+            contents.set(relPath, bytes);
+            return bytes;
+        },
+        identity(relPath) {
+            const object = objects().get(relPath);
+            if (object === undefined) {
+                throw new Error(`Missing Git object for ${relPath} at ${revision}`);
+            }
+            return object;
+        },
+        exists(relPath) {
+            return objects().has(relPath);
+        },
+        rustSources(relDir) {
+            const prefix = `${relDir}/`;
+            return Array.from(objects().keys()).filter((path) => path.startsWith(prefix) && path.endsWith('.rs'));
+        },
+    };
+}
+
+function pathDepClosureInTree(crateDir: string, tree: WasmClosureTree): string[] {
     const seen = new Set<string>();
     const queue: string[] = [crateDir];
     while (queue.length > 0) {
@@ -289,16 +332,25 @@ function pathDepClosure(crateDir: string): string[] {
             continue;
         }
         seen.add(current);
-        const cargoToml = readFileSync(absolute(join(current, 'Cargo.toml')), 'utf8');
+        const cargoToml = tree.read(posix.join(current, 'Cargo.toml')).toString('utf8');
         for (const match of cargoToml.matchAll(pathDepPattern)) {
             const depPath = firstCapture(match, `a path dependency in ${current}/Cargo.toml`);
-            queue.push(relative(repoRoot, resolve(absolute(current), depPath)));
+            queue.push(posix.normalize(posix.join(current, depPath)));
         }
     }
     return [...seen].sort();
 }
 
-/** A single [[package]] entry resolved in Cargo.lock. */
+/**
+ * Repo-relative crate directories in `crateDir`'s transitive path-dependency
+ * closure in the working tree, including `crateDir` itself. Only workspace path
+ * deps are walked; registry deps are pinned by the cargo lockfile and covered separately.
+ */
+function pathDepClosure(crateDir: string): string[] {
+    return pathDepClosureInTree(crateDir, workingTreeClosureTree());
+}
+
+/** A single [[package]] entry resolved in the cargo lockfile. */
 type LockPackage = {
     name: string;
     version: string;
@@ -307,9 +359,9 @@ type LockPackage = {
     dependencies: string[];
 };
 
-/** The `[package] name` declared in a crate's Cargo.toml. */
-function readCrateName(crateDir: string): string {
-    const cargoToml = readFileSync(absolute(join(crateDir, 'Cargo.toml')), 'utf8');
+/** The `[package] name` declared in a crate manifest. */
+function readCrateName(crateDir: string, tree: WasmClosureTree): string {
+    const cargoToml = tree.read(posix.join(crateDir, 'Cargo.toml')).toString('utf8');
     const match = /(?:^|\n)name = "([^"]+)"/.exec(cargoToml);
     if (!match) {
         throw new Error(`No [package] name found in ${crateDir}/Cargo.toml`);
@@ -317,9 +369,8 @@ function readCrateName(crateDir: string): string {
     return firstCapture(match, `the [package] name in ${crateDir}/Cargo.toml`);
 }
 
-/** Parse Cargo.lock's [[package]] graph, indexed by crate name (a name may have several versions). */
-function parseCargoLock(): Map<string, LockPackage[]> {
-    const text = readFileSync(absolute('Cargo.lock'), 'utf8');
+/** Parse the cargo lockfile's [[package]] graph, indexed by crate name (a name may have several versions). */
+function parseCargoLock(text: string): Map<string, LockPackage[]> {
     const byName = new Map<string, LockPackage[]>();
     for (const block of text.split('[[package]]').slice(1)) {
         const name = /(?:^|\n)name = "([^"]+)"/.exec(block)?.[1];
@@ -349,7 +400,7 @@ function parseCargoLock(): Map<string, LockPackage[]> {
     return byName;
 }
 
-/** Resolve a Cargo.lock dependency string (`"name"` | `"name version"` | `"name version (source)"`). */
+/** Resolve a cargo lockfile dependency string (`"name"` | `"name version"` | `"name version (source)"`). */
 function resolveLockDep(byName: Map<string, LockPackage[]>, depString: string): LockPackage | undefined {
     const parts = depString.split(' ');
     const name = parts[0] ?? '';
@@ -365,14 +416,14 @@ function resolveLockDep(byName: Map<string, LockPackage[]>, depString: string): 
 }
 
 /**
- * Fingerprint only the Cargo.lock entries in `crateName`'s resolved dependency
+ * Fingerprint only the lockfile entries in `crateName`'s resolved dependency
  * closure — the crate plus every package transitively reachable through the lock
  * `dependencies` graph. A locked version/checksum change to a dependency this
  * crate actually builds against trips it; a bump confined to an unrelated crate
  * (`sourdaw-native`, `daw-engine`, …) that shares the one workspace lock does not.
  */
-function lockClosureFingerprint(crateName: string): string {
-    const byName = parseCargoLock();
+function lockClosureFingerprint(crateName: string, lockText: string): string {
+    const byName = parseCargoLock(lockText);
     const seen = new Set<string>();
     const closure: LockPackage[] = [];
     const queue: string[] = [crateName];
@@ -416,60 +467,80 @@ function lockClosureFingerprint(crateName: string): string {
 
 /**
  * Hash every input that determines the compiled cdylib for `crateDir`: the crate
- * and its transitive workspace path-dependency closure (each dep's `src/**` +
- * `Cargo.toml`), each crate's optional build script, the Cargo.lock entries in
- * the resolved dependency closure (the registry + path deps it actually builds
- * against — not the whole lock), and the workspace-root `Cargo.toml`. The root
- * manifest contributes only its profile tables, its workspace package table,
- * any patch/replace table, the resolver line, and the workspace dependency
+ * and its transitive workspace path-dependency closure (each dependency's source
+ * tree and crate manifest), each crate's optional build script, the lockfile
+ * entries in the resolved dependency closure (the registry and path deps it
+ * actually builds against — not the whole lock), and the workspace-root manifest.
+ * The root manifest contributes only its profile tables, its workspace package
+ * table, any patch/replace table, the resolver line, and the workspace dependency
  * entries the closure resolves, from a canonical rendering
- * (`workspaceManifestFingerprintInput`) — so `[workspace].members`, comments,
- * and unrelated entries there do not move this hash.
- * `workspaceManifestText` defaults to the live root `Cargo.toml` and exists so
- * tests can pin the rendering against fixture text without touching the repo's
- * own manifest; every production caller omits it.
- * `tests/`/`benches/` are excluded — they never reach the cdylib.
+ * (`workspaceManifestFingerprintInput`) — so workspace members, comments, and
+ * unrelated entries there do not change these inputs. Test and benchmark trees
+ * are excluded — they never reach the cdylib.
  */
-function hashCrateClosure(
-    crateDir: string,
-    workspaceManifestText: string = readFileSync(absolute('Cargo.toml'), 'utf8')
-): string {
+function hashCrateClosureInTree(crateDir: string, tree: WasmClosureTree): string {
     const files: string[] = [];
     const usedWorkspaceDependencies = new Set<string>();
-    for (const dir of pathDepClosure(crateDir)) {
-        collectRustSources(absolute(join(dir, 'src')), files);
-        files.push(absolute(join(dir, 'Cargo.toml')));
-        const buildScript = absolute(join(dir, 'build.rs'));
-        if (existsSync(buildScript)) {
-            files.push(buildScript);
+    for (const dir of pathDepClosureInTree(crateDir, tree)) {
+        files.push(...tree.rustSources(posix.join(dir, 'src')));
+        files.push(posix.join(dir, 'Cargo.toml'));
+        if (tree.exists(posix.join(dir, 'build.rs'))) {
+            files.push(posix.join(dir, 'build.rs'));
         }
-        for (const name of workspaceDependencyNames(readFileSync(absolute(join(dir, 'Cargo.toml')), 'utf8'))) {
+        for (const name of workspaceDependencyNames(tree.read(posix.join(dir, 'Cargo.toml')).toString('utf8'))) {
             usedWorkspaceDependencies.add(name);
         }
     }
     files.sort();
 
     const digest = createHash('sha256');
-    for (const fileAbs of files) {
-        digest.update(relative(repoRoot, fileAbs));
+    for (const file of files) {
+        digest.update(file);
         digest.update('\0');
-        digest.update(createHash('sha256').update(readFileSync(fileAbs)).digest('hex'));
+        digest.update(tree.identity(file));
         digest.update('\n');
     }
     digest.update('workspace manifest\0');
     digest.update(
         createHash('sha256')
-            .update(workspaceManifestFingerprintInput(workspaceManifestText, usedWorkspaceDependencies))
+            .update(
+                workspaceManifestFingerprintInput(tree.read('Cargo.toml').toString('utf8'), usedWorkspaceDependencies)
+            )
             .digest('hex')
     );
     digest.update('\n');
     digest.update('Cargo.lock closure\0');
-    digest.update(lockClosureFingerprint(readCrateName(crateDir)));
+    digest.update(lockClosureFingerprint(readCrateName(crateDir, tree), tree.read('Cargo.lock').toString('utf8')));
     digest.update('\n');
     return `sha256:${digest.digest('hex')}`;
 }
 
-/** The exact `wasm-bindgen` version resolved in Cargo.lock — an independent source. */
+/**
+ * Hash one crate's input closure at a Git revision without touching the working
+ * tree. `root` is the repository whose object database is read.
+ */
+function hashCrateClosureAtRevision(crateDir: string, revision: string, root: string = repoRoot): string {
+    return hashCrateClosureInTree(crateDir, gitClosureTree(root, revision));
+}
+
+/**
+ * The package ids whose input closure differs between two Git revisions. Both
+ * sides are read from Git objects, so selection never depends on a manifest
+ * value or a second checkout of the base commit.
+ */
+function changedWasmCrateClosures(baseRevision: string, headRevision: string, root: string = repoRoot): Set<string> {
+    const baseTree = gitClosureTree(root, baseRevision);
+    const headTree = gitClosureTree(root, headRevision);
+    const changed = new Set<string>();
+    for (const spec of wasmPackages) {
+        if (hashCrateClosureInTree(spec.crateDir, baseTree) !== hashCrateClosureInTree(spec.crateDir, headTree)) {
+            changed.add(spec.id);
+        }
+    }
+    return changed;
+}
+
+/** The exact `wasm-bindgen` version resolved in the cargo lockfile — an independent source. */
 function wasmBindgenLockVersion(): string {
     const lock = readFileSync(absolute('Cargo.lock'), 'utf8');
     const match = /\nname = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock);
@@ -479,7 +550,7 @@ function wasmBindgenLockVersion(): string {
     return firstCapture(match, 'the wasm-bindgen version in Cargo.lock');
 }
 
-/** The rust toolchain channel pinned in rust-toolchain.toml — an independent source. */
+/** The rust toolchain channel from the toolchain pin — an independent source. */
 function rustToolchainChannel(): string {
     const toml = readFileSync(absolute('rust-toolchain.toml'), 'utf8');
     const match = /channel\s*=\s*"([^"]+)"/.exec(toml);
@@ -499,38 +570,6 @@ function extractSchemaHash(relPath: string): string {
     return firstCapture(match, `the wasm-bindgen schema marker in ${relPath}`);
 }
 
-/**
- * A generated `.d.ts` carries no wasm-bindgen schema id, so it cannot join the
- * schema-pairing check. Instead every declaration is prepended at generation
- * with the crate-source hash it was produced from; `pnpm wasm:verify` re-derives
- * the live crate hash and rejects any stamp that no longer matches, so a `.d.ts`
- * left stale while the crate and its `.js`/`.wasm` regenerated carries an old
- * stamp and fails, even though the freshly written manifest records its (stale)
- * byte hash without complaint. Scope: this is a *provenance* check, not a content
- * proof — the stamp attests the crate source is unchanged since this file was
- * generated; it does NOT prove the body matches the current bindings (only
- * regeneration does), so a hand-forged stamp over a stale body plus a rebuilt
- * manifest still passes clean.
- */
-const declarationStampPrefix = '// @wasm-bindgen-dts crate-source: ';
-const declarationStampMarker = /^\/\/ @wasm-bindgen-dts crate-source: (sha256:[0-9a-f]{64})\n/;
-
-/** Prepend (replacing any prior stamp) the crate-source provenance line. */
-function stampDeclaration(relPath: string, crateSourceHash: string): void {
-    const abs = absolute(relPath);
-    const body = readFileSync(abs, 'utf8').replace(declarationStampMarker, '');
-    writeFileSync(abs, `${declarationStampPrefix}${crateSourceHash}\n${body}`, 'utf8');
-}
-
-/** Read back the stamped crate-source hash, or null when the stamp is absent. */
-function extractDeclarationStamp(relPath: string): string | null {
-    const match = declarationStampMarker.exec(readFileSync(absolute(relPath), 'utf8'));
-    if (!match) {
-        return null;
-    }
-    return firstCapture(match, `the declaration stamp in ${relPath}`);
-}
-
 /** Look up a package spec by id, or throw for an unknown id. */
 function packageSpec(id: string): WasmPackageSpec {
     const spec = wasmPackages.find((candidate) => candidate.id === id);
@@ -541,71 +580,19 @@ function packageSpec(id: string): WasmPackageSpec {
 }
 
 /**
- * Mirror the wasm-pack `.d.ts` into the worklet tree and stamp every generated
- * declaration of the package with the current crate-source hash. Each
- * `gen-*-worklet.ts` calls this after writing the worklet `.js`, so the compiled
- * TypeScript contract always tracks the crate it was generated from (WB-4).
+ * Mirror the wasm-pack declarations into the worklet tree. Each worklet generator
+ * calls this after writing the worklet JavaScript, so the mirrored declaration
+ * stays byte-identical to the wasm-pack output.
  */
 function regenerateDeclarations(id: string): void {
     const spec = packageSpec(id);
     if (!spec.declarations) {
         return;
     }
-    const { public: publicDts, publicBg, src } = spec.declarations;
-    writeFileSync(absolute(src), readFileSync(absolute(publicDts), 'utf8'), 'utf8');
-    const crateSourceHash = hashCrateClosure(spec.crateDir);
-    for (const relPath of [publicDts, publicBg, src]) {
-        stampDeclaration(relPath, crateSourceHash);
-    }
+    writeFileSync(absolute(spec.declarations.src), readFileSync(absolute(spec.declarations.public), 'utf8'), 'utf8');
 }
 
-/** Byte-for-byte equality of two recorded artifact hash maps (same keys, same hashes). */
-function artifactRecordsAgree(recorded: Record<string, string>, current: Record<string, string>): boolean {
-    const recordedKeys = Object.keys(recorded).sort();
-    const currentKeys = Object.keys(current).sort();
-    if (recordedKeys.length !== currentKeys.length) {
-        return false;
-    }
-    return recordedKeys.every((key, index) => currentKeys[index] === key && recorded[key] === current[key]);
-}
-
-/**
- * Decide the `crateSourceHash` a package carries in the manifest about to be
- * written — the anti-laundering rule of #2053.
- *
- * The hash is re-derived from the live crate source only when this run has
- * evidence that the package was actually rebuilt:
- *  - the caller named it (`--package <id>` / `--all`), which covers a rebuild
- *    that happened to emit byte-identical artifacts, or
- *  - its committed artifacts no longer match what the previous manifest
- *    recorded — the build wrote something, or
- *  - there is no previous record to preserve (new package, or first manifest).
- *
- * Otherwise the previous hash is preserved untouched, and `liveCrateSourceHash`
- * is never even consulted: an untouched package cannot absorb a source change it
- * was not built from, so `pnpm wasm:verify` rule 3 stays red until that package
- * is genuinely rebuilt.
- */
-function resolveCrateSourceProvenance(input: {
-    previousPackage: WasmPackageManifest | undefined;
-    currentArtifacts: Record<string, string>;
-    declaredRebuilt: boolean;
-    liveCrateSourceHash: () => string;
-}): CrateSourceProvenance {
-    const { previousPackage, currentArtifacts, declaredRebuilt, liveCrateSourceHash } = input;
-    if (previousPackage === undefined || declaredRebuilt) {
-        return { crateSourceHash: liveCrateSourceHash(), refreshed: true };
-    }
-    if (!artifactRecordsAgree(previousPackage.artifacts, currentArtifacts)) {
-        return { crateSourceHash: liveCrateSourceHash(), refreshed: true };
-    }
-    return { crateSourceHash: previousPackage.crateSourceHash, refreshed: false };
-}
-
-function buildPackageManifest(
-    spec: WasmPackageSpec,
-    options: WasmManifestOptions
-): { manifest: WasmPackageManifest; refreshed: boolean } {
+function buildPackageManifest(spec: WasmPackageSpec): WasmPackageManifest {
     const schemaHashes = new Set(spec.schemaSources.map((file) => extractSchemaHash(file)));
     const [schemaHash] = [...schemaHashes];
     if (schemaHashes.size !== 1 || schemaHash === undefined) {
@@ -618,47 +605,20 @@ function buildPackageManifest(
         artifacts[artifact] = hashFile(artifact);
     }
 
-    const provenance = resolveCrateSourceProvenance({
-        previousPackage: options.previous?.packages[spec.id],
-        currentArtifacts: artifacts,
-        declaredRebuilt: options.rebuilt.has(spec.id),
-        liveCrateSourceHash: () => hashCrateClosure(spec.crateDir),
-    });
-
     return {
-        manifest: {
-            crate: spec.crateDir,
-            crateSourceHash: provenance.crateSourceHash,
-            schemaHash,
-            artifacts,
-        },
-        refreshed: provenance.refreshed,
+        crate: spec.crateDir,
+        schemaHash,
+        artifacts,
     };
 }
 
-/** A written manifest plus which packages had their crate-source provenance re-derived. */
-export type WasmManifestBuild = {
-    manifest: WasmManifest;
-    /** Ids whose `crateSourceHash` was re-derived from the live crate source. */
-    refreshed: readonly string[];
-    /** Ids whose recorded `crateSourceHash` was carried over untouched. */
-    preserved: readonly string[];
-};
-
-/**
- * Assemble the manifest from the current committed artifacts, preserving the
- * recorded crate-source provenance of every package this run did not rebuild.
- */
-function buildManifest(options: WasmManifestOptions): WasmManifestBuild {
+/** Assemble the manifest from the current artifacts and toolchain pins. */
+function buildManifest(): WasmManifest {
     const packages: Record<string, WasmPackageManifest> = {};
-    const refreshed: string[] = [];
-    const preserved: string[] = [];
     for (const spec of wasmPackages) {
-        const built = buildPackageManifest(spec, options);
-        packages[spec.id] = built.manifest;
-        (built.refreshed ? refreshed : preserved).push(spec.id);
+        packages[spec.id] = buildPackageManifest(spec);
     }
-    const manifest: WasmManifest = {
+    return {
         comment:
             'Generated by scripts/gen-wasm-manifest.ts during `pnpm wasm:all`. ' +
             'Do not edit by hand — run `pnpm wasm:verify` to check drift.',
@@ -670,7 +630,6 @@ function buildManifest(options: WasmManifestOptions): WasmManifestBuild {
         },
         packages,
     };
-    return { manifest, refreshed, preserved };
 }
 
 function requireObject(value: unknown, label: string): Record<string, unknown> {
@@ -714,7 +673,6 @@ function parsePackageManifest(value: unknown, label: string): WasmPackageManifes
     const record = requireObject(value, label);
     return {
         crate: requireString(record.crate, `${label}.crate`),
-        crateSourceHash: requireString(record.crateSourceHash, `${label}.crateSourceHash`),
         schemaHash: requireString(record.schemaHash, `${label}.schemaHash`),
         artifacts: requireStringMap(record.artifacts, `${label}.artifacts`),
     };
@@ -736,60 +694,6 @@ function readManifest(): WasmManifest {
     };
 }
 
-/**
- * The committed manifest, or `null` when there is none to preserve provenance
- * from. A manifest that exists but cannot be parsed is an error, not an absence:
- * silently treating it as missing would recompute every `crateSourceHash` and
- * reintroduce the laundering this module exists to prevent.
- */
-function readPreviousManifest(): WasmManifest | null {
-    if (!existsSync(manifestPath)) {
-        return null;
-    }
-    return readManifest();
-}
-
-/**
- * Package ids the caller declares were just rebuilt, parsed from the generator's
- * CLI arguments: `--all`, `--package <id>`, or `--package=<id>`. An unknown id or
- * flag throws — a typo must not silently degrade into "nothing was rebuilt".
- */
-function parseRebuiltPackageIds(argv: readonly string[]): ReadonlySet<string> {
-    const known = new Set(wasmPackages.map((spec) => spec.id));
-    const rebuilt = new Set<string>();
-    const remaining = [...argv];
-    while (remaining.length > 0) {
-        const argument = remaining.shift();
-        if (argument === undefined) {
-            continue;
-        }
-        if (argument === '--all') {
-            for (const id of known) {
-                rebuilt.add(id);
-            }
-            continue;
-        }
-        const inline = /^--package=(.+)$/.exec(argument);
-        let id: string | undefined;
-        if (inline) {
-            id = firstCapture(inline, 'the --package argument');
-        } else if (argument === '--package') {
-            id = remaining.shift();
-        }
-        if (id === undefined) {
-            throw new Error(
-                `Unrecognised argument "${argument}". Usage: gen-wasm-manifest.ts [--all] [--package <id>]…, ` +
-                    `where <id> is one of: ${[...known].join(', ')}.`
-            );
-        }
-        if (!known.has(id)) {
-            throw new Error(`Unknown wasm package id "${id}". Known ids: ${[...known].join(', ')}.`);
-        }
-        rebuilt.add(id);
-    }
-    return rebuilt;
-}
-
 export const wasmArtifacts = {
     repoRoot,
     manifestPath,
@@ -797,7 +701,8 @@ export const wasmArtifacts = {
     packages: wasmPackages,
     absolute,
     hashFile,
-    hashCrateClosure,
+    hashCrateClosureAtRevision,
+    changedWasmCrateClosures,
     pathDepClosure,
     workspaceManifestFingerprintInput,
     workspaceDependencyNames,
@@ -806,9 +711,5 @@ export const wasmArtifacts = {
     rustToolchainChannel,
     buildManifest,
     readManifest,
-    readPreviousManifest,
-    parseRebuiltPackageIds,
-    resolveCrateSourceProvenance,
-    extractDeclarationStamp,
     regenerateDeclarations,
 };

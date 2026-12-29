@@ -1,10 +1,10 @@
 /**
- * The renderer-side bridge (REQ-004, REQ-006).
+ * The renderer-side bridge.
  *
- * `preload.ts` is four lines with no branches, so everything worth pinning is
- * here: that the published surface is exactly the one the requirement names,
- * that a denied command never reaches IPC at all, that bytes cannot take the
- * JSON path, and that the two fan-in maps unsubscribe rather than leak.
+ * The preload has no branches, so everything worth pinning is here: that
+ * the published surface is exactly the intended bridge surface, that a denied
+ * command never reaches IPC at all, that bytes cannot take the JSON path, and
+ * that the two fan-in maps unsubscribe rather than leak.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,8 @@ import {
     VOICE_DICTATION_STOP_CHANNEL,
     VOICE_DICTATION_TERMINAL_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_HIDDEN_CHANGED_CHANNEL,
+    WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
@@ -100,7 +102,9 @@ describe('the published surface', () => {
         expect(Object.keys(bridge.display)).toEqual(['setZoomFactor']);
         expect(Object.keys(bridge.windowControls).sort()).toEqual([
             'close',
+            'isHidden',
             'isMaximized',
+            'listenHidden',
             'listenMaximized',
             'minimize',
             'toggleMaximize',
@@ -144,6 +148,7 @@ describe('the published surface', () => {
                 [EVENT_CHANNEL, 1],
                 [STREAM_CHANNEL, 1],
                 [VOICE_DICTATION_TERMINAL_CHANNEL, 1],
+                [WINDOW_HIDDEN_CHANGED_CHANNEL, 1],
                 [WINDOW_MAXIMIZED_CHANGED_CHANNEL, 1],
                 [NATIVE_MENU_ACTION_CHANNEL, 1],
                 [RENDERER_SESSION_QUIESCE_CHANNEL, 1],
@@ -328,7 +333,7 @@ describe('command admission', () => {
     });
 
     it('refuses every denied command before any IPC happens', async () => {
-        // "No preload path" is the requirement, and a call that reaches the
+        // "No preload path" is the rule, and a call that reaches the
         // channel and is refused there is still a path.
         const fake = fakeIpc();
         const bridge = createSourdawBridge(fake.ipc);
@@ -675,11 +680,20 @@ describe('window controls', () => {
         expect(fake.invoke).toHaveBeenCalledWith(WINDOW_IS_MAXIMIZED_CHANNEL);
     });
 
+    it('answers is-hidden with the boolean main returned', async () => {
+        const fake = fakeIpc((channel) => channel === WINDOW_IS_HIDDEN_CHANNEL);
+        const bridge = createSourdawBridge(fake.ipc);
+
+        await expect(bridge.windowControls.isHidden()).resolves.toBe(true);
+        expect(fake.invoke).toHaveBeenCalledWith(WINDOW_IS_HIDDEN_CHANNEL);
+    });
+
     it('fails loudly when a window-control channel answers with a non-boolean', async () => {
         const bridge = createSourdawBridge(fakeIpc(() => 'yes').ipc);
 
         await expect(bridge.windowControls.toggleMaximize()).rejects.toThrow(/non-boolean/u);
         await expect(bridge.windowControls.isMaximized()).rejects.toThrow(/non-boolean/u);
+        await expect(bridge.windowControls.isHidden()).rejects.toThrow(/non-boolean/u);
     });
 
     it('delivers maximize transitions until unsubscribed, and ignores malformed ones', () => {
@@ -692,6 +706,22 @@ describe('window controls', () => {
         bridge.windowControls.listenMaximized(dropped)();
         fake.push(WINDOW_MAXIMIZED_CHANGED_CHANNEL, true);
         fake.push(WINDOW_MAXIMIZED_CHANGED_CHANNEL, 'maximized');
+
+        expect(kept).toHaveBeenCalledTimes(1);
+        expect(kept).toHaveBeenCalledWith(true);
+        expect(dropped).not.toHaveBeenCalled();
+    });
+
+    it('delivers hidden transitions until unsubscribed, and ignores malformed ones', () => {
+        const fake = fakeIpc();
+        const bridge = createSourdawBridge(fake.ipc);
+        const kept = vi.fn();
+        const dropped = vi.fn();
+
+        bridge.windowControls.listenHidden(kept);
+        bridge.windowControls.listenHidden(dropped)();
+        fake.push(WINDOW_HIDDEN_CHANGED_CHANNEL, true);
+        fake.push(WINDOW_HIDDEN_CHANGED_CHANNEL, 'hidden');
 
         expect(kept).toHaveBeenCalledTimes(1);
         expect(kept).toHaveBeenCalledWith(true);

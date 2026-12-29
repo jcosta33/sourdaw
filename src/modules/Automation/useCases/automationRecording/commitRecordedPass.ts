@@ -7,9 +7,8 @@ import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
 
-// Automation-local mode union (AGENTS.md §95 — model isolation). Mirrors
-// Arrangement's AutomationMode; touch reaches this call too, and only the
-// write/latch pair overwrites.
+// Automation-local mode union. Mirrors Arrangement's AutomationMode;
+// touch reaches this call too, and only the write/latch pair overwrites.
 type PassMode = 'write' | 'latch' | 'touch';
 
 /**
@@ -26,6 +25,17 @@ function appendHeldPoint(
 ): void {
     points.push({ beat, value, curve: 'linear', tension: 0 });
     pendingOwners.get(key)?.push(owner);
+}
+
+function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
+    // A loop wrap passes the pass's last raw beat; the gesture continues on
+    // the next lap. Only the transport stop passes null for Touch, and that
+    // gesture end is when the lane returns to the curve it started from.
+    if (mode === 'touch' && boundaryRawBeat === null) {
+        flushPendingPoints(key, true);
+        return;
+    }
+    flushPendingPoints(key);
 }
 
 /**
@@ -45,14 +55,14 @@ function appendHeldPoint(
  * lane the whole way (`applyAutomation` skips it while the session records), so
  * the user heard the held value, not the old curve. Committing only through the
  * last buffered gesture left the old points beyond it alive, and replay jumped
- * back onto a curve the pass had silenced (#3798). The boundary extends the
+ * back onto a curve the pass had silenced. The boundary extends the
  * overwritten span and lands one held-value point at it, so replay equals what
  * was heard. `null` means no boundary is known and the pass commits through its
  * last gesture alone. Touch never holds: its release returns to the curve
  * through the AutoMatch glide, which keeps its own separate behavior.
  *
- * The clear happens once per pass rather than once per recorded value — the old
- * per-value `clearPointsInRange` ran a full lane re-map at roughly 100 Hz.
+ * The clear happens once per pass rather than once per recorded value: a
+ * per-value clear would run a full lane re-map on every recorded value.
  */
 export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
     const session = activeRecording.get(key);
@@ -114,5 +124,5 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         clearPointsInRange(laneId, heldFromBeat, endBeat);
     }
 
-    flushPendingPoints(key);
+    flushRecordedPass(key, mode, boundaryRawBeat);
 }

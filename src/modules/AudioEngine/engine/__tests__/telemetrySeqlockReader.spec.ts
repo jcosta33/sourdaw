@@ -5,11 +5,12 @@ import {
     TELEMETRY_SEQ_IDX,
     TELEMETRY_SEQ_MAX_RETRIES,
     createTelemetryReader,
+    createSettledTelemetryReader,
     type TelemetrySlot,
 } from '../telemetryAllocator';
 
 /**
- * Audit RT-2 — the shared seqlock reader for telemetry slots.
+ * The shared seqlock reader for telemetry slots.
  *
  * The worklet writes a multi-field snapshot with plain (non-atomic) float
  * stores. A main-thread poll that lands between two of those stores reads a
@@ -54,8 +55,8 @@ const projectAB = (view: Float32Array): Snapshot => ({ a: view[0]!, b: view[1]! 
 
 describe('createTelemetryReader — telemetry seqlock reader (audit RT-2)', () => {
     it('tears when the counter is ignored: fields split across two generations', () => {
-        // Control case — this is the pre-fix reader in Gluten/Grinder/Bacteria/
-        // Scoring: read slot floats straight, no counter, no retry.
+        // Control case — a reader that reads slot floats straight, with no
+        // counter and no retry.
         const slot = makeSlot();
         publish(slot, 1, 10);
 
@@ -212,8 +213,8 @@ describe('createTelemetryReader — telemetry seqlock reader (audit RT-2)', () =
         publish(slot, 5, 50);
         bumpSeq(slot.seqView); // writer stuck open from the very first poll
 
-        // Scoring's projection is branch-valued: a zeroed slot means "inactive",
-        // which is exactly the neutral reading a never-written slot should give.
+        // A branch-valued projection: a zeroed slot means "inactive", which is
+        // exactly the neutral reading a never-written slot should give.
         const read = createTelemetryReader({
             slot,
             project: (view): { active: boolean; note: number } => {
@@ -241,6 +242,101 @@ describe('createTelemetryReader — telemetry seqlock reader (audit RT-2)', () =
         bumpSeq(slot.seqView);
         slot.view[0] = 3;
 
+        expect(read()).toEqual({ a: 2, b: 20 });
+    });
+});
+
+describe('createSettledTelemetryReader — no unvalidated zero snapshot', () => {
+    it('returns null when the first read loses a settled generation to an open write that never settles', () => {
+        const slot = makeSlot();
+        publish(slot, 1, 10); // generation 2 — the first real publish
+
+        // On the first projection the writer opens the next publish (3) and
+        // never closes it, so every retry fails validation.
+        let openNextPublish = true;
+        const read = createSettledTelemetryReader({
+            slot,
+            project: (view): Snapshot => {
+                if (openNextPublish) {
+                    openNextPublish = false;
+                    bumpSeq(slot.seqView); // 2 → 3
+                    slot.view[0] = 99;
+                }
+                return { a: view[0]!, b: view[1]! };
+            },
+        });
+
+        expect(read()).toBeNull();
+        expect(read()).toBeNull();
+
+        // The writer eventually completes a publish: that one validates.
+        slot.view[0] = 7;
+        slot.view[1] = 70;
+        bumpSeq(slot.seqView); // 3 → 4
+        expect(read()).toEqual({ a: 7, b: 70 });
+
+        // A later writer stalls mid-publish. The reader keeps the last
+        // validated snapshot — never its zero seed.
+        bumpSeq(slot.seqView); // 4 → 5, stuck odd
+        slot.view[0] = 8;
+        expect(read()).toEqual({ a: 7, b: 70 });
+    });
+
+    it('stays null for a fresh zeroed slot until a settled publish validates', () => {
+        const slot = makeSlot();
+        const read = createSettledTelemetryReader({ slot, project: projectAB });
+
+        // Generation 0 is even and consistent, but it is not a measurement.
+        expect(read()).toBeNull();
+        expect(read()).toBeNull();
+
+        publish(slot, 5, 50);
+        expect(read()).toEqual({ a: 5, b: 50 });
+        expect(read()).toEqual({ a: 5, b: 50 });
+    });
+
+    it('accepts a first settled publish after the signed generation boundary', () => {
+        const slot = makeSlot();
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, 0x7ffffffe);
+        publish(slot, 2, 20);
+
+        const read = createSettledTelemetryReader({ slot, project: projectAB });
+
+        expect(Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX)).toBe(-0x80000000);
+        expect(read()).toEqual({ a: 2, b: 20 });
+    });
+
+    it('accepts zero after a validated generation wraps, while retaining the last snapshot during a write', () => {
+        const slot = makeSlot();
+        const read = createSettledTelemetryReader({ slot, project: projectAB });
+        expect(read()).toBeNull();
+
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, -4);
+        publish(slot, 1, 10);
+        expect(read()).toEqual({ a: 1, b: 10 });
+
+        bumpSeq(slot.seqView);
+        slot.view[0] = 2;
+        expect(read()).toEqual({ a: 1, b: 10 });
+        slot.view[1] = 20;
+        bumpSeq(slot.seqView);
+
+        expect(Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX)).toBe(0);
+        expect(read()).toEqual({ a: 2, b: 20 });
+    });
+
+    it('tracks a validated publish even when its projection is null', () => {
+        const slot = makeSlot();
+        const read = createSettledTelemetryReader({
+            slot,
+            project: (view): Snapshot | null => (view[0] === 0 ? null : projectAB(view)),
+        });
+
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, -4);
+        publish(slot, 0, 0);
+        expect(read()).toBeNull();
+
+        publish(slot, 2, 20);
         expect(read()).toEqual({ a: 2, b: 20 });
     });
 });

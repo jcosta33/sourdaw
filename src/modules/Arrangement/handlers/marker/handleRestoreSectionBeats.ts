@@ -4,6 +4,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { restoreSectionBeats } from '../../useCases/marker/sectionOperations/restoreSectionBeats';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isRestoreSectionBeatsSessionEntry, isRestoreSectionBeatsSessionPayload } from './isMarkerSectionSessionEntry';
 
 function satisfiesGuard(
     action: Extract<AppAction, { type: 'restoreSectionBeats' }>,
@@ -97,4 +98,6 @@ export const handleRestoreSectionBeats = createHandler<'restoreSectionBeats'>({
         };
     },
     undoable: true,
+    validateSessionActionArguments: isRestoreSectionBeatsSessionPayload,
+    validateSessionEntry: isRestoreSectionBeatsSessionEntry,
 });

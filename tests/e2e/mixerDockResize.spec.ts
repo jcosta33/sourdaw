@@ -149,6 +149,31 @@ test('Mixer separator grows and shrinks with real keyboard and pointer input in 
     }
 });
 
+test('Mixer fader travel and meter height follow the dock height', async ({ page }) => {
+    const separator = await openMixer(page, 1440, 900, 1);
+    const app = page.frameLocator('iframe[title="Sourdaw"]');
+    const grid = app.getByRole('grid', { name: 'Mixer channels', exact: true });
+    const faderTrack = grid
+        .getByRole('slider', { name: 'Audio 1 gain', exact: true })
+        .locator('[data-role="fader-track"]');
+    const meter = grid.getByRole('meter', { name: 'Level meter', exact: true }).first();
+    const heightOf = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().height);
+
+    await expectDock(separator, 297);
+    const defaultFaderHeight = await heightOf(faderTrack);
+    const defaultMeterHeight = await heightOf(meter);
+    const { available } = await readSplit(separator);
+    const maxDock = Math.floor(available);
+    expect(maxDock).toBeGreaterThan(297);
+
+    await separator.press('End');
+    await expectDock(separator, maxDock);
+
+    const growth = maxDock - 297;
+    await expect.poll(async () => (await heightOf(faderTrack)) - defaultFaderHeight).toBeGreaterThan(growth * 0.75);
+    await expect.poll(async () => (await heightOf(meter)) - defaultMeterHeight).toBeGreaterThan(growth * 0.75);
+});
+
 test('Mixer preserves both panel floors when the virtual keyboard is open', async ({ page }) => {
     const separator = await openMixer(page, 1440, 900, 1);
     const app = page.frameLocator('iframe[title="Sourdaw"]');

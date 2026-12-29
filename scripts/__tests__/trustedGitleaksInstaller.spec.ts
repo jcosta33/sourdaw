@@ -47,7 +47,7 @@ function installer() {
         HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
     });
     expect(job['runs-on']).toBe('ubuntu-latest');
-    expect(job['timeout-minutes']).toBe(10);
+    expect(job['timeout-minutes']).toBe(18);
     if (!Array.isArray(job.steps)) {
         throw new TypeError('expected pr-secrets steps');
     }

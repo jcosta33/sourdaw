@@ -86,8 +86,8 @@ pub type LatencyChangeNotifier = Box<dyn Fn() + Send + Sync>;
 ///
 /// Every variant here is raised from a callback its format marks `[main-thread]`,
 /// and the wake behind them allocates. An ask a plugin may raise from the audio
-/// thread therefore has no variant here at all: `clap_host.request_callback`,
-/// `clap_host_params.request_flush` and `clap_host_gui.request_resize`, which
+/// thread therefore has no variant here at all: `clap_host.request_callback`
+/// and `clap_host_gui.request_resize`, which
 /// CLAP marks `[thread-safe]`, are recorded as a flag or a size slot plus a
 /// process-wide hint and answered by the request watcher's sweep or the
 /// parameter drain, because a channel send on the render thread is a missed
@@ -221,8 +221,8 @@ pub const DEFAULT_EDITOR_CONTENT_SCALE: f64 = 1.0;
 ///
 /// Lockstep restatement of `daw_engine::midi_fx::MIDI_EVENT_BUFFER_CAPACITY`,
 /// the engine's per-block event buffer: this crate has no edge to the engine, so
-/// the figure is restated here and `sourdaw-native`'s `host/native_bridge.rs`
-/// welds the pair with a compile-time equality assert, where both are visible.
+/// the figure is restated here and the embedding host welds the pair with a
+/// compile-time equality assert, where both are visible.
 /// Every backend sizes its plugin-facing event list from this one number. A
 /// list sized under it drops the tail of a full block — the latest notes, the
 /// note-offs among them — after the slot has already counted them delivered.
@@ -654,18 +654,15 @@ pub trait AudioPlugin: Send + Sync {
         false
     }
 
-    /// Read and clear the plugin's request that the host call `flush()`, then
-    /// make that call if it is legal right now. **Control path only.**
+    /// Answer a request on the control path when the backend permits it.
+    /// Inactive CLAP requests remain pending for the host main thread.
     ///
-    /// One method rather than a take and a call, because whether the call is
-    /// legal is a fact only the backend holds: every format forbids the flush
-    /// while the plugin is being handed blocks, and a caller outside the backend
-    /// would have to reach into the processing state to find out.
+    /// The backend owns the state that decides whether to call the plugin or
+    /// leave a processing instance to report its output in the next block.
     ///
     /// Reports whether the flush actually ran. `false` covers both "nothing was
-    /// asked for" and "the plugin is processing, so its output comes back
-    /// through `process()` instead" — neither is a failure, and the caller's
-    /// next move is the same for both: drain whatever the queue holds.
+    /// asked for", an inactive CLAP request awaiting the main thread, and
+    /// an active processing instance whose output comes through `process()`.
     fn flush_parameters_off_audio_thread(&mut self) -> bool {
         false
     }
@@ -1030,8 +1027,8 @@ pub trait HostedPluginRuntime: AudioPlugin {
     ///
     /// One method rather than a take and a call, because the ask and the call
     /// belong together: the plugin raised the request precisely so this call
-    /// would happen, and a flag drained without the call is the no-op #3746
-    /// describes wearing a flag's clothes. The default is empty because a
+    /// would happen, and a flag drained without the call would drop a request
+    /// the plugin is waiting on. The default is empty because a
     /// format with no such ask has nothing pending, which is an answer rather
     /// than a gap.
     fn service_main_thread_callback(&mut self) {}
@@ -1201,6 +1198,16 @@ pub fn take_pending_service_change_signal() -> bool {
 /// signal.
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Serialises every test that asserts on the service-change hint, or raises it,
+/// across both backends. Taken after a fixture's own lock and before
+/// [`PROCESS_REFUSAL_HINT_TEST_LOCK`].
+#[cfg(test)]
+pub(crate) fn service_change_hint_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[cfg(test)]
 mod tests {

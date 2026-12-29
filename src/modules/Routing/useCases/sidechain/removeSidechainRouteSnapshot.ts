@@ -1,11 +1,16 @@
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
 
+import { type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { reconcileSidechainRouteRuntime } from './reconcileSidechainRouteRuntime';
+import { writeClapDetectorRoute } from './writeClapDetectorRoute';
 
-export function removeSidechainRouteSnapshot(route: SidechainRoute): HandlerExecutionResult {
+export function removeSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRoute): HandlerExecutionResult {
+    if ('clapDetector' in route) {
+        return writeClapDetectorRoute('remove', route);
+    }
     const state = sidechainStore.value;
     if (!state) {
         return { status: 'conflict' };
@@ -17,6 +22,7 @@ export function removeSidechainRouteSnapshot(route: SidechainRoute): HandlerExec
     }
 
     sidechainStore.set({
+        ...state,
         routes: state.routes.filter((candidate) => candidate.id !== route.id),
     });
 

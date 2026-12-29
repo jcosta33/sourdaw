@@ -7,7 +7,6 @@ import {
     RefreshCw,
     Loader2,
     AlertCircle,
-    CheckCircle2,
     Info,
     Plug,
     Monitor,
@@ -20,7 +19,6 @@ import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { pluginScanStore, defaultPluginScanState } from '#/modules/PluginHost/stores';
 import {
@@ -41,6 +39,34 @@ const PluginPathsHeading = (): ReactElement => (
         </DawEyebrowLabel>
     </div>
 );
+
+function PluginScanSummary({ state }: { state: typeof defaultPluginScanState }): ReactElement {
+    const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
+    return (
+        <>
+            <Stack gap={1}>
+                <DawReadoutRow
+                    label={state.scanComplete === false ? 'Plugins Found (partial)' : 'Plugins Found'}
+                    value={state.scannedPlugins.length}
+                    className="gap-2"
+                />
+                <DawReadoutRow
+                    label="Last Scan"
+                    value={lastScanLabel}
+                    className="gap-2"
+                    valueClassName="truncate text-right"
+                />
+            </Stack>
+
+            {state.scanComplete === false && !state.isScanning ? (
+                <Row align="start" gap={1} className="text-[10px] text-muted-foreground">
+                    <Info className="size-3 shrink-0 mt-px" aria-hidden="true" />
+                    <span>The scan did not reach every plugin. Select Scan Now to try again.</span>
+                </Row>
+            ) : null}
+        </>
+    );
+}
 
 export const PluginScanSettings = (): ReactElement | null => {
     const state = useStore(pluginScanStore, defaultPluginScanState);
@@ -70,18 +96,13 @@ export const PluginScanSettings = (): ReactElement | null => {
         return (
             <Stack as="section" gap={1.5}>
                 <PluginPathsHeading />
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DawEmptyState
-                            compact
-                            plain
-                            icon={<Monitor className="size-4" aria-hidden="true" />}
-                            title="Plugin scanning unavailable"
-                            description="Desktop app required"
-                        />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{DISABLED_REASONS.pluginScanning}</TooltipContent>
-                </Tooltip>
+                <DawEmptyState
+                    compact
+                    plain
+                    icon={<Monitor className="size-4" aria-hidden="true" />}
+                    title="Plugin scanning unavailable"
+                    description={DISABLED_REASONS.pluginScanning}
+                />
             </Stack>
         );
     }
@@ -125,8 +146,6 @@ export const PluginScanSettings = (): ReactElement | null => {
     const handleRetryQuarantined = () => {
         void startPluginScan({ retryQuarantined: true });
     };
-
-    const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
 
     return (
         <Stack as="section" gap={1.5}>
@@ -240,15 +259,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                     <div className="flex-1" />
                 </Row>
 
-                <Stack gap={1}>
-                    <DawReadoutRow label="Plugins Found" value={state.scannedPlugins.length} className="gap-2" />
-                    <DawReadoutRow
-                        label="Last Scan"
-                        value={lastScanLabel}
-                        className="gap-2"
-                        valueClassName="truncate text-right"
-                    />
-                </Stack>
+                <PluginScanSummary state={state} />
 
                 {state.errors.length > 0 ? (
                     <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
@@ -315,13 +326,6 @@ export const PluginScanSettings = (): ReactElement | null => {
                     </Stack>
                 ) : null}
 
-                {state.scannedPlugins.length > 0 && state.errors.length === 0 && !state.isScanning ? (
-                    <DawMicroBadge tone="success" className="w-fit">
-                        <CheckCircle2 className="size-3" aria-hidden="true" />
-                        <span>All plugins scanned successfully</span>
-                    </DawMicroBadge>
-                ) : null}
-
                 {/*
                  * Steinberg's trademark terms require this attribution wherever
                  * the product names the format. This panel is where a user first
@@ -329,7 +333,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                  * it.
                  */}
                 <p className="text-[10px] text-muted-foreground">
-                    VST® is a registered trademark of Steinberg Media Technologies GmbH.
+                    VST is a registered trademark of Steinberg Media Technologies GmbH.
                 </p>
             </Stack>
         </Stack>

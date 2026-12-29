@@ -1,11 +1,10 @@
 /**
  * `projectLiveAutomationWrites` is the live twin of the export's per-strip
- * automation projection (#3068): same law, shared via
- * `projectStripAutomationWrites`, but writes land in absolute engine-clock
- * seconds, an orphan device lane is excluded by name rather than silently
- * dropped, and a declined strip is excluded rather than refusing the batch.
- * These specs pin exactly that seam — clipping and time-shifting are
- * `compileAutomationEvents`'s own contract, pinned by its own specs.
+ * automation projection: same law, shared via `projectStripAutomationWrites`,
+ * but writes land in absolute engine-clock seconds, an orphan device lane is
+ * excluded by name rather than silently dropped, and a declined strip is
+ * excluded rather than refusing the batch. These tests pin exactly that seam —
+ * clipping and time-shifting are `compileAutomationEvents`'s own contract.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -98,8 +97,7 @@ const baseInput: Omit<LiveAutomationWritesInput, 'stripTracks' | 'lanes' | 'regi
         vcaMultiplierByTrackId: new Map(),
         slewTickSeconds: 0.01,
         resolveLaneCeiling: (candidate) => candidate.maxValue,
-        // A session carrying nothing natively, held to the refusing law: what
-        // every spec below this line inherits, and what main's behaviour was.
+        // A session carrying nothing natively, held to the refusing law.
         carriedDeviceEntries: () => [],
         deviceParameterLaw: REFUSE_DEVICE_AUTOMATION,
     };
@@ -218,11 +216,11 @@ describe('projectLiveAutomationWrites — automationMode off', () => {
 
 describe('projectLiveAutomationWrites — device-lane exclusion', () => {
     it('names the orphan lane, not the strip, and still converts the strip’s fader', () => {
-        // The shape `prepareRemoveDevice.ts` leaves behind: the device is gone,
-        // its lane is not. `projectStripAutomationWrites` silently drops it
-        // (matching main); this producer is the one with an exclusion channel,
-        // so it must name the lane the writer cannot carry while still moving
-        // the fader the web live path keeps moving.
+        // The shape a device removal leaves behind: the device is gone, its
+        // lane is not. `projectStripAutomationWrites` silently drops it; this
+        // producer is the one with an exclusion channel, so it must name the
+        // lane the writer cannot carry while still moving the fader the web
+        // live path keeps moving.
         const track = createTrack({ id: 'track-declined', name: 'Synth' });
         const otherTrack = createTrack({ id: 'track-converted', name: 'Vox' });
         const deviceLane = lane({
@@ -339,12 +337,10 @@ describe('projectLiveAutomationWrites — device-lane exclusion', () => {
 
 describe('projectLiveAutomationWrites — device-lane clip scope', () => {
     it('does not exclude a device lane scoped to a clip the strip does not hold', () => {
-        // No spec on the prior head carried a lane with a `clipId` at all, so
-        // both the guard and its absence deleted green. `clipBoundsById` here
-        // is built from the track's own (empty) `clips` — a clip id the strip
-        // never carries resolves to no bounds, the same drop
-        // `scheduleTrackAutomation` itself applies, so the lane contributes no
-        // automation and must not be named as an exclusion either.
+        // `clipBoundsById` here is built from the track's own (empty) `clips` —
+        // a clip id the strip never carries resolves to no bounds, the same
+        // drop `scheduleTrackAutomation` itself applies, so the lane contributes
+        // no automation and must not be named as an exclusion either.
         const track = createTrack();
         const deviceLane = lane({
             trackId: track.id,
@@ -537,12 +533,12 @@ describe('projectLiveAutomationWrites — dropped-send exclusion', () => {
 });
 
 /**
- * The three outcomes a device lane can have on the live producer (#3568), and
- * why they are three rather than two. A lane the native session carries is
- * projected into a `device-parameter` entry. A hosted lane on a device this
- * session does *not* carry is omitted in silence, because Web Audio is driving
- * that plugin over IPC and naming it excluded would report a working parameter
- * as broken. Anything else keeps the #3124 exclusion it has always had.
+ * The three outcomes a device lane can have on the live producer, and why they
+ * are three rather than two. A lane the native session carries is projected
+ * into a `device-parameter` entry. A hosted lane on a device this session does
+ * *not* carry is omitted in silence, because Web Audio is driving that plugin
+ * over IPC and naming it excluded would report a working parameter as broken.
+ * Anything else takes the exclusion.
  */
 describe('projectLiveAutomationWrites — hosted device lanes', () => {
     const hostedDevice: Device = {
@@ -911,10 +907,10 @@ describe('projectLiveAutomationWrites — hosted device lanes', () => {
 
 /**
  * A built-in the engine builds a body for is in the same position a hosted
- * plugin is (#3893): the session may not be carrying it yet, but the engine
- * *can* carry it, so an uncarried lane on one is omitted in silence rather than
- * reported as automation with nowhere to go. A device the engine builds no body
- * for keeps the exclusion it has always had.
+ * plugin is: the session may not be carrying it yet, but the engine *can* carry
+ * it, so an uncarried lane on one is omitted in silence rather than reported as
+ * automation with nowhere to go. A device the engine builds no body for takes
+ * the exclusion.
  */
 describe('projectLiveAutomationWrites — native built-in device lanes', () => {
     const fermenter: Device = {
@@ -925,10 +921,10 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
         parameterValues: { filterCutoff: 0.4 },
     };
 
-    // Crumbs stays bodiless: `BuiltinEffectType::from_name`
-    // (`crates/daw-engine/src/scheduler.rs`) names no `builtin-crumbs` arm, so
-    // the engine has no body it could ever carry this device with — its
-    // streaming runtime is reached through its own registry instead.
+    // Crumbs stays bodiless: `BuiltinEffectType::from_name` names no
+    // `builtin-crumbs` arm, so the engine has no body it could ever carry this
+    // device with — its streaming runtime is reached through its own registry
+    // instead.
     const crumbs: Device = {
         id: 'crumbs-1',
         name: 'Crumbs',
@@ -949,7 +945,7 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
         return projectLiveAutomationWrites({
             ...baseInput,
             // The engine is carrying nothing on this strip: what separates the
-            // two lanes below is only whether the engine has a body to carry.
+            // two lanes is only whether the engine has a body to carry.
             carriedDeviceEntries: () => [],
             deviceParameterLaw: permissiveLaw,
             stripTracks: [track],

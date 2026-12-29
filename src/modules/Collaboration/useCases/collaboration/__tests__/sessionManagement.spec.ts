@@ -1,6 +1,7 @@
 import { init as automergeInit } from '@automerge/automerge';
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { setupProjectionBridge } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
 import {
@@ -13,6 +14,7 @@ import {
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { configureCollaborationAssetOwner } from '../../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../../stores/collaborationStore';
+import { AssetTransfer } from '../../assetTransfer';
 import { createSession } from '../createSession';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
@@ -76,6 +78,8 @@ const automergeSyncMock = vi.hoisted(() => ({
             onSyncConverged?: (input: { peerId: PeerId; docId: string }) => void;
             onSyncQuarantine?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
             onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+            onUnrelatedProject?: (input: { peerId: PeerId }) => void;
+            onSendError?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
         };
         start: ReturnType<typeof vi.fn>;
         stop: ReturnType<typeof vi.fn>;
@@ -190,6 +194,7 @@ const audioEngineMock = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     cacheAudioBuffer: vi.fn(),
+    decodePcm16Wav: vi.fn(),
 }));
 
 const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -241,6 +246,8 @@ vi.mock('../../automergeSync', () => ({
             onSyncConverged?: (input: { peerId: PeerId; docId: string }) => void;
             onSyncQuarantine?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
             onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+            onUnrelatedProject?: (input: { peerId: PeerId }) => void;
+            onSendError?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
         }
     ) {
         const instance = {
@@ -330,6 +337,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectBranchSession: crdtMock.projectBranchSession,
     endBranchSession: crdtMock.endBranchSession,
     replaceCrdtDocInLineage: crdtMock.replaceCrdtDocInLineage,
+    readDocumentOrigins: vi.fn(() => []),
+    sanitizeIncomingCrdtDocument: vi.fn((document: unknown) => document),
 }));
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
@@ -343,9 +352,12 @@ vi.mock('#/modules/Transport/stores', () => ({ transportStore: transportStoreMoc
 vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectId: () => projectMock.settledId,
     getSettledProjectIdentity: () => ({ projectId: projectMock.settledId }),
+    projectStore: { value: null },
+    readSettledProjectId: () => undefined,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    decodePcm16Wav: audioEngineMock.decodePcm16Wav,
     getAudioContext: audioEngineMock.getAudioContext,
     getCachedAudioBuffer: audioEngineMock.getCachedAudioBuffer,
     cacheAudioBuffer: audioEngineMock.cacheAudioBuffer,
@@ -505,6 +517,7 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        audioEngineMock.decodePcm16Wav.mockReturnValue(null);
         peerConnectionMock.instances.length = 0;
         automergeSyncMock.instances.length = 0;
         assetTransferMock.instances.length = 0;
@@ -582,6 +595,137 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(assetTransferMock.instances).toHaveLength(1);
 
             expect(sessionRuntimePrimitives.state.peerManager).toBe(peerManager);
+        });
+
+        it('installs only the transport for a joiner that is still receiving', async () => {
+            const peerManager = await sessionRuntimePrimitives.initializeReceiving();
+
+            expect(peerManager).toBe(latestPeerManager());
+            expect(sessionRuntimePrimitives.state.peerManager).toBe(peerManager);
+            expect(automergeSyncMock.instances).toHaveLength(0);
+            expect(assetTransferMock.instances).toHaveLength(0);
+            expect(setupProjectionBridge).not.toHaveBeenCalled();
+            expect(trackStoreMock.subscribe).not.toHaveBeenCalled();
+        });
+
+        it('starts the rest of a joiner runtime with the open project as its asset owner', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
+
+            sessionRuntimePrimitives.startSubsystems(owner, 'project:shared');
+
+            expect(latestAutomergeSync().start).toHaveBeenCalledTimes(1);
+            expect(assetTransferMock.instances).toHaveLength(1);
+            expect(vi.mocked(AssetTransfer).mock.calls[0]?.slice(2)).toEqual(['project:shared']);
+        });
+
+        it('gives a receiving joiner its document traffic and connection events, and nothing else', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
+            const receiver = { receive: vi.fn(), hostConnected: vi.fn(), hostLost: vi.fn() };
+            owner.receiver = receiver;
+            collaborationStore.set(
+                makeState({
+                    connectionStatus: 'connecting',
+                    peers: [makePeer({ id: 'host-peer', isHost: true, isConnected: false })],
+                })
+            );
+            const message = { type: 'crdt-sync' as const, docId: 'root', data: 'ZGF0YQ==' };
+
+            latestPeerManager().callbacks.onConnected('host-peer');
+            latestPeerManager().callbacks.onMessage({ peerId: 'host-peer', message });
+
+            expect(receiver.hostConnected).toHaveBeenCalledExactlyOnceWith('host-peer');
+            expect(receiver.receive).toHaveBeenCalledExactlyOnceWith({ peerId: 'host-peer', message });
+            expect(collaborationStore.value?.connectionStatus).toBe('connecting');
+        });
+
+        it('reports a host that never comes back to the receiver instead of a session end', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
+            const receiver = { receive: vi.fn(), hostConnected: vi.fn(), hostLost: vi.fn() };
+            owner.receiver = receiver;
+            collaborationStore.set(
+                makeState({ connectionStatus: 'connecting', peers: [makePeer({ id: 'host-peer', isHost: true })] })
+            );
+
+            latestPeerManager().callbacks.onDisconnected('host-peer');
+
+            expect(collaborationStore.value?.connectionStatus).toBe('connecting');
+            expect(receiver.hostLost).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(15_000);
+            expect(receiver.hostLost).toHaveBeenCalledTimes(1);
+            expect(collaborationStore.value?.error).toBeNull();
+        });
+
+        it('tears down a receiving joiner without persisting anything', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const peerManager = latestPeerManager();
+
+            sessionRuntimePrimitives.cleanup();
+            await sessionRuntimePrimitives.settleRetainedTeardown();
+
+            expect(peerManager.closeAll).toHaveBeenCalledTimes(1);
+            expect(crdtMock.persistCrdtProject).not.toHaveBeenCalled();
+            expect(sessionRuntimePrimitives.state.peerManager).toBeNull();
+        });
+
+        it('allows only the recognized host to replace root project identity on every runtime', async () => {
+            projectMock.settledId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#111',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                        {
+                            id: 'guest-peer',
+                            name: 'Guest',
+                            color: '#000',
+                            isHost: false,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            await sessionRuntimePrimitives.initialize(projectMock.settledId);
+
+            expect(
+                latestAutomergeSync().hooks.captureSyncAcceptance?.({ peerId: 'guest-peer', docId: 'root' })
+            ).toEqual({
+                accepted: true,
+                senderIsHost: false,
+                protectedProjectIdentity: { projectId: projectMock.settledId },
+            });
+            expect(latestAutomergeSync().hooks.captureSyncAcceptance?.({ peerId: 'host-peer', docId: 'root' })).toEqual(
+                { accepted: true, senderIsHost: true, protectedProjectIdentity: undefined }
+            );
+
+            expect(latestAutomergeSync().hooks.getProtectedProjectId?.({ peerId: 'guest-peer', docId: 'root' })).toBe(
+                projectMock.settledId
+            );
+            expect(
+                latestAutomergeSync().hooks.getProtectedProjectId?.({ peerId: 'host-peer', docId: 'root' })
+            ).toBeUndefined();
+            expect(
+                latestAutomergeSync().hooks.getProtectedProjectId?.({
+                    peerId: 'guest-peer',
+                    docId: 'branch_feature',
+                })
+            ).toBeUndefined();
         });
 
         it('rebinds a provisional join owner only after an authoritative host root sync', async () => {
@@ -765,63 +909,6 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
             expect(latestAssetTransfer().prepareDurableOwnerRebind).not.toHaveBeenCalled();
             expect(latestAssetTransfer().commitDurableOwnerRebind).not.toHaveBeenCalled();
-        });
-
-        it('allows only the recognized host to replace root project identity on every runtime', async () => {
-            projectMock.settledId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
-            collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#111',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                        {
-                            id: 'guest-peer',
-                            name: 'Guest',
-                            color: '#000',
-                            isHost: false,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
-            );
-            await sessionRuntimePrimitives.initialize(projectMock.settledId);
-
-            expect(
-                latestAutomergeSync().hooks.captureSyncAcceptance?.({ peerId: 'guest-peer', docId: 'root' })
-            ).toEqual({
-                accepted: true,
-                senderIsHost: false,
-                protectedProjectIdentity: { projectId: projectMock.settledId },
-            });
-            expect(latestAutomergeSync().hooks.captureSyncAcceptance?.({ peerId: 'host-peer', docId: 'root' })).toEqual(
-                { accepted: true, senderIsHost: true, protectedProjectIdentity: undefined }
-            );
-
-            expect(latestAutomergeSync().hooks.getProtectedProjectId?.({ peerId: 'guest-peer', docId: 'root' })).toBe(
-                projectMock.settledId
-            );
-            expect(
-                latestAutomergeSync().hooks.getProtectedProjectId?.({ peerId: 'host-peer', docId: 'root' })
-            ).toBeUndefined();
-            expect(
-                latestAutomergeSync().hooks.getProtectedProjectId?.({
-                    peerId: 'guest-peer',
-                    docId: 'branch_feature',
-                })
-            ).toBeUndefined();
         });
 
         it('keeps a failed post-persist handoff retryable through the captured transition', async () => {
@@ -1282,6 +1369,41 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             ]);
         });
 
+        it('disconnects only the peer with an unrelated project and leaves the error in the store', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            const bystander = makePeer({ id: 'peer-3', name: 'Bo' });
+            collaborationStore.set(
+                makeState({ isHost: true, peers: [makePeer({ id: 'peer-2', name: 'Ada' }), bystander] })
+            );
+            const message =
+                'Disconnected Ada: they have a different project open, so their changes were not added. Your project was not changed.';
+
+            latestAutomergeSync().hooks.onUnrelatedProject?.({ peerId: 'peer-2' });
+            latestAutomergeSync().hooks.onSendError?.({
+                peerId: 'peer-2',
+                docId: 'root',
+                error: new Error('channel closed'),
+            });
+
+            expect(latestPeerManager().removePeer.mock.calls).toEqual([['peer-2']]);
+            expect(latestAutomergeSync().forgetPeer.mock.calls).toEqual([['peer-2']]);
+            expect(collaborationStore.value?.peers).toEqual([bystander]);
+            expect(collaborationStore.value?.error).toBe(message);
+        });
+
+        it('tells a joiner the host has a different project open', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(makeState({ peers: [makePeer({ id: 'host-1', isHost: true })] }));
+
+            latestAutomergeSync().hooks.onUnrelatedProject?.({ peerId: 'host-1' });
+
+            expect(latestPeerManager().removePeer.mock.calls).toEqual([['host-1']]);
+            expect(collaborationStore.value?.error).toBe(
+                'Could not join: the host has a different project open. Your project was not changed.'
+            );
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+        });
+
         it('lists a peer once however many of its documents are quarantined', async () => {
             await sessionRuntimePrimitives.initialize('project-owner-1');
             collaborationStore.set(makeState());
@@ -1577,6 +1699,124 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(latestPeerManager().removePeer).toHaveBeenCalledWith('peer-2');
         });
 
+        it('ends the joined session when the host leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+            const callsWhileConnected = latestPeerManager().broadcastPresence.mock.calls.length;
+            expect(callsWhileConnected).toBeGreaterThan(0);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(latestPeerManager().removePeer).toHaveBeenCalledWith('host-1');
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.error).toMatch(/session has ended/i);
+            expect(collaborationStore.value?.error).toMatch(/local copy of the project is intact/i);
+            // The ending is not an auto-leave: the local copy and the Leave action stay.
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsWhileConnected);
+
+            await leaveSession();
+
+            expect(collaborationStore.value).toMatchObject({
+                isEnabled: false,
+                sessionId: null,
+                connectionStatus: 'disconnected',
+                error: null,
+                peers: [],
+            });
+        });
+
+        it('keeps the joined session running when a non-host peer leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1', 'peer-2']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            const callsAfterLeave = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(250);
+            expect(latestPeerManager().broadcastPresence.mock.calls.length).toBeGreaterThan(callsAfterLeave);
+        });
+
+        it('ignores a third-party peer-leave that names the host', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1', 'peer-2']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+        });
+
+        it('does not end the host session when a joined peer leaves via a self-issued peer-leave message', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: true,
+                    localPeerId: 'host-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+        });
+
         it('ignores a peer-leave message impersonating a different peer', async () => {
             await sessionRuntimePrimitives.initialize('project-owner-1');
             collaborationStore.set(makeState({ peers: [makePeer({ id: 'peer-2' })] }));
@@ -1766,6 +2006,23 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
             // The playhead broadcast interval is stopped, not left ticking
             // into a dead session.
+            const callsAtDeparture = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);
+        });
+
+        it('surfaces session end and stops the playhead broadcast when the host says it is leaving', async () => {
+            vi.useFakeTimers();
+            await startJoinerWithHost();
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.peers).toEqual([]);
             const callsAtDeparture = latestPeerManager().broadcastPresence.mock.calls.length;
             vi.advanceTimersByTime(1000);
             expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);
@@ -2538,6 +2795,36 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(trackStoreMock.subscriberCount()).toBe(1);
             expect(latestAssetTransfer().getAsset).toHaveBeenCalledWith('hash-1');
         });
+
+        it.each([true, false])(
+            'publishes exact peer decode when selected (%s), otherwise uses browser decode',
+            async (exact) => {
+                const pcm = makeAudioBuffer();
+                const browserBuffer = makeAudioBuffer();
+                const browserDecode = vi.fn().mockResolvedValue(browserBuffer);
+                const context = { sampleRate: 48_000, decodeAudioData: browserDecode };
+                const cache = new Map<string, AudioBuffer>();
+                audioEngineMock.decodePcm16Wav.mockReturnValue(exact ? Promise.resolve(pcm) : null);
+                audioEngineMock.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+                    cache.get(bufferId)
+                );
+                audioEngineMock.cacheAudioBuffer.mockImplementation(
+                    ({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => cache.set(bufferId, buffer)
+                );
+                audioEngineMock.getAudioContext.mockReturnValue(context);
+                assetTransferMock.initialBlob = new Blob([new Uint8Array([1, 2, 3])]);
+                trackStoreMock.value = {
+                    tracks: [{ id: 'track-1', clips: [{ id: 'clip-1', assetHash: 'hash-1', audioBufferId: 'buf-1' }] }],
+                };
+                await sessionRuntimePrimitives.initialize('project-owner-1');
+                await vi.waitFor(() => expect(cache.has('buf-1')).toBe(true));
+                expect(audioEngineMock.decodePcm16Wav).toHaveBeenCalledWith(expect.any(ArrayBuffer), context, {
+                    shouldContinue: expect.any(Function),
+                });
+                expect(cache.get('buf-1')).toBe(exact ? pcm : browserBuffer);
+                expect(browserDecode).toHaveBeenCalledTimes(exact ? 0 : 1);
+            }
+        );
 
         it('removes the alias subscriber when initial session setup fails', async () => {
             trackStoreMock.value = {

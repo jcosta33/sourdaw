@@ -63,7 +63,7 @@ export function getNextClipId(): string {
 
 Apply the [use-case type and export rules](../architecture/SKILL.md#6-use-case-types-stay-private-one-function-per-file) when repairing the public surface.
 
-**Why:** a re-export couples the consumer to the private symbol under a new path. The static ledger and scoped Oxlint rule catch supported forms, but a green check is not proof of ownership; see [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
+**Why:** a re-export couples the consumer to the private symbol under a new path. The static ledger and scoped Oxlint rule catch supported forms, but a green check is not proof of ownership.
 
 ### 7. One function per use-case file
 
@@ -83,6 +83,5 @@ Multiple features casually mutating shared state destroy undo semantics. Each au
 
 ## References
 
-- When auditing laundering patterns and static-gate blind spots, read [docs/architecture/05-boundary-enforcement-limits.md](../../../docs/architecture/05-boundary-enforcement-limits.md).
 - `.dependency-cruiser.cjs` + `scripts/check-dependency-boundaries.mjs` — main rules and exact main/reachability/type/test debt ratchet.
 - `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate.

@@ -135,6 +135,19 @@ function materializeBusCreationIds(
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
 
+function materializeAddMidiFxIds(action: ActionOf<'addMidiFx'>): MaterializedCommandApplicationIds {
+    if (action.payload.restore !== undefined) {
+        if (typeof action.payload.fxId === 'string' && action.payload.fxId !== '') {
+            return {
+                action,
+                applicationAssignedIds: [{ argument: 'fxId', value: action.payload.fxId }],
+            };
+        }
+        return { action, applicationAssignedIds: [] };
+    }
+    return materializeByIdRule(action);
+}
+
 function materializeByIdRule(action: AppAction): MaterializedCommandApplicationIds {
     const rule = Object.hasOwn(COMMAND_APPLICATION_ID_RULES, action.type)
         ? COMMAND_APPLICATION_ID_RULES[action.type]
@@ -319,6 +332,7 @@ const applicationIdMaterializerByActionType: {
     removeShortMidiOverlaps: materializeByIdRule,
     createDrumPreviewBranches: materializeByIdRule,
     deleteDrumPreviewBranches: materializeByIdRule,
+    pruneUnreachableYeastRacks: materializeByIdRule,
     copyMidiArticulations: materializeByIdRule,
     restoreMidiClipNotes: materializeByIdRule,
     quantizeNoteLengths: materializeByIdRule,
@@ -339,6 +353,7 @@ const applicationIdMaterializerByActionType: {
     importMidiFile: materializeByIdRule,
     normalizeClip: materializeByIdRule,
     relinkClipAudioSources: materializeByIdRule,
+    setClipDenoiseAudio: materializeByIdRule,
     reverseClip: materializeByIdRule,
     restoreReversedClip: materializeByIdRule,
     glueClips: materializeByIdRule,
@@ -407,6 +422,8 @@ const applicationIdMaterializerByActionType: {
     restoreClipLoopLength: materializeByIdRule,
     createGrooveTemplate: materializeByIdRule,
     renameGrooveTemplate: materializeByIdRule,
+    editMixerSnapshot: materializeByIdRule,
+    applyMixerSnapshot: materializeByIdRule,
     restoreGrooveTemplateName: materializeByIdRule,
     deleteGrooveTemplate: materializeByIdRule,
     restoreDeletedGrooveTemplate: materializeByIdRule,
@@ -569,6 +586,10 @@ const applicationIdMaterializerByActionType: {
     discardRecording: materializeByIdRule,
     restoreRecording: materializeByIdRule,
     appendOverdubControllers: materializeByIdRule,
+    addMidiFx: materializeAddMidiFxIds,
+    removeMidiFx: materializeByIdRule,
+    bypassMidiFx: materializeByIdRule,
+    updateMidiFxParam: materializeByIdRule,
     removeOverdubControllers: materializeByIdRule,
 };
 

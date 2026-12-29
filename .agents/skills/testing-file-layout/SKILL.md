@@ -32,7 +32,7 @@ From `useCases/__tests__/addTrack.spec.ts`, import `../addTrack`. For a multi-su
 
 **Why:** a foreign deep import is the same architecture violation in a test that it is in production code.
 
-**Enforced by:** dependency-cruiser (`scripts/boundaries/dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules`.
+**Enforced by:** dependency-cruiser (`scripts/boundaries/dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules` under `src/` (note: `external-tests-no-relative-module-imports` applies only to `src/` external tests because `tests/e2e/` uses `../../src/modules/` in `typeof import()` and `persistedHydrationEntry.ts`); `repo-tests-contract-only` (plus `export-ogg-codecs-oracle-only`) for static imports under `tests/`; `scripts-tests-contract-only` (plus `desktop-latency-readings-wire-parity-only`) for all edge types including `dynamic-import` and `type-import` under `scripts/__tests__/`; and `scripts/__tests__/e2eRuntimeModuleImports.spec.ts` for runtime `/src/modules/` loads, relative/alias dynamic imports, and `import(...)` type-import expressions under `tests/`.
 
 ### 4. Put shared helpers in their canonical folder
 
@@ -51,13 +51,12 @@ Module-wide dummies, fixtures, and module-local mocks that are not a single-spec
 
 **Enforced by:** `pnpm test:barrel-mocks` (PR CI) for contract-barrel factory coverage and `injectDependencies()` for missing declared DI mocks; does not enforce choosing `injectDependencies` over `vi.mock`.
 
-### 6. Hard gate: run the targeted spec and see it pass
+### 6. Hard gate: the targeted spec passes in CI
 
-```bash
-pnpm guard --profile focused -- pnpm test:run path/to/__tests__/file.spec.ts
-```
+PR CI's bounded affected-unit job runs the changed product spec and its failure fails `Gate`. Read
+the job log to observe the assertion it executed.
 
-**Why:** an unrun test is not a test.
+**Why:** an unexecuted test is not a test.
 
 **Enforced by:** `scripts/runVitestZeroTestGuard.ts` fails a run that collects no case or executes no assertion.
 

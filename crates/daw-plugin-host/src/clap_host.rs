@@ -456,7 +456,7 @@ impl HostCallbackState {
     /// `request_callback` `[thread-safe]`, and plugins raise it from inside
     /// `process()` to hand work to the main thread, where the request-notifier
     /// channel's heap-copied instance id and channel node are a missed device
-    /// period. #6566 was that allocation. The flag is the record, the
+    /// period. The flag is the record, the
     /// process-wide hint is the wake, and the request watcher's sweep makes the
     /// call. The flag is read-and-clear, so a burst of asks before one control
     /// visit coalesces into a single `on_main_thread` call — enough for the
@@ -515,16 +515,16 @@ impl HostCallbackState {
 
     /// Record that the plugin wants `params.flush()` called.
     ///
-    /// Two release stores and nothing else — deliberately, and unlike every
-    /// other ask on this type. CLAP marks `request_flush` `[thread-safe]`, so a
-    /// plugin may call it from inside `process()`; the request-notifier channel
-    /// the other asks wake copies the instance id onto the heap and takes an
-    /// allocator lock, which on the render thread is a missed device period. So
-    /// this ask has no channel: the flag is the record, the process-wide hint is
-    /// the wake, and the drain thread answers both.
+    /// CLAP permits this thread-safe request outside the audio thread. Keep
+    /// the request and process-wide wake as atomic stores.
     pub fn request_parameters_flush(&self) {
         self.parameters_flush.store(true, Ordering::Release);
         signal_pending_parameter_flush();
+    }
+
+    /// Whether the plugin has requested a flush without consuming the request.
+    pub fn has_parameters_flush(&self) -> bool {
+        self.parameters_flush.load(Ordering::Acquire)
     }
 
     /// Atomically read-and-clear the flush request.
@@ -703,8 +703,6 @@ pub fn create_host_descriptor() -> clap_host {
     }
 }
 
-// ── Extension dispatch ─────────────────────────────────────────────────
-
 /// Called by the plugin to query host extensions.
 unsafe extern "C" fn host_get_extension(
     _host: *const clap_host,
@@ -735,9 +733,8 @@ unsafe extern "C" fn host_get_extension(
     }
     // Offered on Linux alone. macOS and Windows editors run on the OS's own
     // event loop and never ask, the shell pumps editor run loops only on Linux
-    // (`needsEditorRunLoopPump` in `electron/pluginGui.ts`), and POSIX
-    // descriptors do not exist on Windows. Offering either where nothing pumps
-    // would accept registrations that never fire.
+    // and POSIX descriptors do not exist on Windows. Offering either where
+    // nothing pumps would accept registrations that never fire.
     #[cfg(target_os = "linux")]
     if id == CLAP_EXT_TIMER_SUPPORT {
         return &HOST_TIMER_SUPPORT as *const clap_host_timer_support as *const c_void;
@@ -750,8 +747,6 @@ unsafe extern "C" fn host_get_extension(
     std::ptr::null()
 }
 
-// ── Host callbacks ─────────────────────────────────────────────────────
-
 unsafe extern "C" fn host_request_restart(host: *const clap_host) {
     // A restart request is how a running plugin asks to change latency (and
     // other activation-time invariants). CLAP forbids latency changes while
@@ -762,7 +757,7 @@ unsafe extern "C" fn host_request_restart(host: *const clap_host) {
     // notifier's channel: CLAP marks `request_restart` [thread-safe], so a
     // plugin may call it from its audio thread, where the notifier's
     // heap-copied instance id and channel node are a missed device period.
-    // #3745 was that allocation. The flag is the record; the latency watcher
+    // The flag is the record; the latency watcher
     // services the hint and makes the same re-query the channel wake did.
     //
     // SAFETY: `host` is the `clap_host` this crate handed the plugin, whose
@@ -784,9 +779,7 @@ unsafe extern "C" fn host_request_process(_host: *const clap_host) {
 /// what the access seam exists to prevent, and where an allocation, a lock or a
 /// syscall is a missed device period. The flag is the record, the process-wide
 /// hint is the wake, and the request watcher's sweep makes the call through the
-/// control seam. #3746 was this being a no-op, leaving a conforming plugin's
-/// deferred worker results and editor updates forever pending; #6566 was its
-/// wake allocating on the calling thread.
+/// control seam.
 unsafe extern "C" fn host_request_callback(host: *const clap_host) {
     // SAFETY: `host` is the `clap_host` this crate handed the plugin, whose
     // `host_data` is null or the `HostCallbackState` pinned for the instance's life.
@@ -794,8 +787,6 @@ unsafe extern "C" fn host_request_callback(host: *const clap_host) {
         state.mark_main_thread_callback_requested();
     }
 }
-
-// ── clap_host_params extension ─────────────────────────────────────────
 
 static HOST_PARAMS: clap_host_params = clap_host_params {
     rescan: Some(host_params_rescan),
@@ -837,9 +828,8 @@ unsafe extern "C" fn host_params_clear(_host: *const clap_host, _param_id: u32, 
 
 /// The plugin has parameter output waiting and is not being handed blocks.
 ///
-/// Flag and wake. `flush()` is legal only while the plugin is not processing,
-/// and deciding that plus making the call is the control path's job; this
-/// callback is `[thread-safe]` and may be the audio thread.
+/// Flag and wake. The plugin must not call this from the audio thread; the
+/// host chooses the flush thread according to the plugin activation state.
 unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
     // SAFETY: `host` is the `clap_host` this crate handed the plugin, whose
     // `host_data` is null or the `HostCallbackState` pinned for the instance's life.
@@ -847,8 +837,6 @@ unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
         state.request_parameters_flush();
     }
 }
-
-// ── clap_host_gui extension ────────────────────────────────────────────
 
 static HOST_GUI: clap_host_gui = clap_host_gui {
     resize_hints_changed: Some(host_gui_resize_hints_changed),
@@ -930,8 +918,6 @@ unsafe extern "C" fn host_gui_closed(host: *const clap_host, was_destroyed: bool
     }
 }
 
-// ── clap_host_state extension ──────────────────────────────────────────
-
 static HOST_STATE: clap_host_state = clap_host_state {
     mark_dirty: Some(host_state_mark_dirty),
 };
@@ -951,8 +937,6 @@ unsafe extern "C" fn host_state_mark_dirty(host: *const clap_host) {
     }
 }
 
-// ── clap_host_latency extension ────────────────────────────────────────
-
 static HOST_LATENCY: clap_host_latency = clap_host_latency {
     changed: Some(host_latency_changed),
 };
@@ -968,8 +952,6 @@ unsafe extern "C" fn host_latency_changed(host: *const clap_host) {
     }
     eprintln!("[CLAP Host] Plugin reported a latency change");
 }
-
-// ── clap_host_tail extension ───────────────────────────────────────────
 
 static HOST_TAIL: clap_host_tail = clap_host_tail {
     changed: Some(host_tail_changed),
@@ -989,8 +971,6 @@ unsafe extern "C" fn host_tail_changed(host: *const clap_host) {
     }
 }
 
-// ── clap_host_timer_support / clap_host_posix_fd_support extensions ─────
-//
 // Compiled where they are offered (Linux) and, for the unit tests, on every
 // unix; `host_get_extension` offers them only on Linux. Each routes to the
 // instance's `ClapRunLoop`, and a descriptor with no per-instance state has
@@ -1150,8 +1130,8 @@ mod tests {
         );
 
         // `request_restart` is [thread-safe], so a plugin may call it from the
-        // audio thread: waking the allocating channel from there is the #3745
-        // defect, and the wait-free hint is the wake instead.
+        // audio thread: waking the allocating channel from there is a missed
+        // device period, and the wait-free hint is the wake instead.
         // SAFETY: `host` is a live local descriptor whose `host_data` is null or
         // points at a `state` that outlives the call.
         unsafe { host_request_restart(&host as *const clap_host) };
@@ -1234,10 +1214,8 @@ mod tests {
         assert!(!take_pending_latency_requery_signal());
     }
 
-    /// #3746's recording half: `request_callback` used to be a no-op, so a
-    /// conforming plugin's deferred main-thread work never ran. The ask must
-    /// reach the control path as a recorded request with its hint raised, and
-    /// never through the allocating channel wake.
+    /// The ask must reach the control path as a recorded request with its hint
+    /// raised, and never through the allocating channel wake.
     #[test]
     fn a_main_thread_callback_request_is_recorded_and_raises_the_hint() {
         let _guard = MAIN_THREAD_CALLBACK_SIGNAL_TEST_LOCK
@@ -1280,7 +1258,7 @@ mod tests {
         );
     }
 
-    /// #6566: CLAP marks `request_callback` `[thread-safe]`, and plugins raise it
+    /// CLAP marks `request_callback` `[thread-safe]`, and plugins raise it
     /// from inside `process()`. The wake installed here does what the native
     /// host's does — copies the instance id and sends it on a channel — so a
     /// callback that still reached it would allocate on the calling thread.
@@ -1438,7 +1416,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// #6567: CLAP marks `request_show`, `request_hide` and `closed`
+    /// CLAP marks `request_show`, `request_hide` and `closed`
     /// `[thread-safe]` and `resize_hints_changed` `[thread-safe & !floating]`, so a
     /// plugin may raise any of them from inside `process()`. The wake installed
     /// here allocates the way the native host's does, so reaching it would
@@ -1564,7 +1542,7 @@ mod tests {
         );
     }
 
-    /// gui.h: with `was_destroyed` the host must acknowledge with `destroy`, so
+    /// The CLAP GUI contract: with `was_destroyed` the host must acknowledge with `destroy`, so
     /// a later report that the editor merely closed must not weaken it into a
     /// hide on a view that is gone.
     #[test]
@@ -1636,10 +1614,9 @@ mod tests {
         unsafe { host_gui_resize_hints_changed(&host as *const clap_host) };
     }
 
-    /// The whole point of #2174: the dimensions the plugin asked for used to be
-    /// dropped on the floor and answered `true`. They must survive to the drain
-    /// thread intact, and the hint — not a channel the calling thread cannot
-    /// afford — is what says they are waiting.
+    /// The dimensions the plugin asked for must survive to the drain thread
+    /// intact, and the hint — not a channel the calling thread cannot afford —
+    /// is what says they are waiting.
     #[test]
     fn a_resize_request_carries_its_dimensions_to_the_control_path() {
         let _guard = RESIZE_SIGNAL_TEST_LOCK
@@ -1915,8 +1892,8 @@ mod tests {
         unsafe { host_state_mark_dirty(&host as *const clap_host) };
     }
 
-    /// The whole of AC-002's first half: the callback used to be a comment. The
-    /// control path can only re-enumerate if the callback records that it must.
+    /// The control path can only re-enumerate if the callback records that it
+    /// must.
     #[test]
     fn a_rescan_callback_records_the_ask_and_wakes_the_control_path() {
         let (state, requests) = state_with_open_editor();
@@ -1955,11 +1932,7 @@ mod tests {
         }
     }
 
-    /// CLAP marks `request_flush` `[thread-safe]`, so a plugin may raise it from
-    /// inside `process()`. The request-notifier channel every other ask wakes
-    /// copies the instance id onto the heap and takes an allocator lock, which
-    /// on the render thread is a missed device period — so this ask must record
-    /// its flag and raise the wait-free hint, and touch the channel not at all.
+    /// A request records its flag and raises the process-wide wake.
     #[test]
     fn a_flush_request_records_the_ask_without_waking_the_allocating_channel() {
         // The flush hint is process-wide, and every other test here that raises

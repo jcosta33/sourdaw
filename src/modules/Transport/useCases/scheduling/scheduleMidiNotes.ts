@@ -68,12 +68,15 @@ import {
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
+import { createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
+import { findWithheldNoteVoicingDevice } from './findWithheldNoteVoicingDevice';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { holdNoteExpression } from './holdNoteExpression';
 import { keepHeldNoteExpressionOnReceiver } from './keepHeldNoteExpressionOnReceiver';
 import { kitSwing } from './kitSwing';
 import { listMutedMidiClips } from './listMutedMidiClips';
+import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
 import { relocateHeldNoteExpression } from './relocateHeldNoteExpression';
@@ -204,116 +207,49 @@ function resolveStoredControllerDevice(
     return node ? { device, node } : null;
 }
 
-/**
- * The node-backed device on this rack that would voice the track's notes.
- *
- * It is the track's receiving instrument (`resolvePlaybackNoteReceiver`, the
- * first note-accepting instrument in chain order) when that instrument needs a
- * node: a Toaster, a worklet synth or a Faust instrument. A device further back
- * is never in the note's signal path, so it must not answer questions about the
- * device it does not stand in for.
- *
- * Effects never answer. A MIDI track whose rack holds only effects is *supposed*
- * to reach the builtin fallback synth, so letting an effect answer would invent
- * a new defect rather than fix one — the same MD-4 shape `acceptsNotes` prevents
- * offline.
- *
- * A drum kit or built-in synth receiver answers nothing: both are voiced without
- * a node, so admission of a node never decides whether they sound. Whether
- * admission should gate sample kits at all is a separate question about a
- * separate mechanism.
- *
- * Resolved without consulting `strip.deviceNodes`, which is what keeps this
- * answerable for a device that has no node. When the receiver's node is missing
- * for an environment reason, the note loop reaches the fallback synth, which is
- * the behaviour we intend to keep.
- */
-function resolveNoteVoicingDevice<TDevice extends { type: string }>(devices: readonly TDevice[]): TDevice | undefined {
-    const receiver = resolvePlaybackNoteReceiver(devices);
-    if (!receiver || receiver.kind === 'drum' || receiver.kind === 'builtin-synth') {
-        return undefined;
+/** The Faust receiver when it can sound a note through its loaded node, else null. */
+function resolveFaustVoicingDevice(
+    faustDevice: SchedulerTrack['devices'][number] | null,
+    deviceNodes: SchedulerTrackStrip['deviceNodes']
+): SchedulerTrack['devices'][number] | null {
+    if (!faustDevice) {
+        return null;
     }
-    return receiver.device;
+    const faustNode = deviceNodes.find((data) => data.deviceId === faustDevice.id);
+    if (!isDeviceReleaseAdmitted(faustDevice.type)) {
+        return null;
+    }
+    if (!faustNode) {
+        return null;
+    }
+    const controller = faustNode.controller;
+    if (!controller) {
+        return null;
+    }
+    if (controller.ready !== true || typeof controller.keyOn !== 'function') {
+        return null;
+    }
+    return faustDevice;
 }
 
-type NoteVoicingLookupTrack = {
-    id: string;
-    parentId?: string | null;
-    devices: readonly { type: string }[];
-};
-
-/**
- * The device that would voice this track's notes, when the build refuses to
- * provide it.
- *
- * Asked of release admission rather than of `strip.deviceNodes`, and the
- * difference is the whole point. A node can be missing because the device is
- * withheld or because it failed to construct for an environment reason — a
- * missing wasm asset, an unavailable worklet — and those two must not share an
- * outcome. A runtime failure keeps the behaviour it has always had, including
- * the fallback synth, because the device was supposed to work and the user can
- * fix it. A withheld device is never going to work in this build, so voicing
- * its part on a sawtooth misrepresents the project every time it is played.
- *
- * It takes the track rather than a device list because for one topology the
- * voicing device is not on the track at all. A toaster child's notes are
- * dispatched to the *parent's* toaster device — the note loop reassigns
- * `toasterOwnerTrack` to `track.parentId` — so a lookup over `track.devices`
- * alone would answer "nothing withheld" for a child under a withheld toaster
- * and hand its part straight to the fallback synth. That is the defect this
- * whole guard exists to close, so it must not survive in a corner of it.
- *
- * The track's own devices are asked first, and the parent only if they answer
- * nothing.
- *
- * **A result here is not a claim that the track is silent.** It names the
- * withheld device the track would otherwise have been voiced on, and its only
- * sanctioned use is the terminal fallback branch: suppressing the builtin synth
- * and the `getSynthParamsForTrack` call that configures it. Do not read it as
- * audibility anywhere else, because for one topology the track sounds with this
- * set — a child whose own rack holds a withheld instrument, under a parent
- * carrying an *admitted* toaster with a live node. The own arm returns the
- * child's device, but the dispatch gives the parent's toaster precedence over
- * the child's whole rack: the parent branch reassigns `toasterDevice`, and both
- * the worklet and Faust categories are gated on `!toasterRoute`. So the notes
- * audibly reach the toaster while this reports a withheld device.
- *
- * That is the right sound — the toaster is what the dispatch selects — and it is
- * harmless today only because both consumers sit on a branch the toaster route
- * preempts. A second consumer that treats this as "the track is silent", a
- * warning or a freeze refusal, would be wrong about exactly that track. Such a
- * consumer needs the dispatch's precedence, not this flag.
- */
-function findWithheldNoteVoicingDevice(
-    track: NoteVoicingLookupTrack,
-    tracks: readonly NoteVoicingLookupTrack[]
-): { type: string } | undefined {
-    // The device the dispatch would actually select — not whichever withheld
-    // device happens to be findable. Asking the second question suppresses the
-    // fallback over a device that was never going to be reached, which takes an
-    // admitted instrument that merely failed to construct and strips it of the
-    // fallback this guard exists to preserve for it.
-    const own = resolveNoteVoicingDevice(track.devices);
-    if (own && !isDeviceReleaseAdmitted(own.type)) {
-        return own;
-    }
-    if (!track.parentId) {
-        return undefined;
-    }
-    // Mirrors the note loop's own parent resolution: a parent counts as the
-    // owner only when it actually carries a toaster device.
-    const parentTrack = tracks.find((candidate) => candidate.id === track.parentId);
-    const parentToaster = parentTrack ? findToasterDevice(parentTrack.devices) : undefined;
-    if (!parentToaster || isDeviceReleaseAdmitted(parentToaster.type)) {
-        return undefined;
-    }
-    return parentToaster;
+/** The built-in synth voices a note without a Faust receiver and without a withheld voicing device. */
+function shouldUseBuiltinSynthFallback(
+    faustDevice: SchedulerTrack['devices'][number] | null,
+    withheldNoteVoicingDevice: ReturnType<typeof findWithheldNoteVoicingDevice>
+): boolean {
+    return !faustDevice && !withheldNoteVoicingDevice;
 }
 
 /** Toaster parent-device note controls shape (local — cross-module model isolation). */
 type ToasterControls = {
+    ready: boolean;
     noteOn: (pad: number, velocity: number, pitchNote: number, sampleFrame?: number) => void;
 };
+
+/** Whether a toaster pad number can sound a note through ready controls. */
+function toasterPadIsReady(pad: number | null, controls: ToasterControls): pad is number {
+    return pad !== null && controls.ready;
+}
 
 /** Local view of the built-in synth's MPE params (cross-module model isolation). */
 type ScheduledMpeParams = {
@@ -457,6 +393,49 @@ function placeSamplesOnClock({
 }: PlaceSamplesOnClockInput): { time: number; sampleFrame: number } {
     const time = currentTime + (startSamples - accumulatedSamples) / sampleRate + compensation;
     return { time, sampleFrame: Math.round(time * sampleRate) };
+}
+
+/** A bypassed receiver or a loading worklet synth takes no note from this window. */
+function receiverCannotVoiceNote(
+    receiverBypassed: boolean,
+    workletSynthControls: { ready: boolean } | null,
+    workletSynthEntry: ReturnType<typeof resolveLiveNoteControls>
+): boolean {
+    const workletSynthNotReady =
+        workletSynthControls !== null && workletSynthEntry !== null && !workletSynthControls.ready;
+    return receiverBypassed || workletSynthNotReady;
+}
+
+function markVoicedPreparedYeastNote(
+    voicedPreparedYeastNoteIds: Set<string>,
+    yeastNotes: PreparedYeastTrackNotes | null | undefined,
+    noteId: string,
+    voicesNote: boolean
+): void {
+    if (voicesNote && yeastNotes?.processedEventsByNoteId.has(noteId)) {
+        voicedPreparedYeastNoteIds.add(noteId);
+    }
+}
+
+/** Accepts the prepared outputs of the notes this window voiced, when the window is still current. */
+function acceptVoicedPreparedYeastNoteEvents(
+    yeastNotes: PreparedYeastTrackNotes | null | undefined,
+    voicedPreparedYeastNoteIds: ReadonlySet<string>,
+    trackId: string,
+    isCurrent: () => boolean
+): void {
+    if (isCurrent() && yeastNotes?.preparedStartup) {
+        const voicedEvents = new Set<LiveMidiProcessorEvent>();
+        for (const noteId of voicedPreparedYeastNoteIds) {
+            for (const event of yeastNotes.processedEventsByNoteId.get(noteId) ?? []) {
+                voicedEvents.add(event);
+            }
+        }
+        const acceptedEvents = yeastNotes.processedEvents.filter((event) => voicedEvents.has(event));
+        liveMidiProcessor
+            .read('scheduleMidiNotes')
+            .acceptPreparedOutputNotes(acceptedEvents, trackId, yeastNotes.preparedStartup);
+    }
 }
 
 /**
@@ -760,6 +739,18 @@ export async function scheduleMidiNotes(
         }
     };
     carrySoundingNotes();
+    const synthAutomation = createSynthAutomationWindow({
+        voice,
+        tracks,
+        lanes: automationLanes,
+        fromBeat,
+        toBeat,
+        eventSchedulingAnchor,
+        sampleFrameAtBeatOnTrack,
+        beatAtFrameOnTrack,
+    });
+    // Before any track is skipped: a muted, gapped or frozen track still has its voices sounding.
+    synthAutomation.advanceHeldVoices(isCurrent);
     for (const track of tracks) {
         if (!isCurrent()) {
             return;
@@ -847,6 +838,7 @@ export async function scheduleMidiNotes(
         }
         const liveYeastNotesByRoute = yeastNotes?.liveYeastNotesByRoute ?? new Map<string, LiveYeastNote[]>();
         const trackScopedYeastNoteIds = yeastNotes?.trackScopedYeastNoteIds ?? new Set<string>();
+        const voicedPreparedYeastNoteIds = new Set<string>();
 
         // Every clip of this track posts through one queue, so the order a
         // frame's events reach the instrument does not depend on the clip order.
@@ -971,6 +963,12 @@ export async function scheduleMidiNotes(
                 workletSynthEntry && workletSynthNode
                     ? (workletSynthNode[workletSynthEntry.controlsKey] ?? null)
                     : null;
+            // Controls exist while the device loads, but their noteOn is a no-op until ready.
+            const receiverCannotVoice = receiverCannotVoiceNote(
+                receiverBypassed,
+                workletSynthControls,
+                workletSynthEntry
+            );
 
             // The `faust-` prefix is carried by every Faust module, effect or
             // instrument, so matching it took a MIDI track's notes into the
@@ -987,6 +985,9 @@ export async function scheduleMidiNotes(
                 toasterRoute || drumKitDef || drumKit || workletSynthControls
                     ? null
                     : (findReceiverOfKind(track.devices, 'faust') ?? null);
+            // Dispatch reaches the receiver even while its node loads; only a
+            // loaded, admitted node with a real keyOn counts the note as voiced.
+            const faustVoicingDevice = resolveFaustVoicingDevice(faustDevice, strip.deviceNodes);
 
             // Stored controllers join the window's queue, which posts them ahead
             // of the note-ons of their frame (so a note struck there sounds under
@@ -1265,17 +1266,20 @@ export async function scheduleMidiNotes(
                         }).sampleFrame;
                         const noteGain = isTrackScopedYeastNote ? 1 : clip.gain;
 
-                        if (receiverBypassed) {
+                        if (receiverCannotVoice) {
                             continue;
                         }
+                        let voicesNote = false;
                         if (toasterRoute) {
                             const pad = toasterRoute.pad >= 0 ? toasterRoute.pad : resolveToasterPadIndex(pitch);
-                            if (pad !== null) {
+                            // Controls exist while the device loads, but their noteOn is a no-op until ready.
+                            if (toasterPadIsReady(pad, toasterRoute.controls)) {
                                 const safeVelocity = projectedNote.velocity;
                                 toasterRoute.controls.noteOn(pad, safeVelocity, TOASTER_NEUTRAL_MIDI_NOTE, sampleFrame);
+                                voicesNote = true;
                             }
                         } else if (drumKitDef) {
-                            voice.scheduleDrumKitNote(
+                            voicesNote = voice.scheduleDrumKitNote(
                                 ctx,
                                 strip.gainNode,
                                 drumKitDef,
@@ -1299,6 +1303,7 @@ export async function scheduleMidiNotes(
                             );
                             if (kitVoice) {
                                 registerScheduledSource(kitVoice);
+                                voicesNote = true;
                             }
                         } else if (workletSynthControls && workletSynthEntry) {
                             // A note of no samples is not played, as the export skips a
@@ -1440,6 +1445,7 @@ export async function scheduleMidiNotes(
                                     workletSynthControls.noteOff(pitch, endSampleFrame, noteChannel)
                                 );
                             }
+                            voicesNote = true;
                         } else if (faustDevice) {
                             scheduleFaustNote(
                                 track.id,
@@ -1450,28 +1456,35 @@ export async function scheduleMidiNotes(
                                 projectedNote.velocity,
                                 noteGain
                             );
-                        } else if (!withheldNoteVoicingDevice) {
+                            voicesNote = faustVoicingDevice !== null;
+                        } else if (shouldUseBuiltinSynthFallback(faustDevice, withheldNoteVoicingDevice)) {
                             // The built-in synth holds no range of its own; it
                             // bends by the depth the note was recorded at
                             // (audit MD-8).
                             const mpe = resolveScheduledMpeParams(note);
-                            const synthVoice = voice.scheduleNote(
+                            const synthSettings = synthParams!;
+                            const synthVoice = synthAutomation.startNote({
+                                track,
+                                startBeat: noteStartBeat,
+                                endBeat: noteEndBeat,
                                 ctx,
-                                strip.gainNode,
+                                destination: strip.gainNode,
                                 pitch,
-                                time,
+                                startTime: time,
                                 duration,
-                                projectedNote.velocity,
-                                synthParams!,
+                                velocity: projectedNote.velocity,
+                                params: synthSettings,
                                 mpe,
-                                noteGain
-                            );
+                                clipGain: noteGain,
+                            });
                             // Built-in synth and kit voices are bare
                             // oscillators; nothing else holds their handle, so
                             // without this a stop or a panic leaves them ringing
                             // for the rest of their programmed duration (MD-6).
                             registerScheduledSource(synthVoice);
+                            voicesNote = true;
                         }
+                        markVoicedPreparedYeastNote(voicedPreparedYeastNoteIds, yeastNotes, note.id, voicesNote);
                     }
                 }
             }
@@ -1481,6 +1494,7 @@ export async function scheduleMidiNotes(
             restoreStoredControllersOnTrack(track, storedControllerTarget, posts);
         }
         posts.flush(isCurrent);
+        acceptVoicedPreparedYeastNoteEvents(yeastNotes, voicedPreparedYeastNoteIds, track.id, isCurrent);
         completeTrack();
     }
     if (opensAtRelocation && isCurrent()) {

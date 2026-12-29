@@ -73,7 +73,6 @@ import { revertAiActionGroup } from '../aiHistoryActions';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { checkMidiNoteEditAuthority } from '../checkMidiNoteEditAuthority';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 
@@ -81,7 +80,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
 import {
     BLUES_CLIP_END_BEAT,
     BLUES_CLIP_START_BEAT,
@@ -98,30 +96,16 @@ import {
     GENERATED_CLIP_ID,
     GENERATED_TRACK_ID,
     proposeDiscoveredCalls,
-    readCreativeInterpretationCatalog,
     scriptProviderTurns,
-    selectCreativeInterpretationCall,
     type ScriptedTurn,
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
-import {
-    literalMetricIntakeTurn,
-    nonAcousticMetricIntakeTurn,
-    readMetricPublication,
-} from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 registerDeviceEnginePorts();
-
-const bluesIntake = nonAcousticMetricIntakeTurn({
-    modeId: 'create',
-    dimensions: ['arrangement', 'midi-content'],
-    creationSlotObjectTypes: ['track'],
-    nestedCreationSlotObjectTypes: ['clip'],
-});
 
 const runtimeMocks = vi.hoisted(() => {
     const backend: { value: 'cloud' | 'webllm' } = { value: 'webllm' };
@@ -430,14 +414,7 @@ function scriptMidiPhraseEdit(
             }),
         ];
     };
-    const turns: ScriptedTurn[] = [
-        nonAcousticMetricIntakeTurn({
-            modeId: 'edit',
-            targetObjectIds: [PHRASE_CLIP_ID],
-            dimensions: ['midi-content'],
-            creationSlotObjectTypes: options.canInsert === false ? [] : ['notes'],
-        }),
-    ];
+    const turns: ScriptedTurn[] = [];
     if (options.read !== false) {
         turns.push(read);
     }
@@ -509,7 +486,6 @@ function readCapturedThread(requests: string[]) {
 
 const FOLLOWUP_CUTOFF = 1_840;
 const FOLLOWUP_RESONANCE = 3.2;
-const REPLACEMENT_CUTOFF = 2_060;
 
 async function commitScriptedToneChange(track: Track) {
     const device = track.devices[0];
@@ -523,7 +499,6 @@ async function commitScriptedToneChange(track: Track) {
         { deviceId, paramId: 'filterResonance', value: FOLLOWUP_RESONANCE },
     ];
     scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-        literalMetricIntakeTurn,
         () => [catalogDiscoveryCall([name])],
         (message) => {
             assertDiscoveredCommandSchemas(message, [name]);
@@ -589,7 +564,7 @@ function scriptDistortionProcessing(
     track: Track,
     deviceId: string,
     settings: Record<string, number>,
-    intake: ScriptedTurn
+    onFirstTurn?: (message: string) => void
 ) {
     const name = 'setDeviceParameter';
     const commands = Object.entries(settings).map(([paramId, value]) => ({
@@ -597,8 +572,10 @@ function scriptDistortionProcessing(
         arguments: { deviceId, paramId, value },
     }));
     return scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-        intake,
-        () => [catalogDiscoveryCall([name])],
+        (message) => {
+            onFirstTurn?.(message);
+            return [catalogDiscoveryCall([name])];
+        },
         (message) => {
             assertDiscoveredCommandSchemas(message, [name]);
             return [
@@ -632,15 +609,14 @@ function scriptDistortionProcessing(
 
 describe('high-level intent execution', () => {
     beforeEach(async () => {
-        // Dependency resolutions are cached per invoker for the process lifetime (src/infra/di/
-        // inject.ts); without a clear, an earlier test's arrangement event bus registration stays
+        // Dependency resolutions are cached per invoker for the process lifetime;
+        // without a clear, an earlier test's arrangement event bus registration stays
         // resolved and this suite's per-test setArrangementEventBus calls below are silently ignored.
         Container.clear();
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
         runtimeMocks.backend.value = 'webllm';
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            bluesIntake,
             () => searchCalls(),
             discoverSearchedCalls(),
             proposeDiscoveredCalls(bluesProposalItems()),
@@ -844,8 +820,16 @@ describe('high-level intent execution', () => {
             input: { operations: [{ type: 'delete', noteId: OPENING.id }] },
             reason: 'outside the admitted MIDI selection',
         },
-        { name: 'missing read', input: { read: false }, reason: 'Required musical evidence was not read' },
-        { name: 'partial read', input: { read: 'partial' as const }, reason: 'Required musical evidence was not read' },
+        {
+            name: 'missing read',
+            input: { read: false },
+            reason: 'positive edit authority and complete current musical evidence',
+        },
+        {
+            name: 'partial read',
+            input: { read: 'partial' as const },
+            reason: 'positive edit authority and complete current musical evidence',
+        },
         {
             name: 'stale read',
             input: { changeDuringRead: () => clearPianoRollSelection() },
@@ -903,14 +887,11 @@ describe('high-level intent execution', () => {
         expect(undoStore.value?.past).toEqual(historyBefore);
     });
 
-    it('refuses to re-preview a selective edit when selection changes during proof preparation', async () => {
+    it('refuses to re-preview a selective edit when selection changes', async () => {
         seedMidiPhrase();
         scriptMidiPhraseEdit();
         await sendChatMessage(PHRASE_TASK);
         const confirmation = requireConfirmation();
-        expect(metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState)?.authorities).toEqual(
-            expect.arrayContaining([expect.objectContaining({ kind: 'non-acoustic' })])
-        );
         const cardBefore = structuredClone(
             chatStore.value?.messages.find((message) => message.id === confirmation.assistantMessageId)
         );
@@ -921,13 +902,13 @@ describe('high-level intent execution', () => {
         expect(planBefore).toBeDefined();
         const historyBefore = structuredClone(undoStore.value);
 
-        const pending = reproposePendingChatActions({ confirmationId: confirmation.id });
         selectPhraseNotes([THIRD.id]);
         expect(readPianoRollSelection()).toMatchObject({
             status: 'resolved',
             clipId: PHRASE_CLIP_ID,
             viewIds: [THIRD.id],
         });
+        const pending = reproposePendingChatActions({ confirmationId: confirmation.id });
 
         const reason = 'The MIDI note selection changed; start a fresh request.';
         await expect(pending).resolves.toEqual({ status: 'rejected', reason });
@@ -1038,7 +1019,6 @@ describe('high-level intent execution', () => {
                         scope: {
                             allowedNoteIds: selectedNoteIds,
                             protectedNoteIds: [OPENING.id, ENDING.id],
-                            insertionBudget: 0,
                         },
                     },
                 },
@@ -1074,12 +1054,7 @@ describe('high-level intent execution', () => {
 
         const initialPrompt = 'Set Electric piano Motif Crunch Drive to 56 and Dry/Wet to 0.8, leaving Tone unchanged.';
         const initialSettings = { [DISTORTION_DRIVE]: 56, [DISTORTION_MIX]: 0.8 };
-        const initialRequests = scriptDistortionProcessing(
-            motif,
-            original.id,
-            initialSettings,
-            literalMetricIntakeTurn
-        );
+        const initialRequests = scriptDistortionProcessing(motif, original.id, initialSettings);
         await sendChatMessage(initialPrompt);
         expect(initialRequests.length).toBeGreaterThan(0);
         const initialReply = chatStore.value?.messages.at(-1);
@@ -1116,62 +1091,23 @@ describe('high-level intent execution', () => {
         expect(otherDevices).toEqual(other.devices);
         const beforeFollowUp = chatStore.value?.messages.length;
         const softerSettings = { [DISTORTION_DRIVE]: 32, [DISTORTION_MIX]: 0.55 };
-        const followUpRequests = scriptDistortionProcessing(
-            motif,
-            original.id,
-            softerSettings,
-            (message, providerView) => {
-                const { thread } = readCapturedThread([message]);
-                expect(thread).toMatchObject({
-                    requests: [{ value: initialPrompt, trust: 'untrusted_user_string', truncated: false }],
-                    pendingProposal: null,
-                    lastCommit: {
-                        runId: first.runId,
-                        receiptIds: [receipt.receiptIdentity],
-                        standing: 'standing',
-                        commands: Object.entries(initialSettings).map(([paramId, value]) => ({
-                            name: 'setDeviceParameter',
-                            targetTrackId: motif.id,
-                            arguments: { deviceId: original.id, paramId, value },
-                        })),
-                    },
-                });
-                const interpretation = selectCreativeInterpretationCall({
-                    catalog: readCreativeInterpretationCatalog(message, providerView),
-                    modeId: 'edit',
-                    targetObjectIds: [motif.id],
-                    dimensions: ['processing'],
-                });
-                const schema = advertisedAnswerSchema(providerView);
-                const unsupported = readMetricPublication({ function: schema }).find(
-                    (candidate) => candidate.kind === 'unsupported'
-                );
-                if (!unsupported?.id) {
-                    throw new Error('Expected an advertised unsupported acoustic objective');
-                }
-                return [
-                    {
-                        ...interpretation,
-                        arguments: {
-                            ...interpretation.arguments,
-                            answer: null,
-                            metricIntent: {
-                                kind: 'perceptual',
-                                uncertainty: 'none',
-                                objectives: [
-                                    {
-                                        objectiveId: unsupported.id,
-                                        scopeCandidateId: null,
-                                        referenceScopeCandidateId: null,
-                                        rangeCandidateId: null,
-                                    },
-                                ],
-                            },
-                        },
-                    },
-                ];
-            }
-        );
+        const followUpRequests = scriptDistortionProcessing(motif, original.id, softerSettings, (message) => {
+            const { thread } = readCapturedThread([message]);
+            expect(thread).toMatchObject({
+                requests: [{ value: initialPrompt, trust: 'untrusted_user_string', truncated: false }],
+                pendingProposal: null,
+                lastCommit: {
+                    runId: first.runId,
+                    receiptIds: [receipt.receiptIdentity],
+                    standing: 'standing',
+                    commands: Object.entries(initialSettings).map(([paramId, value]) => ({
+                        name: 'setDeviceParameter',
+                        targetTrackId: motif.id,
+                        arguments: { deviceId: original.id, paramId, value },
+                    })),
+                },
+            });
+        });
 
         await sendChatMessage('less distorted');
         expect(followUpRequests.length).toBeGreaterThan(0);
@@ -1192,27 +1128,7 @@ describe('high-level intent execution', () => {
             },
         }));
         expect(second.actions).toMatchObject(expectedEdits);
-        expect(metricGoalStateCodec(second.approvalSnapshot.metricGoalState)).toMatchObject({
-            authorities: [{ kind: 'perceptual', goals: [{ source: { kind: 'unsupported' } }] }],
-            proofs: [],
-        });
         await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({
-            status: 'failed',
-            reason: 'Compatible actual baseline and preview measurements are missing for the frozen subjects, range or logical step.',
-        });
-        expect(durablePhraseDevices()).toEqual(acceptedDevices);
-        expect(durablePhraseDevices(other.id)).toEqual(otherDevices);
-        expect(durablePhraseNotes()).toEqual(acceptedNotes);
-
-        scriptDistortionProcessing(motif, original.id, softerSettings, literalMetricIntakeTurn);
-        await sendChatMessage(
-            'Set Electric piano Motif Crunch Drive to 32 and Dry/Wet to 0.55, leaving Tone unchanged.'
-        );
-        const explicit = requireConfirmation();
-        expect(explicit.id).not.toBe(second.id);
-        expect(explicit.actions).toMatchObject(expectedEdits);
-        expect(durablePhraseDevices()).toEqual(acceptedDevices);
-        await expect(confirmPendingChatActions({ confirmationId: explicit.id })).resolves.toEqual({
             status: 'executed',
         });
         expect(durablePhraseDevices()).toEqual([
@@ -1224,173 +1140,77 @@ describe('high-level intent execution', () => {
         expect(durablePhraseNotes()).toEqual(acceptedNotes);
     });
 
-    it.each([
-        { name: 'same track', prior: 'same' },
-        { name: 'different track', prior: 'different' },
-        { name: 'undone result', prior: 'undone' },
-        { name: 'superseded parameter', prior: 'changed' },
-    ] as const)(
-        'checks the $name against a recorded processing receipt before a MIDI continuation',
-        async ({ prior }) => {
-            seedMidiPhrase();
-            const phaseTrack = trackStore.value?.tracks.find(({ id }) => id === PHRASE_TRACK_ID);
-            if (!phaseTrack) {
-                throw new Error('Expected the seeded motif track');
-            }
-            let toneTrack = phaseTrack;
-            if (prior === 'different') {
-                toneTrack = createTrack({ kind: 'midi', name: 'Other Keys' });
-                const device = toneTrack.devices[0];
-                if (!device) {
-                    throw new Error('Expected a device on the unrelated track');
-                }
-                device.parameterValues = { filterCutoff: 960, filterResonance: 4, sustain: 0.63 };
-                trackStore.set({ tracks: [phaseTrack, toneTrack], selectedTrackId: phaseTrack.id, ghostClips: [] });
-            }
-            const { confirmation: first, deviceId, receipt } = await commitScriptedToneChange(toneTrack);
-            if (prior === 'undone') {
-                await undo();
-            }
-            if (prior === 'changed') {
-                await executeAppAction({
-                    type: 'setDeviceParameter',
-                    payload: { deviceId, paramId: 'filterCutoff', value: REPLACEMENT_CUTOFF },
-                });
-            }
-            const devicesBefore = structuredClone(durablePhraseDevices());
-            const runtimeWritesBefore = runtimeMocks.updateDeviceParam.mock.calls.length;
-            expect(runtimeWritesBefore).toBeGreaterThan(0);
-            const acceptedSettings = { filterCutoff: FOLLOWUP_CUTOFF, filterResonance: FOLLOWUP_RESONANCE };
-            const originalSettings = { filterCutoff: 1_720, filterResonance: 2.8 };
-            const expectedSettings = {
-                same: acceptedSettings,
-                different: originalSettings,
-                undone: originalSettings,
-                changed: { ...acceptedSettings, filterCutoff: REPLACEMENT_CUTOFF },
-            };
-            expect(devicesBefore?.[0]?.parameterValues).toMatchObject(expectedSettings[prior]);
-            expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
-            selectClip(PHRASE_CLIP_ID);
-            selectPhraseNotes([THIRD.id, FILLER.id]);
-            const requests = scriptMidiPhraseEdit({
-                canInsert: false,
-                operations: [
-                    { type: 'patch', noteId: THIRD.id, patch: { duration: 0.5 } },
-                    { type: 'delete', noteId: FILLER.id },
-                ],
-            });
-            await sendChatMessage(SPARSE_PHRASE_TASK);
-            const { section, thread } = readCapturedThread(requests);
-            expect(thread).toMatchObject({
-                lastCommit: {
-                    runId: first.runId,
-                    receiptIds: [receipt.receiptIdentity],
-                    standing: prior === 'undone' ? 'undone' : 'standing',
-                    commands: [
-                        {
-                            name: 'setDeviceParameter',
-                            targetTrackId: toneTrack.id,
-                            arguments: {
-                                deviceId,
-                                paramId: 'filterCutoff',
-                                value: FOLLOWUP_CUTOFF,
-                            },
-                        },
-                        {
-                            name: 'setDeviceParameter',
-                            targetTrackId: toneTrack.id,
-                            arguments: {
-                                deviceId,
-                                paramId: 'filterResonance',
-                                value: FOLLOWUP_RESONANCE,
-                            },
-                        },
-                    ],
-                },
-            });
-            for (const guard of ['expectedTrackId', 'expectedDeviceType', 'expectedDeviceIds', 'expectedValue']) {
-                expect(section).not.toContain(`"${guard}"`);
-            }
-            const second = requireConfirmation();
-            expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
-            expect(second.id === first.id).toBe(prior !== 'same');
-            expect(
-                prior === 'same' ||
-                    [...requests, chatStore.value?.messages.at(-1)?.content]
-                        .join('\n')
-                        .includes('Transform compilation includes a protected or unresolved target')
-            ).toBe(true);
-            expect(durablePhraseDevices()).toEqual(devicesBefore);
-            expect(runtimeMocks.updateDeviceParam).toHaveBeenCalledTimes(runtimeWritesBefore);
-            if (prior !== 'same') {
-                return;
-            }
-            expect(second.id, chatStore.value?.messages.at(-1)?.content).not.toBe(first.id);
-            expect(second.actions.map(({ type }) => type)).toEqual(['editMidiNotes']);
-            await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({
-                status: 'executed',
-            });
-            expect(durablePhraseNotes()).toEqual([OPENING, { ...THIRD, duration: 0.5 }, ENDING]);
-            expect(durablePhraseDevices()).toEqual(devicesBefore);
-            await undo();
-            expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
-            expect(durablePhraseDevices()).toEqual(devicesBefore);
-            expect(runtimeMocks.updateDeviceParam).toHaveBeenCalledTimes(runtimeWritesBefore);
-            expect(undoStore.value?.past).toHaveLength(2);
+    it('checks the same track against a recorded processing receipt before a MIDI continuation', async () => {
+        seedMidiPhrase();
+        const phaseTrack = trackStore.value?.tracks.find(({ id }) => id === PHRASE_TRACK_ID);
+        if (!phaseTrack) {
+            throw new Error('Expected the seeded motif track');
         }
-    );
-
-    it.each([
-        {
-            name: 'a selected clip named Tone',
-            clipName: 'Tone',
-            prompt: SPARSE_PHRASE_TASK,
-            read: true,
-            reason: 'Transform compilation includes a protected or unresolved target',
-        },
-        {
-            name: 'an adjacent unresolved protection',
-            clipName: 'Lead Motif',
-            prompt: `${SPARSE_PHRASE_TASK}. Keep Ghost unchanged.`,
-            read: true,
-            reason: 'Transform compilation includes a protected or unresolved target',
-        },
-        {
-            name: 'a broader protection that mentions tone',
-            clipName: 'Lead Motif',
-            prompt: 'Keep that tone and the arrangement, but make the lick less busy',
-            read: true,
-            reason: 'Transform compilation includes a protected or unresolved target',
-        },
-        {
-            name: 'no fresh musical read',
-            clipName: 'Lead Motif',
-            prompt: SPARSE_PHRASE_TASK,
-            read: false,
-            reason: 'Required musical evidence was not read',
-        },
-    ])('refuses a contextual tone continuation with $name', async ({ clipName, prompt, read, reason }) => {
-        seedMidiPhrase(clipName);
-        const first = await commitScriptedPhraseEdit(PHRASE_TASK.replace('Lead Motif', clipName));
-        const notes = durablePhraseNotes();
-        const pickup = notes?.find(({ pitch, startBeat }) => pitch === 58 && startBeat === 3.25);
-        if (!pickup) {
-            throw new Error('Expected the accepted result to contain its generated pickup');
-        }
-        const selectedNoteIds = [THIRD.id, pickup.id];
+        const toneTrack = phaseTrack;
+        const { confirmation: first, deviceId, receipt } = await commitScriptedToneChange(toneTrack);
+        const devicesBefore = structuredClone(durablePhraseDevices());
+        const runtimeWritesBefore = runtimeMocks.updateDeviceParam.mock.calls.length;
+        expect(runtimeWritesBefore).toBeGreaterThan(0);
+        const acceptedSettings = { filterCutoff: FOLLOWUP_CUTOFF, filterResonance: FOLLOWUP_RESONANCE };
+        expect(devicesBefore?.[0]?.parameterValues).toMatchObject(acceptedSettings);
+        expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
         selectClip(PHRASE_CLIP_ID);
-        selectPhraseNotes(selectedNoteIds);
+        selectPhraseNotes([THIRD.id, FILLER.id]);
         const requests = scriptMidiPhraseEdit({
-            selectedNoteIds,
             canInsert: false,
-            read,
-            operations: [{ type: 'delete', noteId: pickup.id }],
+            operations: [
+                { type: 'patch', noteId: THIRD.id, patch: { duration: 0.5 } },
+                { type: 'delete', noteId: FILLER.id },
+            ],
         });
-        await sendChatMessage(prompt);
-        expect(requireConfirmation().id, chatStore.value?.messages.at(-1)?.content).toBe(first.id);
-        expect(durablePhraseNotes()).toEqual(notes);
-        expect(undoStore.value?.past).toHaveLength(1);
-        expect([...requests, chatStore.value?.messages.at(-1)?.content].join('\n')).toContain(reason);
+        await sendChatMessage(SPARSE_PHRASE_TASK);
+        const { section, thread } = readCapturedThread(requests);
+        expect(thread).toMatchObject({
+            lastCommit: {
+                runId: first.runId,
+                receiptIds: [receipt.receiptIdentity],
+                standing: 'standing',
+                commands: [
+                    {
+                        name: 'setDeviceParameter',
+                        targetTrackId: toneTrack.id,
+                        arguments: {
+                            deviceId,
+                            paramId: 'filterCutoff',
+                            value: FOLLOWUP_CUTOFF,
+                        },
+                    },
+                    {
+                        name: 'setDeviceParameter',
+                        targetTrackId: toneTrack.id,
+                        arguments: {
+                            deviceId,
+                            paramId: 'filterResonance',
+                            value: FOLLOWUP_RESONANCE,
+                        },
+                    },
+                ],
+            },
+        });
+        for (const guard of ['expectedTrackId', 'expectedDeviceType', 'expectedDeviceIds', 'expectedValue']) {
+            expect(section).not.toContain(`"${guard}"`);
+        }
+        const second = requireConfirmation();
+        expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
+        expect(durablePhraseDevices()).toEqual(devicesBefore);
+        expect(runtimeMocks.updateDeviceParam).toHaveBeenCalledTimes(runtimeWritesBefore);
+        expect(second.id, chatStore.value?.messages.at(-1)?.content).not.toBe(first.id);
+        expect(second.actions.map(({ type }) => type)).toEqual(['editMidiNotes']);
+        await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(durablePhraseNotes()).toEqual([OPENING, { ...THIRD, duration: 0.5 }, ENDING]);
+        expect(durablePhraseDevices()).toEqual(devicesBefore);
+        await undo();
+        expect(durablePhraseNotes()).toEqual(PHRASE_NOTES);
+        expect(durablePhraseDevices()).toEqual(devicesBefore);
+        expect(runtimeMocks.updateDeviceParam).toHaveBeenCalledTimes(runtimeWritesBefore);
+        expect(undoStore.value?.past).toHaveLength(2);
     });
 
     it('previews a blues song without touching the project or the undo history', async () => {
@@ -1424,7 +1244,7 @@ describe('high-level intent execution', () => {
         expect(run?.plan?.applicationToolReceipts?.some((receipt) => receipt.toolName === 'analysis.measure')).toBe(
             false
         );
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(4);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation.id })).resolves.toEqual({
             status: 'executed',

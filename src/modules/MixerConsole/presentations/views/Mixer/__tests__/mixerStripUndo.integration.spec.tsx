@@ -98,7 +98,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),
@@ -286,6 +285,8 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
@@ -303,6 +304,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         captureCachedAudioBuffersForExport: vi.fn(() => Promise.resolve({})),
+        openCachedAudioBufferExport: vi.fn(),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');
@@ -331,6 +333,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
+        removeSend: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
         getAgentBuiltinDeviceRuntimeManifest: vi.fn(() => []),
         forgetProjectLatchedPedals: vi.fn(),
         stopTrackInputMonitoring: vi.fn(),
@@ -351,6 +362,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
         takesCarriedNativeNotes: vi.fn(() => false),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         holdWebFallbackDeviceParam: vi.fn(),
         getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
         // The rate `projectTrackToLiveStrip` activates external plugins at. It must
@@ -462,6 +474,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/useCases', () => ({
+    prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
     getClapAuxReturn: vi.fn(() => null),
@@ -484,6 +497,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,

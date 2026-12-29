@@ -1,8 +1,6 @@
 /**
- * Pro Synth Instruments (Faust-based).
- * DSP definitions for professional synthesizer instruments.
- *
- * NOTE: FM Synth and Rhodes are registered in faustEngine.ts — do NOT re-register here.
+ * FM Synth and Rhodes are already registered as built-in Faust instruments — do
+ * not re-register them here.
  */
 
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
@@ -15,7 +13,6 @@ import physicalModelStringDsp from './dsp/physical-model-string.dsp?raw';
  * Register all pro synth instruments.
  */
 export function registerProSynthInstruments(): void {
-    // Morphing Synth — morph crossfade across 4 waveforms with ADSR
     registerFaustDSP(
         'Morphing Synth',
         morphingSynthDsp,
@@ -77,12 +74,29 @@ export function registerProSynthInstruments(): void {
                 step: 0.01,
                 type: 'hslider' as const,
             },
+            {
+                address: '/wt/freq',
+                label: 'Freq',
+                min: 20,
+                max: 12000,
+                defaultValue: 440,
+                step: 0.01,
+                type: 'hslider' as const,
+            },
+            {
+                address: '/wt/gate',
+                label: 'Gate',
+                min: 0,
+                max: 1,
+                defaultValue: 0,
+                step: 1,
+                type: 'button',
+            },
         ],
         true,
         'none'
     );
 
-    // Physical Modeling — Karplus-Strong string with excitation, damping, body controls
     registerFaustDSP(
         'Physical Model String',
         physicalModelStringDsp,
@@ -123,17 +137,32 @@ export function registerProSynthInstruments(): void {
                 step: 0.01,
                 type: 'hslider' as const,
             },
+            {
+                address: '/pm/freq',
+                label: 'Freq',
+                min: 20,
+                max: 12000,
+                defaultValue: 440,
+                step: 0.01,
+                type: 'hslider' as const,
+            },
+            {
+                address: '/pm/gate',
+                label: 'Gate',
+                min: 0,
+                max: 1,
+                defaultValue: 0,
+                step: 1,
+                type: 'button',
+            },
         ],
         true,
         'none'
     );
 
-    // Additive Synth — the compiled node exposes exactly rolloff, gain, freq
-    // and gate: this DSP hardcodes its ADSR (en.adsr literals) and partial
-    // count (`partials = 16`), so the envelope, partials and spread rows the
-    // registration used to carry were phantom addresses no compiled parameter
-    // answered — authored values that never reached the audio. The
-    // registration now mirrors the compiled node control for control.
+    // The compiled node exposes only rolloff, gain, freq and gate; its ADSR and
+    // 16-partial count are hardcoded, so the registration must mirror that
+    // control set exactly.
     registerFaustDSP(
         'Additive Synth',
         additiveSynthDsp,

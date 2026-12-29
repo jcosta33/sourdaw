@@ -1,12 +1,12 @@
 /**
  * Move a rolling native engine to a new position without interrupting it
- * (#3101, D3.c.4a).
+ * and without restarting it.
  *
  * A locate, not a restart. The command carries nothing but the transport, and
  * that is enough because everything a relocated playhead has to be governed by
  * is already installed on this session and survives the move:
  *
- * - The loop region is `SetLoopRegion`'s alone (`scheduler.rs`), so it is
+ * - The loop region is `SetLoopRegion`'s alone, so it is
  *   untouched here. `frames_until_loop_end` reads the *current*
  *   `playhead_frames` on every span, so the next callback bounds the new
  *   position against the region already standing. Landing inside the region
@@ -19,12 +19,12 @@
  *   tempo at the new position without being told it again.
  *
  * - The master fader is a smoother the engine advances per sample rather than a
- *   stamped write (`MasterFader`, `timeline.rs`), so a locate cannot reach it:
+ *   stamped write (`MasterFader`), so a locate cannot reach it:
  *   it holds no frame for the seek to invalidate, and a glide the locate
  *   interrupts simply continues at the new position.
  *
  * The native `set-transport` maps to `SetTransportPlayback` followed by
- * `SeekFrames` (`commands/graph.rs`) — playback state, then the locate — and
+ * `SeekFrames` — playback state, then the locate — and
  * the locate is what drops the automation writes the move made stale
  * (`TimelineGraph::seek`) and rolls the control-side ledger forward with it.
  * That is a real relocation of the live transport, which is why a full session
@@ -47,6 +47,7 @@
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { currentStripTracks } from './currentStripTracks';
 import { entryChaseCommands } from './entryChaseCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
@@ -97,6 +98,10 @@ export function repositionNativeLiveGraphSession(
             // engine is still where it was, not that the graph went away.
             return { outcome: 'declined', reason: result.reason };
         }
+        // A locate moves rendered PCM without a playhead-feed stop/restart; bump
+        // right after the seek is applied, before automation/MIDI re-arms, so PCM
+        // display readers drop and drain pre-locate samples without delay.
+        nativeEnginePlayheadFeed.rearmEpoch += 1;
         if (nativeRecordingCaptureClockState.settleMutation(captureMutation, 'applied')) {
             nativeRecordingCaptureClockState.retainAdmission(
                 nativeLiveGraphSession.captureAdmissions.at(-1)?.geometry ?? undefined,
@@ -129,7 +134,7 @@ export function repositionNativeLiveGraphSession(
         // The note pass is re-armed on its own terms, and unconditionally: a
         // locate moves the playhead out of the window this pass filled, and the
         // engine drops an entry the playhead has passed rather than delivering
-        // it late. Only now, for the same reason as above — the locate releases
+        // it late. Only now — the locate releases
         // the sounding notes, so notes sent ahead of it would be cut off by the
         // very command that made re-arming necessary.
         await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds, seek: true });

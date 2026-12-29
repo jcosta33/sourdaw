@@ -21,24 +21,33 @@ const formatPeakDb = (db: number): string => {
     return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
 };
 
-/** The over to show, to 0.1 dB, or `null` when the peak does not read above 0.0. */
+/**
+ * The over to show, to 0.1 dB, or `null` at or below 0.0 dB. The check is on the
+ * unrounded value, so a real over below 0.05 dB still sets the mark and reads +0.0.
+ */
 const toClipDb = (db: number): number | null => {
-    const rounded = Math.round(db * 10) / 10;
-    return rounded > 0 ? rounded : null;
+    return db > 0 ? Math.round(db * 10) / 10 : null;
 };
 
-const writePeakTitle = (column: HTMLElement | null, title: string): void => {
-    if (column && column.title !== title) {
-        column.title = title;
+const writePeakText = (control: HTMLElement | null, description: HTMLElement | null, text: string): void => {
+    if (control && control.title !== text) {
+        control.title = text;
+    }
+    if (description && description.textContent !== text) {
+        description.textContent = text;
     }
 };
 
 const peakTitle = (db: number): string => `Peak ${formatPeakDb(db)} dB. Click to reset`;
 
 type PeakHold = {
-    /** The element whose title reads the held peak. */
-    columnRef: RefObject<HTMLDivElement | null>;
-    /** The held over, or `null` while the peak has not read above 0.0. */
+    /** The button whose title and hidden description read the held peak. */
+    peakRef: RefObject<HTMLButtonElement | null>;
+    /** The visually hidden copy of the peak text that the button describes. */
+    peakDescriptionRef: RefObject<HTMLSpanElement | null>;
+    /** The id of that hidden description. */
+    peakDescriptionId: string;
+    /** The held over, or `null` while the peak has not read above 0.0 dB. */
     clipDb: number | null;
     reset: () => void;
 };
@@ -46,7 +55,9 @@ type PeakHold = {
 /** Holds the highest peak of a track, or of the master bus for `null`, until it is reset. */
 export function usePeakHold(trackId: string | null): PeakHold {
     const id = useId();
-    const columnRef = useRef<HTMLDivElement>(null);
+    const peakDescriptionId = useId();
+    const peakRef = useRef<HTMLButtonElement>(null);
+    const peakDescriptionRef = useRef<HTMLSpanElement>(null);
     const [clipDb, setClipDb] = useState<number | null>(null);
     /**
      * Peak-hold latch. The hold is only written when a sample beats it, so the
@@ -71,7 +82,7 @@ export function usePeakHold(trackId: string | null): PeakHold {
                 // frame of an idle bus and leaves "n/a" on screen over a meter
                 // that is up and measuring correctly.
                 maxPeakRef.current = Number.NEGATIVE_INFINITY;
-                writePeakTitle(columnRef.current, UNMEASURED_TITLE);
+                writePeakText(peakRef.current, peakDescriptionRef.current, UNMEASURED_TITLE);
                 setClipDb(null);
                 return;
             }
@@ -79,7 +90,7 @@ export function usePeakHold(trackId: string | null): PeakHold {
 
             if (db > maxPeakRef.current) {
                 maxPeakRef.current = db;
-                writePeakTitle(columnRef.current, peakTitle(db));
+                writePeakText(peakRef.current, peakDescriptionRef.current, peakTitle(db));
                 setClipDb(toClipDb(db));
             }
         };
@@ -97,9 +108,9 @@ export function usePeakHold(trackId: string | null): PeakHold {
         // it with a louder reading or with "n/a". The MIN_DB latch is consistent
         // with the text it just wrote — a silent bus should keep showing "-∞".
         maxPeakRef.current = MIN_DB;
-        writePeakTitle(columnRef.current, peakTitle(MIN_DB));
+        writePeakText(peakRef.current, peakDescriptionRef.current, peakTitle(MIN_DB));
         setClipDb(null);
     };
 
-    return { columnRef, clipDb, reset };
+    return { peakRef, peakDescriptionRef, peakDescriptionId, clipDb, reset };
 }

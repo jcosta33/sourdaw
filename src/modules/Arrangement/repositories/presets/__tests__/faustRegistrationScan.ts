@@ -1,22 +1,15 @@
 // Source-text scan of `registerFaustDSP`'s address lists — the addresses that
-// actually reach the compiled Faust node (see `FaustDeviceStrategy.setParam`).
-// Read as raw text via `import.meta.glob` rather than imported, because
-// PluginHost and Synth are outside this module's ownership and cross-module
-// imports may only target their contract barrels (`useCases/`, `stores/`,
-// `events/`, `presentations/views/`), none of which currently re-export this
-// data. Mirrors the source-scanning "class guard" pattern already used in
-// `CrdtDocument/useCases/projection/__tests__/projectionCompleteness.spec.ts`
-// for the same kind of cross-module-truth problem.
+// actually reach the compiled Faust node. Read as raw text via
+// `import.meta.glob` rather than imported, because the registration sites are
+// owned by other modules and cross-module imports may only target their
+// contract barrels, none of which re-export this data.
 //
-// All live registration sites are scanned: PluginHost's `builtinDSP.ts`,
-// `registerSupersawUnison.ts`, and Synth's `proSynthInstruments.ts`. Scanning
-// only the first would declare Supersaw Unison addresses unreal, so every
-// supersaw preset key would read as a stray even though it reaches the DSP.
+// Every live registration site is scanned. Scanning fewer would declare an
+// address unreal, so every preset key for that device would read as a stray
+// even though it reaches the DSP.
 //
-// Shared by the preset-key guard and the descriptor welds (instruments in
-// `faustInstrumentPresets.spec.ts`, effects in
-// `PluginDescriptors/__tests__/FaustEffectDescriptors.spec.ts`) so they all
-// read one registration table instead of three drifting copies of a scanner.
+// Shared by the preset-key guard and the descriptor welds so they all read one
+// registration table instead of three drifting copies of a scanner.
 const FAUST_DSP_SOURCE_GLOB = import.meta.glob(
     [
         '/src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts',
@@ -39,6 +32,7 @@ export type RegisteredFaustParam = {
     min: number;
     max: number;
     defaultValue: number;
+    label?: string;
     type?: string;
     scaling?: 'log' | 'linear';
 };
@@ -62,15 +56,11 @@ export function isOutputMeter(param: RegisteredFaustParam): boolean {
 }
 
 /**
- * The real, running parameters for each built-in Faust device, keyed the
- * same way `registerFaustDSP` derives its module id (`faust-${lower,
- * hyphenated name}`). This is the ground truth `FaustDeviceStrategy.setParam`
- * actually resolves against — not any TS-side descriptor catalog. F1 — the
- * previous version of this guard checked presets against
- * `FaustEffectDescriptors.ts` instead, which had independently invented a
- * `dry_wet` key for zita-rev1/tape-delay that the compiled node never
- * accepted; two catalogs that drifted the same way passed regardless of
- * what the DSP actually declared.
+ * The real, running parameters for each built-in Faust device, keyed the same
+ * way `registerFaustDSP` derives its module id (`faust-${lower, hyphenated
+ * name}`). This is the ground truth `FaustDeviceStrategy.setParam` actually
+ * resolves against — not any TS-side descriptor catalog, which can
+ * independently invent a key the compiled node never accepted.
  *
  * Each entry carries the registered bounds, default, type, and scaling, so a
  * descriptor weld can compare more than ids.
@@ -98,8 +88,21 @@ export function scanRealFaustDeviceParams(): Map<string, Map<string, RegisteredF
                 if (id === undefined || min === undefined || max === undefined || defaultValue === undefined) {
                     throw new Error(`Unparseable registerFaustDSP entry for ${deviceId}: ${text}`);
                 }
+                const label = text.match(/label:\s*'([^']*)'/)?.[1];
                 const type = text.match(/type:\s*'([^']+)'/)?.[1];
-                params.set(id, { min, max, defaultValue, ...(type === undefined ? {} : { type }), ...scalingOf(text) });
+                const param: RegisteredFaustParam = {
+                    min,
+                    max,
+                    defaultValue,
+                    ...scalingOf(text),
+                };
+                if (label !== undefined) {
+                    param.label = label;
+                }
+                if (type !== undefined) {
+                    param.type = type;
+                }
+                params.set(id, param);
             }
             paramsByDevice.set(deviceId, params);
         }

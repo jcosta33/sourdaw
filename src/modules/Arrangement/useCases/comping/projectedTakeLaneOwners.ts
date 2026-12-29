@@ -5,7 +5,7 @@ import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { preparedClipSplits } from '../clipEditing/preparedClipSplit';
 import { getTrackStoreState } from '../getTrackStoreState';
 
@@ -279,6 +279,7 @@ const projectTakeLaneOwnersByActionType: {
     removeShortMidiOverlaps: keepOwners,
     createDrumPreviewBranches: keepOwners,
     deleteDrumPreviewBranches: keepOwners,
+    pruneUnreachableYeastRacks: keepOwners,
     copyMidiArticulations: keepOwners,
     restoreMidiClipNotes: keepOwners,
     quantizeNoteLengths: keepOwners,
@@ -299,6 +300,7 @@ const projectTakeLaneOwnersByActionType: {
     importMidiFile: keepOwners,
     normalizeClip: keepOwners,
     reverseClip: keepOwners,
+    setClipDenoiseAudio: keepOwners,
     restoreReversedClip: keepOwners,
     relinkClipAudioSources: keepOwners,
     glueClips: keepOwners,
@@ -367,6 +369,8 @@ const projectTakeLaneOwnersByActionType: {
     restoreClipLoopLength: keepOwners,
     createGrooveTemplate: keepOwners,
     renameGrooveTemplate: keepOwners,
+    editMixerSnapshot: keepOwners,
+    applyMixerSnapshot: keepOwners,
     restoreGrooveTemplateName: keepOwners,
     deleteGrooveTemplate: keepOwners,
     restoreDeletedGrooveTemplate: keepOwners,
@@ -529,6 +533,10 @@ const projectTakeLaneOwnersByActionType: {
     discardRecording: keepOwners,
     restoreRecording: keepOwners,
     appendOverdubControllers: keepOwners,
+    addMidiFx: keepOwners,
+    removeMidiFx: keepOwners,
+    bypassMidiFx: keepOwners,
+    updateMidiFxParam: keepOwners,
     removeOverdubControllers: keepOwners,
 };
 

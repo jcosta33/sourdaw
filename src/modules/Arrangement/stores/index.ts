@@ -38,7 +38,8 @@ export type { TimelineEditingState, AutomationVisibility } from './timelineEditi
 export { activeRecordingRef } from './activeRecordingRef';
 export type { RecordingMidiAdmission } from './activeRecordingRef';
 
-export { trackStore, defaultTrackState, sanitizeTrackSnapshot } from './trackStore';
+export { trackStore, defaultTrackState } from './trackStore';
+export { sanitizeTrackSnapshot } from './trackSnapshotDecode';
 export type {
     TrackStoreState,
     Track,
@@ -108,5 +109,8 @@ export {
 } from './warpStates';
 export type { WarpStateStoreState } from './warpStates';
 
+export { mixerSnapshotProjectRevisionStore } from './mixerSnapshotProjectRevisionStore';
 export { mixerSnapshotStore } from './mixerSnapshotStore';
-export type { MixerSnapshotState } from './mixerSnapshotStore';
+export { isLosslessMixerSnapshotState } from './isLosslessMixerSnapshotState';
+
+export { readDeviceParameterPreview, subscribeDeviceParameterPreview } from './deviceParameterGesturePreview';

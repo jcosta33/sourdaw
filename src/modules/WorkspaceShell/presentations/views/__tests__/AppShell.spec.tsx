@@ -844,6 +844,16 @@ describe('AppShell', () => {
         expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
     });
 
+    it('paints the status footer as the shell’s closing plate from the shared sheet', () => {
+        render(<AppShell>Content</AppShell>);
+
+        const plates = screen.getByTestId('app-shell-plates');
+        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+
+        expect(plates.lastElementChild).toBe(footer);
+        expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg');
+    });
+
     it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {
         workspaceState = createWorkspaceState({ collaborationPanelOpen: true });
         vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
@@ -1009,6 +1019,52 @@ describe('AppShell', () => {
             );
 
             const { rerender } = render(<AppShell>Content</AppShell>);
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: true,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('clip-view')).toBeInTheDocument();
+        });
+
+        it('reopens the dock on the Editor when the unchanged selected clip is requested after the dock was closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Mixer' }));
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close bottom dock' }));
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            mockWorkspaceEventBus.on.mockClear();
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showEditor'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showEditor');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
 
             expect(workspaceStore.value?.mixerOpen).toBe(true);
 
@@ -2006,7 +2062,7 @@ describe('AppShell', () => {
             label: string;
             kind: ActiveDevicePanel['kind'];
             expectedLabelColor: string;
-            expectedBorderColor: string;
+            removedBorderColor: string;
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
@@ -2014,7 +2070,7 @@ describe('AppShell', () => {
                 label: 'Levain',
                 kind: 'levain',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
@@ -2022,7 +2078,7 @@ describe('AppShell', () => {
                 label: 'Bacteria',
                 kind: 'bacteria',
                 expectedLabelColor: 'text-[var(--color-accent-rose)]',
-                expectedBorderColor: 'border-[var(--color-accent-rose)]/20',
+                removedBorderColor: 'border-[var(--color-accent-rose)]/20',
                 deprecatedLabelColor: 'text-rose-400',
                 deprecatedBorderColor: 'border-rose-500/20',
             },
@@ -2030,7 +2086,7 @@ describe('AppShell', () => {
                 label: 'Grinder',
                 kind: 'grinder',
                 expectedLabelColor: 'text-[var(--color-accent-copper)]',
-                expectedBorderColor: 'border-[var(--color-accent-copper)]/20',
+                removedBorderColor: 'border-[var(--color-accent-copper)]/20',
                 deprecatedLabelColor: 'text-amber-500',
                 deprecatedBorderColor: 'border-amber-600/20',
             },
@@ -2038,15 +2094,15 @@ describe('AppShell', () => {
                 label: 'Grand Boule',
                 kind: 'grandBoule',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
         ];
 
         it.each(editorTokenCases)(
-            'passes tokenized accent classes to $label editor and omits legacy Tailwind color classes',
-            ({ label, kind, expectedLabelColor, expectedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
+            'gives the $label editor a tokenized label colour, no accent border and no legacy Tailwind colour',
+            ({ label, kind, expectedLabelColor, removedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
                 activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
                 render(<AppShell>Content</AppShell>);
@@ -2062,8 +2118,9 @@ describe('AppShell', () => {
                 expect(labelElement).toHaveClass(expectedLabelColor);
                 expect(labelElement).not.toHaveClass(deprecatedLabelColor);
 
-                expect(panelContainer).toHaveClass(expectedBorderColor);
+                expect(panelContainer).not.toHaveClass(removedBorderColor);
                 expect(panelContainer).not.toHaveClass(deprecatedBorderColor);
+                expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
             }
         );
     });

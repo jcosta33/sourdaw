@@ -9,6 +9,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
+import { CLOSED_FM_HIT_MAX } from '../../../useCases/toasterPadDecayBounds';
 import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';
 
 import type { getToasterPadCapabilities } from '../../../useCases/getToasterPadCapabilities';
@@ -81,9 +82,6 @@ export const Knob = ({
         </div>
     </Stack>
 );
-
-// The closed FM hat caps the DSP decay at 60 ms (hihat.rs).
-export const CLOSED_FM_HIT_MAX = (0.06 - 0.01) / 0.79;
 
 export function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabilities): SixteenLevelsTarget {
     if ((target === 'tune' && !capabilities?.tune) || (target === 'decay' && !capabilities?.hit)) {

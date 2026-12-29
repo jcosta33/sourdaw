@@ -518,6 +518,13 @@ function normalizeGrooveFields(value: UnknownRecord): UnknownRecord {
 
 type NormalizeLegacyProjectDataOutput = unknown;
 
+function audioBuffersField(audioBuffers: unknown): UnknownRecord {
+    if (audioBuffers === undefined) {
+        return {};
+    }
+    return { audioBuffers };
+}
+
 export function normalizeLegacyProjectData(value: unknown): NormalizeLegacyProjectDataOutput {
     if (!isRecord(value) || value.version !== 1) {
         return value;
@@ -577,6 +584,7 @@ export function normalizeLegacyProjectData(value: unknown): NormalizeLegacyProje
             timeSignatureMap: normalizedGrooves.timeSignatureMap,
             takeLanes: normalizedGrooves.takeLanes,
             sidechainRoutes: normalizedGrooves.sidechainRoutes,
+            ...audioBuffersField(normalizedGrooves.audioBuffers),
             arrangements,
             activeArrangementId,
             history: { checkpoints: [] },

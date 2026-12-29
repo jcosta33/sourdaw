@@ -28,7 +28,7 @@ if (legacyKit.pads[14]?.engineType !== 'perc-generic') {
 }
 cases.set('perc-generic', { kit: legacyKit, pad: 14 });
 
-function render(kit: ToasterKit, pad: number, name: string, value: number): Float32Array {
+function render(kit: ToasterKit, pad: number, name: string, value: number, locked = false): Float32Array {
     const engine = new ToasterInstance(48_000, kit.pads.length);
     const samples = new Float32Array(24_000);
     try {
@@ -46,7 +46,15 @@ function render(kit: ToasterKit, pad: number, name: string, value: number): Floa
         engine.set_pad_param(pad, 'volume', 0.8);
         engine.set_pad_param(pad, 'send_reverb', 0);
         engine.set_pad_param(pad, 'send_delay', 0);
-        engine.set_pad_param(pad, name, value);
+        if (locked) {
+            if (name !== 'decay') {
+                throw new Error('Only decay supports this lock fixture');
+            }
+            // Decay is the stable Toaster pad-lock wire ID 6.
+            engine.set_pad_param_lock_by_id(pad, 6, value);
+        } else {
+            engine.set_pad_param(pad, name, value);
+        }
         engine.note_on(pad, 100, 60);
         for (let frame = 0; frame < samples.length; frame += 128) {
             const count = Math.min(128, samples.length - frame);
@@ -291,6 +299,32 @@ describe('pad capabilities against shipped Toaster PCM', () => {
             }
         }
     );
+
+    it.each(['Sourdough Acoustic', 'Jazz Crouton'])('%s closed FM hat uses distinct per-hit decay levels', (name) => {
+        const preset = TOASTER_PRESETS.find(({ kit }) => kit.name === name);
+        if (!preset) {
+            throw new Error(`Missing kit ${name}`);
+        }
+        const kit = structuredClone(preset.kit);
+        const pad = kit.pads.findIndex((candidate) => candidate.engineType === 'hihat-fm-closed');
+        expect(pad).toBeGreaterThanOrEqual(0);
+        const cap = (0.06 - 0.01) / 0.79;
+        const [low, middle, high] = [0, 7, 15].map((index) =>
+            render(kit, pad, 'decay', (cap * (index + 1)) / 16, true)
+        );
+        expect(low).not.toEqual(middle);
+        expect(middle).not.toEqual(high);
+        expect(render(kit, pad, 'decay', 0.5, true)).toEqual(render(kit, pad, 'decay', 1, true));
+    });
+
+    it('open FM hat levels 1 and 4 span its physical decay floor', () => {
+        const { kit, pad } = variant('hihat-fm-open', () => {});
+        const floor = (0.25 - 0.01) / 0.79;
+        expect(render(kit, pad, 'decay', 1 / 16, true)).toEqual(render(kit, pad, 'decay', 4 / 16, true));
+        expect(render(kit, pad, 'decay', floor + (1 - floor) / 16, true)).not.toEqual(
+            render(kit, pad, 'decay', floor + ((1 - floor) * 4) / 16, true)
+        );
+    });
 
     it('keeps unknown prior voices usable and resolves a finite override', () => {
         const { kit, pad } = variant('clap', (draft, index) => {

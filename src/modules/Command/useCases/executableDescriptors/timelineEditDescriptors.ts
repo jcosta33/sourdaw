@@ -1,4 +1,4 @@
-import { type ExecutableAppActionDescriptor, type ExecutableAppActionTimePhraseBinding } from './sharedDescriptorParts';
+import { type ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
 /**
  * The one way a request names where a timeline edit lands: a section, the bars before a section, a
@@ -24,16 +24,7 @@ const RANGE_PARAMETER = {
     },
 } as const;
 
-/** A single-point edit lands at one bar or at a section's start. */
-const SINGLE_POINT_TIME_PHRASES = [
-    { argument: 'range', kinds: ['bar-position', 'section'] },
-] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
-
-/**
- * Meter changes rewrite the project's meter map from one bar on. The global time edits that insert, delete or
- * duplicate time have no descriptor: each run draws fresh ids for what it creates, so they stay outside the agent
- * until those ids are pinned in their arguments (#8054).
- */
+/** Meter changes and the time edits whose created identities are pinned at admission. */
 export const timelineEditDescriptors = [
     {
         actionType: 'addTimeSignatureChange',
@@ -50,9 +41,6 @@ export const timelineEditDescriptors = [
             'meter change at',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
-        timePhrases: SINGLE_POINT_TIME_PHRASES,
-        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
         parameters: {
             properties: {
                 range: {
@@ -81,8 +69,6 @@ export const timelineEditDescriptors = [
             'delete the meter change',
         ],
         targetRules: [],
-        timePhrases: SINGLE_POINT_TIME_PHRASES,
-        figures: [],
         parameters: {
             properties: {
                 range: {
@@ -94,6 +80,60 @@ export const timelineEditDescriptors = [
             required: ['range'],
         },
     },
+    {
+        actionType: 'deleteTime',
+        risk: 'authority-sensitive',
+        description:
+            'Delete a span of project time, closing the gap so everything after it moves earlier. Clip and MIDI content inside the span is shortened or discarded, and project timing is adjusted around the gap.',
+        intentPhrases: [
+            'delete time',
+            'delete the time',
+            'delete time range',
+            'delete the time range',
+            'remove time',
+            'remove the time',
+            'remove time range',
+            'remove the time range',
+            'cut time',
+            'cut the time',
+            'cut time range',
+            'delete the time between',
+            'remove the time between',
+        ],
+        targetRules: [],
+        materializedArgumentsValidation: 'owner-required',
+        parameters: {
+            properties: { range: RANGE_PARAMETER },
+            required: ['range'],
+        },
+    },
+    {
+        actionType: 'duplicateTimeRange',
+        risk: 'authority-sensitive',
+        description:
+            'Duplicate a span of project time immediately after itself, so everything after it moves later by the span length. Clip and MIDI content in the span is copied into the new span.',
+        intentPhrases: [
+            'duplicate time',
+            'duplicate the time',
+            'duplicate time range',
+            'duplicate the time range',
+            'duplicate the time between',
+            'copy time',
+            'copy the time',
+            'copy time range',
+            'copy the time range',
+            'repeat time',
+            'repeat the time',
+            'repeat time range',
+            'repeat the time range',
+        ],
+        targetRules: [],
+        materializedArgumentsValidation: 'owner-required',
+        parameters: {
+            properties: { range: RANGE_PARAMETER },
+            required: ['range'],
+        },
+    },
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 const PROJECT_MUTATION_IDENTITY = [{ arguments: [] }] as const;
@@ -101,10 +141,14 @@ const PROJECT_MUTATION_IDENTITY = [{ arguments: [] }] as const;
 export const timelineEditMutationIdentityRulesByType = {
     addTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
     removeTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
+    deleteTime: PROJECT_MUTATION_IDENTITY,
+    duplicateTimeRange: PROJECT_MUTATION_IDENTITY,
 } as const;
 
 /** Whether applying the same command twice leaves the state one application leaves. */
 export const timelineEditMutationIdempotenceByType = {
     addTimeSignatureChange: true,
     removeTimeSignatureChange: true,
+    deleteTime: false,
+    duplicateTimeRange: false,
 } as const;

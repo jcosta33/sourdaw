@@ -91,6 +91,75 @@ describe('handleApplyGroove — isNoop', () => {
         });
         expect(handleApplyGroove.isNoop!(baseAction)).toBe(false);
     });
+
+    it.each([0.5, 1])('returns true when clip has no assignment and action assigns groove-straight at %s', (amount) => {
+        mockedCanonicalize.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'groove-straight',
+            amount,
+        });
+        mockedGetAssignment.mockReturnValue(undefined);
+        expect(
+            handleApplyGroove.isNoop!({
+                type: 'applyGroove',
+                payload: { clipId: 'c1', grooveId: 'groove-straight', amount },
+            })
+        ).toBe(true);
+    });
+
+    it('returns true when clip already has groove-straight at a different amount', () => {
+        mockedCanonicalize.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'groove-straight',
+            amount: 0.5,
+        });
+        mockedGetAssignment.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'groove-straight',
+            amount: 1,
+        });
+        expect(
+            handleApplyGroove.isNoop!({
+                type: 'applyGroove',
+                payload: { clipId: 'c1', grooveId: 'groove-straight', amount: 0.5 },
+            })
+        ).toBe(true);
+    });
+
+    it('returns false when clip has a non-straight groove and action assigns groove-straight', () => {
+        mockedCanonicalize.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'groove-straight',
+            amount: 0.5,
+        });
+        mockedGetAssignment.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'g2',
+            amount: 0.5,
+        });
+        expect(
+            handleApplyGroove.isNoop!({
+                type: 'applyGroove',
+                payload: { clipId: 'c1', grooveId: 'groove-straight', amount: 0.5 },
+            })
+        ).toBe(false);
+    });
+
+    it('returns false when clip has no assignment and action assigns a non-straight groove', () => {
+        mockedCanonicalize.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'g1',
+            amount: 0.8,
+        });
+        mockedGetAssignment.mockReturnValue(undefined);
+        expect(handleApplyGroove.isNoop!(baseAction)).toBe(false);
+    });
 });
 
 describe('handleApplyGroove — describe', () => {

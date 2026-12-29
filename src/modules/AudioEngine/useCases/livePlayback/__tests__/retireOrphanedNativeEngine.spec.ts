@@ -1,15 +1,18 @@
 /**
- * What the renderer does with the engine slot a stalled session left behind
- * (#3960).
+ * What the renderer does with the engine slot a stalled session left behind.
  *
  * The doubled boundary is `retireNativeEngine`, the repository root that owns
- * the command, and `#/modules/PluginHost/useCases`, the foreign contract this
+ * the command, and PluginHost's use-case contract, the foreign contract this
  * use case reaches for. Everything else is real: the session state it clears
  * and the store it publishes the offer on are what a caller observes.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    excludeRecordingForNativeClapAuxReturnRemoval,
+    readNativeClapAuxReturnRecordingRefusal,
+} from '../../../stores/nativeClapAuxReturnStatusStore';
 import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { retireOrphanedNativeEngine } from '../retireOrphanedNativeEngine';
@@ -33,9 +36,9 @@ vi.mock('../../../repositories/engineLifecycle/retireNativeEngine', () => ({
     retireNativeEngine: () => mocks.retireNativeEngine(),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
-    // Spread rather than replaced: the start imported above reaches this same
+    // Spread rather than replaced: the start imported here reaches this same
     // barrel for the attach correction, and a factory naming one export would
-    // break its import rather than double the one call this file owns.
+    // break its import rather than double the one call this test owns.
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
         ...actual,
@@ -97,6 +100,25 @@ describe('retireOrphanedNativeEngine', () => {
         expect(nativeLiveGraphSession.orphanedBackend).toBeNull();
         expect(mocks.forgetRetiredPluginInstances).toHaveBeenCalledWith(['inst-1', 'inst-2']);
         expect(offers()).toBe(1);
+    });
+
+    it('clears the recording exclusion on retirement proof, after keeping it when the engine resumes', async () => {
+        const orphan = fakeBackend();
+        nativeLiveGraphSession.orphanedBackend = orphan;
+        const hold = excludeRecordingForNativeClapAuxReturnRemoval();
+        hold.markUnconfirmed();
+        try {
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'rendering', retiredInstanceIds: [] });
+            await retireOrphanedNativeEngine();
+            expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+            expect(nativeLiveGraphSession.orphanedBackend).toBe(orphan);
+
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'no-engine', retiredInstanceIds: [] });
+            await retireOrphanedNativeEngine();
+            expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+        } finally {
+            hold.release();
+        }
     });
 
     it('forgets the instances before it publishes the offer', async () => {

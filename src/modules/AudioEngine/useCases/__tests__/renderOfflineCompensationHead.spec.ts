@@ -22,7 +22,9 @@ import { type TransportState } from '#/modules/Transport/stores';
 
 import { withNativeTimelineMaterialTransport } from '../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import {
+    type BeginGraphOfflineInput,
     type NativeGraphTransport,
+    type NextGraphOfflineSectionInput,
     type RenderGraphOfflineInput,
 } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
@@ -72,6 +74,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,
@@ -327,8 +330,41 @@ function soundingSpan(buffer: Pick<AudioBuffer, 'getChannelData'>): { first: num
  * engine returns once it has rendered its own compensation depth ahead and
  * dropped it: this fixture's strips declare nothing the engine holds itself.
  */
-function printingNativeTransport(requests: RenderGraphOfflineInput[]): NativeGraphTransport {
+type PrintingRequest = RenderGraphOfflineInput | BeginGraphOfflineInput;
+
+/** Write the fixture clips' level into a frame window of the printed PCM. */
+function fillPrintedClips(
+    interleaved: Float32Array,
+    commands: BeginGraphOfflineInput['batch']['commands'],
+    offset: number
+): void {
+    const count = interleaved.length / 2;
+    for (const command of commands) {
+        if (command.kind !== 'schedule-clip') {
+            continue;
+        }
+        const first = Math.round(command.playback.startTime * SAMPLE_RATE);
+        const length = Math.round(command.playback.durationSeconds * SAMPLE_RATE);
+        for (let index = 0; index < length; index++) {
+            const frame = first + index;
+            if (frame >= offset && frame < offset + count) {
+                interleaved[(frame - offset) * 2] = CLIP_LEVEL;
+            }
+        }
+    }
+}
+
+/**
+ * A native engine double that prints each scheduled clip at the frame its
+ * programme start names. The one-shot path answers the whole span; the
+ * sectioned path answers it in bounded pulls, as the real session does.
+ */
+function printingNativeTransport(requests: PrintingRequest[]): NativeGraphTransport {
     const unexpected = () => Promise.reject(new Error('Unexpected native operation'));
+    const sectionFrames = 4_096;
+    let commands: BeginGraphOfflineInput['batch']['commands'] = [];
+    let frames = 0;
+    let delivered = 0;
     return withNativeTimelineMaterialTransport({
         registerTimelineSample: () => Promise.resolve(),
         beginLevainBank: unexpected,
@@ -340,16 +376,21 @@ function printingNativeTransport(requests: RenderGraphOfflineInput[]): NativeGra
         renderGraphOffline: (input) => {
             requests.push(input);
             const interleaved = new Float32Array(input.frames * 2);
-            for (const command of input.batch.commands) {
-                if (command.kind !== 'schedule-clip') {
-                    continue;
-                }
-                const first = Math.round(command.playback.startTime * SAMPLE_RATE);
-                const count = Math.round(command.playback.durationSeconds * SAMPLE_RATE);
-                for (let index = 0; index < count && first + index < input.frames; index++) {
-                    interleaved[(first + index) * 2] = CLIP_LEVEL;
-                }
-            }
+            fillPrintedClips(interleaved, input.batch.commands, 0);
+            return Promise.resolve(new Uint8Array(interleaved.buffer));
+        },
+        beginGraphOffline: (input) => {
+            requests.push(input);
+            commands = input.batch.commands;
+            frames = input.frames;
+            delivered = 0;
+            return Promise.resolve({ frames });
+        },
+        nextGraphOfflineSection: () => {
+            const count = Math.min(sectionFrames, frames - delivered);
+            const interleaved = new Float32Array(count * 2);
+            fillPrintedClips(interleaved, commands, delivered);
+            delivered += count;
             return Promise.resolve(new Uint8Array(interleaved.buffer));
         },
     });
@@ -359,17 +400,81 @@ function printingNativeTransport(requests: RenderGraphOfflineInput[]): NativeGra
  * A native engine double that refuses every render with `refusal`, prefixed
  * the way the desktop IPC prefixes a rejected invoke.
  */
-function refusingNativeTransport(requests: RenderGraphOfflineInput[], refusal: string): NativeGraphTransport {
+function refusingNativeTransport(requests: PrintingRequest[], refusal: string): NativeGraphTransport {
     const transport = printingNativeTransport(requests);
+    const refuse = (input: PrintingRequest) => {
+        requests.push(input);
+        return Promise.reject(
+            new Error(`Error invoking remote method 'sourdaw:invoke:render_graph_offline': Error: ${refusal}`)
+        );
+    };
     return {
         ...transport,
-        renderGraphOffline: (input) => {
-            requests.push(input);
+        renderGraphOffline: refuse,
+        beginGraphOffline: refuse,
+    };
+}
+
+/**
+ * A native host whose one-shot render refuses its compensation head but whose
+ * sectioned render works: the same printed clips, delivered in bounded
+ * sections the way the real retained session delivers them.
+ */
+function sectionedPrintingTransport(input: {
+    requests: PrintingRequest[];
+    begins: BeginGraphOfflineInput[];
+    pulls: NextGraphOfflineSectionInput[];
+    refusal: string;
+}): NativeGraphTransport {
+    const sections = input;
+    let batchCommands: BeginGraphOfflineInput['batch']['commands'] = [];
+    let frames = 0;
+    let delivered = 0;
+    const sectionFrames = 4_096;
+    return withNativeTimelineMaterialTransport({
+        registerTimelineSample: () => Promise.resolve(),
+        beginLevainBank: () => Promise.reject(new Error('Unexpected native operation')),
+        registerLevainSample: () => Promise.reject(new Error('Unexpected native operation')),
+        commitLevainBank: () => Promise.reject(new Error('Unexpected native operation')),
+        releaseLevainBank: () => Promise.reject(new Error('Unexpected native operation')),
+        applyGraphCommands: () => Promise.reject(new Error('Unexpected native operation')),
+        mapGraphBatch: () => Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] }),
+        renderGraphOffline: (request) => {
+            sections.requests.push(request);
             return Promise.reject(
-                new Error(`Error invoking remote method 'sourdaw:invoke:render_graph_offline': Error: ${refusal}`)
+                new Error(
+                    `Error invoking remote method 'sourdaw:invoke:render_graph_offline': Error: ${sections.refusal}`
+                )
             );
         },
-    };
+        beginGraphOffline: (request) => {
+            sections.begins.push(request);
+            batchCommands = request.batch.commands;
+            frames = request.frames;
+            delivered = 0;
+            return Promise.resolve({ frames });
+        },
+        nextGraphOfflineSection: (request) => {
+            sections.pulls.push(request);
+            const count = Math.min(sectionFrames, frames - delivered);
+            const interleaved = new Float32Array(count * 2);
+            for (const command of batchCommands) {
+                if (command.kind !== 'schedule-clip') {
+                    continue;
+                }
+                const first = Math.round(command.playback.startTime * SAMPLE_RATE);
+                const length = Math.round(command.playback.durationSeconds * SAMPLE_RATE);
+                for (let index = 0; index < length; index++) {
+                    const frame = first + index;
+                    if (frame >= delivered && frame < delivered + count) {
+                        interleaved[(frame - delivered) * 2] = CLIP_LEVEL;
+                    }
+                }
+            }
+            delivered += count;
+            return Promise.resolve(new Uint8Array(interleaved.buffer));
+        },
+    });
 }
 
 const exportOptions = { durationBeats: REGION_SECONDS, sampleRate: SAMPLE_RATE, tailSeconds: 0 };
@@ -478,7 +583,7 @@ describe('an export prints its latency compensation from the head', () => {
     });
 
     it('asks the native engine for its programme head and trims exactly that head', async () => {
-        const requests: RenderGraphOfflineInput[] = [];
+        const requests: PrintingRequest[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
             transport: printingNativeTransport(requests),
@@ -517,7 +622,7 @@ describe('an export prints its latency compensation from the head', () => {
             async ({ hostedSeconds, programmeHeadSeconds }) => {
                 mocks.measuredLatencySeconds.set(HOSTED_TYPE, hostedSeconds);
                 withHostedStrip();
-                const requests: RenderGraphOfflineInput[] = [];
+                const requests: PrintingRequest[] = [];
                 mocks.selectOfflineRenderEngine.mockResolvedValue({
                     engine: 'native/offline',
                     transport: printingNativeTransport(requests),
@@ -537,7 +642,7 @@ describe('an export prints its latency compensation from the head', () => {
 
     it('lets the native engine trim its own depth when the programme adds none', async () => {
         mocks.measuredLatencySeconds.set('knead', 0);
-        const requests: RenderGraphOfflineInput[] = [];
+        const requests: PrintingRequest[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
             transport: printingNativeTransport(requests),
@@ -563,26 +668,105 @@ describe('an export prints its latency compensation from the head', () => {
         });
     });
 
-    it('declines to Web Audio, warning, when the engine head takes the native print past its frame ceiling', async () => {
-        const requests: RenderGraphOfflineInput[] = [];
+    it('warns and falls back when a saved Proof Lookahead lane cannot be carried natively', async () => {
+        const { automationStore } = await import('#/modules/Automation/stores');
+        const { restoreAutomationSnapshot } = await import('#/modules/Automation/useCases');
+        const { isDeviceParameterAutomatable, clampDeviceParameterValue, quantiseDeviceParameterValue } =
+            await import('#/modules/Arrangement/useCases');
+        const { offlineDeviceParameterLawState } =
+            await import('../../repositories/offlineScheduler/offlineDeviceParameterLawState');
+        const previousAutomation = automationStore.value;
+        const previousIsAutomatable = offlineDeviceParameterLawState.isAutomatable;
+        const previousClamp = offlineDeviceParameterLawState.clampValue;
+        const previousQuantise = offlineDeviceParameterLawState.quantiseValue;
+        const savedLane = {
+            id: 'proof-lookahead',
+            trackId: 'proof-track',
+            parameterId: 'proof-1:lim_lookahead',
+            parameterName: 'Lookahead',
+            points: [
+                { id: 'first', beat: 0, value: 1, curve: 'step' as const, tension: 0 },
+                { id: 'second', beat: 1, value: 10, curve: 'step' as const, tension: 0 },
+            ],
+            enabled: true,
+            visible: true,
+            collapsed: false,
+            objects: [],
+            minValue: 0.5,
+            maxValue: 10,
+        };
+        const proof = makeTrack({
+            id: 'proof-track',
+            devices: [
+                {
+                    id: 'proof-1',
+                    name: 'Proof',
+                    type: 'proof',
+                    bypassed: false,
+                    parameterValues: { lim_lookahead: 1, output_gain: 0 },
+                },
+            ],
+        });
+        const requests: PrintingRequest[] = [];
+        const warnings: string[] = [];
+        try {
+            const savedProject = JSON.stringify({ lanes: [savedLane] });
+            restoreAutomationSnapshot(JSON.parse(savedProject));
+            Object.assign(offlineDeviceParameterLawState, {
+                isAutomatable: isDeviceParameterAutomatable,
+                clampValue: clampDeviceParameterValue,
+                quantiseValue: quantiseDeviceParameterValue,
+            });
+            mocks.resolveRenderContext.mockReturnValue(makeContext([...fixtureTracks(), proof]));
+            mocks.selectOfflineRenderEngine.mockResolvedValue({
+                engine: 'native/offline',
+                transport: printingNativeTransport(requests),
+            });
+            const rendered = await renderOffline({ ...exportOptions, onWarning: (message) => warnings.push(message) });
+            expect(requests).toEqual([]);
+            expect(warnings).toContain(
+                'The native engine declined this export (automation lane "Lookahead" on track "proof-track" names a device parameter the native render cannot carry); rendering through Web Audio.'
+            );
+            expect(rendered.length).toBe(OUTPUT_FRAMES);
+            expect(automationStore.value?.lanes).toEqual([savedLane]);
+            const proofStrip = mocks.createOfflineTrackStrip.mock.calls.find((call) => call[1].id === 'proof-track');
+            expect(proofStrip?.[1].devices[0]?.parameterValues).toEqual({ lim_lookahead: 1, output_gain: 0 });
+        } finally {
+            automationStore.set(previousAutomation);
+            offlineDeviceParameterLawState.isAutomatable = previousIsAutomatable;
+            offlineDeviceParameterLawState.clampValue = previousClamp;
+            offlineDeviceParameterLawState.quantiseValue = previousQuantise;
+        }
+    });
+
+    it('routes a printed head through the sectioned session without trying the one-shot command', async () => {
+        const requests: PrintingRequest[] = [];
+        const begins: BeginGraphOfflineInput[] = [];
+        const pulls: NextGraphOfflineSectionInput[] = [];
         const warnings: string[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
-            transport: refusingNativeTransport(
+            transport: sectionedPrintingTransport({
                 requests,
-                'offline-render-head-past-ceiling: frame count 28800000 plus the 512-frame compensation head ' +
-                    'exceeds the offline render ceiling of 28800000'
-            ),
+                begins,
+                pulls,
+                refusal:
+                    'offline-render-head-past-ceiling: frame count 28800000 plus the 512-frame compensation ' +
+                    'head exceeds the offline render ceiling of 28800000',
+            }),
         });
 
         const rendered = await renderOffline({ ...exportOptions, onWarning: (message) => warnings.push(message) });
 
-        expect(requests).toHaveLength(1);
-        expect(warnings).toEqual([
-            'The native engine declined this export (its printed compensation head takes it past the native ' +
-                "render's frame ceiling); rendering through Web Audio.",
-        ]);
-        expect(createdContextFrames).toEqual([HEAD_FRAMES + OUTPUT_FRAMES]);
+        expect(requests).toEqual([]);
+        expect(begins).toHaveLength(1);
+        expect(begins[0]).toMatchObject({
+            frames: HEAD_FRAMES + OUTPUT_FRAMES,
+            printsCompensationHead: true,
+        });
+        expect(pulls.length).toBeGreaterThan(0);
+        expect(warnings).toEqual([]);
+        expect(createdContextFrames).toEqual([]);
         expect(rendered.length).toBe(OUTPUT_FRAMES);
         expect(soundingSpan(rendered)).toEqual({
             first: CLIP_START_SECONDS * SAMPLE_RATE,
@@ -591,7 +775,7 @@ describe('an export prints its latency compensation from the head', () => {
     });
 
     it('still fails a native export the engine refuses for its requested frames alone', async () => {
-        const requests: RenderGraphOfflineInput[] = [];
+        const requests: PrintingRequest[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
             transport: refusingNativeTransport(
@@ -607,7 +791,7 @@ describe('an export prints its latency compensation from the head', () => {
     });
 
     it('renders an agent measurement natively from the engine head, untrimmed', async () => {
-        const requests: RenderGraphOfflineInput[] = [];
+        const requests: PrintingRequest[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
             transport: printingNativeTransport(requests),

@@ -49,6 +49,10 @@ type BridgeLlmToolCallsInput = {
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
+    yeastRacks?: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    parseYeastArpPattern?: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
+    isYeastScalarValue?: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
+    mintYeastProcessorId?: () => string;
     timelineEditPorts?: TimelineEditPorts;
 };
 
@@ -58,6 +62,22 @@ type ProjectPunchRegion = (input: {
     current: PunchRegion;
     edge: 'in' | 'out';
 }) => Partial<PunchRegion> | null;
+
+type BridgeToolCallInput = {
+    acceptsSidechainInput: (deviceType: string) => boolean;
+    call: ToolCallResult;
+    context: ProjectContext;
+    index: number;
+    markerSignatures: readonly MarkerPlanningSignature[];
+    projectPunchRegion: ProjectPunchRegion;
+    sectionSignatures: readonly SectionPlanningSignature[];
+    sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
+    timelineEditPorts: TimelineEditPorts | undefined;
+    yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    parseYeastArpPattern: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
+    isYeastScalarValue: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
+    mintYeastProcessorId: (() => string) | undefined;
+};
 
 function bridgeToolCall({
     acceptsSidechainInput,
@@ -69,17 +89,11 @@ function bridgeToolCall({
     sectionSignatures,
     sidechainRouteDeviceAdmissions,
     timelineEditPorts,
-}: {
-    acceptsSidechainInput: (deviceType: string) => boolean;
-    call: ToolCallResult;
-    context: ProjectContext;
-    index: number;
-    markerSignatures: readonly MarkerPlanningSignature[];
-    projectPunchRegion: ProjectPunchRegion;
-    sectionSignatures: readonly SectionPlanningSignature[];
-    sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
-    timelineEditPorts: TimelineEditPorts | undefined;
-}): RuntimeAction | LlmActionRejection {
+    yeastRacks,
+    parseYeastArpPattern,
+    isYeastScalarValue,
+    mintYeastProcessorId,
+}: BridgeToolCallInput): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
         return transportTimelineResult;
@@ -116,7 +130,16 @@ function bridgeToolCall({
         return routingResult;
     }
 
-    const deviceResult = bridgeDeviceToolCall({ call, context, index, sectionSignatures });
+    const deviceResult = bridgeDeviceToolCall({
+        call,
+        context,
+        index,
+        sectionSignatures,
+        yeastRacks,
+        parseYeastArpPattern,
+        isYeastScalarValue,
+        mintYeastProcessorId,
+    });
     if (deviceResult !== null) {
         return deviceResult;
     }
@@ -187,6 +210,10 @@ export function bridgeLlmToolCalls({
     sectionSignatures = [],
     sidechainRouteDeviceAdmissions = [],
     timelineEditPorts,
+    yeastRacks,
+    parseYeastArpPattern,
+    isYeastScalarValue,
+    mintYeastProcessorId,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return {
@@ -306,6 +333,10 @@ export function bridgeLlmToolCalls({
             sectionSignatures,
             sidechainRouteDeviceAdmissions,
             timelineEditPorts,
+            yeastRacks,
+            parseYeastArpPattern,
+            isYeastScalarValue,
+            mintYeastProcessorId,
         });
         if ('type' in result) {
             const actionClipTargetIds = getClipTargetIds(result);

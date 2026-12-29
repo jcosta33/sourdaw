@@ -1,3 +1,4 @@
+import { isCrumbsProjectRetirementPending } from '../../stores/crumbsProjectRetirement';
 import { crumbsStore, defaultCrumbsState } from '../../stores/crumbsStore';
 import { hydrateCrumbsStateFromProject } from '../hydrateCrumbsStateFromProject';
 
@@ -12,8 +13,14 @@ import { hydrateCrumbsStateFromProject } from '../hydrateCrumbsStateFromProject'
  *
  * Idempotent, like `ensureInstance`: a device that already has a session entry keeps
  * it, so a later caller cannot roll a live edit back to the last committed chunk.
+ * Seeding waits while a root retirement has not yet projected its incoming stores,
+ * so a panel opened in that window cannot revive an outgoing sample.
  */
 export function ensureCrumbsInstanceFromProject(deviceId: string): void {
+    if (isCrumbsProjectRetirementPending()) {
+        return;
+    }
+
     const instances = crumbsStore.value ?? {};
     if (instances[deviceId]) {
         return;

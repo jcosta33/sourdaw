@@ -10,12 +10,15 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { decodeTrackSnapshot, type Clip } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Clip } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { isSetClipGainSessionEntry } from './clipValueSessionEntryValidators';
 
 type SetClipGainAction = Extract<AppAction, { type: 'setClipGain' }>;
 
@@ -98,8 +101,8 @@ function assessRequest(action: SetClipGainAction, context: HandlerValidationCont
             return REFUSED_BY_GUARD;
         }
     }
-    // The linear form has always been admitted without reading the clip, so
-    // it still is; only a decibel request needs a level to resolve against.
+    // The linear form is admitted without reading the clip; only a decibel
+    // request needs a level to resolve against.
     if (action.payload.gain !== undefined) {
         return ADMITTED;
     }
@@ -110,6 +113,7 @@ function assessRequest(action: SetClipGainAction, context: HandlerValidationCont
 }
 
 export const handleSetClipGain = createHandler<'setClipGain'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {
@@ -121,9 +125,9 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         if (alpha.payload.expectedGain !== undefined && (!clip || !Object.is(clip.gain, alpha.payload.expectedGain))) {
             return { status: 'conflict' };
         }
-        // A linear request against a missing clip has always resolved to
-        // `no-write` through the writer's own miss; a decibel request has no
-        // level to resolve against, so it refuses in the same shape rather than
+        // A linear request against a missing clip resolves to `no-write`
+        // through the writer's own miss; a decibel request has no level to
+        // resolve against, so it refuses in the same shape rather than
         // reporting the absent clip as a silent one.
         if (!clip && alpha.payload.gain === undefined) {
             return { status: 'no-write' };
@@ -132,7 +136,9 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         if (!requested.ok) {
             return { status: 'conflict', reason: requested.reason };
         }
-        return toHandlerExecutionResult(setClipGain(alpha.payload.clipId, requested.linear));
+        return toGuardedHandlerExecutionResult(setClipGain(alpha.payload.clipId, requested.linear), {
+            guarded: alpha.payload.expectedGain !== undefined,
+        });
     },
     describe: (alpha, context) => {
         // A second `setClipGain` on the same clip — or one following a
@@ -153,11 +159,11 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         if (!requested.ok) {
             return { label: 'Set clip gain', inverseAction: null };
         }
-        // Both replay legs predict through the same clamp the writer uses, the
-        // same reason `handleSetTrackGain` freezes `restored`/`written` once: a
-        // project file can hold a clip gain outside [0, 2] (an older law, a hand
+        // A project file can hold a clip gain outside [0, 2] (an older law, a hand
         // edit), and an inverse or redo that promises that raw figure back can
-        // never validate once the writer clamps it, conflicting forever.
+        // never validate once the writer clamps it, conflicting forever. Both
+        // replay legs therefore predict through the same clamp the writer uses,
+        // freezing `restored`/`written` once.
         const restored = clampClipGain(previousClip.gain);
         const written = clampClipGain(requested.linear);
         return {
@@ -174,7 +180,7 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
                     expectedGain: written,
                 },
             },
-            // Without this, `redo.ts` would replay the forward action's own
+            // Without this, redo would replay the forward action's own
             // `deltaDb`/`gainDb`, re-resolving it against whatever gain the clip
             // holds at redo time instead of the gain this `describe` actually
             // predicted — the redo could land somewhere the retained inverse never
@@ -192,4 +198,5 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetClipGainSessionEntry,
 });

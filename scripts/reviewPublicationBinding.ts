@@ -21,7 +21,7 @@ import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
-import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
+import { buildReviewDossier, exhaustionFallbackInput, persistedReviewDossier } from './reviewDossierPublication.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -43,6 +43,7 @@ import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewS
 import type { PublishReviewPort } from './publishReview.ts';
 import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
+import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
@@ -153,8 +154,8 @@ export function persistCanonicalReviewDossier(
 
 /**
  * Whether this run replays a review its plan-carrying bundle already records. A replay posts
- * nothing: reviewer diversity already admitted the recorded review, and `recordedPublicationReplay`
- * proves it still stands exact. The escalation warning is not logged again for a replay.
+ * nothing: the recorded review was already admitted, and `recordedPublicationReplay` proves it
+ * still stands exact. The escalation warning is not logged again for a replay.
  */
 export function bundleReplaysRecordedPublication(
     bundle: string,
@@ -232,6 +233,8 @@ type DossierPublicationContext = {
     bundle: string;
     document: ReviewDocument;
     port: PublishReviewPort;
+    /** The live pull request's authorship fences; admission and the dossier read this same set. */
+    authorLabels?: readonly AuthorshipLabel[];
     freshAdmission?: (base: string | undefined) => void;
     roundBundle?: string;
     general?: boolean;
@@ -290,6 +293,11 @@ export function readReviewDossierBuildInput(
         evidence: input.document.evidence?.claims ?? [],
         comments: input.document.comments,
         recommendation: input.document.event === 'APPROVE' ? 'approve' : 'request-changes',
+        ...exhaustionFallbackInput(
+            input.document,
+            input.authorLabels,
+            () => input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
+        ),
     };
 }
 

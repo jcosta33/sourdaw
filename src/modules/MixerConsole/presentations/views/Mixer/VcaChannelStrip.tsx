@@ -81,7 +81,7 @@ const VcaAssignedTracksList = ({
     trackId: string;
     assignedTracks: readonly Track[];
 }): ReactElement => (
-    <Stack gap={1} className="w-full">
+    <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
         <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
         <div
             role="region"
@@ -154,7 +154,6 @@ export const VcaChannelStrip = ({
             width={width}
             selected={isSelected}
             trackColor={track.color}
-            side={<VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />}
             onClick={actions.select}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
@@ -175,6 +174,7 @@ export const VcaChannelStrip = ({
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
+            <VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />
             {stripMenu.position ? (
                 <ChannelStripContextMenu
                     track={track}

@@ -106,6 +106,13 @@ export function isSupportedProjectVersion(version: unknown): version is number {
     );
 }
 
+type ProjectMixerSnapshot = {
+    id: string;
+    name: string;
+    createdAt: number;
+    channels: Extract<Extract<AppAction, { type: 'applyMixerSnapshot' }>['payload'], { kind: 'replay' }>['replacement'];
+};
+
 export type ProjectData = {
     version: number;
     meta: ProjectMeta;
@@ -115,6 +122,7 @@ export type ProjectData = {
     midi: ProjectMidi;
     chordTrack?: ProjectChordTrackState;
     grooves?: ProjectGrooveState;
+    mixerSnapshots?: { snapshots: ProjectMixerSnapshot[] };
     /** Device-keyed racks on write; the legacy flat form is read-tolerated. */
     yeast?: ProjectYeastState | ProjectYeastFlatState;
     /**
@@ -141,6 +149,7 @@ export type ProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
     /**
      * Durable half of ControlSurface's MIDI Learn state (the same projection
@@ -264,6 +273,8 @@ export type ProjectClip = {
     // Runtime aliases retained only for loading snapshots written before the
     // arrangement collection gained an explicit serialized shape.
     audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
     audioOffsetBeats?: number;
     assetHash?: string;
     midiOffsetBeats?: number;
@@ -860,6 +871,14 @@ export type ProjectTakeLane = {
 
 export type ProjectTakeLaneStoreState = {
     lanes: ProjectTakeLane[];
+};
+
+export type ProjectClapDetectorRoute = {
+    id: string;
+    sourceTrackId: string;
+    targetTrackId: string;
+    targetDeviceId: string;
+    clapDetector: { pluginId: string; descriptorId: string; sourceChannel: 'left' | 'right'; portId: number };
 };
 
 export type ProjectSidechainRoute = {

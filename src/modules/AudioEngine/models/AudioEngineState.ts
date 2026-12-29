@@ -584,6 +584,11 @@ export type AudioEngine = {
     applyRuntimeGraphDelta(delta: unknown): RuntimeGraphDeltaResult;
     /** Rehydration-only baseline; validates one complete strip before publishing it. */
     initializeTrackStripFromSnapshot(snapshot: unknown): RuntimeGraphDeltaResult;
+    retireCrumbsWorkletsForRootReplacement(): { token: symbol; trackIds: string[]; diagnostics: string[] };
+    initializeRetiredCrumbsFromSnapshot(
+        snapshot: unknown,
+        token: symbol
+    ): import('./RuntimeGraphDelta').RetiredCrumbsInitializationResult;
     ensureTrackStrip(trackId: string): TrackChannelStrip;
     /** Tears down the strip of a track that left the project; each device it held leaves with it. */
     removeTrackStrip(trackId: string): void;
@@ -661,7 +666,7 @@ export type AudioEngine = {
     ): void;
     scheduleOscillator(frequency: number, startTime: number, duration: number, gain?: number): void;
     scheduleClick(time: number, accent: boolean, volume?: number): void;
-    stopAllScheduled(): void;
+    stopAllScheduled(editCutoff?: number): void;
     /** Track a scheduled source so `stopAllScheduled` can silence it (audit MD-6). */
     registerScheduledSource(node: AudioScheduledSourceNode): void;
     wireSidechainRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
@@ -697,6 +702,11 @@ export type AudioEngine = {
     applyAdjustmentLayerTick?(records: AdjustmentLayerTickInput[]): void;
     resetAdjustmentLayers?(): void;
     listLiveAdjustmentBusKeys?(): string[];
+    listLiveTrackStripIds?(): string[];
+    listLiveBusStripIds?(): string[];
+    listLiveSendEdges?(): ReadonlyArray<{ sourceTrackId: string; busId: string }>;
+    listLiveSidechainEdges?(): ReadonlyArray<{ sourceTrackId: string; targetTrackId: string; targetDeviceId: string }>;
+    getToasterPadBinding?(trackId: string): { toasterParentTrackId: string; padIndex: number } | undefined;
 };
 
 export type AdjustmentLayerTickInput = {

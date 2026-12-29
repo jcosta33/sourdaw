@@ -234,3 +234,5 @@ export { getWebMidiInputHandlers } from './getWebMidiInputHandlers';
 // ── MIDI Effect Plugins ───────────────────────────────────────────────────────
 export { MIDI_EFFECT_FACTORIES } from './midiEffectPlugins/registry';
 export { locatePianoRollSelectionWindows } from './locatePianoRollSelectionWindows';
+
+export { setMonitoredSynthVoicePort } from './webMidiInput/liveSynthOnsetPort';

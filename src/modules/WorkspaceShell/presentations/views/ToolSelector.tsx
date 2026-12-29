@@ -98,7 +98,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                 </Tooltip>
                 <PopoverContent align="end" aria-label="Editing tools">
                     <div className="grid min-w-40 gap-1">
-                        <p className="px-1 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+                        <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
                             Editing tools
                         </p>
                         <div role="radiogroup" aria-label="Editing tools" className="grid gap-1">

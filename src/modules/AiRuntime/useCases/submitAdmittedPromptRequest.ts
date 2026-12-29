@@ -9,17 +9,16 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
-import { type AgentExecutionMode } from '../models/AgentExecutionMode';
 import { describeAgentRunCreationRefusal } from '../models/AgentResourceLimits';
 import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
+import { aiBackendPreferenceStore } from '../stores/aiBackendPreferenceStore';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
 import { describePlanningRejection } from '../transformers/describePlanningRejection';
 import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
@@ -41,11 +40,12 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
-import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 export type PromptRequestSource = 'prompt-bar' | 'preset';
 
@@ -71,19 +71,17 @@ export type SubmitAdmittedPromptRequestResult =
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
-function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
-    return 'apply';
-}
+const getRequestedProviderRoute = (canPlanWithProvider: boolean) =>
+    canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined;
 
-function resolvePromptBarProtections(
-    planned: PlannedPromptActions,
-    prompt: string
-): { targetIds: string[]; names: Map<string, string> } {
+function resolvePromptBarProtections(planned: PlannedPromptActions): {
+    targetIds: string[];
+    names: Map<string, string>;
+} {
     const protectedUnchanged = unionProtectedObjects(
         getApplicationProtectedObjects({
             actions: planned.result.actions,
             context: planned.context,
-            prompt,
             workflowCapabilityId: planned.result.workflowCapabilityId,
         }),
         planned.result.protectionFacts?.protectedUnchanged ?? []
@@ -177,11 +175,13 @@ export async function submitAdmittedPromptRequest(
     const prompt = input.prompt.trim();
     const runId = `agent-run-${crypto.randomUUID()}`;
     const createdRevision = settlePendingProjectWritesAndCaptureRevision();
+    const canPlanWithProvider = input.actions === undefined && input.preset === undefined;
     const admission = agentRunLifecycle.create({
         runId,
         request: prompt,
-        mode: getPromptRunMode(input.source),
+        mode: 'apply',
         createdRevision,
+        requestedRoute: getRequestedProviderRoute(canPlanWithProvider),
     });
     if (admission.status === 'hard-limit-reached') {
         notifyAiChange(describeAgentRunCreationRefusal(admission.reason), []);
@@ -274,7 +274,7 @@ export async function submitAdmittedPromptRequest(
             notifyAiChange('Command not executed: a selected preset cannot include caller actions.', []);
             return { status: 'rejected', runId };
         }
-        if (input.actions === undefined && input.preset === undefined) {
+        if (canPlanWithProvider) {
             const claim = agentRunWorkLease.claim({
                 runId,
                 workId: 'provider-planning',
@@ -465,7 +465,7 @@ export async function submitAdmittedPromptRequest(
         const actionLabels = planned.result.actions.map((action) =>
             describePlannedAction({ action, context: planned.context })
         );
-        const protections = resolvePromptBarProtections(planned, prompt);
+        const protections = resolvePromptBarProtections(planned);
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,
             metricGoalState: planned.result.metricGoalState,
@@ -513,11 +513,7 @@ export async function submitAdmittedPromptRequest(
                 executionMode: planned.result.executionMode,
                 signal,
                 runId,
-                unplannedChordNotice: readUnplannedChordMentionNotice({
-                    prompt,
-                    actions: planned.result.actions,
-                    context: planned.context,
-                }),
+                unplannedChordNotice: null,
                 // The allow path carries its compiled approval separately from
                 // the confirmation-flow approval; either one binds the batch to
                 // an observer-capable approval binding.
@@ -535,6 +531,7 @@ export async function submitAdmittedPromptRequest(
                 timestamp: Date.now(),
                 isCommandAction: true,
             });
+            const protectedUnchanged = mapProtectedTargets(authority.scope.protectedTargetIds, protections.names);
             const confirmationId = persistPromptActionConfirmation({
                 runId,
                 prompt,
@@ -545,8 +542,11 @@ export async function submitAdmittedPromptRequest(
                 commandBatch: compiled.commandBatch,
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
-                protectedUnchanged: mapProtectedTargets(authority.scope.protectedTargetIds, protections.names),
-                protectionFacts: planned.result.protectionFacts,
+                protectedUnchanged,
+                protectionFacts: unionProposalProtectionFacts(planned.result.protectionFacts, {
+                    protectedUnchanged,
+                    protectedControls: [],
+                }),
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,
                 measuredPreview: planned.result.measuredPreview,

@@ -1,6 +1,12 @@
 import Meyda from 'meyda';
 
 import { type MixAnalysis, FREQUENCY_RANGES, type FrequencyBand } from '../../../models/MixComparisonTypes';
+import {
+    measureDynamicRange,
+    monoChannelAverage,
+    type ProgramAudioSource,
+} from '../../../services/agentObjectiveAnalysis/measureDynamicRange';
+import { RENDER_SILENCE_LINEAR } from '../../../services/agentObjectiveAnalysis/measureRenderLevels';
 
 /**
  * Measure a `MixAnalysis` from explicit program PCM.
@@ -17,7 +23,10 @@ import { type MixAnalysis, FREQUENCY_RANGES, type FrequencyBand } from '../../..
  *   certified loudness measurement.
  * - `dynamicRange` is the 95th-percentile frame peak minus the 10th-percentile
  *   frame RMS (2048-sample frames, 512-sample hop, channel-average mono), the
- *   same window the module's feature extractor uses.
+ *   same window the module's feature extractor uses. Digitally silent frames
+ *   never count. When any frame's RMS reaches -70 dBFS only those frames count
+ *   toward either percentile; otherwise every sounding frame does. The figure
+ *   has no upper limit, and it is 0 when no frame sounds.
  * - `stereoWidth` maps interchannel correlation to 0–1: identical channels → 0
  *   (mono), decorrelated channels → ~0.5. Mono files contribute no correlation.
  * - `frequencyProfile` is relative energy (0–1) per advertised band, computed
@@ -27,46 +36,7 @@ import { type MixAnalysis, FREQUENCY_RANGES, type FrequencyBand } from '../../..
  *   contribute levels but no profile.
  */
 
-/**
- * Everything this module reads off a buffer. Stated structurally so a caller
- * holding channels it has already prepared — a render whose non-finite samples
- * were zeroed, say — can be measured through the same code as a decoded file; an
- * `AudioBuffer` satisfies it as it stands.
- */
-export type ProgramAudioSource = {
-    readonly numberOfChannels: number;
-    readonly length: number;
-    readonly sampleRate: number;
-    getChannelData(channel: number): Float32Array;
-};
-
-const FRAME_WINDOW = 2048;
-const FRAME_HOP = 512;
 const SPECTRUM_WINDOW = 8192;
-/** At or below −100 dBFS a buffer carries no program material. */
-const SILENCE_LINEAR = 10 ** (-100 / 20);
-
-function percentile(values: readonly number[], fraction: number): number {
-    if (values.length === 0) {
-        return 0;
-    }
-    const sorted = [...values].sort((left, right) => left - right);
-    const index = Math.min(sorted.length - 1, Math.max(0, Math.round(fraction * (sorted.length - 1))));
-    return sorted[index]!;
-}
-
-function monoChannelAverage(buffer: ProgramAudioSource): Float32Array {
-    const left = buffer.getChannelData(0);
-    if (buffer.numberOfChannels < 2) {
-        return left;
-    }
-    const right = buffer.getChannelData(1);
-    const mono = new Float32Array(left.length);
-    for (let i = 0; i < left.length; i++) {
-        mono[i] = (left[i]! + right[i]!) / 2;
-    }
-    return mono;
-}
 
 function measureFrequencyProfile(buffers: readonly ProgramAudioSource[]): Record<FrequencyBand, number> {
     const profile = {} as Record<FrequencyBand, number>;
@@ -140,8 +110,6 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
     let peak = 0;
     let sumSquares = 0;
     let sampleCount = 0;
-    const framePeakDb: number[] = [];
-    const frameRmsDb: number[] = [];
     let sumLeftSquares = 0;
     let sumRightSquares = 0;
     let sumLeftRight = 0;
@@ -171,24 +139,9 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
                 sumLeftRight += leftSample * rightSample;
             }
         }
-
-        const mono = monoChannelAverage(buffer);
-        for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
-            let framePeak = 0;
-            let frameSumSquares = 0;
-            for (let i = offset; i < offset + FRAME_WINDOW; i++) {
-                const sample = Math.abs(mono[i]!);
-                if (sample > framePeak) {
-                    framePeak = sample;
-                }
-                frameSumSquares += sample * sample;
-            }
-            framePeakDb.push(20 * Math.log10(Math.max(framePeak, SILENCE_LINEAR)));
-            frameRmsDb.push(20 * Math.log10(Math.max(Math.sqrt(frameSumSquares / FRAME_WINDOW), SILENCE_LINEAR)));
-        }
     }
 
-    if (sampleCount === 0 || peak <= SILENCE_LINEAR) {
+    if (sampleCount === 0 || peak <= RENDER_SILENCE_LINEAR) {
         return null;
     }
 
@@ -202,15 +155,13 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
         stereoWidth = Math.min(1, Math.max(0, (1 - correlation) / 2));
     }
 
-    const dynamicRange = Math.min(40, Math.max(0, percentile(framePeakDb, 0.95) - percentile(frameRmsDb, 0.1)));
-
     return {
         rmsDb,
         peakDb,
         lufs: rmsDb,
         frequencyProfile: measureFrequencyProfile(programAudio),
         stereoWidth,
-        dynamicRange,
+        dynamicRange: measureDynamicRange(programAudio) ?? 0,
         crestFactor: peakDb - rmsDb,
     };
 }

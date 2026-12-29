@@ -33,6 +33,10 @@ const installPointerCaptureSpy = (element: HTMLElement): PointerCaptureSpy => {
             state.events.push(`release:${pointerId}`);
         }),
     });
+    Object.defineProperty(element, 'hasPointerCapture', {
+        configurable: true,
+        value: (pointerId: number) => state.capturedPointerId === pointerId,
+    });
     return state;
 };
 
@@ -47,7 +51,7 @@ const getCanvas = (container: HTMLElement): HTMLCanvasElement => {
 
 // Default props: attack=0.5, decay=0.5, sustain=0.5, release=0.5, width=200, height=80.
 // totalTime = attack + decay + 0.4 (sustain hold) + release = 1.9.
-// pad=6, plotW=188, plotH=68 -> breakpoints (see ADSREnvelope.tsx lines 71-93):
+// pad=6, plotW=188, plotH=68 -> breakpoints:
 //   attack  x = 6 + (0.5/1.9)*188 ≈ 55.47, y = topY = 8
 //   decay   x ≈ 104.95,             y = sustainY = 74 - 0.5*64 = 42
 //   sustain x ≈ 144.53,             y = sustainY = 42

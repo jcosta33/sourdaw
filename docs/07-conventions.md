@@ -2,7 +2,7 @@
 
 This guide defines coding conventions and patterns for clarity, consistency, and maintainability.
 
-> **See also:** [Modern JS & Rust primitives](./modern-primitives.md) — current-edition language primitives (ES2024–2026 / Rust 2024) to prefer on hot, RT-audio, and interop paths.
+> **See also:** [Modern JS & Rust primitives](./modern-primitives.md) — current-edition language primitives (ES2024–2026 / Rust 1.85+, edition 2021) to prefer on hot, RT-audio, and interop paths.
 
 ## TypeScript soundness
 
@@ -107,7 +107,6 @@ export const PanKnob = ({ panLeft, panRight }: PanAmount): ReactElement => {
 - **No manual memoization**: The [React Compiler](https://react.dev/learn/react-compiler) handles memoization automatically at build time. Do not use `useMemo`, `useCallback`, or `React.memo` manually -- the compiler inserts optimal memoization for you. Existing manual calls are harmless (the compiler skips already-memoized code) but should be removed when touching a file.
 - **No `forwardRef`**: In React 19, `ref` is a regular prop. Destructure it directly instead of wrapping with `forwardRef`.
 - **Prefer `use()` over `useContext`**: The `use()` hook replaces `useContext` for reading context. It can be called conditionally and also reads Promises for Suspense-based patterns.
-- **No manual form state**: The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)); forms without it use local component state (`useState`).
 
 ```tsx
 // ❌ Bad: Manual memoization (the React Compiler handles this automatically)
@@ -210,29 +209,6 @@ export const ProjectDetailsSuspense = ({ id }: { id: string }) => {
     const { project } = useProjectDetailsSuspense(id);
     return <div>{project.name}</div>;
 };
-
-// ❌ Bad: Managing forms with custom state
-export const EmailForm = () => {
-    const [email, setEmail] = useState('');
-    const [error, setError] = useState<string | null>(null);
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!/^[^@]+@[^@]+\.[^@]+$/.test(email)) {
-            setError('Invalid email');
-            return;
-        }
-        submit({ email });
-    };
-
-    return (
-        <form onSubmit={handleSubmit}>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} />
-            {error ? <span>{error}</span> : null}
-            <button type="submit">Save</button>
-        </form>
-    );
-};
 ```
 
 ## Naming conventions
@@ -273,7 +249,7 @@ const calcFade = (d: number) => d * 1.2;
 - Express fixed collections as `as const` arrays or frozen objects. Compute a derived constant from the constants it derives from; never restate the arithmetic at a second site.
 - Keep module-private constants at the top of the owning file. Add a dedicated constants file only when several files of one feature must agree on the values — not for a value one file uses. That dedicated file is a domain-named vocabulary file in the owning layer, never a module-root `constants.ts`: domain and wire vocabulary (protocol discriminants, param-id tables, format constants) lives in `models/`, service behaviour in `services/`, and view-only values in `presentations/` — because workers, engine, and use cases may import `models/` but nothing below them may import `presentations/`.
 - Cross-module constants live in a `src/utils` law file named for the rule it encodes (for example `audioLevelLaw.ts`, `midiNoteBatchLimits.ts`); UI-shared constants live in `src/components`; IPC channel names are declared only in `electron/channels.ts`.
-- Worklets stay isolated: a constant a worklet needs is restated in the worklet file with a pointer comment naming the app-side owner, and a parity spec pins the two equal. TS↔Rust wire values have no shared mechanism — each side owns one constant, each carries a lockstep comment cross-referencing the other side, and a parity spec covers the pair where feasible.
+- Worklets stay isolated: a constant a worklet needs is restated in the worklet file with a concise lockstep comment stating the shared invariant in self-contained role language with no file or path names, and a parity spec pins the two equal. TS↔Rust wire values have no shared mechanism — each side owns one constant and carries a concise lockstep comment stating the shared invariant in self-contained role language with no file or path names, and a parity spec covers the pair where feasible.
 - Never re-hardcode a literal an exported constant already owns — import the constant. If two files must agree on a value, they share one constant; a second copy is a defect even while the copies still agree.
 
 ### Component and class names
@@ -304,6 +280,10 @@ export class trackRepository {
 ---
 
 ## React patterns
+
+### Forms
+
+The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)). That stack is not adopted yet, so current forms use local component state (`useState`).
 
 ### Component typing
 
@@ -774,7 +754,9 @@ export const renderMixdown = async (project: Project): Promise<void> => {
 ### Comments
 
 A comment explains what the code cannot make self-explanatory: the why, or non-obvious mechanics
-such as real-time constraints, hardware quirks, or a spec mandate. A comment narrating what simple
+such as real-time constraints, hardware quirks, or a mandated behavior. Comment only for non-obvious
+reasons, invariants, safety constraints or necessary interface documentation; keep comments minimal
+and never name another file, path, skill, spec or decision record. A comment narrating what simple
 code does is a smell — rename or extract until it is unnecessary, then delete it. No commented-out
 code and no changelog comments: git is the history.
 
@@ -786,6 +768,11 @@ file in the same change.
 
 ## Lint-aligned conventions
 
+For new work, review the complete change for production size, resulting file sizes and direct
+folder growth. Keep tests with the behavior they cover and group files by responsibility.
+Avoid reorganizing existing code solely to meet a size target. The existing lint limits and
+ceilings below remain in force. Additional proposed size guidance does not establish a gate.
+
 - **Equality and basics**: Use `===`/`!==` (no loose equality); prefer `const`; prefer template strings; no `eval`; no `debugger`.
 - **Curly braces**: Required for all conditionals and loops. ([`curly`](https://eslint.org/docs/latest/rules/curly))
 - **TypeScript**: Use `import { type MyType }`. Narrow optional values before use. Keep a type parameter when it relates input, output, or other types in the API. Use the underlying constraint or `unknown` for a parameter whose type has no relationship to preserve. ([`consistent-type-imports`](https://typescript-eslint.io/rules/consistent-type-imports), [`no-non-null-assertion`](https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-non-null-assertion), [`no-unnecessary-type-parameters`](https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-unnecessary-type-parameters))
@@ -793,7 +780,7 @@ file in the same change.
 - **React**: No class components; no default React import; JSX uses double quotes; no `forwardRef` (use `ref` as a prop); no manual `useMemo`/`useCallback`/`React.memo` (the React Compiler handles memoization).
 - **DOM**: Prefer `textContent` over `innerText`. ([`unicorn/prefer-dom-node-text-content`](https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/prefer-dom-node-text-content.md))
 - **Imports**: Enforce group order and alphabetical sort. ([`import/order`](https://github.com/import-js/eslint-plugin-import/blob/main/docs/rules/order.md))
-- **Storage**: Do not use `localStorage` directly; persist via `Store` with `LocalStorageStorage`. This is enforced by a custom lint rule. ([`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax))
+- **Storage**: Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` (for example `createLocalStorage` passed to `createStore`) or a repository. This is enforced by a custom lint rule. ([`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax))
 - **File size**: A file holds at most 600 non-blank, non-comment lines, so a reviewer can hold the whole file in their head; past that, split it by responsibility. ([`max-lines`](https://eslint.org/docs/latest/rules/max-lines))
 - **Function size**: In ordinary product TypeScript under `src/`, use at most 80 non-blank, non-comment lines per function, including IIFEs. The historical check elsewhere keeps its ceiling of 100. Decompose longer functions by responsibility, per _Semantic decomposition_ above. ([`max-lines-per-function`](https://eslint.org/docs/latest/rules/max-lines-per-function))
 - **Nesting depth**: Control-flow blocks nest at most 4 deep; deeper nesting buries the happy path and calls for the guard clauses and early returns covered under _Prefer explicit control flow_. ([`max-depth`](https://eslint.org/docs/latest/rules/max-depth))
@@ -874,20 +861,29 @@ export const TrackCard = ({ track, onTrackSelect }: TrackCardProps): ReactElemen
         return <div>This track has been removed</div>;
     }
 
-    const handleTrackClick = () => {
+    const handleTrackSelect = () => {
         onTrackSelect(track.id);
+    };
+
+    const handleToggleExpanded = () => {
+        setIsExpanded((expanded) => !expanded);
     };
 
     const formattedVolume = `${track.volume.toFixed(2)} dB`;
 
     return (
-        <div onClick={handleTrackClick}>
-            <h3>{track.name}</h3>
+        <article>
+            <h3>
+                <button type="button" onClick={handleTrackSelect}>
+                    {track.name}
+                </button>
+            </h3>
             <p>{formattedVolume}</p>
-            {isExpanded ? (
-                <div>{track.kind}</div>
-            ) : undefined}
-        </div>
+            <button type="button" aria-expanded={isExpanded} onClick={handleToggleExpanded}>
+                {isExpanded ? 'Hide details' : 'Show details'}
+            </button>
+            {isExpanded ? <div>{track.kind}</div> : undefined}
+        </article>
     );
 };
 ```

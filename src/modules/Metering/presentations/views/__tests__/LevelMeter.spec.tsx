@@ -38,10 +38,15 @@ const renderMeter = (trackId: string | null = null) => {
     const { container, unmount } = render(<LevelMeter trackId={trackId} />);
     const meter = container.querySelector<HTMLElement>('[role="meter"]')!;
     const bar = container.querySelector<HTMLElement>('[data-role="meter-bar"]')!;
-    return { meter, bar, unmount };
+    const vu = container.querySelector<HTMLElement>('[data-role="meter-vu"]')!;
+    const peak = container.querySelector<HTMLElement>('[data-role="meter-peak"]')!;
+    const gaps = container.querySelector<HTMLElement>('[data-role="meter-gaps"]')!;
+    const hold = container.querySelector<HTMLElement>('[data-role="meter-peak-hold"]')!;
+    return { meter, bar, vu, peak, gaps, hold, unmount };
 };
 
-const covered = (meter: HTMLElement): string => meter.style.getPropertyValue('--meter-covered');
+const covered = (element: HTMLElement): string => element.style.getPropertyValue('--meter-covered');
+const coveredPercent = (element: HTMLElement): number => Number.parseFloat(covered(element));
 
 /** One frame at `time` with the master bus reading `level`. */
 const tickMaster = (level: number | null, time = 0): void => {
@@ -58,7 +63,7 @@ describe('LevelMeter', () => {
     });
 
     it('is a named meter that reads "unavailable" and draws no bar before the first frame', () => {
-        const { meter, bar } = renderMeter();
+        const { meter, bar, hold } = renderMeter();
 
         expect(meter).toHaveAccessibleName('Level meter');
         expect(meter).toHaveAttribute('aria-valuemin', '-60');
@@ -66,16 +71,30 @@ describe('LevelMeter', () => {
         expect(meter).toHaveAttribute('aria-valuenow', '-60');
         expect(meter).toHaveAttribute('aria-valuetext', 'unavailable');
         expect(bar).not.toBeVisible();
+        expect(hold).not.toBeVisible();
     });
 
     it('steps the colours at -12 and -3 dB on the -60 to 0 dB scale', () => {
-        const { meter, bar } = renderMeter();
+        const { meter, vu, peak } = renderMeter();
 
         expect(meter.style.getPropertyValue('--meter-hot-from')).toBe('80%');
         expect(meter.style.getPropertyValue('--meter-clip-from')).toBe('95%');
-        expect(bar.className).toContain(
+        expect(peak.className).toContain(
             'var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from)'
         );
+        expect(vu.className).toContain('linear-gradient(to_top,var(--color-meter-safe)');
+        expect(vu).toHaveClass('opacity-35');
+    });
+
+    it('paints the dim VU fill behind the peak, then the LED gaps and hold line', () => {
+        const { bar, gaps } = renderMeter();
+        const layerRoles = Array.from(bar.children).map((child) => child.getAttribute('data-role'));
+
+        expect(layerRoles).toEqual(['meter-vu', 'meter-peak', 'meter-gaps', 'meter-peak-hold']);
+        expect(gaps.className).toContain(
+            'repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)'
+        );
+        expect(gaps).toHaveClass('forced-colors:hidden');
     });
 
     it('covers the share of the scale the level has not reached', () => {
@@ -91,14 +110,17 @@ describe('LevelMeter', () => {
     });
 
     it('draws measured silence as a fully covered bar and an unmeasured bus as no bar', () => {
-        const { meter, bar } = renderMeter();
+        const { meter, bar, vu, hold } = renderMeter();
 
         tickMaster(0);
         expect(bar).toBeVisible();
         expect(covered(meter)).toBe('100.0%');
+        expect(covered(vu)).toBe('100.0%');
+        expect(hold).not.toBeVisible();
 
         tickMaster(null, 16);
         expect(bar).not.toBeVisible();
+        expect(hold).not.toBeVisible();
         expect(meter).toHaveAttribute('aria-valuetext', 'unavailable');
     });
 
@@ -114,6 +136,57 @@ describe('LevelMeter', () => {
         expect(meter).toHaveAttribute('aria-valuetext', '-6.0 dB');
     });
 
+    it('shows the smoothed VU/RMS charge separately from the instantaneous peak', () => {
+        const { meter, vu } = renderMeter();
+
+        tickMaster(0.5, 0);
+        expect(covered(meter)).toBe('10.0%');
+        const firstVuCover = coveredPercent(vu);
+        expect(firstVuCover).toBeGreaterThan(10);
+
+        for (let frame = 1; frame <= 19; frame += 1) {
+            tickMaster(0.5, frame * 16);
+        }
+        const settledVuCover = coveredPercent(vu);
+        expect(covered(meter)).toBe('10.0%');
+        expect(settledVuCover).toBeLessThan(firstVuCover);
+        expect(settledVuCover).toBeGreaterThan(10);
+        expect(settledVuCover).toBeLessThan(20);
+
+        // 0.1 is -20.0 dB: 66.7% of the scale is lit, leaving 33.3% covered at the top.
+        tickMaster(0.1, 400);
+        expect(covered(meter)).toBe('33.3%');
+        expect(coveredPercent(vu)).toBeLessThan(33.3);
+
+        for (let frame = 1; frame <= 100; frame += 1) {
+            tickMaster(0.1, 400 + frame * 16);
+        }
+        expect(Math.abs(coveredPercent(vu) - coveredPercent(meter))).toBeLessThan(1);
+    });
+
+    it('keeps the peak-hold line at the top until the hold window, then lets it fall and disappear', () => {
+        const { meter, hold } = renderMeter();
+        expect(hold).toHaveClass('h-[1.5px]', 'bg-[var(--color-meter-peakHold)]');
+
+        tickMaster(1, 0);
+        expect(covered(meter)).toBe('0.0%');
+        expect(hold).toBeVisible();
+        expect(hold.style.top).toBe('0.0%');
+
+        tickMaster(0, 500);
+        expect(hold).toBeVisible();
+        expect(hold.style.top).toBe('0.0%');
+
+        tickMaster(0, 1600);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBeGreaterThan(0);
+
+        for (let frame = 0; frame < 60; frame += 1) {
+            tickMaster(0, 2000 + frame * 16);
+        }
+        expect(hold).not.toBeVisible();
+    });
+
     it('announces an over as measured while the bar stops at full scale', () => {
         const { meter } = renderMeter();
 
@@ -125,28 +198,85 @@ describe('LevelMeter', () => {
     });
 
     it('draws an infinite peak as full scale, announces "+∞ dB", and recovers', () => {
-        const { meter } = renderMeter();
+        const { meter, vu, hold } = renderMeter();
 
         tickMaster(Number.POSITIVE_INFINITY);
         expect(meter).toHaveAttribute('aria-valuetext', '+∞ dB');
         expect(meter).toHaveAttribute('aria-valuenow', '0.0');
         expect(covered(meter)).toBe('0.0%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).toBeVisible();
+        expect(Number.isFinite(Number.parseFloat(hold.style.top))).toBe(true);
 
         tickMaster(0.1, 16);
         expect(meter).toHaveAttribute('aria-valuetext', '-20.0 dB');
         expect(covered(meter)).toBe('33.3%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+
+        // Ten frames past the hold window move the held line down from the top.
+        // A steady lower level would re-latch the hold there, so the disappearance
+        // phase below drops to silence.
+        for (let frame = 0; frame < 10; frame += 1) {
+            tickMaster(0.1, 2000 + frame * 16);
+        }
+
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBeGreaterThan(0);
+
+        for (let frame = 0; frame < 60; frame += 1) {
+            tickMaster(0, 3000 + frame * 16);
+        }
+
+        expect(covered(meter)).toBe('100.0%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).not.toBeVisible();
     });
 
-    it('leaves the DOM alone on a frame that reads the same', () => {
-        const { meter } = renderMeter();
+    it('drops the VU charge so no partial RMS fill survives the outage', () => {
+        const { vu } = renderMeter();
+
+        tickMaster(1, 0);
+        expect(coveredPercent(vu)).toBeLessThan(100);
+
+        tickMaster(null, 16);
+        tickMaster(0, 32);
+
+        expect(covered(vu)).toBe('100.0%');
+    });
+
+    it('drops the held peak so a stale hold line does not survive the outage', () => {
+        const { meter, hold } = renderMeter();
+
+        tickMaster(1, 0);
+        expect(hold).toBeVisible();
+        expect(hold.style.top).toBe('0.0%');
+
+        tickMaster(null, 16);
+        expect(hold).not.toBeVisible();
+
+        tickMaster(0, 32);
+
+        expect(hold).not.toBeVisible();
+        expect(covered(meter)).toBe('100.0%');
+    });
+
+    it('keeps the peak bar and announced value still while the VU layer follows its ballistics', () => {
+        const { meter, vu, hold } = renderMeter();
         tickMaster(0.5);
-        const setProperty = vi.spyOn(meter.style, 'setProperty');
-        const setAttribute = vi.spyOn(meter, 'setAttribute');
+        const peakSetProperty = vi.spyOn(meter.style, 'setProperty');
+        const meterSetAttribute = vi.spyOn(meter, 'setAttribute');
+        const holdSetProperty = vi.spyOn(hold.style, 'setProperty');
+        const vuCoverBefore = covered(vu);
 
         tickMaster(0.5, 16);
 
-        expect(setProperty).not.toHaveBeenCalled();
-        expect(setAttribute).not.toHaveBeenCalled();
+        expect(peakSetProperty).not.toHaveBeenCalled();
+        expect(meterSetAttribute).not.toHaveBeenCalled();
+        expect(holdSetProperty).not.toHaveBeenCalled();
+        expect(covered(meter)).toBe('10.0%');
+        expect(meter).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(covered(vu)).not.toBe(vuCoverBefore);
     });
 
     it('unregisters its frame tick on unmount', () => {

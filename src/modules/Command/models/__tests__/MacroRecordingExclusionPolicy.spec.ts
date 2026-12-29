@@ -22,10 +22,13 @@ const EXPECTED = new Set<string>([
     'setProofPatchSelection',
     'setAuditionOutput',
     'setClapAuxReturn',
+    'editMixerSnapshot',
+    'applyMixerSnapshot',
+    'pruneUnreachableYeastRacks',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {
-    it('excludes macro controls, authority-bound MIDI edits, local project edits, audition output, and CLAP auxiliary returns', () => {
+    it('excludes macro controls, authority-bound MIDI edits, local project edits, audition output, CLAP auxiliary returns, and mixer snapshots', () => {
         const actual = new Set(
             Object.entries(macroRecordingExcludesActionType)
                 .filter(([, value]) => value)

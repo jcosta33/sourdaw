@@ -1,10 +1,10 @@
 /**
- * What a device-chain change does to a rolling native session (#3575).
+ * What a device-chain change does to a rolling native session.
  *
  * The double is the session's own backend handle, because that is the seam this
  * use case actually addresses: it reads the session state and sends one batch.
  * Standing up the transport probe and the topology producer would prove the
- * start sequence again, which has its own file.
+ * start sequence again.
  *
  * The indices are the point of most of these cases. A device the mapper omitted
  * is absent from the chain the engine reports, so every index counted against
@@ -14,6 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type DeviceStateChunk, type Track } from '#/modules/Arrangement/stores';
@@ -28,6 +29,7 @@ import {
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
+import { updateDeviceParameters } from '../../deviceControls/updateDeviceParameters';
 import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
@@ -188,6 +190,93 @@ beforeEach(() => {
 });
 
 describe('mirrorDeviceChainDelta', () => {
+    describe('rolling Gluten insertion', () => {
+        beforeEach(() => {
+            registerCompoundModulationRestore();
+        });
+
+        it.each(['applied', 'refused'] as const)(
+            'holds one ordered compound batch until the insert is %s',
+            async (outcome) => {
+                const before = track([]);
+                const gluten = device('gluten', {
+                    type: 'gluten',
+                    parameterValues: { amount: 50, threshold: -18, ratio: 4 },
+                });
+                const after = track([gluten]);
+                const previousProject = trackStore.value;
+                const previousCarriers = nativeLiveGraphSession.carriedStripIds;
+                nativeLiveGraphSession.carriedStripIds = new Set([after.id]);
+                nativeLiveGraphSession.nativeChainByStripId = new Map([[after.id, []]]);
+                trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+                const entered = Promise.withResolvers<AudioGraphCommandBatch>();
+                const reply = Promise.withResolvers<AudioGraphApplyResult>();
+                apply.mockImplementationOnce((batch) => {
+                    entered.resolve(batch);
+                    return reply.promise;
+                });
+                const web = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+                const insert = mirrorDeviceChainDelta({ before, after });
+                try {
+                    expect((await entered.promise).commands).toEqual([
+                        expect.objectContaining({
+                            kind: 'insert-device',
+                            trackId: after.id,
+                            index: 0,
+                            device: expect.objectContaining({
+                                id: gluten.id,
+                                parameterValues: expect.objectContaining({ amount: 50, threshold: -18, ratio: 4 }),
+                            }),
+                        }),
+                    ]);
+                    updateDeviceParameters(after.id, gluten.id, [
+                        ['amount', 25],
+                        ['threshold', -20],
+                        ['ratio', 3],
+                    ]);
+                    expect(web.mock.calls).toEqual([
+                        [after.id, gluten.id, 'amount', 25],
+                        [after.id, gluten.id, 'threshold', -20],
+                        [after.id, gluten.id, 'ratio', 3],
+                    ]);
+                    expect(apply).toHaveBeenCalledTimes(1);
+                    let insertResult: AudioGraphApplyResult = {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'chain busy',
+                    };
+                    if (outcome === 'applied') {
+                        insertResult = {
+                            ...APPLIED,
+                            reports: [{ kind: 'track', id: after.id, deviceIds: [gluten.id] }],
+                        };
+                    }
+                    reply.resolve(insertResult);
+                    await insert;
+                    await nativeLiveGraphSession.pending;
+                    const writes = apply.mock.calls.flatMap(([batch]) =>
+                        batch.commands.filter((command) => command.kind === 'set-device-parameters')
+                    );
+                    const expectedWrites: AudioGraphCommand[] = [];
+                    if (outcome === 'applied') {
+                        expectedWrites.push({
+                            kind: 'set-device-parameters',
+                            target: { trackId: after.id, deviceId: gluten.id },
+                            values: { amount: 25, threshold: -20, ratio: 3 },
+                        });
+                    }
+                    expect(writes).toEqual(expectedWrites);
+                } finally {
+                    reply.resolve(APPLIED);
+                    await insert;
+                    web.mockRestore();
+                    trackStore.set(previousProject);
+                    nativeLiveGraphSession.carriedStripIds = previousCarriers;
+                }
+            }
+        );
+    });
+
     describe('rolling stock Gain insertion', () => {
         const tone = device('tone', {
             type: 'external-plugin',
@@ -902,10 +991,25 @@ describe('mirrorDeviceChainDelta', () => {
             {
                 kind: 'insert-device',
                 trackId: 'audio-1',
-                device: { ...ferm, parameterValues: { engine: 2, cutoff: 0.5 } },
+                device: {
+                    ...ferm,
+                    parameterValues: expect.objectContaining({
+                        engine: 2,
+                        cutoff: 0.5,
+                        eq_low_freq: 100,
+                        eq_high_freq: 8000,
+                        delay_time: 375,
+                    }),
+                },
                 index: 2,
             },
         ]);
+        const inserted = sentCommands()[0];
+        if (!inserted || inserted.kind !== 'insert-device') {
+            throw new Error('Expected the Fermenter to be inserted');
+        }
+        expect(inserted.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(inserted.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     it('records the reports of the batch the engine applied', async () => {
@@ -1190,7 +1294,15 @@ describe('mirrorDeviceChainDelta', () => {
             (command): command is Extract<AudioGraphCommand, { kind: 'insert-device' }> =>
                 command.kind === 'insert-device' && command.device.id === 'ferm'
         );
-        expect(insert?.device.parameterValues).toEqual({ engine: 2, cutoff: 0.5 });
+        expect(insert?.device.parameterValues).toMatchObject({
+            engine: 2,
+            cutoff: 0.5,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+        });
+        expect(insert?.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(insert?.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     /**
@@ -1273,7 +1385,7 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * A plugin dropped onto a rolling track is the case (#3568). The pass in
+     * A plugin dropped onto a rolling track is the case. The pass in
      * flight was projected before the chain held it, so it describes no writes
      * for its parameters and the lane would do nothing until the next locate.
      * The re-read runs from where the engine stands rather than from the pass's
@@ -1321,7 +1433,7 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * A Fermenter dropped onto a rolling chain is the built-in half of #3568.
+     * A Fermenter dropped onto a rolling chain is the built-in half of that case.
      * The engine stamps a native-bodied built-in's parameters exactly as it
      * stamps a hosted plugin's, and a body that sounds notes gives the strip
      * its native sink the moment it joins — so both passes were projected
@@ -1354,11 +1466,11 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * Removing a plugin the pass still writes is the other half (#3568). The
-     * pass keeps naming it, `graph.rs` refuses the whole `write-device-parameter`
-     * batch as `unknown device`, and a whole-batch refusal advances no cursor —
-     * so every strip's automation, not only this plugin's, freezes until a
-     * locate re-arms.
+     * Removing a plugin the pass still writes is the other half. The pass keeps
+     * naming it, the engine refuses the whole `write-device-parameter` batch as
+     * `unknown device`, and a whole-batch refusal advances no cursor — so every
+     * strip's automation, not only this plugin's, freezes until a locate
+     * re-arms.
      */
     it('re-reads the pass when the chain loses a device that pass still writes', async () => {
         nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
@@ -1475,9 +1587,9 @@ describe('mirrorDeviceChainDelta', () => {
      * nothing here observes it directly — the session's record is exactly
      * what `recordNativeChainReleases` left it with. `proq` still sits in the
      * project chain (its device box was never removed; only its native
-     * instance was retired elsewhere), so the index below is counted against
-     * the chain the engine actually holds, not against the project order that
-     * still names a device the engine no longer does (#3793).
+     * instance was retired), so the index below is counted against the chain
+     * the engine actually holds, not against the project order that still
+     * names a device the engine no longer does.
      */
     it('lands an insert after a device an unload released before the next held device', async () => {
         nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['comp', 'proq', 'limiter']]]);
@@ -1495,10 +1607,10 @@ describe('mirrorDeviceChainDelta', () => {
 
     /**
      * Picking another Levain instrument mid-take changes neither the device's
-     * id nor its position, so the insert-and-remove-by-id diff above sees no
-     * change to mirror on its own — yet the engine's instance was built from
-     * the *old* bank and holds no door to change which one it plays from
-     * (#4203). This is the one case `swappedDevices` exists for.
+     * id nor its position, so a diff keyed by id sees no change to mirror on
+     * its own — yet the engine's instance was built from the *old* bank and
+     * holds no door to change which one it plays from. This is the one case
+     * `swappedDevices` exists for.
      */
     describe('a held Levain device whose bank key changes (#4203)', () => {
         function bankKeyOf(deviceState: DeviceStateChunk | undefined): string | null {

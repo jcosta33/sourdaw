@@ -1,12 +1,11 @@
 /**
  * Empty the native engine slot an abandoned session left behind, and offer the
- * transport a re-arm (#3960).
+ * transport a re-arm.
  *
- * `watchNativeEngineLiveness.ts` holds two answers about an orphan. A reading
- * that says the engine is rendering again is the park's
- * (`parkOrphanedNativeEngine.ts`): the stall passed, and the topology that
- * handle left rolling has to be stopped. A reading that still says it is not
- * rendering is this one: the engine is down for good on the device it was
+ * The liveness watch holds two answers about an orphan. A reading that says the
+ * engine is rendering again is the park's: the stall passed, and the topology
+ * that handle left rolling has to be stopped. A reading that still says it is
+ * not rendering is this one: the engine is down for good on the device it was
  * booted against, and nothing in the slot will ever answer again. Retiring it
  * is what lets the next graph batch boot a fresh engine on the *current*
  * default device — which is the whole of the recovery a musician who unplugged
@@ -71,6 +70,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 
 import { retireNativeEngine } from '../../repositories/engineLifecycle/retireNativeEngine';
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
 import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../stores/nativeEngineRearmStore';
 
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
@@ -106,6 +106,7 @@ export function retireOrphanedNativeEngine(): Promise<void> {
         if (orphan === null) {
             return;
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         const liveStates = await readExternalPluginStatesBeforeEngineRetire();
         try {
             const result = await retireNativeEngine();
@@ -116,6 +117,7 @@ export function retireOrphanedNativeEngine(): Promise<void> {
                 return;
             }
             releaseOrphan(orphan);
+            releaseClapRecording?.();
             if (result.outcome === 'no-engine') {
                 return;
             }

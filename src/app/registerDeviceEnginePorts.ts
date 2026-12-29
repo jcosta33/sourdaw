@@ -1,15 +1,17 @@
+import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
     createAudioEngine,
     engineAttachmentTracking,
+    engineParameterAdmissionRegistry,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
+import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -19,6 +21,7 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
@@ -43,6 +46,7 @@ import {
 import {
     getDrumKitDefByIndex,
     getSynthParamsFromDevices,
+    scheduleAutomatedNote,
     scheduleDrumKitNote,
     scheduleKitNote,
     scheduleNote,
@@ -63,10 +67,17 @@ import {
     readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
-import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
+import {
+    acceptYeastPreparedOutputNotes,
+    addYeastProcessor,
+    processYeastMidi,
+    setYeastProcessorParam,
+    yeastPanic,
+} from '#/modules/Yeast/useCases';
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
+    engineParameterAdmissions: Parameters<typeof engineParameterAdmissionRegistry.configure>[0];
     runtimeParameterWriters: Parameters<typeof deviceRuntimeParameterWriters.configure>[0];
     factoryPresetSources: Parameters<typeof deviceFactoryPresetSources.configure>[0];
     liveMidiProcessor: Parameters<typeof liveMidiProcessor.configure>[0];
@@ -115,6 +126,9 @@ function buildProductionPorts(): DeviceEnginePorts {
                 addressesParameter: (paramId) => fermenterParamIds.has(paramId),
             },
         },
+        engineParameterAdmissions: {
+            fermenter: readFermenterEngineParameterValues,
+        },
         runtimeParameterWriters: {
             fermenter: {
                 write: applyFermenterRuntimeParam,
@@ -125,6 +139,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+            acceptPreparedOutputNotes: acceptYeastPreparedOutputNotes,
         },
         notePanicParticipants: {
             settleGeneratedNotes: yeastPanic,
@@ -162,6 +177,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         storedDrumVoices: { voicesOf: getStoredDrumVoiceMetadata },
         builtinSynthVoice: {
+            scheduleAutomatedNote,
             scheduleNote,
             scheduleNoteOffline,
             scheduleKitNote,
@@ -188,6 +204,7 @@ export function registerDeviceEnginePorts(): void {
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
@@ -202,6 +219,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    bacteriaModAssignmentsProjectionPort.configure(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);

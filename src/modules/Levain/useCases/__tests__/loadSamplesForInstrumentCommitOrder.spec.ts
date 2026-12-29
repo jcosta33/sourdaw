@@ -25,16 +25,12 @@ import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
 import { createLevainBridge } from '../levainParamBridge/helpers';
 
-// ---------------------------------------------------------------------------
-// Integration: the real `autoLoadLevainSamples` and the real
-// `loadInstrumentFromManifest` against a fake port modelled on the
-// processor's own commit/reply timing — proving the bridge's
-// last-committed-wins ordering (`recordCommittedBank` in
-// `levainParamBridge/helpers.ts`) survives the abort-after-commitSampleBank
-// repair in `loadInstrumentFromManifest.ts`: a load whose worklet commit is
-// still in flight when a newer load supersedes it must still have its commit
-// recorded before a later rejection reads it back.
-// ---------------------------------------------------------------------------
+// Integration: the real auto-load and manifest-loading code against a fake port
+// modelled on the processor's own commit/reply timing — proving the bridge's
+// last-committed-wins ordering (`recordCommittedBank`) survives the
+// abort-after-commitSampleBank repair: a load whose worklet commit is still in
+// flight when a newer load supersedes it must still have its commit recorded
+// before a later rejection reads it back.
 
 type Manifest = {
     version: number;
@@ -111,14 +107,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 type ReplyMode = 'auto' | 'defer' | 'fail';
 
 /**
- * A fake worklet port modelled on `levainProcessor.ts`'s own token bookkeeping
- * (~:178, ~:285-343, ~:513-517): one `_bankLoadToken`-equivalent shared across
- * every load on this device's port, cleared synchronously on commit. `replies`
- * assigns one behaviour per `beginSampleBank` call in start order: `'auto'`
- * commits and answers `commitSampleBank` on the next microtask; `'defer'` commits
- * (clearing the token, so a later abort finds no match) but leaves the test to
- * deliver the terminal `sampleBankLoaded` itself; `'fail'` answers with
- * `sampleBankError` instead of committing.
+ * A fake worklet port modelled on the processor's own token bookkeeping: one
+ * `_bankLoadToken`-equivalent shared across every load on this device's port,
+ * cleared synchronously on commit. `replies` assigns one behaviour per
+ * `beginSampleBank` call in start order: `'auto'` commits and answers
+ * `commitSampleBank` on the next microtask; `'defer'` commits (clearing the
+ * token, so a later abort finds no match) but leaves the test to deliver the
+ * terminal `sampleBankLoaded` itself; `'fail'` answers with `sampleBankError`
+ * instead of committing.
  */
 function makeSequencedPort(replies: ReplyMode[]): {
     port: MessagePort & { postMessage: ReturnType<typeof vi.fn>; emit: (message: unknown) => void };
@@ -148,11 +144,21 @@ function makeSequencedPort(replies: ReplyMode[]): {
             // The real processor answers each chunk it writes; the loader's
             // realm-wide chunk budget waits for these.
             queueMicrotask(() => {
-                emit({
-                    type: message.type === 'sampleChunk' ? 'sampleChunkWritten' : 'zoneTableChunkWritten',
-                    loadToken: message.loadToken,
-                    sampleId: message.sampleId,
-                });
+                if (message.type === 'sampleChunk') {
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
+                } else {
+                    emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: message.loadToken,
+                        table: message.table,
+                        start: message.start,
+                    });
+                }
             });
             return;
         }

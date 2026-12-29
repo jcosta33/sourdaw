@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 
-import { createAnswerInterpretationToolSchema } from '../../models/AnswerInterpretation';
 import { type ToolSchema } from '../../models/ToolDefinitions';
-import { buildAgentContext } from '../../useCases/buildAgentContext';
-import { createPlanningInterpretationToolSchema } from '../../useCases/createPlanningInterpretationToolSchema';
 import { getPlanningProviderToolSchemas } from '../../useCases/getPlanningProviderToolSchemas';
-import { getProjectContext } from '../../useCases/getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../../useCases/prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../../useCases/prepareCreativeInterpretationCatalog';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { buildWebLlmDecodingSchema } from '../buildWebLlmDecodingSchema';
 
@@ -74,19 +68,7 @@ function argumentsOf(branch: Record<string, unknown> | undefined): Record<string
 }
 
 function allPlanningTools(): ToolSchema[] {
-    const context = getProjectContext();
-    const prompt = 'Describe the project';
-    const projectRevision = 'revision';
-    const answerCatalog = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision });
-    return [
-        ...getPlanningProviderToolSchemas(),
-        createPlanningInterpretationToolSchema({
-            creative: prepareCreativeInterpretationCatalog({ prompt, context, projectRevision }),
-            answer: answerCatalog,
-            binding: buildAgentContext({ fixedPolicy: 'policy', prompt, context, projectRevision }).planningBinding,
-        }),
-        createAnswerInterpretationToolSchema(answerCatalog),
-    ];
+    return [...getPlanningProviderToolSchemas()];
 }
 
 describe('buildWebLlmDecodingSchema', () => {

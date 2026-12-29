@@ -101,7 +101,7 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
 
             <span
                 className={cn(
-                    'shrink-0 rounded px-1 py-0.5 text-[10px]',
+                    'shrink-0 rounded px-1 py-0.5 text-[11px]',
                     change.curve === 'linear'
                         ? 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]'
                         : 'bg-muted text-muted-foreground'

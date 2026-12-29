@@ -9,12 +9,14 @@ export { captureArrangementMediaAuthority } from './captureArrangementMediaAutho
 export { prepareProjectSaveSnapshot } from './projectPersistence/saveProject/prepareProjectSaveSnapshot';
 export { saveProject } from './projectPersistence/saveProject/saveProject';
 export { saveProjectBeforeReplacement } from './projectPersistence/saveProject/saveProjectBeforeReplacement';
+export { confirmBranchLoss } from './projectPersistence/saveProject/confirmBranchLoss';
 export { pendingProjectReplacements } from './projectPersistence/pendingProjectReplacements';
 export { markDirty } from './projectPersistence/saveProject/markDirty';
 export { initGrooveTemplateDirtyTracking } from './projectPersistence/saveProject/initGrooveTemplateDirtyTracking';
 export { initProjectDirtyTracking } from './projectPersistence/saveProject/initProjectDirtyTracking';
 export { initPluginStateDirtyTracking } from './projectPersistence/saveProject/initPluginStateDirtyTracking';
 export { loadProject } from './projectPersistence/loadProject';
+export { openSharedProject } from './projectPersistence/openSharedProject';
 export { setProjectIdentityTransitionDependencies } from './projectPersistence/projectIdentityTransitionDependencies';
 export { projectLifecycleRegistry } from './projectPersistence/projectLifecycleRegistry';
 export { resetProjectStoresForProject } from './projectPersistence/resetProjectStoresForProject';
@@ -92,3 +94,10 @@ export { describeProductionBriefChange } from './describeProductionBriefChange';
 export { getProductionBriefUpdateLimits } from './getProductionBriefUpdateLimits';
 export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope';
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
+export { readYeastDeviceControls } from './readYeastDeviceControls';
+
+export { readYeastCommandGrounding } from './readYeastCommandGrounding';
+export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
+export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
+
+export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';

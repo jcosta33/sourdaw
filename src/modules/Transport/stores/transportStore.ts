@@ -2,12 +2,20 @@ import { createStore } from '#/infra/store/createStore';
 import {
     AutomergeStorageWriteConflictError,
     createAutomergeStorage,
+    hasForeignPendingAutomergeStorageWrites,
+    hasOwnedPendingAutomergeStorageWrites,
+    isAutomergeStorageMutationOwned,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { defaultTransportState, type TransportState } from '../models/TransportState';
 
-import { captureTempoWriteMetadata, tempoWriteIntentsMatch, type TempoWriteIntent } from './tempoWriteIntent';
+import {
+    captureTempoWriteMetadata,
+    hasPendingTempoClockIntent,
+    tempoWriteIntentsMatch,
+    type TempoWriteIntent,
+} from './tempoWriteIntent';
 
 export { defaultTransportState, type TransportState };
 
@@ -392,6 +400,18 @@ function sanitize_transport_state(value: unknown): TransportState {
 
 export const transportStore = createStore<TransportState>({
     storage: createAutomergeStorage<TransportState, readonly TempoWriteIntent[]>(DOC_PREFIX_ROOT, 'transport', {
+        isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
+            !hasPendingTempoClockIntent() &&
+            !nextValue.isPlaying &&
+            !nextValue.isRecording &&
+            (currentValue.isPlaying !== nextValue.isPlaying ||
+                currentValue.isRecording !== nextValue.isRecording ||
+                currentValue.playheadPosition !== nextValue.playheadPosition) &&
+            currentValue.overdubEnabled === nextValue.overdubEnabled &&
+            currentValue.scheduleGrainMs === nextValue.scheduleGrainMs &&
+            DURABLE_TRANSPORT_KEYS.every((key) => currentValue[key] === nextValue[key]) &&
+            (!isAutomergeStorageMutationOwned() || !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT)) &&
+            !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),
         fromCrdt: sanitize_transport_state,
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
@@ -410,13 +430,29 @@ export const transportStore = createStore<TransportState>({
                 throw new AutomergeStorageWriteConflictError('Tempo edit conflicts with current source or base tempo');
             }
         },
-        projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+        projectLocalRuntimeUpdatesAcrossOwners: true,
+        projectCommittedLocalState: ({ authorityValue, localValue, previousLocalValue }) => ({
             ...authorityValue,
-            isPlaying: localValue.isPlaying,
-            isRecording: localValue.isRecording,
-            overdubEnabled: localValue.overdubEnabled,
-            playheadPosition: localValue.playheadPosition,
-            scheduleGrainMs: localValue.scheduleGrainMs,
+            isPlaying:
+                !previousLocalValue || previousLocalValue.isPlaying !== localValue.isPlaying
+                    ? localValue.isPlaying
+                    : authorityValue.isPlaying,
+            isRecording:
+                !previousLocalValue || previousLocalValue.isRecording !== localValue.isRecording
+                    ? localValue.isRecording
+                    : authorityValue.isRecording,
+            overdubEnabled:
+                !previousLocalValue || previousLocalValue.overdubEnabled !== localValue.overdubEnabled
+                    ? localValue.overdubEnabled
+                    : authorityValue.overdubEnabled,
+            playheadPosition:
+                !previousLocalValue || previousLocalValue.playheadPosition !== localValue.playheadPosition
+                    ? localValue.playheadPosition
+                    : authorityValue.playheadPosition,
+            scheduleGrainMs:
+                !previousLocalValue || previousLocalValue.scheduleGrainMs !== localValue.scheduleGrainMs
+                    ? localValue.scheduleGrainMs
+                    : authorityValue.scheduleGrainMs,
         }),
         toCrdt: ({
             tempo,

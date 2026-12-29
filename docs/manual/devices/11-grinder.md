@@ -17,43 +17,41 @@ it on a DI guitar or bass track, or on anything else you want to push through a 
 ## First moves
 
 1. Add Grinder to a guitar or bass track and play through it.
-2. Pick a preset from the rail down the left side, near the sound you want.
+2. Pick a preset in **Presets**, near the sound you want.
 3. Go to **Amp** and set **Gain** for how hard the preamp is driven, **Master** for how hard the
    power section is.
 4. Set the **Bass**, **Mid**, **Treble** and **Presence** controls — they behave like the amp they
    belong to, not like an equaliser.
-5. In **Cab**, drag the microphone toward the cone edge for more body, toward the centre for more
+5. In **Cabinet**, drag the microphone toward the cone edge for more body, toward the centre for more
    bite.
 
-The panel is a rail down the left that never changes, plus six tabs — Browse, Amp, Drive, Cab,
-Neural, Lab.
+The panel has a search field at the top, six tabs — **Presets**, **Amp**, **Pedals**, **Cabinet**,
+**Neural**, and **Power & Gate** — and a row of tone knobs that stays above every tab.
 
 <!-- ac: grinder-stabilization-phase-1/AC-005, grinder-stabilization-phase-2/AC-004, grinder-live-rig-basics-phase-3/AC-002, grinder-live-rig-basics-phase-3/AC-003, grinder-live-rig-basics-phase-3/AC-005, grinder-live-rig-basics-phase-3/AC-007 -->
-## The rail, and Browse
+## Presets
 
-The rail holds the three things you reach for between sounds rather than while shaping one: the
-preset list, the amp lineup, and — when the loaded patch has any — the snapshot strip. It stays
-visible whichever tab you are on. The **Browse** tab itself shows a read-only summary of the loaded
-preset; it has no controls.
+The **Presets** tab shows the loaded preset's name and amp, category filters, the preset grid, and
+— when the loaded patch has any — the **Snapshots** buttons. Typing in the search field at the top
+switches to **Presets** and filters the grid by name and category. The preset browser is not shown
+on the other tabs.
 
 Eleven presets: Clean Twin, Sparkle Clean, British Crunch, AC30 Jangle, JCM Lead, Rectifier Heavy,
 Modern Metal, Time Lead, TS into Crunch, Fuzz into Clean, and Live Rig. Loading one replaces the
 whole rig, including the pedal chain and cabinet.
 
-**Amp lineup** picks the voice — see Amp, below.
-
 **Snapshots** store a named set of control overrides and pedal on/off states inside the patch, so one
 device can hold a verse and a chorus sound.
 
 > [!WARNING]
-> **Not yet active.** You cannot create, name, or save a snapshot. The strip only recalls snapshots
-> that a preset already carries, and only the **Live Rig** preset carries any — two, called Clean and
-> Drive. The strip is hidden entirely on every other preset.
+> **Not yet active.** You cannot create, name, or save a snapshot. The **Snapshots** buttons only
+> recall snapshots that a preset already carries, and only the **Live Rig** preset carries any — two,
+> called Clean and Drive. The block is hidden entirely on every other preset.
 
 <!-- ac: grinder-later-amp-stability-phase-6/AC-004, grinder-amp-family-voicing-phase-11/AC-001, grinder-amp-family-voicing-phase-11/AC-002, grinder-amp-family-voicing-phase-11/AC-003, grinder-extreme-gain-decay-phase-13/AC-004 -->
 ## Amp
 
-**Amp lineup**, on the rail, selects the voice: Clean Twin, Crunch JCM, Lead JCM, AC30 Top Boost,
+**Amp lineup**, in the **Amp** tab, selects the voice: Clean Twin, Crunch JCM, Lead JCM, AC30 Top Boost,
 Rectifier, or Custom. Each brings its own tone-stack topology — Fender, Marshall, or Vox — which is
 why the same Mid setting sounds different across models.
 
@@ -85,11 +83,11 @@ spelling.
 > [!NOTE]
 > **Alpha.** Power tubes and Rectifier start at `el34` and `tube` and stay there when you change amp
 > voice, even though the lineup card for each amp names the tubes it was built around. Set them by
-> hand after picking a voice. They are also the only two settings on this page that cannot be
-> automated.
+> hand after picking a voice. They are rig choices rather than declared parameters, so they have no
+> automation lane.
 
 <!-- ac: grinder-high-gain-phase-5/AC-001, grinder-high-gain-phase-5/AC-002, grinder-high-gain-phase-5/AC-003, grinder-high-gain-phase-5/AC-004, grinder-stabilization-phase-2/AC-001, grinder-stabilization-phase-2/AC-002, grinder-stabilization-phase-2/AC-008, grinder-stabilization-phase-1/AC-001, grinder-stabilization-phase-1/AC-002, grinder-stabilization-phase-1/AC-003, grinder-stabilization-phase-1/AC-004, grinder-stabilization-phase-2/AC-003, grinder-live-rig-basics-phase-3/AC-001, grinder-live-rig-basics-phase-3/AC-004 -->
-## Drive
+## Pedals
 
 Four pedals sit in front of the amp: **Compressor**, **Overdrive**, **Distortion**, and **Fuzz**.
 Each switches on and off independently, and each has its own controls on this tab.
@@ -99,7 +97,7 @@ sound from the reverse. The reorder strip appears once the front end holds a ped
 it tells you so instead. Reordering applies to the front end only.
 
 <!-- ac: grinder-cab-reality-phase-4/AC-001, grinder-cab-reality-phase-4/AC-002, grinder-cab-reality-phase-4/AC-003, grinder-cab-reality-phase-4/AC-004, grinder-routing-cab-phase-9/AC-001, grinder-routing-cab-phase-9/AC-002, grinder-routing-cab-phase-9/AC-003, grinder-routing-cab-phase-9/AC-004, grinder-routing-cab-phase-9/AC-005, grinder-routing-cab-phase-9/AC-006, grinder-modular-rig-graph/AC-013 -->
-## Cab
+## Cabinet
 
 **Cab mode** selects how the speaker is produced: **IR** uses an impulse response, **Parametric**
 uses the modelled speaker, and **Both** runs them together. The parametric controls below only bite
@@ -155,7 +153,7 @@ own **NAM** files, and the library keeps imported and built-in captures side by 
 and export for the ones you added.
 
 <!-- ac: grinder-later-amp-voicing-phase-10/AC-001, grinder-later-amp-voicing-phase-10/AC-002, grinder-later-amp-voicing-phase-10/AC-005 -->
-## Lab
+## Power & Gate
 
 Everything that is neither tone shaping nor a pedal: the noise gate, the power and transformer
 behaviour, and the preamp operating point. They are real and automatable, and they are also the
@@ -197,15 +195,15 @@ nowhere else. A static value set in a lane works fine.
 
 | Parameter | Range | Default | What it does |
 |---|---|---|---|
-| **Input Gain** | −24 to +24 dB | 0 dB | Level into the rig. Raise it to hit the front end harder. |
-| **Input Impedance** | 10 to 10000 kΩ | 1000 kΩ | Input loading. Lower values roll off highs the way a low-impedance pedal does. |
+| **Input** | −24 to +24 dB | 0 dB | Level into the rig. Raise it to hit the front end harder. |
+| **Impedance** | 10 to 10000 kΩ | 1000 kΩ | Input loading. Lower values roll off highs the way a low-impedance pedal does. |
 | **Mic Blend** | 0 to 1 | 0 | Balance between the two microphones. |
 | **Tube Age** | 0 to 1 | 0 | Wear. Softens attack and loses headroom. |
 | **Miller Cap** | 0 to 1 | 0.5 | Preamp high-frequency rolloff from Miller capacitance. |
 | **Grid Cond** | 0 to 1 | 0.5 | Grid conduction — how the stage blocks and recovers when overdriven. |
 | **Coupling Cap** | 0 to 1 | 0.5 | Coupling capacitor charge behaviour between stages. |
 | **PA Bias** | 0 to 1 | 0.5 | Power amp bias. Toward crossover distortion at the extremes. |
-| **Output Gain** | −24 to +24 dB | 0 dB | Level leaving the device. |
+| **Output** | −24 to +24 dB | 0 dB | Level leaving the device. |
 | **Mix** | 0 to 1 | 1 | Wet/dry blend across the whole rig. |
 | **Clean Blend** | 0 to 1 | 0 | Mixes the unprocessed input back in, under the distortion. |
 | **Limiter** | −12 to 0 dB | −0.3 dB | Output ceiling. Catches peaks a hot rig produces. |
@@ -215,8 +213,11 @@ underneath it.
 
 ## Automation and control
 
-41 parameters can be automated — every control on this page except the Power tubes and Rectifier
-chips, which are not automatable, plus Engine Mode and the twelve above.
+39 of Grinder's 41 declared parameters can be automated. The voice-switch **Channel** and
+**Engine Mode** are the two that cannot: both change processing latency, and Sourdaw cannot align
+that automation yet. The Power tubes and Rectifier chips, the amp lineup, cabinet and routing
+choices, microphones, and pedals are rig choices outside those 41 parameters and have no lanes.
+The twelve parameters under [Controls with no knob](#controls-with-no-knob) do have lanes.
 
 Automation lanes do not always use the label the panel prints. Where they differ:
 
@@ -227,23 +228,21 @@ Automation lanes do not always use the label the panel prints. Where they differ
 | G Atk · G Rel | Gate Atk · Gate Rel |
 | Recovery · Drive · Hyst | Sag Recovery · Xfmr Drive · Hysteresis |
 | Bias | Tube Bias |
-| Voice switch chips | Channel |
 
 > [!WARNING]
-> **Not yet active.** Grinder changes you make by hand are not recorded in the history panel and
-> cannot be undone. Turning a knob, loading a preset, and recalling a snapshot all apply immediately
-> and permanently. Duplicate the track before you experiment.
+> **Limited coverage.** Most Grinder changes you make by hand are not recorded in the history panel
+> and cannot be undone. Turning any knob except **Gain**, switching the voice-switch, amp, cabinet,
+> routing, or neural chips, loading a preset other than **Rectifier Heavy**, and recalling a
+> snapshot all apply immediately and persist. Duplicate the track before you experiment.
 >
-> Asking the assistant for the same parameter change is the exception, and it is the only route
-> Grinder has into history: that change is recorded and undo reverses it in the project and in the
-> sound.
+> The recorded direct changes are the always-visible **Gain** knob, loading **Rectifier Heavy** from
+> **Presets**, committing a microphone drag in **Speaker field**, and moving a pedal left or right
+> in the reorder strip. Each is undoable in the project and in the sound. Parameter changes
+> requested through the assistant are recorded too.
 >
-> **The panel is not on that route at all.** Grinder's controls are drawn from state only its own
-> panel writes, and the assistant's change does not go through the panel — so you hear the change
-> while the knob still shows the value from before it, and when you undo you hear that reversed
-> while the knob still has not moved. Closing and reopening Grinder does not resync it; nothing
-> reads the project back into those controls. **This is a defect and is being fixed**, not how the
-> device is meant to work.
+> The panel reads project parameters back whenever they change, so a recorded change — from the
+> assistant or from undo — updates the controls. Grinder keeps no separate panel-only copy of those
+> values.
 
 ## See also
 

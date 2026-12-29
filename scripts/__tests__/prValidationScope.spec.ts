@@ -15,6 +15,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { manifestDigest } from '../prManifestDigest';
 import { parseChangedPaths, selectValidationPlan } from '../prValidationScope';
 
 // Synchronous Git fixture and planner child-process work can exceed Vitest's 5000 ms default on shared CI runners.
@@ -355,7 +356,6 @@ describe('required validation plan classification', () => {
                 'scripts/resourceGuardProcessStart.ts',
                 'scripts/resourceGuardProcessTree.ts',
                 'scripts/resourceGuardStorage.ts',
-                'scripts/resourceGuardStorageProcessProof.ts',
                 'scripts/pnpmModulesPreflight.ts',
             ])
         );
@@ -364,7 +364,7 @@ describe('required validation plan classification', () => {
         for (const path of [
             'scripts/resourceGuardProcessStart.ts',
             'scripts/resourceGuardProcessTree.ts',
-            'scripts/resourceGuardStorageProcessProof.ts',
+            'scripts/resourceGuardStorage.ts',
         ]) {
             expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad' });
         }
@@ -537,7 +537,7 @@ describe('required validation plan classification', () => {
                 profile: 'tooling',
                 reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            const nodePaths = ['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts', ...REVIEW_REPAIR_TOOLING];
             for (const path of nodePaths) {
                 mkdirSync(join(root, dirname(path)), { recursive: true });
                 writeFileSync(join(root, path), 'export const fixture = true;\n');
@@ -655,6 +655,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ])('keeps deletion of %s on broad validation', (path) => {
         expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
     });
@@ -667,13 +668,13 @@ describe('required validation plan classification', () => {
         'Cargo.lock',
         'rust-toolchain.toml',
         '.github/workflows/nightly.yml',
-        'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
         '.dependency-cruiser.shared.cjs',
         '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-warning-census.json',
         '.prettierignore',
         '.prettierrc',
         '.editorconfig',
@@ -792,7 +793,7 @@ describe('required validation plan command', () => {
             writeFileSync(join(root, 'docs/a.md'), '# b\n');
             git('commit', '-q', '-am', 'docs change');
             const docs = plan(root, base, git('rev-parse', 'HEAD'));
-            expect(docs).toMatchObject({ version: 1, profile: 'docs' });
+            expect(docs).toMatchObject({ version: 2, profile: 'docs' });
             const output = readFileSync(join(root, 'github-output'), 'utf8');
             expect(output).toMatch(/^profile=docs\nlint=/u);
             expect(output).not.toMatch(/browser|matrix|codeql/u);
@@ -805,6 +806,60 @@ describe('required validation plan command', () => {
             expect(e2e).toMatchObject({ profile: 'broad' });
             expect(e2e).not.toHaveProperty('matrix');
             expect(e2e).not.toHaveProperty('browser');
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'writes v2 identity, canonical change records, diff summary and a content digest',
+        () => {
+            const root = temporaryRoot();
+            mkdirSync(join(root, 'src'), { recursive: true });
+            mkdirSync(join(root, 'scripts'), { recursive: true });
+            mkdirSync(join(root, 'docs'), { recursive: true });
+            writeFileSync(join(root, '.gitignore'), 'github-output\npr-validation-scope.json\n');
+            writeFileSync(join(root, 'src/keep.ts'), 'export const keep = 1;\n');
+            writeFileSync(join(root, 'scripts/mode.ts'), 'export const mode = 1;\n');
+            writeFileSync(join(root, 'docs/old.md'), '# old\n\nline\n');
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            git('init', '-q', '-b', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Scope test');
+            git('config', 'core.filemode', 'true');
+            git('add', '.');
+            git('commit', '-q', '-m', 'base');
+            const base = git('rev-parse', 'HEAD');
+
+            git('checkout', '-q', '-b', 'candidate');
+            renameSync(join(root, 'docs/old.md'), join(root, 'docs/new.md'));
+            chmodSync(join(root, 'scripts/mode.ts'), 0o755);
+            git('add', '-A');
+            git('commit', '-q', '-m', 'rename and mode change');
+            const head = git('rev-parse', 'HEAD');
+
+            const manifest = plan(root, base, head);
+            expect(manifest).toMatchObject({ version: 2, profile: 'broad', base, head, checkout: head });
+            const changes = manifest.changes as { path: string; status: string }[];
+            expect(changes.map((entry) => entry.path)).toEqual(['docs/new.md', 'docs/old.md', 'scripts/mode.ts']);
+            expect(changes.map((entry) => entry.status)).toEqual([
+                expect.stringMatching(/^R\d+$/u),
+                expect.stringMatching(/^R\d+$/u),
+                'M',
+            ]);
+            const diffSummary = manifest.diffSummary as string[];
+            expect(diffSummary).toContain('mode change 100644 => 100755 scripts/mode.ts');
+            expect(
+                diffSummary.some(
+                    (line) => line.startsWith('rename ') && line.includes('old.md') && line.includes('new.md')
+                )
+            ).toBe(true);
+
+            const { digest, ...content } = manifest;
+            expect(typeof digest).toBe('string');
+            expect(manifestDigest(content)).toBe(digest);
+            expect(manifestDigest({ ...content, head: 'f'.repeat(40) })).not.toBe(digest);
+            expect(readFileSync(join(root, 'github-output'), 'utf8')).toMatch(/^profile=broad\nlint=/u);
+            expect(plan(root, base, head)).toEqual(manifest);
         },
         GIT_PLANNER_CASE_TIMEOUT_MS
     );

@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactElement } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { ScrollArea, ScrollBar } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { timelineEditingStore } from '#/modules/Arrangement/stores';
 import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
@@ -54,8 +55,9 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
     return (
         <Stack shrink={false} style={style} role="region" aria-label="Mixer panel">
-            {/* The padding keeps a strip that takes the focus clear of Master, which stays at the right edge. */}
-            <div className="min-h-0 flex-1 scroll-pr-24 overflow-auto">
+            {/* The viewport content fills the dock; the padding keeps a strip that takes the focus clear of Master,
+                which stays at the right edge. */}
+            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full">
                 <Row
                     role="grid"
                     aria-label={`Mixer channels, ${channelTracks.length} channels`}
@@ -82,7 +84,11 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         )
                     )}
 
-                    {channelTracks.length === 0 ? <EmptyMixer /> : null}
+                    {channelTracks.length === 0 ? (
+                        <EmptyMixer />
+                    ) : (
+                        <div aria-hidden="true" className="min-w-0 flex-1" />
+                    )}
 
                     <MasterChannelStrip
                         track={masterTrack}
@@ -90,7 +96,8 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         isTabStop={tabStopIndex === -1}
                     />
                 </Row>
-            </div>
+                <ScrollBar orientation="horizontal" />
+            </ScrollArea>
         </Stack>
     );
 };

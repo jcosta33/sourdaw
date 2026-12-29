@@ -53,6 +53,7 @@ export const REVIEW_TOOLING = new Set([
     'reviewDiffSummary',
     'reviewCommentDiffPreflight',
     'reviewBundleLocator',
+    'reviewBundleRecovery',
     'reviewApprovalContext',
     'reviewPolicyMarker',
     'reviewGeneralDossier',
@@ -78,6 +79,7 @@ export const REVIEW_TOOLING = new Set([
     'syncParentFailureAccounting',
     'syncParentFailureManifest',
     'syncParentLane',
+    'trustedLauncherBinding',
     'trustedGithubWriteBootstrap',
     'trackerIssueReconciliation',
 ]);

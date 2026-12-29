@@ -3,11 +3,9 @@
  *
  * The loader slices a decoded sample into chunks of this size so that no
  * worklet message copies more than this into the engine on the render thread.
- * The engine enforces the same ceiling (`LEVAIN_SAMPLE_CHUNK_FLOATS` in
- * `crates/daw-dsp/src/levain/mod.rs`): its write window never offers more and
- * it refuses a larger count, so a chunk above this is rejected, not trusted.
- * A spec (`AudioEngine/worklets/__tests__/levainProcessorSampleUpload.spec.ts`)
- * pins this equal to the shipped engine's window.
+ * The engine enforces the same ceiling (`LEVAIN_SAMPLE_CHUNK_FLOATS`): its
+ * write window never offers more and it refuses a larger count, so a chunk
+ * above this is rejected, not trusted.
  */
 export const LEVAIN_SAMPLE_CHUNK_FLOATS = 16_384;
 
@@ -18,7 +16,7 @@ export const LEVAIN_SAMPLE_CHUNK_FLOATS = 16_384;
  * budget per main-thread realm (it cannot derive a context from the port it is
  * given), so the one live context is bounded exactly and an offline render's
  * loads share it conservatively. The worklet answers each
- * written chunk with `sampleChunkWritten`, and the loader posts the next one
+ * written chunk with `sampleChunkWritten` identified by sample id and flat float offset; the loader posts the next one
  * only while fewer than this many are outstanding, so the worklet's queue
  * holds at most this many chunks and it cannot drain a long run of them between
  * two render quanta. This bounds queued upload work; its render-thread timing

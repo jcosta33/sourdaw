@@ -13,7 +13,14 @@ import {
     type BacteriaRoutingMode,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
-import { getBacteriaState, loadBacteriaPatch } from '../stores/bacteriaStore';
+import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
+import {
+    getBacteriaState,
+    getHydratedBacteriaDeviceState,
+    isBacteriaPatchHydrated,
+    loadBacteriaPatch,
+    markBacteriaPatchHydrated,
+} from '../stores/bacteriaStore';
 
 import { bacteriaFactoryPatchPublication } from './bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import {
@@ -150,8 +157,11 @@ function isStoredTrue(stored: number): boolean {
 function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<string, number>): BacteriaPatch {
     let next = patch;
     for (const field of NUMERIC_GLOBAL_FIELDS) {
-        // The Input action removes a formerly absent parameter on Undo.
-        const fallback = field === 'inputGain' ? DEFAULT_PATCH.inputGain : undefined;
+        // Undo removes a parameter that was absent before the action; fall back to the default.
+        let fallback: number | undefined;
+        if (field === 'inputGain' || field === 'mix') {
+            fallback = DEFAULT_PATCH[field];
+        }
         const stored = parameters[field] ?? fallback;
         if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
             next = { ...next, [field]: stored };
@@ -174,6 +184,24 @@ function projectRoutingTable(
         return patch;
     }
     return { ...patch, modAssignments: decoded };
+}
+
+/**
+ * The patch with its XY-morph snapshots replaced by the device's decoded chunk,
+ * or the same patch reference when there is nothing to project.
+ *
+ * An absent or malformed chunk normally leaves the session snapshots alone.
+ * When an already-hydrated device loses a chunk that decoded to snapshots,
+ * however, the project's new absent-chunk meaning is the canonical empty
+ * corners: projecting those replaces the stale session corners.
+ */
+function projectSnapshots(patch: BacteriaPatch, deviceState: unknown, snapshotsLost: boolean): BacteriaPatch {
+    const decoded = fromBacteriaSnapshotsState(deviceState);
+    const snapshots = decoded ?? (snapshotsLost ? DEFAULT_PATCH.snapshots : null);
+    if (snapshots === null || snapshotsEqual(snapshots, patch.snapshots)) {
+        return patch;
+    }
+    return { ...patch, snapshots };
 }
 
 type FactoryProjection = {
@@ -216,53 +244,134 @@ function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<st
     return hydrateGlobalModes(next, parameterValues);
 }
 
-function projectDevicePatch(
-    current: BacteriaPatch,
-    device: Device,
-    factory?: FactoryProjection
-): { patch: BacteriaPatch; routingChanged: boolean } {
-    const named = factory && factory.name !== current.name ? { ...current, name: factory.name } : current;
-    const routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
-    let patch = routed;
-    let parameterValues = device.parameterValues;
-    if (factory) {
-        parameterValues = { ...parameterValues, ...factory.parameterValues };
+function modAssignmentsChunkChanged(previousDeviceState: unknown, nextDeviceState: unknown): boolean {
+    if (previousDeviceState === nextDeviceState) {
+        return false;
     }
+    const next = fromBacteriaModAssignmentsState(nextDeviceState);
+    if (next === null) {
+        return false;
+    }
+    const prev = fromBacteriaModAssignmentsState(previousDeviceState);
+    return prev === null || !rowsEqual(prev, next);
+}
+
+function snapshotsChunkChanged(previousDeviceState: unknown, nextDeviceState: unknown): boolean {
+    if (previousDeviceState === nextDeviceState) {
+        return false;
+    }
+    const next = fromBacteriaSnapshotsState(nextDeviceState);
+    const prev = fromBacteriaSnapshotsState(previousDeviceState);
+    if (next === null) {
+        return prev !== null;
+    }
+    return prev === null || !snapshotsEqual(prev, next);
+}
+
+type ProjectDevicePatchInput = {
+    current: BacteriaPatch;
+    device: Device;
+    factory?: FactoryProjection;
+    alreadyHydrated: boolean;
+    previousDeviceState: unknown;
+};
+
+function mergeProjectParameters(
+    deviceParameters: Record<string, number> | undefined,
+    factory?: FactoryProjection
+): Record<string, number> | undefined {
+    if (!factory) {
+        return deviceParameters;
+    }
+    return { ...deviceParameters, ...factory.parameterValues };
+}
+
+function snapshotsLost(previousDeviceState: unknown, nextDeviceState: unknown, alreadyHydrated: boolean): boolean {
+    return (
+        alreadyHydrated &&
+        fromBacteriaSnapshotsState(previousDeviceState) !== null &&
+        fromBacteriaSnapshotsState(nextDeviceState) === null
+    );
+}
+
+type ProjectSnapshotsFromDeviceStateInput = {
+    patch: BacteriaPatch;
+    deviceState: unknown;
+    previousDeviceState: unknown;
+    alreadyHydrated: boolean;
+    projectAllChunks: boolean;
+};
+
+function projectSnapshotsFromDeviceState({
+    patch,
+    deviceState,
+    previousDeviceState,
+    alreadyHydrated,
+    projectAllChunks,
+}: ProjectSnapshotsFromDeviceStateInput): BacteriaPatch {
+    if (!projectAllChunks && !snapshotsChunkChanged(previousDeviceState, deviceState)) {
+        return patch;
+    }
+    return projectSnapshots(patch, deviceState, snapshotsLost(previousDeviceState, deviceState, alreadyHydrated));
+}
+
+function projectDevicePatch({
+    current,
+    device,
+    factory,
+    alreadyHydrated,
+    previousDeviceState,
+}: ProjectDevicePatchInput): { patch: BacteriaPatch; routingChanged: boolean } {
+    let named = current;
+    if (factory && factory.name !== current.name) {
+        named = { ...current, name: factory.name };
+    }
+    const projectAllChunks = factory !== undefined || !alreadyHydrated;
+    let routed = named;
+    if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
+        routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
+    }
+    let patch = projectSnapshotsFromDeviceState({
+        patch: routed,
+        deviceState: device.deviceState,
+        previousDeviceState,
+        alreadyHydrated,
+        projectAllChunks,
+    });
+    const parameterValues = mergeProjectParameters(device.parameterValues, factory);
     if (parameterValues) {
-        patch = projectPatchParameters(routed, parameterValues);
+        patch = projectPatchParameters(patch, parameterValues);
     }
     return { patch, routingChanged: factory === undefined && routed !== named };
 }
 
 /**
  * Hydrate the Bacteria session store from the device's persisted
- * `parameterValues` and its modulation-routing `deviceState` chunk (#3673, #4756).
+ * `parameterValues` and its `modAssignments` / `snapshots` `deviceState` chunks.
  *
  * The panel store holds defaults until its own first write, so a project
  * loaded with nondefault parameters — and any later command, undo, or
  * collaborator write that changes project truth without this panel's setter —
- * left the visible controls describing a patch nobody is hearing. This is the
- * same inbound projection the Fermenter and Gluten panels run: read-only, from
- * project state, into the owning store.
+ * would leave the visible controls describing a patch nobody is hearing. This
+ * read-only projection keeps the owning store aligned with project truth.
  *
- * The routing table rides the same projection for a different reason: it is
- * the only piece of `BacteriaPatch` the load subscriber in `bacteriaSubscriber.ts`
- * restores, and only once a live worklet has actually emitted `audioDevice.loaded`.
- * An edit made before that — or a headless session where no live node is ever
- * built — otherwise computes its add against the store's still-empty table and
- * commits over whatever the document already held. Projecting the chunk here,
- * on mount and on every `deviceState` change, gives every edit something to
- * build on regardless of whether the live path has run yet.
+ * The routing table rides the same projection for a different reason: the load
+ * subscriber restores only that piece of `BacteriaPatch`, and only once a live
+ * worklet has actually emitted `audioDevice.loaded`. An edit made before that —
+ * or a headless session where no live node is ever built — otherwise computes
+ * its add against the store's still-empty table and commits over whatever the
+ * document already held. Projecting the chunk here, on mount and on every
+ * `deviceState` change, gives every edit something to build on regardless of
+ * whether the live path has run yet.
  *
  * A routing table the projection actually changes is also pushed to the live
- * engine through {@link pushBacteriaModAssignmentsToEngine} (#4756): a
- * collaborator's write can move the document's chunk out from under a
- * mounted, already-loaded panel with no store setter in the call path, and
- * without this the node keeps playing the routing it loaded with while the
- * panel, save, and export all describe the new one. This reaches only a
- * *mounted* panel, since it is this hydrator's own effect that runs the
- * projection; a foreign change with no panel mounted still reaches nothing
- * live (#4764).
+ * engine through {@link pushBacteriaModAssignmentsToEngine}: a collaborator's
+ * write can move the document's chunk out from under a mounted, already-loaded
+ * panel with no store setter in the call path, and without this the node keeps
+ * playing the routing it loaded with while the panel, save, and export all
+ * describe the new one. This reaches only a *mounted* panel, since it is this
+ * hydrator's own effect that runs the projection; a foreign change with no
+ * panel mounted still reaches nothing live.
  */
 export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: FactoryProjection): void {
     const tracks = trackStore.value?.tracks;
@@ -280,10 +389,17 @@ export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: Fact
     }
 
     const current = getBacteriaState(deviceId).patch;
-    const { patch, routingChanged } = projectDevicePatch(current, device, factory);
+    const { patch, routingChanged } = projectDevicePatch({
+        current,
+        device,
+        factory,
+        alreadyHydrated: isBacteriaPatchHydrated(deviceId),
+        previousDeviceState: getHydratedBacteriaDeviceState(deviceId),
+    });
     if (patch !== current) {
         loadBacteriaPatch(deviceId, patch);
     }
+    markBacteriaPatchHydrated(deviceId, device.deviceState);
     if (routingChanged) {
         pushBacteriaModAssignmentsToEngine(deviceId, patch.modAssignments);
     }
@@ -310,6 +426,12 @@ function hydrateBandFromProject(
             next = { ...next, [field]: isStoredTrue(stored) };
         }
     }
+
+    return hydrateBandModes(next, storedBandValue);
+}
+
+function hydrateBandModes(band: BacteriaBand, storedBandValue: (key: string) => number | undefined): BacteriaBand {
+    let next = band;
 
     const distortionMode = nameAt(DISTORTION_MODE_NAMES, storedBandValue('distortionMode'));
     if (distortionMode !== null && next.distortionMode !== distortionMode) {

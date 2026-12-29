@@ -23,6 +23,7 @@ function clipWriteOverlapsAudioClip(
                 | 'moveClip'
                 | 'restoreClipPlacement'
                 | 'reverseClip'
+                | 'setClipDenoiseAudio'
                 | 'setClipLoop'
                 | 'restoreClipLoop'
                 | 'setClipLoopLength'
@@ -205,6 +206,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     removeShortMidiOverlaps: noUnprojectedWrite,
     createDrumPreviewBranches: noUnprojectedWrite,
     deleteDrumPreviewBranches: noUnprojectedWrite,
+    pruneUnreachableYeastRacks: noUnprojectedWrite,
     copyMidiArticulations: noUnprojectedWrite,
     restoreMidiClipNotes: noUnprojectedWrite,
     quantizeNoteLengths: noUnprojectedWrite,
@@ -226,6 +228,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     normalizeClip: noUnprojectedWrite,
     relinkClipAudioSources: noUnprojectedWrite,
     reverseClip: clipWriteOverlapsAudioClip,
+    setClipDenoiseAudio: clipWriteOverlapsAudioClip,
     restoreReversedClip: noUnprojectedWrite,
     glueClips: noUnprojectedWrite,
     restoreClipGlueState: noUnprojectedWrite,
@@ -293,6 +296,8 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     restoreClipLoopLength: clipWriteOverlapsAudioClip,
     createGrooveTemplate: noUnprojectedWrite,
     renameGrooveTemplate: noUnprojectedWrite,
+    editMixerSnapshot: noUnprojectedWrite,
+    applyMixerSnapshot: noUnprojectedWrite,
     restoreGrooveTemplateName: noUnprojectedWrite,
     deleteGrooveTemplate: noUnprojectedWrite,
     restoreDeletedGrooveTemplate: noUnprojectedWrite,
@@ -455,6 +460,10 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     discardRecording: noUnprojectedWrite,
     restoreRecording: noUnprojectedWrite,
     appendOverdubControllers: noUnprojectedWrite,
+    addMidiFx: noUnprojectedWrite,
+    removeMidiFx: noUnprojectedWrite,
+    bypassMidiFx: noUnprojectedWrite,
+    updateMidiFxParam: noUnprojectedWrite,
     removeOverdubControllers: noUnprojectedWrite,
 };
 

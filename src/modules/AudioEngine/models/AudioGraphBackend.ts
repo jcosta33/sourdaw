@@ -12,8 +12,8 @@
  *
  * The shape is deliberately **a command batch applied to a stateful backend**,
  * not a set of imperative methods, because that is the shape the native side
- * already has: `crates/daw-engine/src/scheduler.rs` drains a lock-free queue of
- * `GraphCommand` on the audio callback, and every variant that carries heap
+ * already has: a lock-free queue of `GraphCommand` on the audio callback, and
+ * every variant that carries heap
  * memory carries it already built. A contract of methods would have to be
  * re-serialised into that queue at the boundary by hand, and each hand
  * translation is somewhere the two runtimes can drift. A contract of commands
@@ -544,8 +544,24 @@ export type AudioGraphClapAuxReturnCommand =
           busId: string;
           source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
       }>
-    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId?: never; engineIncarnation?: never }>
-    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId: string; engineIncarnation: string }>;
+    | Readonly<{
+          kind: 'disconnect-clap-aux-return';
+          busId?: never;
+          engineIncarnation?: never;
+          connectedBatch?: never;
+      }>
+    | Readonly<{
+          kind: 'disconnect-clap-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch?: never;
+      }>
+    | Readonly<{
+          kind: 'disconnect-clap-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch: number;
+      }>;
 
 export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
     kind: 'release-track-input-carrier';

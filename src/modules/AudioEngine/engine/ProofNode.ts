@@ -12,6 +12,11 @@ import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '
 import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import {
+    isProofAutomationSegments,
+    proofAutomationParamId,
+    type ProofAutomationSegment,
+} from '../models/ProofAutomationParams';
 import { createProofRuntimeParameterIds, normalizeProofParameter } from '../models/ProofRuntimeControl';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceControl';
@@ -19,7 +24,7 @@ import proofProcessorUrl from '../worklets/proofProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
 import { requestLatencyReport } from './requestLatencyReport';
-import { telemetryAllocator, createTelemetryReader, PROOF_IDX } from './telemetryAllocator';
+import { telemetryAllocator, createSettledTelemetryReader, PROOF_IDX } from './telemetryAllocator';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 const MAX_RUNTIME_ID_LENGTH = 128;
@@ -63,6 +68,8 @@ export type ProofNodeResult = {
     ready: Promise<Record<string, unknown>>;
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
+    acceptsScheduledParam: (name: string) => boolean;
+    scheduleParam: (name: string, segments: readonly ProofAutomationSegment[]) => void;
 };
 
 export function isProofDevice(deviceType: string): boolean {
@@ -214,13 +221,23 @@ export async function createProofNode(
         }
         // On ready: wire up SAB telemetry polling (§90.2 — see worklet note).
         if (sabSlot) {
-            node.port.postMessage({ type: INIT_SAB_MESSAGE_TYPE, sab: sabSlot.sab, byteOffset: sabSlot.byteOffset });
+            const slot = sabSlot;
+            node.port.postMessage({ type: INIT_SAB_MESSAGE_TYPE, sab: slot.sab, byteOffset: slot.byteOffset });
             // Built once, outside the interval, since it retains the last
             // consistent snapshot to hand back on retry exhaustion (audit RT-2).
-            const readMeter = createTelemetryReader({ slot: sabSlot, project: projectProofMeter });
+            // It returns null until a read has validated a snapshot from a
+            // settled nonzero generation. Zero is accepted after a validated
+            // publish because the counter can wrap. A fresh zero-filled slot or
+            // a first read that loses its race to a stalled writer is not a
+            // measurement. On retry exhaustion it keeps the last validated snapshot.
+            const readMeter = createSettledTelemetryReader({ slot, project: projectProofMeter });
             pollInterval = setInterval(() => {
-                if (meterCallback) {
-                    meterCallback(readMeter());
+                if (!meterCallback) {
+                    return;
+                }
+                const meters = readMeter();
+                if (meters) {
+                    meterCallback(meters);
                 }
             }, 16);
         }
@@ -238,6 +255,15 @@ export async function createProofNode(
         );
     }
     node.port.postMessage({ type: 'init' });
+
+    const acceptsScheduledParam = (name: string): boolean => proofAutomationParamId(name) !== null;
+    const scheduleParam = (name: string, segments: readonly ProofAutomationSegment[]): void => {
+        const paramId = proofAutomationParamId(name);
+        if (paramId === null || !isProofAutomationSegments(segments)) {
+            return;
+        }
+        node.port.postMessage({ type: 'paramAutomation', paramId, segments });
+    };
 
     return {
         workletNode: node,
@@ -349,5 +375,7 @@ export async function createProofNode(
         },
         ready: readyPromise,
         requestLatencySamples: () => requestLatencyReport(node.port, 'proof'),
+        acceptsScheduledParam,
+        scheduleParam,
     };
 }

@@ -529,12 +529,10 @@ pub fn take_pending_parameter_events_signal() -> bool {
 /// at most one drain interval, because the flag stays set until a pass takes it.
 static PARAMETER_FLUSH_PENDING: AtomicBool = AtomicBool::new(false);
 
-/// Raise the flush hint. **Called from the plugin's own thread, which CLAP marks
-/// `[thread-safe]` for `request_flush` — so this may be the audio thread.**
+/// Raise the shared flush hint without allocating or locking.
 ///
-/// One release store, and nothing else. That is the whole reason this exists: a
-/// channel wake would copy an instance id and take an allocator lock on the
-/// render thread.
+/// CLAP requests it outside the audio thread; VST3 may signal from processing,
+/// and the watcher re-arms it when a pending request must be retried.
 pub fn signal_pending_parameter_flush() {
     PARAMETER_FLUSH_PENDING.store(true, Ordering::Release);
 }

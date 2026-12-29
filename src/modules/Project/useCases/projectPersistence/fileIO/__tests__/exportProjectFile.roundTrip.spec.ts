@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { captureCachedAudioBuffersForExport } from '#/modules/AudioEngine/useCases';
+import { openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -25,6 +25,7 @@ import { captureWrittenPortableBundle } from '../../../../__tests__/portableBund
 import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/ProjectData';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { saveProject } from '../../saveProject/saveProject';
@@ -36,8 +37,9 @@ import { midiLearnProjection } from '../midiLearnProjection';
 
 // Heavy / side-effecting boundaries — stubbed so the export runs deterministically
 // against the real stores we seed below. vi.mock is hoisted above these imports.
+const exportReadersMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
-    downloadProjectFile: vi.fn(() => Promise.resolve('written' as const)),
+    downloadProjectFile: vi.fn(() => Promise.resolve({ status: 'written' as const, fileName: 'Project.sourdaw' })),
 }));
 vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({ syncCurrentArrangementToStore: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
@@ -60,6 +62,8 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
@@ -110,7 +114,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         projectsToDifferentNativeBank: vi.fn(() => false),
         nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         discardDecodedAudioFile: vi.fn(),
-        captureCachedAudioBuffersForExport: vi.fn().mockResolvedValue({}),
+        openCachedAudioBufferExport: vi.fn(({ bufferIds }: { bufferIds: string[] }) => ({
+            exportBuffers: () => exportReadersMock({ bufferIds }),
+            release: () => undefined,
+        })),
         exportCachedAudioBuffers: vi.fn().mockResolvedValue({}),
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
@@ -246,11 +253,14 @@ cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('exportProjectFile round-trip shape', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
+        projectLoadFailureStore.set(null);
         registerProjectSlotProjections();
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(notifyUser).mockClear();
-        vi.mocked(captureCachedAudioBuffersForExport).mockClear();
-        vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValue({});
+        vi.mocked(openCachedAudioBufferExport).mockClear();
+        exportReadersMock.mockReset();
+        exportReadersMock.mockResolvedValue({});
         persistCrdtProjectMock.mockReset();
         persistCrdtProjectMock.mockResolvedValue(undefined);
         trackStore.set({
@@ -525,7 +535,7 @@ describe('exportProjectFile round-trip shape', () => {
             readChannelSlice: (_ch: number, start: number, count: number) =>
                 cached_samples.subarray(start, start + count),
         };
-        vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValue({
+        exportReadersMock.mockResolvedValue({
             'buf-current-clip': cached_buffer,
             'buf-arrangement-alt': cached_buffer,
         });
@@ -539,11 +549,20 @@ describe('exportProjectFile round-trip shape', () => {
                     automation: { lanes: [] },
                     midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
                 },
+                {
+                    id: 'arrangement-live',
+                    name: 'Arrangement Live',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
             ],
-            activeArrangementId: 'arrangement-a',
+            activeArrangementId: 'arrangement-live',
         });
+        const arrangementStoreBefore = arrangementStore.value;
 
         await exportProjectFile();
+        expect(arrangementStore.value).toBe(arrangementStoreBefore);
 
         const expected_buffer_ids = [
             'buf-current-freeze',
@@ -553,10 +572,15 @@ describe('exportProjectFile round-trip shape', () => {
             'buf-arrangement-clip',
             'buf-arrangement-alt',
         ];
-        const export_input = vi.mocked(captureCachedAudioBuffersForExport).mock.calls[0]?.[0];
+        const export_input = vi.mocked(openCachedAudioBufferExport).mock.calls[0]?.[0];
         expect(export_input?.bufferIds).toEqual(expect.arrayContaining(expected_buffer_ids));
         expect(export_input?.bufferIds).toHaveLength(expected_buffer_ids.length);
         const bundle = await writtenBundle();
+        const activeArrangement = bundle.snapshot.arrangements?.find(
+            (arrangement) => arrangement.id === bundle.snapshot.activeArrangementId
+        );
+        expect(activeArrangement?.tracks?.tracks).toEqual(bundle.snapshot.arrangement.tracks);
+        expect(activeArrangement?.tracks?.tracks.map((track) => track.id)).toEqual(['track-current']);
         expect(bundle.manifest.assets).toHaveLength(1);
         expect(bundle.manifest.assets[0]?.bufferIds).toEqual(['buf-current-clip', 'buf-arrangement-alt']);
         expect(bundle.manifest.missingBufferIds).toEqual(
@@ -571,7 +595,7 @@ describe('exportProjectFile round-trip shape', () => {
         expect(saved_arrangement_clip).toMatchObject({ bufferId: 'buf-arrangement-clip' });
         expect(saved_arrangement_clip).not.toHaveProperty('audioBufferId');
         expect(notifyUser).toHaveBeenCalledWith(
-            '4 audio files could not be bundled with the export — the project may not play back correctly on another machine.',
+            'Project exported to "Project.sourdaw", but 4 audio files could not be bundled — the project may not play back correctly on another machine.',
             'warning'
         );
     });

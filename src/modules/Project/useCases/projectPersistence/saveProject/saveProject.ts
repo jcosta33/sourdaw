@@ -23,6 +23,7 @@ import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
 import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
@@ -177,11 +178,17 @@ class ProjectSnapshotSupersededError extends Error {
     }
 }
 
-function ensureSaveAudioBuffersDurable(
+type SaveAudioDurabilityResult = Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>>;
+
+async function ensureSaveAudioBuffersDurable(
     ids: readonly string[],
     scope?: Parameters<typeof ensureCachedAudioBuffersDurable>[1]
-) {
-    return ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+): Promise<SaveAudioDurabilityResult> {
+    const result = await ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+    if (result.status === 'superseded') {
+        throw new ProjectSnapshotSupersededError();
+    }
+    return result;
 }
 
 let latestSave: Promise<boolean> | undefined;
@@ -480,6 +487,29 @@ function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean
     };
 }
 
+async function settlePendingJoinIdentityCleanupForSave(
+    recentKey: string,
+    projectId: string | undefined,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    const staleIdentityCleared = await staleJoinIdentityCleanup.retry({ key: recentKey, projectId });
+    if (!staleIdentityCleared) {
+        throw new Error('[saveProject] The saved version from before joining could not be cleared');
+    }
+    return isCurrent();
+}
+
+function assertSavedProjectCurrent(
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): { project: ProjectStoreState; projectId: string } {
+    const current = projectStore.value;
+    if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
+        throw new Error('[saveProject] Active project changed before persistence');
+    }
+    return { project: current, projectId: current.projectId };
+}
+
 async function persistProjectSnapshot(
     selectedRoot: Promise<FileSystemDirectoryHandle> | null,
     outgoing: OutgoingSave | undefined,
@@ -528,6 +558,9 @@ async function persistProjectSnapshot(
     }
 
     try {
+        if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
+            return false;
+        }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
 
         await migrateActiveProjectIdentity();
@@ -546,10 +579,7 @@ async function persistProjectSnapshot(
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
-        const current = projectStore.value;
-        if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
-            throw new Error('[saveProject] Active project changed before persistence');
-        }
+        const { project: current, projectId: currentProjectId } = assertSavedProjectCurrent(project, isCurrent);
         const persistedProject = current;
         assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
 
@@ -570,7 +600,7 @@ async function persistProjectSnapshot(
         // exactly as the boot restore path already does.
         //
         const { built, settledTakesAtSnapshot } = await buildPreparedProjectSaveData({
-            projectId: current.projectId,
+            projectId: currentProjectId,
             createdAt: current.createdAt,
             isCurrent,
         });

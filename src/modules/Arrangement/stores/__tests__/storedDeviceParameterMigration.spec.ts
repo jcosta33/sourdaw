@@ -7,15 +7,16 @@ import {
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
 
+import { composeAddedDeviceParameterValues } from '../../models/AddedDeviceParameterValues';
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import {
     encodeStoredDeviceParameterValues,
     migrateStoredDeviceParameterValues,
 } from '../../models/StoredDeviceParameterMigration';
 import { createTrack, type Track } from '../../models/Track';
-import { composeAddedDeviceParameterValues } from '../../useCases/device/composeAddedDeviceParameterValues';
 import { getPluginById } from '../../useCases/getPluginById';
-import { sanitizeTrackSnapshot, trackStore } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { trackStore } from '../trackStore';
 
 /**
  * The Brick-Wall Limiter's `release` was redeclared from seconds (0.01..1,

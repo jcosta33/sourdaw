@@ -106,7 +106,10 @@ describe('VcaChannelStrip', () => {
 
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
-        expect(screen.getByRole('row', { name: 'Drums VCA VCA channel' })).toBeInTheDocument();
+        const strip = screen.getByRole('row', { name: 'Drums VCA VCA channel' });
+        expect(strip).toBeInTheDocument();
+        expect(strip).toHaveClass('w-19');
+        expect(strip).not.toHaveClass('w-[184px]');
         expect(screen.getByText('Drums VCA')).toBeInTheDocument();
         expect(screen.getByText('VCA')).toBeInTheDocument();
         expect(screen.getByTestId('channel-mute-vca-1')).toBeInTheDocument();

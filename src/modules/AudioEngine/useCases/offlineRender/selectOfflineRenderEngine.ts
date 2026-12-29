@@ -44,6 +44,9 @@
  *   - **Clip gain envelopes** — the native wire has no envelope vocabulary
  *     (#2865), so a clip carrying one bounces through the Web Audio renderer
  *     that schedules the drawn curve.
+ *   - **Knead pitch edits** — the native Knead body receives the device's
+ *     parameters but not its per-clip pitch schedule, so a track whose clip
+ *     carries a shift the processor would apply renders through Web Audio.
  *   - **Bus → track routing** — a bus routed at an ordinary (non-master)
  *     track is still gated here. A bus whose resolved target is the master
  *     track is a mapper-accepted edge into the master strip, so the default
@@ -57,9 +60,10 @@
  * omits a solo-gated track from `scheduledTracks` rather than solo-gating
  * the strip, matching the web path.
  *
- * Ahead of every content gate sits the length: an export whose frame count
- * (the clamped, post-tail figure the render will request) is past the native
- * render's ceiling (`NATIVE_OFFLINE_RENDER_MAX_FRAMES`) would be refused by it.
+ * Ahead of every content gate sits the single native limit a frame count can
+ * meet: the u32 the wire carries. There is no programme-length refusal: a long
+ * programme streams through `begin_graph_offline` and
+ * `next_graph_offline_section`.
  *
  * The gates admit conservatively: anything they cannot prove native-renderable
  * goes web, because a wrong `web-audio/offline` answer costs speed while a
@@ -69,12 +73,12 @@
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
+import { isKneadDevice } from '../../engine/KneadNode';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
@@ -165,6 +169,36 @@ function hostedDeviceGateReason(track: Track, device: Track['devices'][number]):
     return `track "${track.name}" carries hosted plugin "${device.name}", which the plugin scan records no kind for`;
 }
 
+/**
+ * The native render holds Knead's device parameters but has no channel for a
+ * clip's pitch schedule. An edit that would shift a sounding clip therefore
+ * keeps the export on Web Audio; a device that is bypassed, or a clip whose
+ * blobs shift nothing, needs no schedule and stays native.
+ */
+function kneadPitchEditGateReason(track: Track): string | null {
+    const activeKnead = track.devices.some((device) => !device.bypassed && isKneadDevice(device.type));
+    if (!activeKnead) {
+        return null;
+    }
+    const editedClip = track.clips.some(
+        (clip) =>
+            !clip.muted &&
+            clip.kneadState?.blobs.some((blob) => {
+                const original = blob.originalPitchCenterCents;
+                return (
+                    typeof original === 'number' &&
+                    Number.isFinite(original) &&
+                    Number.isFinite(blob.pitchCenterCents) &&
+                    original !== blob.pitchCenterCents
+                );
+            })
+    );
+    if (!editedClip) {
+        return null;
+    }
+    return `track "${track.name}" plays Knead pitch edits the native render does not apply`;
+}
+
 function deviceChainGateReason(
     track: Track,
     keyedDeviceIds: ReadonlySet<string>,
@@ -246,12 +280,19 @@ function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): st
     return null;
 }
 
-/** Why the export is too long for one native render, or `null` when it fits. */
+/** The largest frame count the native wire's u32 carries. */
+const NATIVE_FRAME_COUNT_MAX = 0xffff_ffff;
+
+/**
+ * The native frame-count limit: the u32 the wire carries. The one-shot reply
+ * bound is an allocation bound, not a programme-length ceiling — a longer
+ * programme streams through the sectioned render.
+ */
 function frameCountGateReason(frameCount: number): string | null {
-    if (frameCount <= NATIVE_OFFLINE_RENDER_MAX_FRAMES) {
-        return null;
+    if (frameCount > NATIVE_FRAME_COUNT_MAX) {
+        return `the export is ${frameCount} frames long, past the native renderer's u32 frame-count limit of ${NATIVE_FRAME_COUNT_MAX} frames`;
     }
-    return `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`;
+    return null;
 }
 
 /**
@@ -344,6 +385,10 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
         }
     }
     for (const track of scheduledTracks) {
+        const kneadGate = kneadPitchEditGateReason(track);
+        if (kneadGate !== null) {
+            return kneadGate;
+        }
         for (const clip of track.clips) {
             if (clip.muted) {
                 continue;

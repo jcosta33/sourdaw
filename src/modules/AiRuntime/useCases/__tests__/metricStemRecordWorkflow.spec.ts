@@ -16,13 +16,17 @@ import {
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    captureCommandTargetFingerprints,
     commandBatchPreflightPort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     resetActionReplayAuthority,
+    parseVersionedCommandBatchEnvelope,
+    undo,
+    redo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -40,6 +44,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { type ToolSchema } from '../../models/ToolDefinitions';
 import { buildWireToolNameCodec } from '../../repositories/cloudLlm/cloudInference/buildWireToolNameCodec';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
+import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -47,16 +52,29 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
+import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
+import { projectPreparedStemSubsetGoalState } from '../agentRequestOrchestration/projectPreparedStemSubsetGoalState';
+import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
+import { compileAgentActionExecution } from '../compileAgentActionExecution';
+import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { digestCommandBatchContent } from '../digestCommandBatchContent';
+import { getAgentApprovalView } from '../getAgentApprovalView';
+import { getProjectContext } from '../getProjectContext';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import * as promptParser from '../parsePromptToActions';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage } from '../sendChatMessage';
 
 import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn, metricGoalProviderPlan } from './metricGoalWorkflowFixture';
+import {
+    metricGoalAudioBuffer,
+    metricGoalProviderPlan,
+    provideMetricGoalWindowBuffers,
+} from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 registerDeviceEnginePorts();
@@ -77,6 +95,7 @@ type DecodeAudioFile = typeof import('#/modules/AudioEngine/useCases').decodeAud
 
 const mocks = vi.hoisted(() => {
     return {
+        renderTrackSubgraphOffline: vi.fn(),
         stageDurableAsset: vi.fn<AssetTransfer['stageDurableAsset']>(),
         commitDurablePromotionRecovery: vi
             .fn<AssetTransfer['commitDurablePromotionRecovery']>()
@@ -127,6 +146,7 @@ vi.mock('../llmOrchestration/backendResolution/helpers', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     decodeAudioFile: mocks.decodeAudioFile,
+    renderTrackSubgraphOffline: mocks.renderTrackSubgraphOffline,
 }));
 
 vi.mock('#/modules/Collaboration/useCases', async (importOriginal) => ({
@@ -355,7 +375,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -447,7 +467,7 @@ function toolCallsResponse(
             function: { name, arguments: JSON.stringify(call.arguments) },
         };
     });
-    // Usage is omitted intentionally: #4729 covers providers that do not report it.
+    // Usage is omitted intentionally: providers may not report it.
     return new Response(
         JSON.stringify({
             choices: [
@@ -461,19 +481,7 @@ function toolCallsResponse(
     );
 }
 
-function getProviderCallsForUserMessage(
-    userMessage: string,
-    receipts: readonly unknown[],
-    providerView: readonly ToolSchema[]
-): ProviderCall[] {
-    if (
-        !receipts.some(
-            (receipt) =>
-                isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation' && receipt.status === 'success'
-        )
-    ) {
-        return literalMetricIntakeTurn(userMessage, providerView);
-    }
+function getProviderCallsForUserMessage(userMessage: string, receipts: readonly unknown[]): ProviderCall[] {
     if (getProviderContext(userMessage).stemImportCapability === undefined) {
         return withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     }
@@ -534,11 +542,10 @@ describe('stem import and starting mix workflow', () => {
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
         vi.stubGlobal('fetch', mocks.fetch);
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
@@ -558,7 +565,7 @@ describe('stem import and starting mix workflow', () => {
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
-        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds }) => ({
+        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds, projectDocument }) => ({
             audioGraphValid: true,
             availableAssetHashes: assetReferences.flatMap((reference) =>
                 reference.assetHash ? [reference.assetHash] : []
@@ -569,11 +576,10 @@ describe('stem import and starting mix workflow', () => {
             lockedRanges: [],
             projectId: captureProjectIdentity(),
             projectInvariantsValid: true,
-            targetFingerprints: Object.fromEntries(
-                targetIds
-                    .filter((targetId) => JSON.stringify(trackStore.value).includes(targetId))
-                    .map((targetId) => [targetId, targetId])
-            ),
+            targetFingerprints: captureCommandTargetFingerprints({
+                document: projectDocument ?? getCrdtDoc('root'),
+                targetIds,
+            }),
         }));
         clearAiHistory();
         clearPendingActionConfirmations();
@@ -629,13 +635,11 @@ describe('stem import and starting mix workflow', () => {
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
     });
 
-    it.each([
-        ['short', 'Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP'],
-        ['long', `Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP. ${'Thanks. '.repeat(1200)}`],
-    ] as const)('plans a staged refinement of the %s predecessor', async (kind, originalPrompt) => {
+    async function prepareRefinement(kind: 'short' | 'long' | 'measured', originalPrompt: string) {
         let predecessorId = '';
         const emittedIds = new Set<string>();
         const replayedIds = new Set<string>();
+        const correlations: Array<{ assistant: boolean; emitted: boolean }> = [];
         mocks.fetch.mockImplementation((_input, init) => {
             if (typeof init?.body !== 'string') {
                 throw new TypeError('Expected hosted body');
@@ -656,12 +660,13 @@ describe('stem import and starting mix workflow', () => {
                 if (!isRecord(message) || message.role !== 'tool') {
                     continue;
                 }
-                expect(typeof message.tool_call_id).toBe('string');
                 if (typeof message.tool_call_id !== 'string') {
                     throw new TypeError('Expected correlated tool result');
                 }
-                expect(assistantIds).toContain(message.tool_call_id);
-                expect(emittedIds.has(message.tool_call_id)).toBe(true);
+                correlations.push({
+                    assistant: assistantIds.includes(message.tool_call_id),
+                    emitted: emittedIds.has(message.tool_call_id),
+                });
                 replayedIds.add(message.tool_call_id);
             }
             const requestIndex = mocks.fetch.mock.calls.length;
@@ -673,35 +678,46 @@ describe('stem import and starting mix workflow', () => {
             };
             const receipts = getReplayedToolReceipts(body);
             if (!predecessorId) {
-                if (
-                    !receipts.some(
-                        (entry) =>
-                            isRecord(entry) &&
-                            entry.toolName === 'selectCreativeInterpretation' &&
-                            entry.status === 'success'
-                    )
-                ) {
-                    return reply(literalMetricIntakeTurn(message, schemas));
-                }
                 if (!receipts.some((entry) => isRecord(entry) && entry.toolName === 'agent.catalog.discover')) {
                     return reply([
                         {
                             name: 'agent.catalog.discover',
-                            arguments: { category: 'command', names: ['setTrackGain'] },
+                            arguments: { category: 'command', names: ['setTrackGain', 'setTrackPan'] },
                         },
                     ]);
+                }
+                const constraints: {
+                    constraints: Array<{
+                        constraintId: string;
+                        clause: string;
+                        scope: { kind: string; trackIds: string[] };
+                        protection: { kind: string };
+                    }>;
+                    unsupported: [];
+                } = { constraints: [], unsupported: [] };
+                if (kind === 'measured') {
+                    constraints.constraints.push({
+                        constraintId: 'loudness-held-v1',
+                        clause: 'keep Guide Mix loudness unchanged',
+                        scope: { kind: 'tracks', trackIds: ['track-guide'] },
+                        protection: { kind: 'measured' },
+                    });
                 }
                 return reply([
                     {
                         name: 'command.batch.propose',
                         arguments: {
-                            commands: [{ name: 'setTrackGain', arguments: { trackId: 'track-guide', deltaDb: 1 } }],
+                            constraints,
+                            commands: [
+                                { name: 'setTrackGain', arguments: { trackId: 'track-guide', deltaDb: 1 } },
+                                { name: 'setTrackPan', arguments: { trackId: 'track-guide', pan: 0.1 } },
+                            ],
                             plan: metricGoalProviderPlan('Raise Guide Mix by 1 dB', ['track-guide']),
                         },
                     },
                 ]);
             }
-            const calls = getProviderCallsForUserMessage(message, receipts, schemas);
+            const calls = getProviderCallsForUserMessage(message, receipts);
             return reply(
                 calls.map((call) => {
                     if (call.name !== 'command.batch.propose') {
@@ -711,77 +727,427 @@ describe('stem import and starting mix workflow', () => {
                 })
             );
         });
+        if (kind === 'measured') {
+            const guide = createTrack('track-guide', 'Guide Mix');
+            guide.clips = [
+                {
+                    id: 'guide-clip',
+                    trackId: 'track-guide',
+                    name: 'Synthetic guide',
+                    type: 'audio',
+                    audioBufferId: 'guide-buffer',
+                    startBeat: 0,
+                    endBeat: 4,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#ffffff',
+                    locked: false,
+                    muted: false,
+                },
+            ];
+            cacheAudioBuffer({ buffer: audioBuffer(), bufferId: 'guide-buffer' });
+            trackStore.set({ tracks: [guide], selectedTrackId: null, ghostClips: [] });
+            flushAutomergeStorageWrites();
+        }
         await sendChatMessage(originalPrompt);
         predecessorId = confirmationId();
-        expect(predecessorId, chatStore.value?.messages.at(-1)?.content).not.toBe('');
-        expect(getPendingActionConfirmation(predecessorId)?.prompt).toBe(originalPrompt);
-        expect(
-            metricGoalStateCodec(getPendingActionConfirmation(predecessorId)?.approvalSnapshot.metricGoalState)
-        ).not.toBeNull();
+        const predecessorPrompt = getPendingActionConfirmation(predecessorId)?.prompt;
         const rawBefore = JSON.stringify(getCrdtDoc('root'));
         const tracksBefore = structuredClone(trackStore.value);
         const planning = vi.spyOn(promptParser, 'parsePromptToActions');
-        await sendChatMessage(
-            'Remove the Guide Mix gain from the pending proposal and import the selected stems using the published role-based gain and pan values.'
-        );
-        const plans = await Promise.all(
-            planning.mock.results.map((entry) => {
-                if (entry.type !== 'return') {
-                    throw new Error('Expected the planning call to return');
-                }
-                return entry.value;
-            })
-        );
-        planning.mockRestore();
+        let plans: Awaited<ReturnType<typeof promptParser.parsePromptToActions>>[];
+        try {
+            await sendChatMessage(
+                'Remove the Guide Mix gain from the pending proposal and import the selected stems using the published role-based gain and pan values.'
+            );
+            plans = await Promise.all(
+                planning.mock.results.map((entry) => {
+                    if (entry.type !== 'return') {
+                        throw new Error('Expected the planning call to return');
+                    }
+                    return entry.value;
+                })
+            );
+        } finally {
+            planning.mockRestore();
+        }
+        return {
+            predecessorId,
+            predecessorPrompt,
+            rawBefore,
+            tracksBefore,
+            plans,
+            correlations,
+            replayedCount: replayedIds.size,
+        };
+    }
+
+    it('plans a staged refinement of the short predecessor', async () => {
+        const originalPrompt = 'Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP';
+        const { predecessorId, predecessorPrompt, rawBefore, tracksBefore, plans, correlations, replayedCount } =
+            await prepareRefinement('short', originalPrompt);
+        expect(predecessorId).not.toBe('');
+        expect(predecessorPrompt).toBe(originalPrompt);
         expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
-        expect(replayedIds.size).toBeGreaterThan(0);
-        if (kind === 'long') {
-            const serialized = plans.at(-1)?.metricGoalState;
-            let diagnostic = 'No verification record returned';
-            if (serialized !== undefined) {
-                const stored = JSON.parse(serialized) as { refinedRequests?: string[] };
-                diagnostic = JSON.stringify({
-                    retainedOriginal: stored.refinedRequests?.includes(originalPrompt),
-                    codecRejected: metricGoalStateCodec(serialized) === null,
-                });
-            }
-            expect(serialized, diagnostic).toBeUndefined();
-            expect(plans.at(-1)).toMatchObject({
-                actions: [],
-                rejectionReason: "This proposal's verification record can no longer be read; start a fresh request.",
+        expect(replayedCount).toBeGreaterThan(0);
+        expect(correlations.length).toBeGreaterThan(0);
+        expect(correlations.every((item) => item.assistant && item.emitted)).toBe(true);
+        expect(plans.at(-1)?.rejectionReason).toBeUndefined();
+        expect(plans.at(-1)?.actions.map((action) => action.type)).toEqual(['importStemSet']);
+        for (const name of STEM_SOURCE_NAMES) {
+            expect(await storedBuffer(`buffer-${name}`)).toBeDefined();
+            expect(getCachedAudioBuffer({ bufferId: `buffer-${name}` })).not.toBeNull();
+        }
+        const inheritedState = metricGoalStateCodec(plans.at(-1)?.metricGoalState);
+        expect(inheritedState?.refinedRequests).toEqual([originalPrompt]);
+        expect(getPendingActionConfirmation(predecessorId)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: expect.any(String),
+        });
+        expect(trackStore.value).toEqual(tracksBefore);
+        expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+    });
+
+    it('refuses a staged refinement of the long predecessor', async () => {
+        const originalPrompt = `Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP. ${'Thanks. '.repeat(1200)}`;
+        const { predecessorId, predecessorPrompt, rawBefore, tracksBefore, plans, correlations, replayedCount } =
+            await prepareRefinement('long', originalPrompt);
+        expect(predecessorId).not.toBe('');
+        expect(predecessorPrompt).toBe(originalPrompt);
+        expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
+        expect(replayedCount).toBeGreaterThan(0);
+        expect(correlations.length).toBeGreaterThan(0);
+        expect(correlations.every((item) => item.assistant && item.emitted)).toBe(true);
+        const serialized = plans.at(-1)?.metricGoalState;
+        let diagnostic = 'No verification record returned';
+        if (serialized !== undefined) {
+            const stored = JSON.parse(serialized) as { refinedRequests?: string[] };
+            diagnostic = JSON.stringify({
+                retainedOriginal: stored.refinedRequests?.includes(originalPrompt),
+                codecRejected: metricGoalStateCodec(serialized) === null,
             });
-            expect(getPendingActionConfirmation(predecessorId)).toMatchObject({
+        }
+        expect(serialized, diagnostic).toBeUndefined();
+        expect(plans.at(-1)).toMatchObject({
+            actions: [],
+            rejectionReason: "This proposal's verification record can no longer be read; start a fresh request.",
+        });
+        expect(getPendingActionConfirmation(predecessorId)).toMatchObject({
+            status: 'proposed',
+            supersededBy: null,
+        });
+        expectPreparedStemResourcesReleased(1);
+        for (const name of STEM_SOURCE_NAMES) {
+            await vi.waitFor(async () => expect(await storedBuffer(`buffer-${name}`)).toBeUndefined());
+        }
+        for (const name of STEM_SOURCE_NAMES) {
+            expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith(`stem-cleanup:["lease-${name}"]`);
+        }
+        expect(
+            pendingActionConfirmationStore.value?.confirmations
+                .filter((entry) => entry.status === 'proposed')
+                .map((entry) => entry.id)
+        ).toEqual([predecessorId]);
+        expect(trackStore.value).toEqual(tracksBefore);
+        expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+    });
+
+    it('refreshes and confirms an inherited measured stem subset', async () => {
+        const originalPrompt = 'Raise Guide Mix and keep Guide Mix loudness unchanged';
+        const { predecessorId, predecessorPrompt, rawBefore, tracksBefore, plans, correlations, replayedCount } =
+            await prepareRefinement('measured', originalPrompt);
+        expect(predecessorId).not.toBe('');
+        expect(predecessorPrompt).toBe(originalPrompt);
+        expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
+        expect(replayedCount).toBeGreaterThan(0);
+        expect(correlations.length).toBeGreaterThan(0);
+        expect(correlations.every((item) => item.assistant && item.emitted)).toBe(true);
+        expect(plans.at(-1)?.rejectionReason).toBeUndefined();
+        expect(plans.at(-1)?.actions.map((action) => action.type)).toEqual(['importStemSet']);
+        for (const name of STEM_SOURCE_NAMES) {
+            expect(await storedBuffer(`buffer-${name}`)).toBeDefined();
+            expect(getCachedAudioBuffer({ bufferId: `buffer-${name}` })).not.toBeNull();
+        }
+        const inheritedState = metricGoalStateCodec(plans.at(-1)?.metricGoalState);
+        expect(inheritedState?.refinedRequests).toEqual([originalPrompt]);
+        expect(getPendingActionConfirmation(predecessorId)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: expect.any(String),
+        });
+        expect(trackStore.value).toEqual(tracksBefore);
+        expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+        expect(inheritedState?.authorities.flatMap((authority) => authority.goals)).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    targetIds: ['track-guide'],
+                    range: { startBeat: 0, endBeat: 4, sectionId: null },
+                    source: expect.objectContaining({ kind: 'constraint', constraintId: 'loudness-held-v1' }),
+                }),
+            ])
+        );
+        const replacementId = getPendingActionConfirmation(predecessorId)?.supersededBy;
+        const inheritedCard = replacementId ? getPendingActionConfirmation(replacementId) : null;
+        const sourceAction = inheritedCard?.actions[0];
+        if (!inheritedState || sourceAction?.type !== 'importStemSet' || !sourceAction.payload.stems[0]) {
+            throw new Error('Expected actual inherited prepared-stem proposal');
+        }
+        const actions = ['retained', 'excluded'].map((suffix) => ({
+            ...sourceAction,
+            payload: {
+                ...sourceAction.payload,
+                selectionId: `selection-${suffix}`,
+                folderId: `folder-${suffix}`,
+                groupName: `Import ${suffix}`,
+                stems: [
+                    {
+                        ...sourceAction.payload.stems[0]!,
+                        stemId: `stem-${suffix}`,
+                        trackId: `track-${suffix}`,
+                        clipId: `clip-${suffix}`,
+                        audioBufferId: `buffer-${suffix}`,
+                        assetLeaseId: `lease-${suffix}`,
+                        assetHash: `hash-${suffix}`,
+                    },
+                ],
+            },
+        }));
+        const state = {
+            ...inheritedState,
+            steps: [
+                {
+                    stepId: 'overall',
+                    commandCount: 2,
+                    operationTypes: ['importStemSet', 'importStemSet'],
+                    recipePrefixHash: null,
+                },
+            ],
+            proofs: [],
+            binding: null,
+        };
+        const runId = `inherited-partial-${crypto.randomUUID()}`;
+        const revision = captureProjectRevision();
+        const group = { groupId: 'inherited-partial-batch', groupLabel: 'Inherited imports' };
+        agentRunLifecycle.create({ runId, request: 'Import two sets', mode: 'apply', createdRevision: revision });
+        agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
+        const compiled = compileAgentActionExecution({
+            actions,
+            actionLabels: actions.map((action) => action.type),
+            group,
+            intent: 'Import two sets',
+            projectRevision: revision,
+            runId,
+            context: getProjectContext(),
+            requiresConfirmation: true,
+            metricGoalState: JSON.stringify(state),
+        });
+        if (!compiled.agentApproval) {
+            throw new Error('Expected compiled risk approval');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
+        const run = agentRunLifecycle.get(runId);
+        if (!run) {
+            throw new Error('Expected run');
+        }
+        const commandIds = parsed.envelope.commands.map((command) => command.commandId);
+        agentRunLifecycle.recordPlan({
+            runId,
+            summary: 'Import two sets',
+            commandIds,
+            serializedBatchIdentity: parsed.envelope.idempotencyKey,
+            revision,
+            scope: run.scope,
+            grants: run.grants,
+            budgets: run.budgets,
+            metricGoalState: compiled.metricGoalState,
+        });
+        agentRunLifecycle.recordBatch({
+            runId,
+            batch: {
+                batchId: parsed.envelope.batchId,
+                commandIds,
+                status: 'waiting-for-approval',
+                receiptIdentity: null,
+            },
+        });
+        const id = persistPromptActionConfirmation({
+            runId,
+            prompt: 'Import two sets',
+            assistantMessageId: 'inherited-partial-message',
+            actions,
+            actionLabels: actions.map((action) => action.type),
+            commandEnvelopes: compiled.commandEnvelopes,
+            commandBatch: compiled.commandBatch,
+            agentApproval: compiled.agentApproval,
+            metricGoalState: compiled.metricGoalState,
+            affectedIds: [],
+            protectedUnchanged: [],
+            executionMode: 'atomic',
+            group,
+            projectRevision: revision,
+            parsedCommandBatch: parsed,
+            content: 'Import two sets',
+        });
+        if (!id) {
+            throw new Error('Expected prepared source card');
+        }
+        for (const action of actions) {
+            const bufferId = action.payload.stems[0]!.audioBufferId;
+            cacheAudioBuffer({ buffer: audioBuffer(), bufferId });
+            await vi.waitFor(async () => expect(await storedBuffer(bufferId)).toBeDefined());
+        }
+        const tracksBeforeRepreview = structuredClone(trackStore.value?.tracks);
+        const sourceRun = agentRunLifecycle.get(runId);
+        const sourceState = metricGoalStateCodec(getPendingActionConfirmation(id)?.approvalSnapshot.metricGoalState);
+        expect(sourceState?.binding?.prefixes).toHaveLength(1);
+        expect(sourceState?.binding?.contentHash).toBe(digestCommandBatchContent(parsed.envelope));
+        const cleanupCount = mocks.prepareDurableCleanupRecovery.mock.calls.length;
+        provideMetricGoalWindowBuffers();
+        mocks.renderTrackSubgraphOffline.mockImplementation(async () =>
+            metricGoalAudioBuffer((time) => 0.2 * Math.sin(2 * Math.PI * 440 * time), 3)
+        );
+        const setItem = Storage.prototype.setItem;
+        let denied = false;
+        const denial = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (
+                key === `sourdaw-agent-runs:run:${runId}` &&
+                value.includes('"status":"cancelled"') &&
+                value.includes('inherited-partial-batch')
+            ) {
+                denied = true;
+                throw new Error('fixture replacement authority refusal');
+            }
+            setItem.call(this, key, value);
+        });
+        try {
+            const refused = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            expect(denied).toBe(true);
+            expect(refused.status).toBe('rejected');
+            expect(getPendingActionConfirmation(id)).toMatchObject({
                 status: 'proposed',
                 supersededBy: null,
+                actions,
             });
-            expectPreparedStemResourcesReleased(1);
-            for (const name of STEM_SOURCE_NAMES) {
-                await vi.waitFor(async () => expect(await storedBuffer(`buffer-${name}`)).toBeUndefined());
-            }
-            for (const name of STEM_SOURCE_NAMES) {
-                expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith(`stem-cleanup:["lease-${name}"]`);
-            }
-            expect(
-                pendingActionConfirmationStore.value?.confirmations
-                    .filter((entry) => entry.status === 'proposed')
-                    .map((entry) => entry.id)
-            ).toEqual([predecessorId]);
-            expect(trackStore.value).toEqual(tracksBefore);
-            expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
-        } else {
-            expect(plans.at(-1)?.rejectionReason).toBeUndefined();
-            expect(plans.at(-1)?.actions.map((action) => action.type)).toEqual(['importStemSet']);
-            for (const name of STEM_SOURCE_NAMES) {
-                expect(await storedBuffer(`buffer-${name}`)).toBeDefined();
-                expect(getCachedAudioBuffer({ bufferId: `buffer-${name}` })).not.toBeNull();
-            }
-            expect(metricGoalStateCodec(plans.at(-1)?.metricGoalState)?.refinedRequests).toEqual([originalPrompt]);
-            expect(getPendingActionConfirmation(predecessorId)).toMatchObject({
-                status: 'invalidated',
-                supersededBy: expect.any(String),
-            });
-            expect(trackStore.value).toEqual(tracksBefore);
-            expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+            const reopened = createAgentRunLocalStorage()
+                .get()
+                ?.runs.find((entry) => entry.runId === runId);
+            expect(reopened?.phase).toBe('waiting-for-approval');
+            expect(reopened?.plan).toEqual(sourceRun?.plan);
+            expect(reopened?.batches).toEqual(sourceRun?.batches);
+            expect(getCachedAudioBuffer({ bufferId: 'buffer-retained' })).not.toBeNull();
+            expect(getCachedAudioBuffer({ bufferId: 'buffer-excluded' })).not.toBeNull();
+            expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledTimes(cleanupCount);
+            expect(trackStore.value?.tracks).toEqual(tracksBeforeRepreview);
+            expect(captureProjectRevision()).toBe(revision);
+        } finally {
+            denial.mockRestore();
         }
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') {
+            throw new Error(`Inherited subset refused: ${JSON.stringify(result)}`);
+        }
+        const view = getAgentApprovalView({ confirmationId: result.confirmationId });
+        expect(view?.canConfirm, JSON.stringify(view?.metricGoals)).toBe(true);
+        expect(view?.metricGoals.status).toBe('verified');
+        expect(mocks.renderTrackSubgraphOffline.mock.calls.length).toBeGreaterThanOrEqual(2);
+        const successor = getPendingActionConfirmation(result.confirmationId);
+        expect(successor?.actions).toEqual([actions[0]]);
+        const successorBatch = successor?.approvalSnapshot.commandBatch;
+        if (!successorBatch) {
+            throw new Error('Expected selected batch');
+        }
+        const selected = parseVersionedCommandBatchEnvelope(successorBatch.serialized, successorBatch.authority);
+        if (selected.status !== 'valid') {
+            throw new Error(selected.reason);
+        }
+        if (!sourceState?.binding) {
+            throw new Error('Expected source-bound goal state');
+        }
+        const stale = { ...sourceState, binding: { ...sourceState.binding, contentHash: 'stale' } };
+        expect(projectPreparedStemSubsetGoalState(stale, compiled.commandBatch, selected.envelope)).toBe(stale);
+        const unbound = { ...sourceState, binding: null };
+        expect(projectPreparedStemSubsetGoalState(unbound, compiled.commandBatch, selected.envelope)).toBe(unbound);
+        const recipeStep = { ...sourceState, steps: [{ ...sourceState.steps[0]!, recipePrefixHash: 'recipe' }] };
+        expect(projectPreparedStemSubsetGoalState(recipeStep, compiled.commandBatch, selected.envelope)).toBe(
+            recipeStep
+        );
+        const mixed = { ...sourceState, steps: [...sourceState.steps, sourceState.steps[0]!] };
+        expect(projectPreparedStemSubsetGoalState(mixed, compiled.commandBatch, selected.envelope)).toBe(mixed);
+        const selectedState = metricGoalStateCodec(successor.approvalSnapshot.metricGoalState);
+        expect(selectedState?.proofs).not.toHaveLength(0);
+        expect(selectedState?.proofs.at(-1)?.preview).toMatchObject({
+            revision: selected.envelope.baseRevision,
+            batchContentHash: digestCommandBatchContent(selected.envelope),
+        });
+        const selectedIds = selected.envelope.commands.map((command) => command.commandId);
+        expect(selectedIds).toHaveLength(1);
+        expect(commandIds).not.toContain(selectedIds[0]);
+        const live = agentRunLifecycle.get(runId);
+        const reopened = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((entry) => entry.runId === runId);
+        expect(reopened).toEqual(live);
+        expect(live?.plan).toMatchObject({
+            commandIds: selectedIds,
+            serializedBatchIdentity: selected.envelope.idempotencyKey,
+            metricGoalState: successor.approvalSnapshot.metricGoalState,
+        });
+        expect(live?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ batchId: parsed.envelope.batchId, status: 'cancelled' }),
+                expect.objectContaining({
+                    batchId: selected.envelope.batchId,
+                    status: 'waiting-for-approval',
+                    commandIds: selectedIds,
+                }),
+            ])
+        );
+        expect(trackStore.value?.tracks).toEqual(tracksBeforeRepreview);
+        expect(captureProjectRevision()).toBe(revision);
+        await vi.waitFor(() => expect(getCachedAudioBuffer({ bufferId: 'buffer-excluded' })).toBeNull());
+        await withProjectAudioStorageLock(() => Promise.resolve());
+        expect(await storedBuffer('buffer-excluded')).toBeUndefined();
+        expect(await storedBuffer('buffer-retained')).toBeDefined();
+        expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]', [
+            { leaseId: 'lease-excluded', expectedHash: 'hash-excluded' },
+        ]);
+        expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledTimes(cleanupCount + 1);
+        expect(getCachedAudioBuffer({ bufferId: 'buffer-retained' })).not.toBeNull();
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(mocks.prepareDurablePromotionRecovery).toHaveBeenCalledWith(
+            `stem-promotion:${id}`,
+            [{ leaseId: 'lease-retained', expectedHash: 'hash-retained' }],
+            expect.anything()
+        );
+        const committedTracks = structuredClone(trackStore.value?.tracks);
+        expect(committedTracks?.find((track) => track.id === 'track-retained')?.clips[0]).toMatchObject({
+            id: 'clip-retained',
+            audioBufferId: 'buffer-retained',
+        });
+        expect(committedTracks?.find((track) => track.id === 'track-excluded')).toBeUndefined();
+        expect(committedTracks?.find((track) => track.id === 'track-guide')).toEqual(
+            tracksBeforeRepreview?.find((track) => track.id === 'track-guide')
+        );
+        expect(undoStore.value?.past).toHaveLength(1);
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(tracksBeforeRepreview);
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks);
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });

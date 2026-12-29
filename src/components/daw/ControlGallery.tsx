@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -7,8 +7,11 @@ import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { DevicePanelGallery } from './ControlGalleryDevicePanel';
+import { GallerySection } from './ControlGallerySection';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -19,6 +22,7 @@ import { DawPluginToggle } from './DawPluginToggle';
 import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
 import { DesignTokenGallery } from './DesignTokenGallery';
+import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
 import { LED } from './LED';
@@ -55,9 +59,12 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
-const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg'] as const;
+// Only the knob takes the device colours, so they stay out of the tones the chips share.
+const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
+const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
     { value: 'var(--color-text-primary)', label: 'Text colour' },
@@ -65,7 +72,15 @@ const SWATCHES = [
     { value: 'var(--color-accent-amber)', label: 'Amber' },
     { value: 'var(--color-accent-indigo)', label: 'Indigo' },
 ] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon'] as const;
+const ICON_SIZES = [
+    'icon-xs',
+    'icon-sm',
+    'icon-transport',
+    'icon-wide',
+    'icon',
+    'icon-panel-sm',
+    'icon-panel',
+] as const;
 const LATCH_SIZES = [
     { size: 'xs', label: 'XS' },
     { size: 'sm', label: 'SM' },
@@ -92,18 +107,6 @@ const LIT_LATCHES = [
     { variant: 'play', label: 'O', name: 'Latched monitor' },
 ] as const;
 const CHIP_SHAPES = ['pill', 'soft'] as const;
-
-function GallerySection({ title, children }: { title: string; children: ReactNode }): ReactElement {
-    const headingId = `control-gallery-${title.toLowerCase().replaceAll(' ', '-')}`;
-    return (
-        <section aria-labelledby={headingId} className="rounded-md border border-border bg-bg-panel p-4">
-            <h2 id={headingId} className="mb-4 text-sm font-semibold text-text-primary">
-                {title}
-            </h2>
-            <div className="flex flex-wrap items-center gap-5">{children}</div>
-        </section>
-    );
-}
 
 function KnobGallery(): ReactElement {
     const [knobValue, setKnobValue] = useState(0.62);
@@ -133,10 +136,54 @@ function KnobGallery(): ReactElement {
                 ))}
             </div>
             <div className="flex flex-wrap items-end gap-4">
-                {KNOB_TONES.map((tone) => (
+                {[...KNOB_TONES, ...DEVICE_KNOB_TONES].map((tone) => (
                     <RotaryKnob key={tone} value={0.7} onChange={() => {}} min={0} max={1} label={tone} tone={tone} />
                 ))}
             </div>
+        </GallerySection>
+    );
+}
+
+function PresetSlotGallery(): ReactElement {
+    const [index, setIndex] = useState(0);
+    const step = (direction: number): void =>
+        setIndex((current) => (current + direction + PRESET_NAMES.length) % PRESET_NAMES.length);
+    return (
+        <GallerySection title="Preset slot">
+            <DevicePresetSlot
+                name={PRESET_NAMES[index] ?? PRESET_NAMES[0]}
+                onPrevious={() => step(-1)}
+                onNext={() => step(1)}
+                previousLabel="Previous gallery preset"
+                nextLabel="Next gallery preset"
+            />
+            <DevicePresetSlot
+                name="Unavailable"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous unavailable preset"
+                nextLabel="Next unavailable preset"
+                disabled
+            />
+            <DevicePresetSlot
+                name="Locked"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous locked preset"
+                nextLabel="Next locked preset"
+                stepDisabledReason="Presets are locked while the device is matching."
+            />
+            {['Pattern A1', 'Breakbeat with ghost notes'].map((name) => (
+                <DevicePresetSlot
+                    key={name}
+                    width="compact"
+                    name={name}
+                    onPrevious={() => {}}
+                    onNext={() => {}}
+                    previousLabel={`Previous before ${name}`}
+                    nextLabel={`Next after ${name}`}
+                />
+            ))}
         </GallerySection>
     );
 }
@@ -540,7 +587,7 @@ function DisplayGallery(): ReactElement {
     );
 }
 
-export function ControlGallery({ tokenCss }: { tokenCss?: string }): ReactElement {
+export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }): ReactElement {
     return (
         <main className="min-h-screen bg-bg-app p-6 text-text-primary">
             <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -553,6 +600,7 @@ export function ControlGallery({ tokenCss }: { tokenCss?: string }): ReactElemen
                     </p>
                 </header>
                 <KnobGallery />
+                <PresetSlotGallery />
                 <FaderGallery />
                 <ToggleGallery />
                 <ChoiceBoxGallery />
@@ -569,6 +617,7 @@ export function ControlGallery({ tokenCss }: { tokenCss?: string }): ReactElemen
                 <LedGallery />
                 <MeterGallery />
                 <DisplayGallery />
+                <DevicePanelGallery />
                 <DesignTokenGallery tokenCss={tokenCss} />
             </div>
         </main>

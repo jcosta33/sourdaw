@@ -9,6 +9,10 @@ import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { isMidiNoteSnapshot } from '../../transformers/isMidiNoteSnapshot';
 import { mapMidiVelocitiesByCurve } from '../../transformers/mapMidiVelocitiesByCurve';
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
+import {
+    projectAppendOverdubControllers,
+    projectRemoveOverdubControllers,
+} from '../../transformers/projectOverdubControllerNotes';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
@@ -16,6 +20,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
+import { midiFxNotesProjectionByActionType } from './midiFxNotesProjectionByActionType';
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
@@ -31,8 +36,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
  * compares.
  */
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
-    const notesWithAllFields = notes as readonly MidiNote[];
-    return notesWithAllFields.map((note) => ({ ...note }));
+    return (notes as readonly MidiNote[]).map((note) => structuredClone(note));
 }
 
 function noNotesProjection(): void {
@@ -357,6 +361,7 @@ const notesProjectionByActionType: {
     removeShortMidiOverlaps: projectRemoveShortMidiOverlaps,
     createDrumPreviewBranches: noNotesProjection,
     deleteDrumPreviewBranches: noNotesProjection,
+    pruneUnreachableYeastRacks: noNotesProjection,
     copyMidiArticulations: projectCopyMidiArticulations,
     restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: projectQuantizeNoteLengths,
@@ -377,6 +382,7 @@ const notesProjectionByActionType: {
     importMidiFile: noNotesProjection,
     normalizeClip: noNotesProjection,
     relinkClipAudioSources: noNotesProjection,
+    setClipDenoiseAudio: noNotesProjection,
     reverseClip: noNotesProjection,
     restoreReversedClip: noNotesProjection,
     glueClips: noNotesProjection,
@@ -445,6 +451,8 @@ const notesProjectionByActionType: {
     restoreClipLoopLength: noNotesProjection,
     createGrooveTemplate: noNotesProjection,
     renameGrooveTemplate: noNotesProjection,
+    editMixerSnapshot: noNotesProjection,
+    applyMixerSnapshot: noNotesProjection,
     restoreGrooveTemplateName: noNotesProjection,
     deleteGrooveTemplate: noNotesProjection,
     restoreDeletedGrooveTemplate: noNotesProjection,
@@ -607,8 +615,9 @@ const notesProjectionByActionType: {
     commitRecording: noNotesProjection,
     discardRecording: noNotesProjection,
     restoreRecording: noNotesProjection,
-    appendOverdubControllers: noNotesProjection,
-    removeOverdubControllers: noNotesProjection,
+    appendOverdubControllers: projectAppendOverdubControllers,
+    ...midiFxNotesProjectionByActionType,
+    removeOverdubControllers: projectRemoveOverdubControllers,
 };
 
 function lookup<Type extends AppActionType>(action: ActionOf<Type>, notesByClipId: Record<string, MidiNote[]>): void {
@@ -623,7 +632,7 @@ function lookup<Type extends AppActionType>(action: ActionOf<Type>, notesByClipI
 export function projectMidiNotesByClipIdThroughRestores(actions: readonly AppAction[]): Record<string, MidiNote[]> {
     const notesByClipId: Record<string, MidiNote[]> = {};
     for (const [clipId, notes] of Object.entries(midiStore.value?.notesByClipId ?? {})) {
-        notesByClipId[clipId] = notes.map((note) => ({ ...note }));
+        notesByClipId[clipId] = notes.map((note) => structuredClone(note));
     }
 
     for (const action of actions) {
