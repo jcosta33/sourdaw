@@ -22,8 +22,8 @@ use crate::timeline::TimelineTrack;
 /// would not be the pair the guard means to run.
 pub(in crate::scheduler) const BACTERIA_GUARD_RATE: f32 = 48_000.0;
 
-/// `DistortionMode::from_index`'s Smudge arm
-/// (`crates/daw-dsp/src/bacteria/distortion.rs`), the one mode with an
+/// `DistortionMode::from_index`'s Smudge arm,
+/// the one mode with an
 /// overlap-add transform behind it — so a guard naming it covers the
 /// analysis path the other seven modes do not have.
 pub(in crate::scheduler) const BACTERIA_SMUDGE_MODE: f32 = 7.0;
@@ -74,8 +74,8 @@ pub(in crate::scheduler) fn bacteria_guard_material(frames: usize) -> Vec<f32> {
 ///
 /// The body is built outside the guard, where its band chains, STFT
 /// and Smudge workspaces, granular rings, codec frames and the
-/// convolution response the patch loads are legitimately allocated
-/// (ADR 0020), and it is registered and spliced the way the mapper
+/// convolution response the patch loads are legitimately allocated,
+/// and it is registered and spliced the way the mapper
 /// registers an insert — detached with no note store, then placed on
 /// the chain — so what runs inside the guard is the whole callback
 /// path a strip carrying the device takes, not the body alone.
