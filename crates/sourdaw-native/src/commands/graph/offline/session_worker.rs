@@ -15,12 +15,15 @@
 //! instances release. The worker takes it only to remove its own session
 //! entry; the caller that pulls takes it only to clone the session handle.
 
-use super::*;
+use super::renderer::verify_offline_render;
+use super::OFFLINE_SECTION_FRAMES;
 #[cfg(test)]
 use crate::commands::offline_plugins::RetainedSectionMemory;
 use crate::commands::offline_plugins::{
-    OfflineRenderSessionHandle, OfflineRenderSessionRequest, OfflineRenders,
+    InFlightRender, OfflinePluginInstances, OfflineRenderSessionHandle,
+    OfflineRenderSessionRequest, OfflineRenders,
 };
+use daw_engine::offline::OfflineRenderer;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;

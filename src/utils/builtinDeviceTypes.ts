@@ -6,10 +6,10 @@
  *
  * These ids are wire values written into project files, so they never change.
  * The vocabulary names no module's language and holds no behaviour, which is why
- * it lives in `src/utils`: every module, pure layers included, may read it. What
- * a device *does* lives in the module that owns that behaviour, as one exhaustive
+ * it lives in utils: every module, pure layers included, may read it. What a
+ * device *does* lives in the module that owns that behaviour, as one exhaustive
  * record over {@link BuiltinDeviceType}, so adding an id here fails compilation
- * in every such record until its row is decided (ADR 0063).
+ * in every such record until its row is decided.
  */
 export const BUILTIN_DEVICE_TYPES = [
     'builtin-eq',
@@ -83,8 +83,7 @@ function isBuiltinDeviceType(raw: string): raw is BuiltinDeviceType {
  * every variant from its base descriptor (`createDrumVariant`, `createSynthVariant`),
  * so every capability of a variant is its base's, and a variant saved by another
  * build still plays as its family. `knead` alone case-folds, because its native
- * factory matcher does and a project carrying `Knead` builds today
- * (see `resolveNativeDspDeviceType`).
+ * factory matcher does and a project carrying `Knead` builds today.
  */
 export function resolveBuiltinDeviceType(raw: string): BuiltinDeviceType | null {
     if (isBuiltinDeviceType(raw)) {

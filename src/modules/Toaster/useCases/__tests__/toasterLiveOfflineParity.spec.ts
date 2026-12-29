@@ -17,7 +17,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 // `getTrackStrip` is how `setToasterPadParam` reaches the live worklet. Stubbed
 // to "no strip", which is the real state during an offline render: the store write
-// still happens, which is the half this spec is about.
+// still happens, which is the half this test is about.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getToasterDeviceControls: mocks.getToasterDeviceControls,
     getTrackStrip: mocks.getTrackStrip,
@@ -42,8 +42,8 @@ const DEVICE_ID = 'toaster-1';
 
 /**
  * The engine index each pad holds when nothing configures it — `ToasterEngine::new`
- * (`crates/daw-dsp/src/toaster/engine.rs`) read through the `engine_type` match
- * arms in `pad.rs`. Rendering this instead of the project's kit is the defect.
+ * read through the `engine_type` match arms. Rendering this instead of the
+ * project's kit is the defect.
  */
 const RUST_DEFAULT_ENGINE_INDEX_BY_PAD = [0, 1, 2, 2, 3, 12, 5, 5, 5, 6, 6, 9, 10, 11, 4, 4] as const;
 
@@ -118,13 +118,9 @@ describe('Toaster live/offline parity', () => {
     });
 
     /**
-     * AC-003: the fixture reaches its non-default configuration through the real
-     * live use case the UI calls, not by seeding the store.
+     * The fixture reaches its non-default configuration through the real live use
+     * case the UI calls, not by seeding the store.
      *
-     * This matters more than it looks. An earlier attempt at this fix seeded
-     * `toasterStore` directly and produced a green mutation score against a state
-     * production could not reach — at the time nothing created a store record at
-     * all, so every assertion pinned an unreachable branch while reading as proof.
      * Driving `registerToasterDevice` + `setToasterPadParam` means the state under
      * test is the state a user editing pads actually produces.
      */

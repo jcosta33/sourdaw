@@ -1,6 +1,6 @@
 /**
- * The colours the control utilities in `main.css` paint, read from the shipped rules, for specs that
- * measure text and pointers against them in both themes.
+ * The colours the control utilities paint, read from the shipped rules, for specs that measure text
+ * and pointers against them in both themes.
  */
 
 import { readFileSync } from 'node:fs';
@@ -26,8 +26,8 @@ const mainStylesheet = readStylesheet('main.css');
 
 const KEY_DECLARATION = /(?<![\w-])--key-(?:label-tone|light-strength|light)\s*:/u;
 
-// The helpers read the tone and the strength from the two theme blocks of `tokens.css`, and the light
-// from the element's class. A declaration anywhere else would change what is painted unread.
+// The helpers read the tone and the strength from the two theme blocks, and the light from the
+// element's class. A declaration anywhere else would change what is painted unread.
 const tokensOutsideThemes = readStylesheet('tokens.css')
     .replace(/^@theme\s*\{[^}]*\}/mu, '')
     .replace(/^:root\.light\s*\{[^}]*\}/mu, '');

@@ -7,8 +7,8 @@
  * as the maximum of the waveform reconstructed at at least 4x the base rate.
  *
  * The coefficient table below is the same one the native Proof metering path
- * uses (`crates/daw-dsp/src/proof/true_peak.rs`), so the export measures peaks
- * against the same reconstruction the meters show.
+ * uses, so the export measures peaks against the same reconstruction the meters
+ * show.
  */
 
 const TAPS = 12;
@@ -22,8 +22,8 @@ const PHASES = 4;
  * Table 3) so the table can be diffed against the published one.
  */
 // One coefficient per line so the table stays diffable against BS.1770-4
-// Table 3 and against crates/daw-dsp/src/proof/true_peak.rs, rather than being
-// reflowed into dense rows whose alignment to the published table is unclear.
+// Table 3, rather than being reflowed into dense rows whose alignment to the
+// published table is unclear.
 // prettier-ignore
 const PHASE_COEFFS: readonly (readonly number[])[] = [
     [
