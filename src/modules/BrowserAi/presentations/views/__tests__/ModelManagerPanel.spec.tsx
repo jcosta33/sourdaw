@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { DDSP_INSTRUMENT_CATALOG } from '../../../models/DdspInstrumentCatalog';
 import { type ModelRegistryState } from '../../../stores/modelRegistryStore';
@@ -98,7 +99,19 @@ describe('ModelManagerPanel', () => {
         render(<ModelManagerPanel />);
 
         const storageBar = screen.getByRole('progressbar', { name: `Storage used: ${percent}% of 2 GB` });
-        expect(storageBar.firstElementChild).toHaveClass(fillClass);
+        const fill = storageBar.firstElementChild;
+        expect(fill).toHaveClass(fillClass);
+
+        const token = Array.from(fill?.classList ?? [])
+            .map((className) => /^bg-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1])
+            .find((name) => name !== undefined);
+        if (token === undefined) {
+            throw new Error('Storage fill has no theme token');
+        }
+
+        for (const theme of THEMES) {
+            expect(readThemeToken(theme, token)).toMatch(/^#[\da-f]{6}$/iu);
+        }
     });
 
     it('hides every DDSP surface when release admission is disabled', () => {
