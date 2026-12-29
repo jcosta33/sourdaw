@@ -107,8 +107,10 @@ registerProcessor('gluten-live-monitor', GlutenMonitor);
 
 type LiveCapture = { input: number[]; output: number[]; rate: number };
 
+type LiveCaptureResult = { ok: true; capture: LiveCapture } | { ok: false; message: string };
+
 type GlutenMonitorWindow = Window & {
-    glutenLiveCapture?: Promise<LiveCapture>;
+    glutenLiveCapture?: Promise<LiveCaptureResult>;
     glutenLiveCleanup?: () => void;
     glutenMonitorContext?: AudioContext;
 };
@@ -132,7 +134,9 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
                 throw new Error('Expected the first active Gluten device on the live probe track');
             }
             const context = device.outputNode.context;
-            if (!(context instanceof AudioContext)) throw new Error('Expected a live audio context');
+            if (!(context instanceof AudioContext)) {
+                throw new TypeError('Expected a live audio context');
+            }
             await context.resume();
             if (monitorWindow.glutenMonitorContext !== context) {
                 const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -150,13 +154,15 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
                 channelCount: 1,
                 channelCountMode: 'explicit',
             });
-            const capture = Promise.withResolvers<LiveCapture>();
-            void capture.promise.catch(() => undefined);
-            const timeout = window.setTimeout(() => capture.reject(new Error('Gluten live capture timed out')), 15000);
+            const capture = Promise.withResolvers<LiveCaptureResult>();
+            const timeout = window.setTimeout(() => capture.resolve({ ok: false, message: 'Gluten live capture timed out' }), 15000);
             monitor.port.onmessage = ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
-                capture.resolve({ input: Array.from(data[0]), output: Array.from(data[1]), rate: context.sampleRate });
+                capture.resolve({
+                    ok: true,
+                    capture: { input: Array.from(data[0]), output: Array.from(data[1]), rate: context.sampleRate },
+                });
             };
-            monitor.onprocessorerror = () => capture.reject(new Error('Gluten monitor failed'));
+            monitor.onprocessorerror = () => capture.resolve({ ok: false, message: 'Gluten monitor failed' });
             strip.gainNode.connect(monitor, 0, 0);
             device.outputNode.connect(monitor, 0, 1);
             monitor.connect(context.destination);
@@ -182,8 +188,14 @@ async function captureLive(page: Page, trackId: string, deviceId: string): Promi
         try {
             return await page.evaluate(async () => {
                 const monitorWindow = window as GlutenMonitorWindow;
-                if (!monitorWindow.glutenLiveCapture) throw new Error('Missing live capture');
-                return monitorWindow.glutenLiveCapture;
+                if (!monitorWindow.glutenLiveCapture) {
+                    throw new Error('Missing live capture');
+                }
+                const result = await monitorWindow.glutenLiveCapture;
+                if (!result.ok) {
+                    throw new Error(result.message);
+                }
+                return result.capture;
             });
         } finally {
             await page.getByTestId('transport-play').click();
