@@ -162,6 +162,7 @@ export const automationRecordingPolicyByActionType: {
     removeShortMidiOverlaps: noPolicy,
     createDrumPreviewBranches: noPolicy,
     deleteDrumPreviewBranches: noPolicy,
+    pruneUnreachableYeastRacks: noPolicy,
     copyMidiArticulations: noPolicy,
     restoreMidiClipNotes: noPolicy,
     quantizeNoteLengths: noPolicy,

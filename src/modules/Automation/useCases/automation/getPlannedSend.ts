@@ -311,6 +311,7 @@ const plannedSendByActionType: {
     removeShortMidiOverlaps: unchangedSend,
     createDrumPreviewBranches: unchangedSend,
     deleteDrumPreviewBranches: unchangedSend,
+    pruneUnreachableYeastRacks: unchangedSend,
     copyMidiArticulations: unchangedSend,
     restoreMidiClipNotes: unchangedSend,
     quantizeNoteLengths: unchangedSend,

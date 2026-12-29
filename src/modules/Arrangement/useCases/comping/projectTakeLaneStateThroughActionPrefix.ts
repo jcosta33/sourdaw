@@ -311,6 +311,7 @@ const projectTakeLaneActionByActionType: {
     removeShortMidiOverlaps: keepLanes,
     createDrumPreviewBranches: keepLanes,
     deleteDrumPreviewBranches: keepLanes,
+    pruneUnreachableYeastRacks: keepLanes,
     copyMidiArticulations: keepLanes,
     restoreMidiClipNotes: keepLanes,
     quantizeNoteLengths: keepLanes,

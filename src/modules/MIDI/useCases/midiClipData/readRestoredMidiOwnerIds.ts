@@ -164,6 +164,7 @@ const restoredMidiOwnerIdsByActionType: {
     removeShortMidiOverlaps: noOwnerIds,
     createDrumPreviewBranches: noOwnerIds,
     deleteDrumPreviewBranches: noOwnerIds,
+    pruneUnreachableYeastRacks: noOwnerIds,
     copyMidiArticulations: noOwnerIds,
     restoreMidiClipNotes: noOwnerIds,
     quantizeNoteLengths: noOwnerIds,

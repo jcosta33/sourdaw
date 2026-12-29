@@ -152,6 +152,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     removeShortMidiOverlaps: 'none',
     createDrumPreviewBranches: 'none',
     deleteDrumPreviewBranches: 'none',
+    pruneUnreachableYeastRacks: 'none',
     copyMidiArticulations: 'none',
     restoreMidiClipNotes: 'none',
     quantizeNoteLengths: 'none',

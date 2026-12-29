@@ -190,6 +190,7 @@ const seedMaterializerByActionType: {
     removeShortMidiOverlaps: leaveSeedUnminted,
     createDrumPreviewBranches: leaveSeedUnminted,
     deleteDrumPreviewBranches: leaveSeedUnminted,
+    pruneUnreachableYeastRacks: leaveSeedUnminted,
     copyMidiArticulations: leaveSeedUnminted,
     restoreMidiClipNotes: leaveSeedUnminted,
     quantizeNoteLengths: leaveSeedUnminted,

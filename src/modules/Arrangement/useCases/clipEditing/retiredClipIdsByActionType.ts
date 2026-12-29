@@ -167,6 +167,7 @@ const retiredClipIdsByActionType: {
     removeShortMidiOverlaps: retiresNoClip,
     createDrumPreviewBranches: retiresNoClip,
     deleteDrumPreviewBranches: retiresNoClip,
+    pruneUnreachableYeastRacks: retiresNoClip,
     copyMidiArticulations: retiresNoClip,
     restoreMidiClipNotes: retiresNoClip,
     quantizeNoteLengths: retiresNoClip,

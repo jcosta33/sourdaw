@@ -1,5 +1,14 @@
-use super::*;
-use crate::hosted_touch::{TouchIdentity, TouchOwnership, TouchRefusal};
+use super::tempo_maps::tempo_maps;
+use crate::hosted_touch::{
+    TouchIdentity, TouchOperation, TouchOwnership, TouchReceipt, TouchRefusal, TouchRequest,
+};
+use crate::plugin_slot::NativePlugin;
+use crate::scheduler::tests::support::Harness;
+use crate::scheduler::{GraphCommand, PluginCore};
+use crate::timeline::DeviceParamTarget;
+use crate::transport_map::TempoSegment;
+use std::any::Any;
+use std::sync::Arc;
 
 struct TouchProbe {
     writes: [(u32, f64); 16],

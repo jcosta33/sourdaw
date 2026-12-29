@@ -181,6 +181,7 @@ export const deviceChainMutationTrackIdByActionType: {
     removeShortMidiOverlaps: noMutatedTrack,
     createDrumPreviewBranches: noMutatedTrack,
     deleteDrumPreviewBranches: noMutatedTrack,
+    pruneUnreachableYeastRacks: noMutatedTrack,
     copyMidiArticulations: noMutatedTrack,
     restoreMidiClipNotes: noMutatedTrack,
     quantizeNoteLengths: noMutatedTrack,

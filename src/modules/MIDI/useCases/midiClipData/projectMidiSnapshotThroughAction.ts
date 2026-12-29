@@ -323,6 +323,7 @@ const midiSnapshotByActionType: {
     removeShortMidiOverlaps: unchangedSnapshot,
     createDrumPreviewBranches: unchangedSnapshot,
     deleteDrumPreviewBranches: unchangedSnapshot,
+    pruneUnreachableYeastRacks: unchangedSnapshot,
     copyMidiArticulations: unchangedSnapshot,
     restoreMidiClipNotes: afterNoteWrite,
     quantizeNoteLengths: unchangedSnapshot,

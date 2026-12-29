@@ -156,6 +156,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     removeShortMidiOverlaps: ownControl,
     createDrumPreviewBranches: ownControl,
     deleteDrumPreviewBranches: ownControl,
+    pruneUnreachableYeastRacks: ownControl,
     copyMidiArticulations: ownControl,
     restoreMidiClipNotes: ownControl,
     quantizeNoteLengths: ownControl,

@@ -161,6 +161,7 @@ import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
+import { initYeastRackReachability } from './initYeastRackReachability';
 import { registerCommandPorts } from './registerCommandPorts';
 import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
@@ -505,6 +506,7 @@ function startProjectObservers(): void {
     initStalenessDetection();
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
+    initYeastRackReachability();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.

@@ -2,10 +2,6 @@
 
 use super::*;
 
-// ---------------------------------------------------------------------------
-// An instantiated, unactivated plugin
-// ---------------------------------------------------------------------------
-
 /// One VST3 plugin's component and edit controller, created, initialised and
 /// wired together — and nothing more.
 ///
@@ -69,10 +65,11 @@ impl Vst3Instance {
         let module = Vst3Module::open(bundle_path)?;
 
         // The factory is the only authority on which classes a bundle carries.
-        // A bundle's `moduleinfo.json` is an unsigned side-car file, so a CID
-        // read from it may name a class this binary does not implement — or one
-        // that belongs to somebody else's plugin, which is how an early-ranked
-        // copy evicts the genuine registration of the plugin it names.
+        // A bundle's class-description metadata is an unsigned side-car, so a
+        // CID read from it may name a class this binary does not implement — or
+        // one that belongs to somebody else's plugin, which is how an
+        // early-ranked copy evicts the genuine registration of the plugin it
+        // names.
         if !factory_declares_class(module.factory(), &class_id) {
             return Err(Vst3Error::ClassNotImplemented {
                 bundle: bundle_path.to_path_buf(),
@@ -89,8 +86,8 @@ impl Vst3Instance {
     /// Instantiate against an already-obtained factory.
     ///
     /// Separate from [`Vst3Instance::open`] so the whole instantiation path is
-    /// reachable from a test with an in-process factory — no `.vst3` binary,
-    /// which CI does not have and must not execute.
+    /// reachable from a test with an in-process factory — no VST3 binary on
+    /// disk, which CI does not have and must not execute.
     pub fn create(
         module: Option<Arc<Vst3Module>>,
         factory: &ComPtr<IPluginFactory>,

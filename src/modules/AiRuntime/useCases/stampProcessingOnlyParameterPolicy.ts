@@ -188,6 +188,7 @@ const stampByActionType: Stamp = {
     removeShortMidiOverlaps: leaveUnstamped,
     createDrumPreviewBranches: leaveUnstamped,
     deleteDrumPreviewBranches: leaveUnstamped,
+    pruneUnreachableYeastRacks: leaveUnstamped,
     copyMidiArticulations: leaveUnstamped,
     restoreMidiClipNotes: leaveUnstamped,
     quantizeNoteLengths: leaveUnstamped,

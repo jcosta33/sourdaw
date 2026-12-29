@@ -174,6 +174,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     removeShortMidiOverlaps: noSupportPath,
     createDrumPreviewBranches: noSupportPath,
     deleteDrumPreviewBranches: noSupportPath,
+    pruneUnreachableYeastRacks: noSupportPath,
     copyMidiArticulations: noSupportPath,
     restoreMidiClipNotes: noSupportPath,
     quantizeNoteLengths: noSupportPath,

@@ -2,24 +2,23 @@
  * Guard: the size/nesting-ceiling burn-down baseline stays honest.
  *
  * The native plugin config downgrades `max-lines`, `max-lines-per-function`,
- * `max-depth`, and `complexity` from `error` to `warn` for exactly the paths
- * listed in .oxlint-plugins.json (docs/07-conventions.md — Lint-aligned
- * conventions). That override only burns down if the list can only shrink:
- * a path that no longer exists (moved or deleted) must be removed by hand, and
- * a duplicate or an out-of-order entry would let a merge quietly re-add a path
- * that already left the list.
+ * `max-depth`, and `complexity` from `error` to `warn` for exactly the listed
+ * paths. That override only burns down if the list can only shrink: a path that
+ * no longer exists (moved or deleted) must be removed by hand, and a duplicate
+ * or an out-of-order entry would let a merge quietly re-add a path that already
+ * left the list.
  *
  * The `warn` downgrade alone would let a listed file grow without bound, so
- * scripts/lintSizeCeilings.json records one line ceiling per listed file: a
+ * a ceilings file records one line ceiling per listed file: a
  * file over 600 lines is recorded at its line count plus 50 and a file within
  * 600 at 600; a file may not exceed its ceiling, and a ceiling more than 100
  * above the ceiling the file's current length earns is stale and must be
  * lowered to it. The ceilings file lists exactly the non-exempt baseline
  * paths, each written once, in sorted order, on a line whose key matches the
- * parsed key (scripts/lintSizeCeilings.ts holds the rule). Generated files
+ * parsed key (the size-ceiling helper holds the rule). Generated files
  * named in its exemption list carry no ceiling; each must exist, name a real
  * generator, and say so in its header. Ceilings are never raised and no path is
- * added to the baseline: scripts/checkSizeBaselineShrinks.ts compares the head
+ * added to the baseline: the shrink check compares the head
  * with its merge base on origin/main and refuses both.
  */
 

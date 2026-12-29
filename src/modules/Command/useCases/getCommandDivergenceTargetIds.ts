@@ -199,6 +199,7 @@ const extraTargetsByActionType: {
     removeShortMidiOverlaps: noExtraTargets,
     createDrumPreviewBranches: noExtraTargets,
     deleteDrumPreviewBranches: noExtraTargets,
+    pruneUnreachableYeastRacks: noExtraTargets,
     copyMidiArticulations: noExtraTargets,
     restoreMidiClipNotes: noExtraTargets,
     quantizeNoteLengths: noExtraTargets,

@@ -156,6 +156,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     removeShortMidiOverlaps: 'none',
     createDrumPreviewBranches: 'none',
     deleteDrumPreviewBranches: 'none',
+    pruneUnreachableYeastRacks: 'none',
     copyMidiArticulations: 'none',
     restoreMidiClipNotes: 'none',
     quantizeNoteLengths: 'none',
