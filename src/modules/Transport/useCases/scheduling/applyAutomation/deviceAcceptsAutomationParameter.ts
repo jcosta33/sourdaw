@@ -22,7 +22,12 @@ import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases
  * descriptor answers for `external-plugin`.
  */
 export function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string; deviceState?: unknown },
+    device: {
+        type: string;
+        parameterValues: Record<string, number>;
+        externalInstanceId?: string;
+        deviceState?: unknown;
+    },
     parameterId: string
 ): boolean {
     if (device.externalInstanceId !== undefined) {
