@@ -138,7 +138,7 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
     gluten: 'descriptor-v1:d40becfe',
     // Bacteria no longer advertises inert breakdown depth; stored values remain intact.
     bacteria: 'descriptor-v1:38e15328',
-    grinder: 'descriptor-v1:8aec6249',
+    grinder: 'descriptor-v1:43587a81',
     proof: 'descriptor-v1:0f484ceb',
     // Yeast undeclares its four arpeggiator parameters (#4650): the rack's
     // arpeggiator never read them, so they move to per-processor commands.
