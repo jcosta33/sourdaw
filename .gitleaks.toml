@@ -11,61 +11,38 @@ useDefault = true
 [allowlist]
 description = "Findings audited on 2026-08-22 during the first full-history scan"
 regexes = [
-  # Freesound's own published example OAuth2 response, quoted verbatim in a
-  # since-deleted integration guide (`.agents/samples-integration.md`, commit
-  # 57f011714). Both values appear in the vendor's public documentation at
-  # https://freesound.org/docs/api/authentication.html, and the second is not
-  # even valid hex — it contains an `r`. Nothing was ever issued to this
-  # project, so there is nothing to revoke.
+  # Freesound's own published example OAuth2 response. Both values appear in the
+  # vendor's public documentation, and the second is not even valid hex — it
+  # contains an `r`. Nothing was ever issued to this project, so there is
+  # nothing to revoke.
   '''64c64660ceed813476b314f52136d9698e075622''',
   '''0354489231f6a874331aer4927569297c7fea4d5''',
 
-  # Test fixture in `commandBatchContract.spec.ts`: the literal batch
-  # idempotency key a contract spec sends. Matched only because the surrounding
-  # key is named `idempotencyKey`.
+  # Test fixture: the literal batch idempotency key a contract test sends.
+  # Matched only because the surrounding key is named `idempotencyKey`.
   '''idempotency-1''',
 
   # Public SHA-256 checksum for the pinned Gitleaks v8.30.1 Linux x64 archive.
-  # The health-gate contract repeats it to verify both the workflow pin and the
-  # helper download, so the surrounding names read like a generic API key.
+  # The archive's checksum is checked on download, so the surrounding names read
+  # like a generic API key.
   '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
 
-  # RFC 4122 example UUIDs used as GitHub App token fixtures in
-  # `scripts/__tests__/resolveReviewThread.spec.ts`. `generic-api-key` matches
-  # them only because the assignment is named `token`. They are the documented
-  # example UUID (and one incremented last digit), never an issued credential.
-  # Audited 2026-08-30 after an approval secret scan of `--all` refs failed Gate
-  # on unrelated pull requests.
+  # RFC 4122 example UUIDs used as GitHub App token fixtures.
+  # `generic-api-key` matches them only because the assignment is named `token`.
+  # They are the documented example UUID (and one incremented last digit),
+  # never an issued credential.
   '''123e4567-e89b-12d3-a456-426614174000''',
   '''123e4567-e89b-12d3-a456-426614174001''',
 
-  # Exact v1 lock-owner UUID in the audited PR #3342 recovery incident and
-  # mutation-lock token fixture in `scripts/__tests__/publishReview.spec.ts`.
-  # This is an immutable historical receipt and never-issued test value, not
-  # an App credential. Audited 2026-09-02; re-audited 2026-09-21: the fixture
-  # literal on `main` is what Nightly `--all` sees — PR #3344 squash-merged and
-  # `agent/review-publication-lock-recovery` was pruned from the remote; the
-  # incident commit survives only as a local branch, invisible to CI scans.
+  # A v1 lock-owner UUID retained as an immutable historical receipt and a
+  # never-issued mutation-lock test value, not an App credential.
   '''2cd01237-cf63-4579-9e58-85893794529d''',
 
-  # Delivery-lock owner token fixture in `scripts/recoverDeliveryLock.ts` and
-  # `scripts/__tests__/recoverDeliveryLock3437.spec.ts`. `generic-api-key` matched
-  # only because the assignment is named `token`. It was never an issued credential.
-  # Audited 2026-09-03; re-audited 2026-09-21: the fixture literal on `main` is what
-  # Nightly `--all` sees. Commit af09038c855e655b01dde6d723f185f4c13937d4 no longer
-  # rides any remote ref — PR #3437 squash-merged and `agent/recover-3437-lock` was
-  # pruned from the remote; it survives only as a local branch, invisible to CI scans.
+  # A delivery-lock owner token test fixture. `generic-api-key` matched only
+  # because the assignment is named `token`. It was never an issued credential.
   '''f515a71d-c25a-4714-b725-ef6e9b141005''',
 
-  # Delivery-lock owner token of the second retained PR #3437 incident: a crashed
-  # delivery's v1 fencing nonce (pid 45432, dead). It lives in the retained owner
-  # blob `4d5a9fed9640e4b074b79c8a9fa3f6708ad3538e` at `refs/sourdaw/delivery/pr-3437`;
-  # a follow-up incident pin in `scripts/recoverDeliveryLock.ts` and its spec needs
-  # the byte-exact literal, so this allowlist entry lands first. A compare-and-swap
-  # nonce, never an issued credential.
-  # Audited 2026-09-03; the token enters scanned history with this allowlist entry
-  # and again via the follow-up incident pin — the retained ref
-  # `refs/sourdaw/delivery/pr-3437` is local-only (the remote carries no
-  # `refs/sourdaw/*` refs) and unreachable by `--all` log scans.
+  # A delivery-lock owner token from a crashed delivery's v1 fencing nonce. A
+  # compare-and-swap nonce, never an issued credential.
   '''8cd2556c-c162-45d7-bc73-17a019c581b1''',
 ]
