@@ -236,6 +236,9 @@ it(
             mkdirSync(join(root, 'src/modules/AudioEngine/wasm'), { recursive: true });
             mkdirSync(join(root, 'public/wasm'), { recursive: true });
             writeFileSync(join(root, path), data);
+            for (let i = 0; i < 58; i++) {
+                writeFileSync(join(root, `src/modules/AudioEngine/wasm/f${i}.ts`), 'export {};\n');
+            }
             const digest = `sha256:${createHash('sha256').update(data).digest('hex')}`;
             writeFileSync(
                 join(root, 'public/wasm/manifest.json'),
@@ -254,32 +257,31 @@ it(
             expect(JSON.parse(unchanged.stdout).directories).toEqual([
                 {
                     directory: 'src/modules/AudioEngine/wasm',
-                    before: { production: 0, test: 0, generated: 1 },
-                    after: { production: 1, test: 0, generated: 1 },
-                    band: 'normal',
+                    before: { production: 58, test: 0, generated: 1 },
+                    after: { production: 59, test: 0, generated: 1 },
+                    band: 'candidate default block',
+                    candidateBlock: true,
                 },
             ]);
-            git('rm', 'src/modules/AudioEngine/wasm/new.ts');
             writeFileSync(join(root, path), '// changed generated source\n');
             git('add', '.');
             git('commit', '-m', 'changed');
             const after = git('rev-parse', 'HEAD^{tree}');
-            const result = run(before, after);
+            const result = run(unchangedGeneratedTree, after);
             expect(result.error).toBeUndefined();
             expect(result.status).toBe(0);
             expect(JSON.parse(result.stdout).directories).toEqual([
                 {
                     directory: 'src/modules/AudioEngine/wasm',
-                    before: { production: 0, test: 0, generated: 1 },
-                    after: { production: 1, test: 0, generated: 0 },
-                    band: 'normal',
+                    before: { production: 59, test: 0, generated: 1 },
+                    after: { production: 60, test: 0, generated: 0 },
                 },
             ]);
         } finally {
             cleanup();
         }
     },
-    caseDeadline(11, 2)
+    caseDeadline(10, 2)
 );
 
 it(

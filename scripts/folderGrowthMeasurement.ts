@@ -67,8 +67,8 @@ function measureFolderGrowth(baseTree: string, candidateTree: string) {
         if (old.production === next.production && old.test === next.test && old.generated === next.generated) {
             continue;
         }
-        const oldTotal = old.production + old.test;
-        const nextTotal = next.production + next.test;
+        const oldTotal = old.production + old.test + old.generated;
+        const nextTotal = next.production + next.test + next.generated;
         const row: DirectoryRow = { directory, before: old, after: next };
         if (nextTotal > oldTotal) {
             row.band = band(nextTotal);
