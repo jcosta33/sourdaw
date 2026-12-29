@@ -10,9 +10,8 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 const KEY_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
 /**
- * Open the piano roll deterministically: add a MIDI track from the empty state,
- * right-click its timeline lane → "Add Clip Here", then double-click the clip.
- * Fails loudly if the editor does not mount.
+ * Opens the piano roll deterministically and fails loudly if the editor does
+ * not mount.
  */
 async function openPianoRoll(page: Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });

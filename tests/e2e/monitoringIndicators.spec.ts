@@ -24,9 +24,7 @@ async function setup_workspace_dom_ready(page: Page): Promise<void> {
 }
 
 /**
- * Runs a command from the command palette by its exact label: open with
- * Cmd/Ctrl+K, type the label, then invoke the matching option and wait for the
- * palette to close.
+ * Runs a command from the command palette by its exact label.
  */
 async function run_palette_command(page: Page, label: string): Promise<void> {
     const isMac = await page.evaluate(() => navigator.platform.toUpperCase().includes('MAC'));
