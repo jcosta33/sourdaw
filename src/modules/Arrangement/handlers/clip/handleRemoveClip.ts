@@ -15,7 +15,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { readClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { readClipScopedAutomationLanes } from '../../useCases/clip/readClipScopedAutomationLanes';
 import { removeClip } from '../../useCases/clip/removeClip';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';

@@ -38,7 +38,8 @@ export type { TimelineEditingState, AutomationVisibility } from './timelineEditi
 export { activeRecordingRef } from './activeRecordingRef';
 export type { RecordingMidiAdmission } from './activeRecordingRef';
 
-export { trackStore, defaultTrackState, sanitizeTrackSnapshot } from './trackStore';
+export { trackStore, defaultTrackState } from './trackStore';
+export { sanitizeTrackSnapshot } from './trackSnapshotDecode';
 export type {
     TrackStoreState,
     Track,
