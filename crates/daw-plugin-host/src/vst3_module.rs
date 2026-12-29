@@ -977,10 +977,10 @@ type ModuleCache<Module, Fingerprint> = Mutex<HashMap<PathBuf, CachedModule<Modu
 
 /// Every VST3 module this process has open, by canonical bundle path.
 ///
-/// A VST3 bundle is one shared library. Loading a bundle twice runs its entry point
+/// A VST3 bundle's module is one shared library. Loading a bundle twice runs its entry point
 /// twice and unloading either copy takes the image away from the other, while
 /// two instances of one plugin — the second reverb on the second track — are
-/// completely ordinary. So a bundle is loaded once and shared, and the image is
+/// completely ordinary. So its module is loaded once and shared, and the image is
 /// unloaded only when the last holder lets go.
 ///
 /// An entry holds a discardable module only weakly, so it is never the thing
@@ -1284,7 +1284,7 @@ mod tests {
         Ok(())
     }
 
-    /// The whole point: a VST3 bundle is one shared library, and loading it a second
+    /// The whole point: a VST3 bundle's module is one shared library, and loading it a second
     /// time runs its entry point again in the same address space.
     #[test]
     fn a_second_instance_of_one_bundle_shares_the_module_the_first_loaded() {

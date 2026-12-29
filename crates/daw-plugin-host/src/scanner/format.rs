@@ -187,8 +187,8 @@ pub(super) fn detect_format(path: &Path, is_dir: bool) -> Option<PluginFormat> {
 /// Windows only. Before VST 3.6.10 a Windows plug-in was a single DLL with the
 /// VST3 extension; the format has deprecated that shape in favour of the bundle,
 /// but the SDK's own Windows host module still loads it ("old definition without
-/// package") and vendors still install it. A VST3 bundle was never a single file
-/// on macOS or Linux, so there a regular file of that name is not a plugin.
+/// package") and vendors still install it. VST3 has no single-file shape on
+/// macOS or Linux, so there a regular file with that extension is not a plugin.
 const SINGLE_FILE_VST3_IS_A_MODULE: bool = cfg!(target_os = "windows");
 
 /// [`detect_format`] with the platform's single-file rule passed in, so the

@@ -168,9 +168,7 @@ fn repeated_refused_blocks_within_one_episode_raise_the_service_hint_once() {
 
 /// A refusal after a recovery without a host stop (via latency reactivation,
 /// which requests a fresh start without clearing `start_refusal_signalled`)
-/// raises the service hint and publishes out of service again. The
-/// repeated-block hint check lives in
-/// `repeated_refused_blocks_within_one_episode_raise_the_service_hint_once`.
+/// raises the service hint and publishes out of service again.
 #[test]
 fn a_second_refusal_after_a_recovery_is_published_once_more() {
     let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
@@ -670,8 +668,8 @@ fn a_transport_update_between_blocks_reaches_the_next_block() {
 // "the plugin failed to process, and the output buffers are in an undefined
 // state". A host that discards the answer plays those buffers.
 
-/// A failed slot that has a dry input passes it, and all-zero was rejected by
-/// name because a crashed EQ would mute the track.
+/// A failed slot that has a dry input passes it; all-zero would mute the track
+/// under a crashed EQ.
 /// The three sentinels tell the three wrong answers apart: the plugin's
 /// undefined buffers, the previous block left standing, and silence.
 #[test]
