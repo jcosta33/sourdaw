@@ -1,47 +1,39 @@
 /**
- * A track's automation, projected into the contract's `write-parameter`
- * shape (#2225, #3068).
+ * A track's automation, projected into the contract's `write-parameter` shape.
  *
  * `scheduleTrackAutomation` carries the lane laws — link resolution, the
  * decibel fader law, the VCA fold, the send clamp, clip windows, tempo
  * projection, latency compensation — and speaks them onto `AudioParam`s. The
  * desktop export runs it against a recording parameter
  * (`createAutomationRecorder`) and converts what was recorded
- * (`convertRecordedAutomationEvents`) rather than keeping a second copy of
- * those laws; this module is that recording-and-converting projection, pulled
- * out of the export so the live producer (`projectLiveAutomationWrites.ts`)
- * can run the identical projection instead of a second one that agrees today
- * and drifts tomorrow.
+ * (`convertRecordedAutomationEvents`) rather than keeping a second copy of those
+ * laws; this module is that recording-and-converting projection, shared with the
+ * live producer so both run the identical projection rather than two that agree
+ * today and drift tomorrow.
  *
  * Times on every returned write are relative to `regionStartSeconds`, exactly
  * as `compileAutomationEvents` emits them — this projection adds nothing to
- * them. The export caller has always treated the region start as the write
- * origin; the live caller adds `regionStartSeconds` back to reach its
- * absolute engine clock (see `projectLiveAutomationWrites.ts`).
- *
- * ── Device parameters ───────────────────────────────────────────────────
+ * them. The export caller treats the region start as the write origin; the live
+ * caller adds `regionStartSeconds` back to reach its absolute engine clock.
  *
  * A caller that can name devices the backend will actually accept a parameter
  * write for hands them in ({@link StripAutomationWritesInput.deviceEntries}),
  * and each one's lanes come back as `device-parameter` entries carrying step
- * writes (#3568). A caller that names none gets no device entry at all: the
- * scheduler resolves a device lane against an empty chain and drops it, which
- * is what main did for an orphan lane. Both callers that name devices — the
- * live writer and the native export (#3776) — decide on their own which lanes
+ * writes. A caller that names none gets no device entry at all: the scheduler
+ * resolves a device lane against an empty chain and drops it, as it does for an
+ * orphan lane. Both callers that name devices decide on their own which lanes
  * that drop would lose, because only they know which devices the engine
  * actually carries.
  *
- * Two lanes driving one device parameter (a track lane plus a clip lane, or
- * two clip lanes) reach this recorder as one `scheduleTrackAutomation` group,
- * which applies exactly once per group with the stream
- * `mergeAutomationSegmentStreams` resolves under the scope law (#4736): a
- * clip-scoped lane owns every span its clip window covers, a track-level lane
- * owns the rest, equal scopes break to the lane latest in array order. Every
- * lane's material survives on the spans it owns, so nothing is withheld and
- * the result's `overlaps` field (via `onWithheldDeviceLanes`) — which exists
- * for a caller that must account for lanes a cluster did not keep — stays
- * empty. The parameter's entry always carries that merged stream, never an
- * omitted one.
+ * Two lanes driving one device parameter (a track lane plus a clip lane, or two
+ * clip lanes) reach this recorder as one `scheduleTrackAutomation` group, which
+ * applies exactly once per group with the stream
+ * `mergeAutomationSegmentStreams` resolves under the scope law: a clip-scoped
+ * lane owns every span its clip window covers, a track-level lane owns the
+ * rest, equal scopes break to the lane latest in array order. Every lane's
+ * material survives on the spans it owns, so nothing is withheld and the
+ * result's `overlaps` field (via `onWithheldDeviceLanes`) stays empty. The
+ * parameter's entry always carries that merged stream.
  */
 
 import { type Track } from '#/modules/Arrangement/stores';
@@ -103,11 +95,10 @@ export type StripAutomationWritesResult =
 export type StripAutomationWritesInput = Readonly<{
     track: Track;
     /**
-     * Bus ids this strip's sends may actually address — the same admission
-     * `sendCommands` applies in `renderOfflineWithNativeEngine.ts` and
-     * `admittedSendBusIds` applies in `livePlayback/admittedSendBusIds.ts`.
-     * A send the caller did not admit gets no recorder and no target here,
-     * matching that its `add-send` command was never emitted either.
+     * Bus ids this strip's sends may actually address — the same admission both
+     * renderers apply. A send the caller did not admit gets no recorder and no
+     * target here, matching that its `add-send` command was never emitted
+     * either.
      */
     admittedSendBusIds: readonly string[];
     lanes: readonly AutomationLane[];
@@ -167,19 +158,17 @@ function seamPanValue(recorded: number): number {
  * — it states the refusal explicitly rather than leaving it as an implication
  * of an empty list. `scheduleTrackAutomation` resolves a device-parameter lane
  * against the entries, finds nothing, and silently drops it — the same outcome
- * main gave a project holding an orphan lane on a device the user has since
- * removed (`prepareRemoveDevice.ts` deletes the device, never its lanes). This
- * projection preserves that silent drop rather than declining the whole strip
- * over it; a caller that must not lose a lane says so on its own — the live
- * producer names it as an exclusion (`projectLiveAutomationWrites.ts`), and
- * the native export declines (`nativeRefusedDeviceLane.ts`).
+ * for a project holding an orphan lane on a device the user has since removed,
+ * where device removal deletes the device, never its lanes. This projection
+ * preserves that silent drop rather than declining the whole strip over it; a
+ * caller that must not lose a lane says so on its own — the live producer names
+ * it as an exclusion, and the native export declines.
  *
  * Exported because a caller that *could* name devices but has no law to judge
- * them by is held to the same refusal — see `readLiveAutomationWrites.ts` and
- * `renderOfflineWithNativeEngine.ts`, whose seams may be unwired. Two copies of
- * "no device parameter is carried" is one copy too many: a later loosening of
- * one of them would silently split the export's behaviour from the live
- * producer's.
+ * them by is held to the same refusal; the caller's seam may be unwired. Two
+ * copies of "no device parameter is carried" is one copy too many: a later
+ * loosening of one of them would silently split the export's behaviour from the
+ * live producer's.
  */
 export const REFUSE_DEVICE_AUTOMATION: OfflineDeviceAutomationLaw = {
     acceptsAutomation: () => false,

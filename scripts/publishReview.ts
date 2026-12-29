@@ -262,7 +262,7 @@ function prepareReviewPublication(
         general
     );
     assertPublicationEvidence(document, head);
-    // Reviewer diversity bounds a fresh post. The review-round escalation warning is advisory and
+    // Reviewer-model admission bounds a fresh post. The review-round escalation warning is advisory and
     // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
     // approval context and comment preflight so an escalated pull request is named even when the
     // manifest cannot be read (#4754).

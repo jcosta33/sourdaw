@@ -18,6 +18,7 @@ import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, TrackNode, t
 const setPluginParameter = vi.hoisted(() => vi.fn<(input: unknown) => Promise<void>>(() => Promise.resolve()));
 const setPluginBypass = vi.hoisted(() => vi.fn<(input: unknown) => Promise<void>>(() => Promise.resolve()));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     setPluginParameter,
     setPluginBypass,
     // The wasm device registry and the Faust device resolver read the barrel's

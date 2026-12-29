@@ -630,9 +630,17 @@ jobs:
       - name: Agent delivery scripts
         run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
-      - name: Publication guard receipt diagnostics
+      - name: Publication launcher contracts
+        if: needs.decide.outputs.code == 'true'
         timeout-minutes: 8
-        run: pnpm test:run scripts/__tests__/publishLane.spec.ts -t 'guard receipt diagnostics:' --maxWorkers=1
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          changed_paths=$(git diff --name-only --no-ext-diff "$PR_BASE_SHA" HEAD -- .github/workflows/validation.yml scripts/publishLane.ts scripts/pullRequestReadiness.ts scripts/__tests__/publishLane.spec.ts scripts/__tests__/adoptedLanePublication.spec.ts)
+          if [ -n "$changed_paths" ]; then
+            pnpm test:run scripts/__tests__/publishLane.spec.ts scripts/__tests__/adoptedLanePublication.spec.ts -t 'guard receipt diagnostics:|still refuses mid-run origin/main movement before push with zero remote writes|refuses main movement after confirming an adopted successor without writes' --maxWorkers=1
+          fi
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeTrackSnapshot, sanitizeTrackSnapshot, type Clip, type Track } from '../trackStore';
+import { decodeTrackSnapshot, sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { type Clip, type Track } from '../trackStore';
 
 const audioClip: Clip = {
     id: 'clip-audio',

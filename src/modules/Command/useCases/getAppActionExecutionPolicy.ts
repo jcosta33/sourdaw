@@ -468,6 +468,10 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     discardRecording: defaultPolicy,
     restoreRecording: defaultPolicy,
     appendOverdubControllers: defaultPolicy,
+    addMidiFx: defaultPolicy,
+    removeMidiFx: defaultPolicy,
+    bypassMidiFx: defaultPolicy,
+    updateMidiFxParam: defaultPolicy,
     removeOverdubControllers: defaultPolicy,
 };
 

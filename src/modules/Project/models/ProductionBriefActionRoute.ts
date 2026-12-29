@@ -406,5 +406,9 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     discardRecording: 'content',
     restoreRecording: 'content',
     appendOverdubControllers: 'content',
+    addMidiFx: 'content',
+    removeMidiFx: 'content',
+    bypassMidiFx: 'content',
+    updateMidiFxParam: 'content',
     removeOverdubControllers: 'content',
 };

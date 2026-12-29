@@ -1,6 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type Clip, sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Clip } from '../../stores/trackStore';
 import { buildDuplicateClipInput } from '../clip/buildDuplicateClipInput';
 import { isClipDropCompatible } from '../clip/isClipDropCompatible';
 import { getTrackStoreState } from '../getTrackStoreState';

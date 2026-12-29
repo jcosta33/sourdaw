@@ -51,12 +51,12 @@ export const AutomationContextMenu = ({
         >
             {section !== 'shape' ? (
                 <>
-                    <DawMenuSectionLabel className="px-2">Curve Type</DawMenuSectionLabel>
+                    <DawMenuSectionLabel>Curve Type</DawMenuSectionLabel>
                     {CURVE_OPTIONS.map((opt) => (
                         <DawMenuButton
                             key={opt.value}
                             className={cn(
-                                'justify-start px-3 text-foreground hover:bg-accent/50 hover:text-foreground',
+                                'justify-start text-foreground hover:bg-accent/50 hover:text-foreground',
                                 points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value &&
                                     'bg-lit/10 daw-forced-on text-lit'
                             )}
@@ -68,13 +68,13 @@ export const AutomationContextMenu = ({
                     <DawMenuSeparator />
                 </>
             ) : null}
-            <DawMenuSectionLabel className="px-2">Insert Shape</DawMenuSectionLabel>
+            <DawMenuSectionLabel>Insert Shape</DawMenuSectionLabel>
             {SHAPE_OPTIONS.map((opt) => (
                 <DawMenuButton
                     key={opt.value}
-                    className="justify-start px-3 text-foreground hover:bg-accent/50 hover:text-foreground"
+                    className="justify-start text-foreground hover:bg-accent/50 hover:text-foreground"
                     leadingContent={
-                        <span aria-hidden="true" className="w-4 shrink-0 text-center">
+                        <span aria-hidden="true" className="shrink-0 text-center">
                             {opt.glyph}
                         </span>
                     }

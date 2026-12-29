@@ -818,9 +818,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // still commits through Command; the remaining macro/mapping preview
         // calls, including the single paired XY macro write, and their shared
         // import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 5,
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
+        'src/modules/Gluten/presentations/views/useGlutenPanel.ts': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
@@ -1218,6 +1218,10 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: member assignment, measured 1 — `projected.devices = devices`
         // in the prior-batch track projection (#7166 counts member writes).
         'src/modules/Arrangement/handlers/projectTrackThroughPriorBatchActions.ts': 1,
+        // Count provenance: measured 3 — `parameterValues:` in pure `midiFx` projections
+        // (`projectAddedMidiFx` add/restore and `projectUpdatedMidiFxParam`) onto the
+        // detached cloned `Track`; never publishes store or CRDT state.
+        'src/modules/Arrangement/handlers/projectTrackMidiFxAction.ts': 3,
         // A local parameterValues map captures the projected numeric leaves for metadata-aware comparison.
         'src/modules/Arrangement/models/CapturedDevicePatchProjection.ts': 1,
         // Count provenance: measured 3 — the restore and write projectors and the
@@ -1282,6 +1286,11 @@ const DEVICE_DATA_COUNTS = {
         // writer is `writeDeviceToProject`; this is the handler's topology
         // result, not a foreign store write.
         'src/modules/Arrangement/handlers/device/handleAddDevice.ts': 1,
+        // Count provenance: measured 2 — `parameterValues: {}` on the `expectedFx`
+        // snapshot DTO built for the `removeMidiFx` inverse in `describe`, plus
+        // `parameterValues: fx.parameterValues` forwarded from the restore
+        // snapshot to `addMidiFx` inside `execute`.
+        'src/modules/Arrangement/handlers/device/handleAddMidiFx.ts': 2,
         // Count provenance: measured 2 — planned-owner and parameter DTOs read
         // the prior batch prefix. The parameter owner still performs the write.
         'src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts': 2,
@@ -1324,9 +1333,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the
@@ -1483,11 +1495,12 @@ const DEVICE_DATA_COUNTS = {
     static: {
         // The resolver's `devices:` match is a readonly parameter type, not a write.
         'src/modules/Arrangement/useCases/getDeviceAutomationUnavailableReason.ts': 1,
-        // Count provenance: measured 1 — the `expectedBefore.devices` guard type on
+        // Count provenance: measured 2 — the `expectedBefore.devices` guard type on
         // the `reorderDevices` payload, moved from `src/utils/handlerContract.ts`
-        // (outside this census) when the device action types joined their module.
-        // Type-only device-data shape: an action payload declaration, not an access.
-        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 1,
+        // (outside this census) when the device action types joined their module,
+        // plus `MidiFxSnapshot.parameterValues` on `addMidiFx` restore payloads.
+        // Type-only device-data shapes: action payload declarations, not accesses.
+        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 2,
         // Count provenance: measured 1 — the `devices` field of the preset chain
         // restore payload, moved from `src/utils/handlerContract.ts` with the
         // preset action types. Type-only payload declaration, not an access.
