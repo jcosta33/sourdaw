@@ -2,8 +2,8 @@
  * Bacteria — creative multi-effects framework plugin descriptor.
  * Registers Bacteria as an effect that can be added to any track.
  *
- * Parameter data is inlined here rather than imported from the Bacteria
- * module. Models must not cross module boundaries; duplication is intentional.
+ * Parameter data is inlined here rather than imported. Models must not cross
+ * module boundaries; duplication is intentional.
  */
 
 import {
@@ -30,10 +30,10 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
     // The crossover corners carry no `step`. The descriptor builder reuses
     // `step` as a *type* oracle (`step === 1 ? 'int' : 'float'`), and `int` is a
     // write law: only the integers in the range are legal. These are continuous
-    // `f32` (`self.crossover_freqs[n] = value`), and a 1 Hz grid on a logarithmic
-    // 20 Hz..20 kHz control is 84 cents at the bottom. The knob takes its step
-    // from `deriveStep`, and a log control overrides that to 0.001 of normalized
-    // travel, so nothing about the UI depends on the declaration.
+    // `f32`, and a 1 Hz grid on a logarithmic 20 Hz..20 kHz control is 84 cents
+    // at the bottom. The knob takes its step from `deriveStep`, and a log control
+    // overrides that to 0.001 of normalized travel, so nothing about the UI
+    // depends on the declaration.
     { id: 'crossoverFreq1', label: 'XOver 1', min: 20, max: 20000, default: 200, unit: 'Hz', scaling: 'log' },
     { id: 'crossoverFreq2', label: 'XOver 2', min: 20, max: 20000, default: 800, unit: 'Hz', scaling: 'log' },
     { id: 'crossoverFreq3', label: 'XOver 3', min: 20, max: 20000, default: 2500, unit: 'Hz', scaling: 'log' },

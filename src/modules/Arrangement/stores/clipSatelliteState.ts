@@ -19,8 +19,8 @@ import { getStoredWarpState, isDefaultWarpState, removeWarpState, setWarpState }
  * cleanup path share one definition of what a clip's satellites are, without
  * either pulling the other's graph.
  *
- * Clip-scoped automation lanes are Automation's, not Arrangement's, and are not
- * part of this shape.
+ * Clip-scoped automation lanes have their own owner and are not part of this
+ * shape.
  */
 export type ClipSatelliteEntry = {
     clipId: string;

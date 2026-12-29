@@ -89,7 +89,6 @@ function comp(name: string, params: Record<string, number>): DevicePreset {
 }
 
 export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
-
     {
         id: 'factory-faust-hammond-gospel',
         name: 'Gospel Organ',

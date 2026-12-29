@@ -14,8 +14,8 @@ import {
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 const TEMPO_MAP_SOURCE = readFileSync(join(REPO_ROOT, 'src/modules/Transport/models/TempoMap.ts'), 'utf8');
 
-// Inlined from Transport's `MIN_TEMPO_MAP_TEMPO` — models constants never cross
-// module boundaries. The weld to its owner is a source read: the cross-check
+// Inlined from `MIN_TEMPO_MAP_TEMPO` — models constants never cross module
+// boundaries. The weld to its owner is a source read: the cross-check
 // test parses the owner's own declaration and asserts this mirror still equals
 // it.
 const MIN_TEMPO_MAP_TEMPO = 20;

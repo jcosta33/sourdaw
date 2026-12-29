@@ -2,7 +2,7 @@ import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * A Web MIDI input the take's live route listens on. Stubbed before the MIDI
+ * A Web MIDI input the take's live route listens on. Stubbed before the owning
  * module loads, because its supported-platform check reads `navigator` once at
  * import.
  */

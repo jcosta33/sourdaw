@@ -142,7 +142,7 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * **What this does NOT cover.** Only the delivery path. A value that arrives by
  * a *persistence* route is clamped and not rounded, and that includes the most
  * common hardware route: a learned MIDI CC scales 0..127 across the declared
- * span (`ControlSurface` `scaleMidiValue`) and calls `setDeviceParameter`, so
+ * span (`scaleMidiValue`) and calls `setDeviceParameter`, so
  * CC 64 on `bacteria/bitDepth` stores and delivers 12.59. That is the same rule
  * as everywhere else here — rounding on a persistence path silently rewrites
  * project data — and it is why `restoreAutomationBaseValue` quantises: the

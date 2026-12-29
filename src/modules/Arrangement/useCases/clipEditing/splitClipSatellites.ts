@@ -12,7 +12,7 @@ import { sampleGainEnvelopePoints } from '../clipGainEnvelope/sampleGainEnvelope
 
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
 
-/** Derived rather than imported: Automation owns the point model. */
+/** Derived rather than imported: the owning lane model defines the point. */
 type AutomationLanePoint = AutomationLaneValue['points'][number];
 
 /**

@@ -1,8 +1,8 @@
 // Source-text scan of `registerFaustDSP`'s address lists — the addresses that
 // actually reach the compiled Faust node. Read as raw text via
-// `import.meta.glob` rather than imported, because PluginHost and Synth are
-// outside this module's ownership and cross-module imports may only target
-// their contract barrels, none of which re-export this data.
+// `import.meta.glob` rather than imported, because the registration sites are
+// owned by other modules and cross-module imports may only target their
+// contract barrels, none of which re-export this data.
 //
 // Every live registration site is scanned. Scanning fewer would declare an
 // address unreal, so every preset key for that device would read as a stray

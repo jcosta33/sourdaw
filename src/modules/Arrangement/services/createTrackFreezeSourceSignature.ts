@@ -165,7 +165,7 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
 /*
  * GRAND-BOULE CHUNK CANONICALIZATION — LOCAL PROJECTION.
  *
- * Source of truth: GrandBoule's `fromGrandBouleDeviceState` (decode,
+ * Source of truth: `fromGrandBouleDeviceState` (decode,
  * absent-leaf defaults, wholesale-default rejection) followed by
  * `toGrandBouleDeviceState` (canonical leaf set). The signature folds exactly
  * that round-trip so a chunk carrying absent optional leaves and the
@@ -174,10 +174,10 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
  * track stale.
  *
  * This file cannot import the decoder: a cross-module import must target a
- * contract-folder barrel, GrandBoule's model exports are not one, and its
- * use-case barrel transitively imports Arrangement stores
- * (`commitGrandBouleDeviceState` reads `trackStore`), so the edge would close
- * an Arrangement→GrandBoule→Arrangement cycle. The mirror below is therefore a
+ * contract-folder barrel, the model exports are not one, and the use-case
+ * barrel transitively imports Arrangement stores
+ * (`commitGrandBouleDeviceState` reads `trackStore`), so the edge would close a
+ * cycle back into Arrangement. The mirror below is therefore a
  * standing drift risk: if the decoder's leaf set, ranges, or defaults change,
  * change them here in the same commit or absent and defaulted leaves fold
  * differently again.

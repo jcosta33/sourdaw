@@ -2066,15 +2066,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // *different* binding attributes.
         const crumbs = readPanelKnobs('builtin-crumbs').byParam;
         expect(crumbs.get('masterGain')?.[0]?.min).toBe(0);
-        expect(crumbs.get('masterGain')?.[0]?.max).toBe(2); // onChange binding
+        expect(crumbs.get('masterGain')?.[0]?.max).toBe(2);
         expect(crumbs.get('release')?.[0]?.max).toBe(10);
 
         const gluten = readPanelKnobs('gluten').byParam;
-        expect(gluten.get('threshold')?.[0]?.min).toBe(-60); // param= binding
+        expect(gluten.get('threshold')?.[0]?.min).toBe(-60);
         expect(gluten.get('ratio')?.[0]?.max).toBe(20);
 
         const bacteria = readPanelKnobs('bacteria').byParam;
-        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // paramId binding
+        expect(bacteria.get('mix')?.[0]?.max).toBe(1);
 
         const chamber = readPanelKnobs('dutch-oven').byParam;
         // Reached only through the PARAM_MAP translation: the panel spells this

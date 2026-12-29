@@ -127,8 +127,8 @@ vi.mock('#/modules/Automation/useCases', () => ({
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
     // Full factory, not importOriginal: this test never exercises the inline
-    // note paths, and loading the real barrel would drag in MIDI's whole
-    // project graph for two side-effect sinks.
+    // note paths, and loading the real barrel would drag in its whole project
+    // graph for two side-effect sinks.
     duplicateClipNotes: mocks.duplicateClipNotes,
     getNotesForClip: vi.fn(() => []),
     removeMidiClipData: mocks.removeMidiClipData,

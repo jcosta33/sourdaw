@@ -146,8 +146,8 @@ import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '.
 import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
 
 // The suite has no Web Audio context; disabling a track reconciles live solo/mute/gate/PFL gain
-// state when trackStore is active, so those strip writes are stubbed while every other AudioEngine
-// export stays real.
+// state when trackStore is active, so those strip writes are stubbed while every other export from
+// that barrel stays real.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackGain: vi.fn(),

@@ -139,7 +139,8 @@ export type DeviceCapabilityAvailability =
 
 /**
  * Arrangement-owned meaning of a device. Runtime node and render capability
- * remains owned by AudioEngine and is composed separately for agent receipts.
+ * remains owned by the audio runtime and is composed separately for agent
+ * receipts.
  */
 export type PluginDescriptorCapabilities = {
     instrumentGeneration: DeviceCapabilityAvailability;

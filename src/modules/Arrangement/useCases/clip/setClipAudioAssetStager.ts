@@ -4,9 +4,9 @@ import { clipAudioAssetStagerRef, type ClipAudioAssetStager } from './clipAudioA
  * Register the stager that turns a cached `AudioBuffer` into a shareable,
  * hash-verified asset.
  *
- * The seam exists because the encoder lives in AudioRendering and importing
- * its barrel from Arrangement is a module cycle — AudioRendering's own render
- * pipeline imports Arrangement's use cases. The composition root wires the
+ * The seam exists because the encoder lives in the audio-rendering layer and
+ * importing its barrel from Arrangement is a module cycle — that layer's own
+ * render pipeline imports Arrangement's use cases. The composition root wires the
  * real implementation; until then, a staged identity is simply unavailable
  * and clips carry no `assetHash`.
  */

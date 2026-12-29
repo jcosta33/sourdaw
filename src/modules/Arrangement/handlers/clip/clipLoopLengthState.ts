@@ -5,7 +5,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 export type ClipLoopLengthState = { present: boolean; value: number };
 
-// Read the transport through its store: importing the Transport use cases closes a
+// Read the transport through its store: importing the transport use cases closes a
 // dependency cycle. `getTransportState()` is only `transportStore.value`, so
 // reading the store directly loses nothing.
 export function transportIsBusy(): boolean {

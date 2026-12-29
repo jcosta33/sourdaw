@@ -119,11 +119,10 @@ export type ClipAutomationObjectSnapshot = {
  *  (`stripSilence`, `glueClips`, `restoreClip`) whose inverses must be able to
  *  put a retired lane back exactly as it was. Unlike `AutomationLaneSnapshot`
  *  — an id-only reference used where the lane still lives in its own store —
- *  every field of Automation's `AutomationLane` is declared here, because the
+ *  every field of `AutomationLane` is declared here, because the
  *  argument schema closes each object (`additionalProperties: false`)
  *  and an undeclared field makes the whole envelope unallowlisted. Kept
- *  structural (not imported from Automation's models), because models never
- *  cross the module boundary. */
+ *  structural (not imported), because models never cross the module boundary. */
 export type ClipAutomationLaneSnapshot = {
     readonly id: string;
     readonly trackId: string;

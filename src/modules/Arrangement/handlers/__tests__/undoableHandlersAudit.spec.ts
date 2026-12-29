@@ -325,7 +325,7 @@ describe('Arrangement undoable handlers audit', () => {
 
     it('registers every action type named as an inverse or redo action', () => {
         // An Arrangement command may unwind through another module's handler —
-        // `arpeggiate` restores through MIDI's `restoreMidiClipNotes` — so the registry
+        // `arpeggiate` restores through `restoreMidiClipNotes` — so the registry
         // this checks against is every registry an Arrangement inverse can name.
         const registered = new Set([
             ...handlerEntries().map(([type]) => type),
