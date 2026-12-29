@@ -4833,9 +4833,7 @@ print('fixture passed')
                 throw new Error('Native crate (Windows) Checkout must keep the pinned actions/checkout SHA');
             }
             if (checkout.id !== NATIVE_WINDOWS_CRATE_CHECKOUT_ID) {
-                throw new Error(
-                    `Native crate (Windows) Checkout must set id: ${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}`
-                );
+                throw new Error(`Native crate (Windows) Checkout must set id: ${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}`);
             }
             if (checkout.if !== undefined) {
                 throw new Error('Native crate (Windows) Checkout must be unconditional without an if condition');
@@ -4848,9 +4846,7 @@ print('fixture passed')
             }
             const checkoutWith = toObject(checkout.with, 'Native crate (Windows) Checkout with');
             if (!isDeepStrictEqual(checkoutWith, { 'persist-credentials': false })) {
-                throw new Error(
-                    'Native crate (Windows) Checkout must keep only persist-credentials: false in with'
-                );
+                throw new Error('Native crate (Windows) Checkout must keep only persist-credentials: false in with');
             }
             if (checkout.env !== undefined) {
                 throw new Error('Native crate (Windows) Checkout must keep its pre-existing env (none)');
@@ -4898,9 +4894,7 @@ print('fixture passed')
                 throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must not set continue-on-error`);
             }
             if (retry.uses !== checkout.uses) {
-                throw new Error(
-                    `${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must use the same pinned action as Checkout`
-                );
+                throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
             }
             if (!isDeepStrictEqual(retry.with, checkout.with)) {
                 throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} with must deep-equal Checkout with`);
@@ -5268,7 +5262,9 @@ print('fixture passed')
             const oversizedStepTimeout = mutateNativeWindowsCrateSteps((steps) => {
                 nativeWindowsCrateStepNamed(steps, 'Test the native crate')['timeout-minutes'] = 61;
             });
-            expect(() => assertNativeWindowsCrateCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+            expect(() => assertNativeWindowsCrateCheckoutBounds(oversizedStepTimeout)).toThrow(
+                'exceeds the job timeout'
+            );
         });
 
         it('rejects altered first Checkout provenance inputs', () => {
