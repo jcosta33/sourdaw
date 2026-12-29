@@ -27,7 +27,7 @@ async function canonicalToneWav(): Promise<Buffer> {
     header.writeUInt32LE(header.length + source.length - 8, 4);
     header.write('WAVEfmt ', 8);
     header.writeUInt32LE(18, 16);
-    header.writeUInt16LE(3, 20); // IEEE float, preserving the fixture's samples byte for byte.
+    header.writeUInt16LE(3, 20); // This marks the payload as IEEE float, so the source samples are preserved byte for byte.
     header.writeUInt16LE(1, 22);
     header.writeUInt32LE(SAMPLE_RATE, 24);
     header.writeUInt32LE(SAMPLE_RATE * 4, 28);

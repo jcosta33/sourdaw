@@ -32,9 +32,9 @@ test.describe('Tuner (Scoring A4 reference knob keyboard bounds)', () => {
     test('Home jumps the A4 reference to its minimum and End to its maximum', async ({ page }) => {
         await open_scoring_panel(page);
 
-        // The reference knob exposes its bounds as ARIA slider attributes; the
-        // descriptor pins a4_hz to [400, 490] with a 440 default, so neither
-        // bound is the resting value and each keypress is a real move.
+        // The reference knob exposes its bounds as ARIA slider attributes;
+        // `a4_hz` is pinned to [400, 490] with a 440 default, so neither bound
+        // is the resting value and each keypress is a real move.
         const referenceKnob = page.getByRole('slider', { name: 'Concert A reference' });
         await expect(referenceKnob).toHaveAttribute('aria-valuenow', '440');
 

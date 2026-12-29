@@ -18,12 +18,12 @@ const WEBGPU_ADMISSION_ORIGIN = `http://localhost:${WEBGPU_ADMISSION_PORT}`;
 export default defineConfig({
     testDir: '.',
     // Every spec whose subject is what Sourdaw presents once a WebGPU device is
-    // admitted. The general Chromium matrix has no adapter and can only prove
-    // the refused side, so a spec left out of this list has no runner that
-    // executes its admitted assertions.
+    // admitted. A Chromium run without a WebGPU adapter can only prove the
+    // refused side, so a spec left out of this list has no runner that executes
+    // its admitted assertions.
     testMatch: ['browserAiWebGpuAdmission.spec.ts', 'browserAiAdmittedPresentation.spec.ts'],
-    // Warm this config's own isolated server before the admission specs start
-    // observing their first-paint bounds.
+    // Warm this config's own isolated server before the tests start observing
+    // their first-paint bounds.
     globalSetup: './firstPaintWarmup.ts',
     // Bound the cold warmup, the four tests, and teardown before the CI step's
     // 20-minute limit so a stalled phase can still leave a diagnostic artifact.
@@ -53,8 +53,8 @@ export default defineConfig({
     ],
     webServer: {
         command: 'node scripts/e2eDevServer.ts --browser-ai-admission',
-        // The cold DDSP worker probe needs optimizer reloads to refresh its
-        // pre-bundle URLs. Keep this dedicated development profile's HMR on.
+        // Optimizer reloads refresh pre-bundle URLs. Keep this dedicated
+        // development profile's HMR on.
         env: { NO_HMR: '0' },
         cwd: resolve(import.meta.dirname, '../..'),
         url: WEBGPU_ADMISSION_ORIGIN,

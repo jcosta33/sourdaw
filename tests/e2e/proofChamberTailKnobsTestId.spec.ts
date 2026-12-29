@@ -11,8 +11,8 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
 
 // The Tone card's Hi Cut / Lo Cut / Damp and the Character card's Gravity —
 // the sliders behind the "High cut" / "Low cut" / "Damping" / "Gravity" Quick
-// read rows — are live on the default plate algorithm, which has no gap rows;
-// the gap table only disables them on fdn/spring/reverse.
+// read rows — are live on the default plate algorithm; only fdn, spring and
+// reverse disable any of them.
 test.describe('ProofChamber tail knobs — keyboard response', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
