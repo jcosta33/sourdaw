@@ -98,33 +98,16 @@ requirement or a verified causal fix under [Gate recovery](../SKILL.md#recoverin
 The new head requires fresh `Gate` and review.
 
 Independently of the ruleset, `pnpm deliver` relies on the exact-head pull request's required
-`Gate` for the checks CI already runs, and keeps only the local check that has no required-CI
-counterpart. For a head whose merge base predates current `origin/main`, delivery creates an
-isolated temporary worktree, merges the head with current `origin/main`, installs offline, and
-runs the changed product unit specs (runnable specs under `src/**` and `electron/**`, excluding
-the fixed product spec the `Gate` runs) under the focused resource guard. Its initial validation
-point runs this before the receipt and its final point re-checks a moved pair before the squash
-merge; when the merge base already equals current `origin/main` it does no work. A merge
-conflict, offline install failure, or failing product spec refuses delivery, and the pull request
-is not merged; the lane merges current `origin/main`, repairs the reported check, and publishes a
-fresh head for a fresh `Gate` and review. The required `Gate` does not run changed product unit
-specs; it runs only the fixed `deviceWriteBoundaryClosure.spec.ts` census. Delivery keeps the
-narrow local product-spec check until required PR CI runs affected product unit specs (#10135).
-
-`pnpm deliver` no longer repeats these checks the required exact-head PR `Gate` already runs:
-
-| Removed local check                                                                       | Required exact-head PR CI job                                                                                                                                                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `typecheck`, `typecheck:test`, `typecheck:scripts`, `typecheck:e2e`, `typecheck:electron` | Validation `Types and contracts`                                                                                                                                                                                                                                                                                                    |
-| Changed-file lint                                                                         | Validation `Lint`                                                                                                                                                                                                                                                                                                                   |
-| Formatting/Prettier (never invoked by `pnpm deliver`)                                     | `Types and contracts` `checkAffectedFormat.ts`                                                                                                                                                                                                                                                                                      |
-| Changed script-tooling unit specs                                                         | Validation `Review tooling unit suite` for tooling-profile pull requests, plus the pinned `releaseProof`, `agentDeliveryScripts` and health-gate specs in `Types and contracts`; `resourceGuardStorage.spec.ts` runs in `Guard storage census (macOS)` when guard scope applies. Nightly remains the complete unit-suite authority. |
-
-Delivery still checks structural mergeability (`MERGEABLE`, refusing `CONFLICTING` or `UNKNOWN`
-after its bounded refresh) and the lint-ledger crossing from fetched object data at both its
-initial and final validation points before the squash merge. A conflict or an unadmitted crossing
-refuses delivery, and the pull request is not merged; the lane merges current `origin/main` and
-publishes a fresh head for a fresh `Gate` and review.
+`Gate` for CI-covered checks and retains a narrow local changed product unit spec check for
+`src/**` and `electron/**` under the focused resource guard. For a head whose merge base predates
+current `origin/main`, delivery creates an isolated temporary worktree, merges the head with
+current `origin/main`, installs offline, and runs the changed product unit specs (excluding the
+fixed `deviceWriteBoundaryClosure.spec.ts` the `Gate` runs). Its initial validation point runs this
+before the receipt and its final point re-checks a moved pair before the squash merge; when the
+merge base already equals current `origin/main` it does no work. A merge conflict, offline install
+failure, or failing product spec refuses delivery, and the pull request is not merged; the lane
+merges current `origin/main`, repairs the reported check, and publishes a fresh head for a fresh
+`Gate` and review. The required `Gate` does not run changed product unit specs.
 
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
