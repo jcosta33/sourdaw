@@ -51,7 +51,7 @@ describe('Loop Station playback replacement', () => {
     it('refuses an unpublished replacement that cannot start without changing the current voice or preview', () => {
         const base = source();
         const candidate = source();
-        const gate = { gain: { value: 1, setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+        const gate = createMockAudioNode('gain');
         audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate);
         const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1 });
@@ -72,7 +72,7 @@ describe('Loop Station playback replacement', () => {
     it('cancels only the staged source when the owning document aborts', () => {
         const base = source();
         const candidate = source();
-        const gate = { gain: { value: 1, setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+        const gate = createMockAudioNode('gain');
         audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate);
         const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1 });
@@ -96,7 +96,7 @@ describe('Loop Station playback replacement', () => {
         const base = source();
         const candidate = source();
         const successor = source();
-        const gate = { gain: { value: 1, setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+        const gate = createMockAudioNode('gain');
         audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
         audio.context.createBufferSource
             .mockReturnValueOnce(base)
@@ -121,10 +121,10 @@ describe('Loop Station playback replacement', () => {
     it('keeps the incumbent and restores preview sound at the same wrap if unmuting the candidate is refused', () => {
         const base = source();
         const candidate = source();
-        const setValueAtTime = vi.fn(() => {
+        const gate = createMockAudioNode('gain');
+        gate.gain.setValueAtTime.mockImplementation(() => {
             throw new Error('Candidate gain scheduling refused');
         });
-        const gate = { gain: { value: 1, setValueAtTime }, connect: vi.fn(), disconnect: vi.fn() };
         audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate);
         const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1 });
@@ -140,7 +140,7 @@ describe('Loop Station playback replacement', () => {
 
         expect(() => replacement.commit()).toThrow('Candidate gain scheduling refused');
         replacement.cancel();
-        expect(setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.21);
+        expect(gate.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.21);
         expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(210);
         expect(preview.keepSoundingFrom).toHaveBeenCalledExactlyOnceWith(210);
         expect(preview.dispose).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe('Loop Station playback replacement', () => {
     it('unmutes and retires the incumbent together at the next wrap after a late commit', () => {
         const base = source();
         const candidate = source();
-        const gate = { gain: { value: 1, setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+        const gate = createMockAudioNode('gain');
         audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate);
         const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1 });

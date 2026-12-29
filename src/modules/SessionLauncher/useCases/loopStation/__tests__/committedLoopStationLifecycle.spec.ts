@@ -91,7 +91,13 @@ function audioBuffer(): AudioBuffer {
         duration: 4 / 48_000,
         numberOfChannels: 1,
         getChannelData: () => data,
-    } as AudioBuffer;
+        copyFromChannel: (destination, _channelNumber, startInChannel = 0) => {
+            destination.set(data.subarray(startInChannel, startInChannel + destination.length));
+        },
+        copyToChannel: (source, _channelNumber, startInChannel = 0) => {
+            data.set(source, startInChannel);
+        },
+    };
 }
 
 function activeVoice(slot: CommittedLoopSlot) {
