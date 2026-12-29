@@ -7,9 +7,12 @@ const NOTE_NAMES: [&str; 12] = [
 
 // ── 12-TET anchor ──────────────────────────────────────────────────────
 //
-// Restated because this crate cannot depend on the owner: the shared Rust
-// tuning constants and the TypeScript side carry the same values. Every copy
-// must stay equal.
+// Restated because this crate cannot depend on the owner: the shared
+// Rust tuning constants and the TypeScript tuning anchor carry the
+// same values. Every copy must stay equal, and a change to one is a
+// change to all of them. The owner holds the A4 anchor, the concert-A
+// MIDI note number and the semitones per octave; those three values
+// define the 12-TET grid every copy must reproduce.
 
 /// Concert-A reference frequency the 12-TET grid is anchored to. The tuner's
 /// `a4_hz` control starts here and the user may retune it (415–466 Hz).

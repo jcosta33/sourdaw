@@ -267,9 +267,9 @@ function parseMidiFile(buffer: ArrayBuffer): {
                     timingComplete = false;
                 }
 
-                // The status bytes and meta-event ids below restate the exporter's
-                // values because this worker is a separately bundled realm; a parity
-                // test pins the two spellings equal.
+                // The status bytes and meta-event ids below restate the shared MIDI
+                // wire constants because this worker is a separately bundled realm;
+                // the parity test pins these comparisons to those constants.
                 if (statusByte === 0xff) {
                     const metaType = reader.readUint8();
                     const metaLen = reader.readVarLen();
