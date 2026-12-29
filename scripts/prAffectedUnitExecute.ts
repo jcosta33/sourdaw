@@ -147,7 +147,7 @@ function analyzeRunnerResult(result: AffectedUnitRunnerResult): RunnerAnalysis {
         return {
             succeeded: true,
             exitCode: 0,
-            detail: 'selected unit specs passed with exit status 0',
+            detail: 'runner exited with status 0',
         };
     }
     return {
@@ -264,7 +264,7 @@ function notApplicableResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecu
         ...summaryStart('not applicable (no test result; fail closed)'),
         '- **Outcome:** `not-applicable`',
         '- **Tests run:** none',
-        '- **Result:** no v1 unit test coverage was selected for these changes. The execution step exits non-zero and records no passing test result or affected success; the gate must record not-applicable. The plan reasons distinguish documentation or other outside-v1 changes from changed inputs with no covering v1 unit spec. Nightly owns the complete unit suite.',
+        '- **Result:** no v1 unit test coverage was selected for these changes. The execution step exits non-zero and is not a passing test result or affected success; the gate must record not-applicable. The plan reasons distinguish documentation or other outside-v1 changes from changed inputs with no covering v1 unit spec. Nightly owns the complete unit suite.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
