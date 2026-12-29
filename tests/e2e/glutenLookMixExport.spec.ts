@@ -349,6 +349,37 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
 
     expect(liveDry.rate).toBe(SAMPLE_RATE);
     const delayFrames = 480;
+    await page.evaluate(
+        async ({ entry, deviceId }) => {
+            const { command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
+            await command.executeAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId, paramId: 'lookahead', value: 0, automationRecordingPolicy: 'suppressed' },
+            });
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+        },
+        { entry: ENTRY, deviceId }
+    );
+    const zeroLook = await exportWav(page, testInfo.outputPath('zero-look.wav'));
+    function monoFrame(channels: Float32Array[], frame: number): number {
+        return (channels[0][frame] + channels[1][frame]) * 0.5;
+    }
+    const onset = dry[0].findIndex((_, frame) => Math.abs(monoFrame(dry, frame)) > 0.0001);
+    expect(onset).toBeGreaterThanOrEqual(0);
+    let transientEnergy = 0;
+    let liveError = 0;
+    let lookDifference = 0;
+    for (let frame = 0; frame < delayFrames; frame++) {
+        const exported = monoFrame(wet, onset + frame);
+        const control = monoFrame(zeroLook, onset + frame);
+        const live = liveWet.output[delayFrames + frame];
+        transientEnergy += exported * exported;
+        liveError += (exported - live) ** 2;
+        lookDifference += (exported - control) ** 2;
+    }
+    expect(transientEnergy).toBeGreaterThan(0.001);
+    expect(Math.sqrt(liveError / transientEnergy)).toBeLessThan(0.12);
+    expect(Math.sqrt(lookDifference / transientEnergy)).toBeGreaterThan(0.05);
     expect(liveMixed.rate).toBe(liveDry.rate);
     expect(liveWet.rate).toBe(liveDry.rate);
     let liveEnergy = 0;
