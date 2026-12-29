@@ -14,7 +14,7 @@ const admittedMemberExpressionState = new Map<number, AdmittedMemberExpression>(
 // Learn can change while a slide is queued, so its provisional value expires at dispatch.
 const pendingMemberSlides = new Map<number, { value: number }>();
 
-export function admitPendingMemberSlide(channel: number, value: number): () => void {
+function admitPendingMemberSlide(channel: number, value: number): () => void {
     const pending = { value };
     pendingMemberSlides.set(channel, pending);
     return () => {
@@ -24,12 +24,12 @@ export function admitPendingMemberSlide(channel: number, value: number): () => v
     };
 }
 
-export function clearAdmittedMemberExpression(): void {
+function clearAdmittedMemberExpression(): void {
     admittedMemberExpressionState.clear();
     pendingMemberSlides.clear();
 }
 
-export function readAdmittedMemberExpression(channel: number): MemberExpression | undefined {
+function readAdmittedMemberExpression(channel: number): MemberExpression | undefined {
     const admitted = admittedMemberExpressionState.get(channel);
     const slide = pendingMemberSlides.get(channel)?.value ?? memberExpressionState.get(channel)?.slide;
     if (slide === undefined) {
@@ -38,9 +38,16 @@ export function readAdmittedMemberExpression(channel: number): MemberExpression 
     return { ...admitted, slide };
 }
 
-export function admitMemberOnsetExpression(channel: number, change: AdmittedMemberExpression): void {
+function admitMemberOnsetExpression(channel: number, change: AdmittedMemberExpression): void {
     admittedMemberExpressionState.set(channel, { ...admittedMemberExpressionState.get(channel), ...change });
 }
+
+export const admittedMemberExpression = {
+    admit: admitMemberOnsetExpression,
+    read: readAdmittedMemberExpression,
+    clear: clearAdmittedMemberExpression,
+    admitPendingSlide: admitPendingMemberSlide,
+};
 
 export function setMemberExpression(channel: number, change: MemberExpression): void {
     memberExpressionState.set(channel, { ...memberExpressionState.get(channel), ...change });

@@ -1,10 +1,10 @@
 import { memberExpressionGeneration } from './memberExpressionGeneration';
-import { clearAdmittedMemberExpression, memberExpressionState } from './memberExpressionState';
+import { admittedMemberExpression, memberExpressionState } from './memberExpressionState';
 import { pendingMemberAdmission } from './pendingMemberAdmission';
 
 export function resetMemberExpressionState(): void {
     memberExpressionGeneration.current += 1;
     memberExpressionState.clear();
-    clearAdmittedMemberExpression();
+    admittedMemberExpression.clear();
     pendingMemberAdmission.clear();
 }
