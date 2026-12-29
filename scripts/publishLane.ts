@@ -1331,19 +1331,18 @@ function resolveAuthorizedLane(
     }
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
-    if (currentBaseSha !== baseSha) {
-        fail(publicationBaseMovement('during authorization', lane.branch, headSha, baseSha, currentBaseSha));
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, currentBaseSha, 'during authorization');
     return { worktrees, lane, headSha, baseSha };
 }
 
-function publicationBaseMovement(
-    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step',
+function assertPublicationBase(
     branch: string,
     head: string,
     expected: string,
-    observed: string
-): string {
+    observed: string,
+    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step'
+): void {
+    if (observed === expected) return;
     let recovery: string;
     if (phase === 'after the remote branch step') {
         recovery =
@@ -1355,7 +1354,7 @@ function publicationBaseMovement(
             'No remote publication write was attempted. Verify the same owned lane and head, ' +
             'then rerun the original protected pnpm lane:publish command from the protected primary.';
     }
-    return `GitHub main moved ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`;
+    fail(`GitHub main moved ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`);
 }
 
 export function readyLanePullRequest(
@@ -1501,10 +1500,7 @@ export function publishLane(
         assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
-    const prePushBaseSha = port.baseSha();
-    if (prePushBaseSha !== baseSha) {
-        fail(publicationBaseMovement('before the branch push', lane.branch, headSha, baseSha, prePushBaseSha));
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext();
     const mutationPort = adopted?.bind() ?? port;
     // The pin is permanent (a recorded parent pull request is never replaced), so it waits until
@@ -1513,10 +1509,7 @@ export function publishLane(
         port.pinStackParent?.(lane.branch, stack.parentNumber);
     }
     mutationPort.push(lane.path, lane.branch, headSha);
-    const postPushBaseSha = port.baseSha();
-    if (postPushBaseSha !== baseSha) {
-        fail(publicationBaseMovement('after the remote branch step', lane.branch, headSha, baseSha, postPushBaseSha));
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'after the remote branch step');
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this
     // create-or-update, and the collision guard in resolution has already proven any same-named
