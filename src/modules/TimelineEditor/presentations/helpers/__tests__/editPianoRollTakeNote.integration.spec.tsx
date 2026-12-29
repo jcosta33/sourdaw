@@ -1565,6 +1565,54 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseStarts()[1]).toBeCloseTo(7.99, 9);
     });
 
+    it('humanizes a mixed phrase by displayed onset in one undo group', async () => {
+        mixedGapProjection();
+        setSourceNotes('second-source', [
+            { id: 'later-take', pitch: 62, startBeat: 9.4, duration: 0.5, velocity: 87 },
+        ]);
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            midiStore.value?.notesByClipId.clip
+        );
+        const takeView = projection.notes.find(
+            (note) => projection.ownersByViewId.get(note.id)?.row.id === 'later-take'
+        );
+        const baseView = projection.baseNotes.find(
+            (note) => projection.baseOwnersByViewId.get(note.id)?.row.id === baseGapRow.id
+        );
+        if (!takeView || !baseView) {
+            throw new Error('Expected mixed phrase views');
+        }
+        expect(baseView.startBeat).toBeLessThan(takeView.startBeat);
+        const takeBefore = structuredClone(rows());
+        const baseBefore = structuredClone(midiStore.value?.notesByClipId.clip);
+        const historyLength = undoStore.value!.past.length;
+
+        expect(
+            await transformPianoRollTakeNotes(
+                projection,
+                'clip',
+                new Set([takeView.id, baseView.id]),
+                { kind: 'humanize', timingAmount: 1, velocityAmount: 1, seed: 17, selected: true },
+                'Humanize MIDI take notes'
+            )
+        ).toBe(true);
+        const takeAfter = rows()?.[2]?.find((note) => note.id === 'later-take');
+        const baseAfter = midiStore.value?.notesByClipId.clip?.find((note) => note.id === baseGapRow.id);
+        expect(takeAfter).toBeDefined();
+        expect(baseAfter).toBeDefined();
+        expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
+        expect(Math.abs(takeAfter!.startBeat - 9.4)).toBeLessThanOrEqual(0.125);
+        expect(Math.abs(baseAfter!.startBeat - baseGapRow.startBeat)).toBeLessThanOrEqual(0.125);
+        expect(undoStore.value!.past.length).toBe(historyLength + 1);
+
+        await undo();
+        expect(rows()).toEqual(takeBefore);
+        expect(midiStore.value?.notesByClipId.clip).toEqual(baseBefore);
+    });
+
     it('keeps frozen and base gap chords before their own ends in one strum', async () => {
         mixedGapProjection();
         setSourceNotes('source', chordRows(['x', 'y'], [60, 67], 8.98));

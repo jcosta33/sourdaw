@@ -59,7 +59,7 @@ export type PianoRollContextMenuHandlers = {
     retrograde: () => void;
     scaleVelocity: (factor: number) => void;
     setVelocity: (velocity: number) => void;
-    humanize: (amount: number, label: string) => void;
+    humanize: (amount: number, velocityAmount: number, label: string) => void;
     strum: (direction: 'up' | 'down') => void;
     aiComplete: () => void;
     extractGroove: () => void;
@@ -296,9 +296,13 @@ function setSelectionVelocity(model: PianoRollContextMenuModel, velocity: number
     );
 }
 
-function humanizeSelection(model: PianoRollContextMenuModel, amount: number, label: string): void {
+function humanizeSelection(
+    model: PianoRollContextMenuModel,
+    amount: number,
+    velocityAmount: number,
+    label: string
+): void {
     const selected = model.selectedNoteIds.size > 0;
-    const velocityAmount = amount === 0.02 ? 0.25 : 0.5;
     if (model.usesFrozenRows) {
         transformFrozen(
             model,
@@ -443,7 +447,8 @@ function createVelocityHandlers(
     return {
         scaleVelocity: (factor) => runGuardedAction(model, () => scaleSelectionVelocity(model, factor)),
         setVelocity: (velocity) => runGuardedAction(model, () => setSelectionVelocity(model, velocity)),
-        humanize: (amount, label) => runGuardedAction(model, () => humanizeSelection(model, amount, label)),
+        humanize: (amount, velocityAmount, label) =>
+            runGuardedAction(model, () => humanizeSelection(model, amount, velocityAmount, label)),
         strum: (direction) => runGuardedAction(model, () => strumSelection(model, direction)),
     };
 }

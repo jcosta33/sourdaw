@@ -43,17 +43,17 @@ export function humanizeMidiNotes(
             }
             return {
                 ...note,
-                startBeat: options.clampStart === false ? startBeat : Math.max(0, startBeat),
+                startBeat: options.clampStart === false ? startBeat : Math.max(Math.min(0, note.startBeat), startBeat),
                 velocity: clampVelocity(note.velocity + Math.round(contour * velocityAmount * 12)),
             };
         });
     }
-    return notes.map((note) => ({
-        ...note,
-        startBeat:
-            options.clampStart === false
-                ? note.startBeat + (rng() - 0.5) * timingAmount * 0.25
-                : Math.max(0, note.startBeat + (rng() - 0.5) * timingAmount * 0.25),
-        velocity: clampVelocity(note.velocity + Math.round((rng() - 0.5) * velocityAmount * 10)),
-    }));
+    return notes.map((note) => {
+        const startBeat = note.startBeat + (rng() - 0.5) * timingAmount * 0.25;
+        return {
+            ...note,
+            startBeat: options.clampStart === false ? startBeat : Math.max(0, startBeat),
+            velocity: clampVelocity(note.velocity + Math.round((rng() - 0.5) * velocityAmount * 10)),
+        };
+    });
 }

@@ -180,6 +180,33 @@ function strumTakeNotes(
     });
 }
 
+function humanizeSelectedTakeNotes(
+    projection: PianoRollTakeNotes,
+    clipId: string,
+    selectedNoteIds: ReadonlySet<string>,
+    transform: Extract<MenuTransform, { kind: 'humanize' }>
+): (RowAction | BaseRowAction)[] {
+    const takeOwners = uniqueOccurrences(projection, selectedNoteIds).map(({ owner }) => owner);
+    const baseOwners = uniqueBaseOwners(projection, selectedNoteIds);
+    const views = [
+        ...takeOwners.map((owner) => ({
+            owner,
+            action: (replacement: MidiNote) => rowAction(owner, replacement),
+        })),
+        ...baseOwners.map((owner) => ({
+            owner,
+            action: (replacement: MidiNote) => baseRowAction(clipId, owner.row, replacement),
+        })),
+    ];
+    const displayed = views.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
+    const transformed = projectMidiNoteMenuTransform(displayed, transform);
+    return views.map(({ owner, action }, index) => {
+        const output = transformed[index]!;
+        const delta = output.startBeat - owner.displayedStartBeat;
+        return action({ ...owner.row, startBeat: owner.row.startBeat + delta, velocity: output.velocity });
+    });
+}
+
 function executeChangedRows(actions: readonly (RowAction | BaseRowAction)[], label: string): Promise<boolean> {
     return executeRows(
         actions.filter((action) => !valuesEqual(action.payload.expected, action.payload.replacement)),
@@ -201,15 +228,15 @@ export async function transformPianoRollTakeNotes(
     if (transform.kind === 'strum') {
         return executeChangedRows(strumTakeNotes(projection, clipId, selectedNoteIds, transform), label);
     }
+    if (transform.kind === 'humanize' && transform.selected) {
+        return executeChangedRows(humanizeSelectedTakeNotes(projection, clipId, selectedNoteIds, transform), label);
+    }
     const selected = uniqueOccurrences(projection, selectedNoteIds);
     const localNotes = selected.map(({ owner }) => ({
         ...owner.row,
         startBeat: owner.row.startBeat - owner.sourceEntryBeat,
     }));
-    const baseRows = uniqueBaseRows(projection, selectedNoteIds);
-    const combinedHumanize = transform.kind === 'humanize' && transform.selected;
-    const combined = combinedHumanize ? projectMidiNoteMenuTransform([...localNotes, ...baseRows], transform) : null;
-    const transformed = combined?.slice(0, localNotes.length) ?? projectMidiNoteMenuTransform(localNotes, transform);
+    const transformed = projectMidiNoteMenuTransform(localNotes, transform);
     const actions: (RowAction | BaseRowAction)[] = [];
     for (const [index, { owner }] of selected.entries()) {
         const output = transformed[index];
@@ -218,7 +245,8 @@ export async function transformPianoRollTakeNotes(
         }
         actions.push(rowAction(owner, editedSourceRow(owner, output)));
     }
-    const transformedBase = combined?.slice(localNotes.length) ?? projectMidiNoteMenuTransform(baseRows, transform);
+    const baseRows = uniqueBaseRows(projection, selectedNoteIds);
+    const transformedBase = projectMidiNoteMenuTransform(baseRows, transform);
     for (const [index, row] of baseRows.entries()) {
         const output = transformedBase[index];
         if (!output) {

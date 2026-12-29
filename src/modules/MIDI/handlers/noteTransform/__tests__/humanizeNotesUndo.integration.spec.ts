@@ -165,6 +165,29 @@ describe('humanizeNotes undo', () => {
         expect(midiStore.value?.notesByClipId['clip-empty-selection']).toEqual(original);
     });
 
+    it('keeps an existing negative selected start at zero timing strength', async () => {
+        const clip = addClip({
+            id: 'clip-negative',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [{ id: 'note', pitch: 60, startBeat: -2, duration: 0.5, velocity: 80 }];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-negative': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'humanizeNotes',
+            payload: { clipId: 'clip-negative', amount: 0, seed: 17, noteIds: ['note'] },
+        });
+        expect(midiStore.value?.notesByClipId['clip-negative']).toEqual(original);
+    });
+
     it('humanizes a selected rising phrase deterministically and replays it through history', async () => {
         const clip = addClip({
             id: 'clip-phrase',
