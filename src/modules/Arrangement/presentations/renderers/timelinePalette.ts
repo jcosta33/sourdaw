@@ -92,8 +92,8 @@ export type TimelinePalette = Record<TokenName, TimelineInk> & {
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
     /** Clip name ink; muting a clip or its track fades the name. */
     clipNameInk: (muted: boolean) => TimelineInk;
-    /** A take of a track of `color`, chosen or not. */
-    takeInk: (color: string, chosen: boolean) => TakeInk;
+    /** A take of a track of `trackColor` lying on a clip of `clipColor`, chosen or not. */
+    takeInk: (trackColor: string, clipColor: string, chosen: boolean) => TakeInk;
 };
 
 /** How much of its colour a clip body keeps at its top and bottom. */
@@ -406,11 +406,6 @@ function clipGrounds(color: string, { tokens, clipInk }: TakeSources): ClipGroun
     });
 }
 
-/** The ground the name ink reads worst on: the lightest under a light ink, the darkest under a dark. */
-function worstFor(ink: Rgba, grounds: readonly Rgba[]): Rgba {
-    return grounds.reduce((worst, ground) => (contrast(ink, ground) < contrast(ink, worst) ? ground : worst));
-}
-
 /** Whether the name ink is lighter than the lane, as in a dark theme. */
 function hasLightName(tokens: Record<TokenName, TimelineInk>): boolean {
     return luminance(tokens[TAKE_NAME_INK].rgba) > luminance(tokens.lane.rgba);
@@ -437,17 +432,14 @@ function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
     return hardest;
 }
 
-/** What a take's marks are held to over clips of some colours. */
-type TakeGrounds = { worstBody: Rgba; underName: readonly Rgba[] };
+/** Every body a take can lie on over a clip of one colour, and the grounds its name reads worst on. */
+type TakeGrounds = { bodies: readonly Rgba[]; underName: readonly Rgba[] };
 
-function takeGrounds(colors: readonly string[], sources: TakeSources): TakeGrounds {
-    const grounds = colors.flatMap((color) => clipGrounds(color, sources));
+function takeGrounds(color: string, sources: TakeSources): TakeGrounds {
+    const grounds = clipGrounds(color, sources);
     const underName = grounds.flatMap(({ body, underWaveform, underNotes }) => [body, underWaveform, underNotes]);
     return {
-        worstBody: worstFor(
-            sources.tokens[TAKE_NAME_INK].rgba,
-            grounds.map(({ body }) => body)
-        ),
+        bodies: grounds.map(({ body }) => body),
         underName: hardestGrounds(underName, hasLightName(sources.tokens)),
     };
 }
@@ -491,31 +483,30 @@ function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName,
 /**
  * A take's outlines keep just over 3:1, a comp region's tint over ink and ground alike. The chosen
  * take is filled with its track's colour and lined in it, moved towards the text ink only as far as
- * reading on the bodies it can lie on and on its fill takes. Another is veiled in the lane's colour
- * and lined in a grey, faded as far as reading on that veil and on the bare lane allows.
+ * reading on the clip under it, the lanes it can lie on and its fill over either. Another is veiled
+ * in the lane's colour and lined in a grey, faded as far as reading on that veil and on the lane.
  */
 function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
     const { tokens } = sources;
-    let stock: TakeGrounds | null = null;
+    const lanes = [tokens.lane.rgba, tokens.folderRow.rgba, tokens.folderLane.rgba];
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
     const readsOn = (grounds: readonly Rgba[]) => (line: Rgba) =>
         grounds.every(
             (ground) => contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
         );
 
-    return (color, chosen) => {
-        stock ??= takeGrounds(STOCK_COLOURS, sources);
-        const shown = sources.shownColour(color);
-        const own = takeGrounds([color], sources);
-        const bodies = [stock.worstBody, own.worstBody];
+    return (trackColor, clipColor, chosen) => {
+        const shown = sources.shownColour(trackColor);
+        const own = takeGrounds(clipColor, sources);
         if (!chosen) {
-            const veiled = bodies.map((body) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, body));
+            const veiled = own.bodies.map((body) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, body));
             const line = otherTakeLine(readsOn([tokens.lane.rgba, ...veiled]), tokens);
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const fill = takeFill(shown, [...stock.underName, ...own.underName], tokens);
-        const tinted = bodies.map((body) => over(fill, CHOSEN_TAKE_TINT_ALPHA, body));
-        const reads = readsOn([...bodies, ...tinted]);
+        const fill = takeFill(shown, [...own.underName, ...lanes], tokens);
+        const filled = own.bodies.map((body) => over(fill, CHOSEN_TAKE_TINT_ALPHA, body));
+        const laneFilled = lanes.map((lane) => over(fill, CHOSEN_TAKE_TINT_ALPHA, lane));
+        const reads = readsOn([...own.bodies, ...filled, ...lanes, ...laneFilled]);
         const line = reads(shown) ? shown : fadedTo(tokens.textPrimary.rgba, shown, reads);
         return { fill: inkOf(fill), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
     };
@@ -525,18 +516,20 @@ function createTakeInkCache(sources: TakeSources): TimelinePalette['takeInk'] {
     const takeInk = createTakeInk(sources);
     const chosenCache = new Map<string, TakeInk>();
     const otherCache = new Map<string, TakeInk>();
-    return (color, chosen) => {
-        const source = color || TRACK_COLOR_PALETTE[0];
+    return (trackColor, clipColor, chosen) => {
+        const track = trackColor || TRACK_COLOR_PALETTE[0];
+        const clip = clipColor || track;
+        const key = `${track}\u0000${clip}`;
         const cache = chosen ? chosenCache : otherCache;
-        const cached = cache.get(source);
+        const cached = cache.get(key);
         if (cached) {
             return cached;
         }
-        const ink = takeInk(source, chosen);
+        const ink = takeInk(track, clip, chosen);
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();
         }
-        cache.set(source, ink);
+        cache.set(key, ink);
         return ink;
     };
 }

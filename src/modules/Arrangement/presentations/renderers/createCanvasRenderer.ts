@@ -14,6 +14,7 @@ import {
 } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
+import { clipColor } from './clipAppearance';
 import { drawClip } from './clipDrawing';
 import { type ClipRow } from './clipDrawingTypes';
 import { CLIP_LABEL_FONT, fitClipLabel, measureFittedLabel } from './clipLabel';
@@ -301,6 +302,7 @@ function drawPlayhead({ ctx, model, palette, height, dpr }: CanvasFrame): void {
 type LaidTakeName = { text: string; x: number; y: number; box: TakeNameBox };
 type LaidTake = {
     take: TakeLane['takes'][number];
+    clipColor: string;
     x: number;
     y: number;
     w: number;
@@ -330,7 +332,7 @@ function layOutTakeName(
     return { text: fitted, x: xCssPx, y: baselineYCssPx, box: takeNameBox(box, view.dpr, nameEnd, 1) };
 }
 
-type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'>;
+type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'> & { clips: readonly ClipRenderModel[] };
 
 function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidTakeLane {
     const { model, dpr } = frame;
@@ -343,6 +345,8 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
     const bounds = { laneBottom: (trackY + trackHeight) * dpr - scrolled, rowHeight };
     const named = takeNameShows(rowHeight);
     const takes = lane.takes.map((take, index) => {
+        const clip = row.clips.find((candidate) => candidate.id === take.clipId);
+        const takeClipColor = clip ? clipColor(clip, row.trackColor) : row.trackColor;
         const box = takeBox(take, view, bounds, index);
         box.top += scrolled;
         box.bottom += scrolled;
@@ -353,9 +357,9 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
         const h = box.bottom / dpr - y;
         const stripH = (box.stripBottom - box.bottom) / dpr;
         const name = named ? layOutTakeName(frame, take, box, view) : null;
-        return { take, x, y, w, h, stripH, name };
+        return { take, clipColor: takeClipColor, x, y, w, h, stripH, name };
     });
-    return { lane, ...row, takes };
+    return { lane, trackColor: row.trackColor, trackY, trackHeight, takes };
 }
 
 /** The take lanes whose track row is in view, their takes and names placed. */
@@ -375,7 +379,14 @@ function layOutTakeLanes(frame: CanvasFrame): LaidTakeLane[] {
         if (!track || trackY === undefined || !isSpanVisible(frame, trackY, track.height)) {
             return [];
         }
-        return [layOutTakeLane(frame, lane, { trackColor: track.color, trackY, trackHeight: track.height })];
+        return [
+            layOutTakeLane(frame, lane, {
+                trackColor: track.color,
+                trackY,
+                trackHeight: track.height,
+                clips: track.clips,
+            }),
+        ];
     });
 }
 
@@ -384,15 +395,15 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
     const { ctx, model, palette, dpr } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
 
-    for (const { take, x, y, w, h, stripH } of takes) {
-        const ink = palette.takeInk(trackColor, take.selected);
+    for (const { take, clipColor: takeClipColor, x, y, w, h, stripH } of takes) {
+        const ink = palette.takeInk(trackColor, takeClipColor, take.selected);
 
         ctx.globalAlpha = ink.fillAlpha;
         ctx.fillStyle = ink.fill.css;
         ctx.fillRect(x, y, w, h);
         if (stripH > 0) {
             // Veiled as a take that is not chosen, whichever take stands over it.
-            const veil = palette.takeInk(trackColor, false);
+            const veil = palette.takeInk(trackColor, takeClipColor, false);
             ctx.globalAlpha = veil.fillAlpha;
             ctx.fillStyle = veil.fill.css;
             ctx.fillRect(x, y + h, w, stripH);

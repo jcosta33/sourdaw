@@ -3459,7 +3459,7 @@ describe('createWebGpuRenderer frame composition', () => {
             mocks.takeLanes = { lanes: [] };
         });
 
-        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', selected);
+        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', '#336699', selected);
 
         /** The fills and lines drawn for the chosen takes of the track, or for the others. */
         const take_quads = (rects: DecodedRect[], selected = false) => {
@@ -3513,8 +3513,8 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render(tracks(), 160);
 
             const palette = readTimelinePalette();
-            const chosen = palette.takeInk('#336699', true);
-            const other = palette.takeInk('#336699', false);
+            const chosen = palette.takeInk('#336699', '#336699', true);
+            const other = palette.takeInk('#336699', '#336699', false);
             expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
             // The other take's veil, and the same veil on the strip under it.
             expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([
@@ -4220,7 +4220,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const rects = draw(mixed_rows());
 
-        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', false);
+        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', '#336699', false);
         // Three fills and the one strip this row has room for.
         expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(4);
         // The playhead line.
@@ -5294,7 +5294,7 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         const marks = {
             'row line': rects_in(rects, palette.rowLine.rgba),
             'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
-            'take border': rects_in(rects, palette.takeInk('#336699', false).line.rgba, 1),
+            'take border': rects_in(rects, palette.takeInk('#336699', '#336699', false).line.rgba, 1),
         };
         for (const [name, drawn] of Object.entries(marks)) {
             expect(drawn.length, name).toBeGreaterThan(0);

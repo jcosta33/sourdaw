@@ -5,6 +5,7 @@ import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackTops } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
+import { clipColor } from './clipAppearance';
 import { CLIP_LABEL_FONT } from './clipLabel';
 import { type ClipLabelTexture } from './createClipLabelTextureCache';
 import { type TimelinePalette } from './timelinePalette';
@@ -35,6 +36,7 @@ export type TakeName = { label: TimelineLabel; texture: ClipLabelTexture };
 
 type LaidTake = {
     take: TakeLane['takes'][number];
+    clipColor: string;
     box: TakeBox;
     /** Null when the take is not named. */
     name: TakeName | null;
@@ -99,10 +101,12 @@ export function layOutTakeLanes(
         const rowHeight = takeRowHeight(track.height, lane.takes.length);
         const row = { laneBottom: trackBottom, rowHeight };
         const takes = lane.takes.map((take, index) => {
+            const clip = track.clips.find((candidate) => candidate.id === take.clipId);
+            const takeClipColor = clip ? clipColor(clip, track.color) : track.color;
             const box = takeBox(take, view, row, index);
             const label = takeNameShows(rowHeight) ? takeLabel(take, box, view, palette) : null;
             const texture = label ? acquire(label) : null;
-            return { take, box, name: label && texture ? { label, texture } : null };
+            return { take, clipColor: takeClipColor, box, name: label && texture ? { label, texture } : null };
         });
         return [{ lane, trackColor: track.color, trackTop, trackBottom, takes }];
     });
@@ -147,9 +151,9 @@ export function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
-        for (const { take, box, name } of takes) {
+        for (const { take, clipColor: takeClipColor, box, name } of takes) {
             const { left, right, top, bottom, stripBottom } = box;
-            const ink = palette.takeInk(trackColor, take.selected);
+            const ink = palette.takeInk(trackColor, takeClipColor, take.selected);
             const width = takeLinePixels(take.selected, dpr);
             // Border lines no thicker than the box, which keeps them inside it.
             const line = Math.min(width, bottom - top);
@@ -158,7 +162,7 @@ export function drawTakeLanes(
             batch.rect(left, top, right, bottom);
             if (stripBottom > bottom) {
                 // Veiled as a take that is not chosen, whichever take stands over it.
-                const veil = palette.takeInk(trackColor, false);
+                const veil = palette.takeInk(trackColor, takeClipColor, false);
                 batch.ink(veil.fill.rgba, veil.fillAlpha);
                 batch.rect(left, bottom, right, stripBottom);
             }

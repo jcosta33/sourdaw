@@ -448,7 +448,7 @@ describe('take names in the light theme', () => {
             underTakeNotes,
         ]);
         const behind = [true, false].flatMap((chosen) => {
-            const take = palette.takeInk(color, chosen);
+            const take = palette.takeInk(color, color, chosen);
             return grounds.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
         });
 
@@ -509,8 +509,8 @@ describe('takes in the dark theme', () => {
     it.each(OFFERED_COLOURS)('draws the chosen take of a %s track in its own colour and veils the others', (color) => {
         const palette = readTimelinePalette();
 
-        const chosen = palette.takeInk(color, true);
-        const other = palette.takeInk(color, false);
+        const chosen = palette.takeInk(color, color, true);
+        const other = palette.takeInk(color, color, false);
 
         expect(channels(chosen.fill.rgba)).toEqual(channels(clampRgba(parseCssColor(color)!)));
         expect(channels(other.fill.rgba)).toEqual(channels(palette.lane.rgba));
@@ -525,7 +525,7 @@ describe('takes in the dark theme', () => {
         const ratios = TRACK_COLOR_PALETTE.map((color) => {
             const body = palette.clipInk(color, 'rest').bodyBottom.rgba;
             const [chosen, other] = [true, false].map((selected) => {
-                const take = palette.takeInk(color, selected);
+                const take = palette.takeInk(color, color, selected);
                 return over(take.fill.rgba, take.fillAlpha, body);
             });
             return separation(chosen!, other!);
@@ -553,12 +553,12 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
         };
 
         for (const trackColor of OFFERED_COLOURS) {
-            for (const selected of [true, false]) {
-                const take = palette.takeInk(trackColor, selected);
-                for (const { color, grounds } of clips) {
-                    if (color === trackColor) {
-                        continue;
-                    }
+            for (const { color, grounds } of clips) {
+                if (color === trackColor) {
+                    continue;
+                }
+                for (const selected of [true, false]) {
+                    const take = palette.takeInk(trackColor, color, selected);
                     const pair = `${selected ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
                     const bodies = grounds.map(({ body }) => body);
                     for (const ground of outlineGrounds(palette, take, bodies, selected)) {
@@ -585,7 +585,7 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
         const palette = readTimelinePalette();
 
         for (const selected of [true, false]) {
-            const take = palette.takeInk(color, selected);
+            const take = palette.takeInk(color, color, selected);
             const grounds = clipGrounds(palette, color);
             const under = outlineGrounds(
                 palette,
@@ -766,7 +766,7 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 
     it.each(HELD_COLOURS)('reads the name of a chosen %s take at 4.5:1', (color) => {
         const palette = readTimelinePalette();
-        const take = palette.takeInk(color, true);
+        const take = palette.takeInk(color, color, true);
 
         for (const { body, underTakeName, underTakeNotes } of clipGrounds(palette, color)) {
             for (const ground of [body, underTakeName, underTakeNotes]) {
@@ -784,7 +784,7 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
         const bodies = clipGrounds(palette, color).map(({ body }) => body);
 
         for (const chosen of [true, false]) {
-            const take = palette.takeInk(color, chosen);
+            const take = palette.takeInk(color, color, chosen);
             const grounds = [...outlineGrounds(palette, take, bodies, chosen)];
             if (chosen) {
                 grounds.push(...lanes);
@@ -797,9 +797,53 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
         }
     });
 
+    it('keeps the outlines and names of every take over every held clip colour', () => {
+        const palette = readTimelinePalette();
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const clips = HELD_COLOURS.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
+        const worstLine = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const worstName = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const keepWorst = (worst: typeof worstLine, ratio: number, pair: string) => {
+            if (ratio < worst.ratio) {
+                worst.ratio = ratio;
+                worst.pair = pair;
+            }
+        };
+
+        for (const { color, grounds } of clips) {
+            const bodies = grounds.map(({ body }) => body);
+            for (const trackColor of TRACK_COLOR_PALETTE) {
+                for (const chosen of [true, false]) {
+                    const take = palette.takeInk(trackColor, color, chosen);
+                    const pair = `${chosen ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
+                    const filled = bodies.map((body) => over(take.fill.rgba, take.fillAlpha, body));
+                    const laneFilled = lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane));
+                    const lineGrounds = chosen
+                        ? [...bodies, ...filled, ...lanes, ...laneFilled]
+                        : [palette.lane.rgba, ...filled];
+                    for (const ground of lineGrounds) {
+                        keepWorst(worstLine, contrast(take.line.rgba, ground), pair);
+                        keepWorst(worstLine, contrast(comp(palette, take.line.rgba), comp(palette, ground)), pair);
+                    }
+                    for (const { body, underTakeName, underTakeNotes } of grounds) {
+                        for (const ground of [body, underTakeName, underTakeNotes]) {
+                            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                            for (const drawn of [behind, comp(palette, behind)]) {
+                                keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        expect(worstLine.ratio, worstLine.pair).toBeGreaterThanOrEqual(3);
+        expect(worstName.ratio, worstName.pair).toBeGreaterThanOrEqual(4.5);
+    });
+
     it.runIf(theme === 'dark')('darkens the fill of a bright stored colour only as far as the name needs', () => {
         const palette = readTimelinePalette();
-        const take = palette.takeInk('#ffffff', true);
+        const take = palette.takeInk('#ffffff', '#ffffff', true);
 
         const ratios = clipGrounds(palette, '#ffffff').map(({ underTakeNotes }) => {
             const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
@@ -850,7 +894,7 @@ describe('the light theme', () => {
         const color = 'oklch(0.38 0.09 0)';
         const shown = clampRgba(limitChroma(parseCssColor(liftSignalColor(color))!, 0.14));
 
-        const take = palette.takeInk(color, true);
+        const take = palette.takeInk(color, color, true);
 
         const ratios = clipGrounds(palette, color).map(({ underTakeNotes }) => {
             const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
