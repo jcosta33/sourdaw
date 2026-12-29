@@ -1,11 +1,12 @@
 /**
- * The `app://sourdaw` privileged scheme.
+ * The `app://sourdaw` privileged scheme (REQ-002).
  *
  * The renderer is the unmodified web build. It asks for root-absolute URLs —
- * wasm, worklet and sample assets — so the shell needs an origin with a real
- * path root, not `file://`. It also needs that origin to be cross-origin
- * isolated, because the DSP worklets share memory: without COOP/COEP the
- * renderer has no `SharedArrayBuffer` and the audio graph cannot start.
+ * `/wasm/daw-dsp/daw_dsp_bg.wasm`, `/audio/worklets/*.js`, `/samples/**` — so
+ * the shell needs an origin with a real path root, not `file://`. It also needs
+ * that origin to be cross-origin isolated, because the DSP worklets share
+ * memory: without COOP/COEP the renderer has no `SharedArrayBuffer` and the
+ * audio graph cannot start.
  *
  * `file://` gives neither. A custom scheme registered as `standard` + `secure`
  * gives both, and lets every response carry the isolation headers and this
@@ -20,9 +21,9 @@ import { app, net, protocol } from 'electron';
 export const APP_SCHEME = 'app';
 export const APP_HOST = 'sourdaw';
 export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
-// The entry pathname is what the client router matches. Loading the explicit
-// HTML entry renders the router's not-found view under the shell; the protocol
-// handler serves the HTML entry for the root either way.
+// The entry pathname is what the client router matches. Loading
+// `/index.html` renders the router's not-found view under the shell; the
+// protocol handler serves `index.html` for `/` either way.
 export const APP_ENTRY_URL = `${APP_ORIGIN}/`;
 // The human-readable product name shown in window chrome, dialog title
 // fallbacks, and the application menu. Identity lives here with the scheme
@@ -35,10 +36,11 @@ export const APP_TITLE = 'Sourdaw';
  * The document-level directives are the renderer's constraints rather than this
  * shell's: the same web build runs here and on the hosted deployment, so a
  * bundle that loads under one policy and not the other is one application
- * behaving two ways. `script-src` is therefore held identical to the hosted
- * production policy, and the rest are held the same way. The origin-level and
- * connection-level directives are this shell's own decision, because the shells
- * did not have the same origins and did not make the same requests.
+ * behaving two ways. `script-src` is therefore held identical to the one
+ * `vercel.json` ships, and the rest were carried unchanged from the Tauri-era
+ * config for the same reason. The origin-level and connection-level directives
+ * are this shell's own decision, because the shells did not have the same
+ * origins and did not make the same requests.
  *
  * `script-src` admits `blob:` because `@grame/faustwasm` imports its compiler
  * module from a `URL.createObjectURL` blob and registers every Faust processor
@@ -50,11 +52,11 @@ export const APP_TITLE = 'Sourdaw';
  * `blob:` source there to admit, and admitting one anyway would hand an
  * injected script a worker Chromium would otherwise refuse.
  *
- * `ipc:` / `http://ipc.localhost` named the previous native shell's IPC
- * transport and `asset:` / `http://asset.localhost` named its asset protocol.
- * Neither exists in the Electron shell — the shell serves everything from this
- * origin, which `'self'` already covers — so carrying them here would widen the
- * policy past what any request can use.
+ * `ipc:` / `http://ipc.localhost` named Tauri's IPC transport and `asset:` /
+ * `http://asset.localhost` named its asset protocol. Neither exists in the
+ * Electron shell — the shell serves everything from this origin, which `'self'`
+ * already covers — so carrying them here would widen the policy past what any
+ * request can use.
  *
  * `http://[::1]:*` is not carried: Chromium rejects it as an invalid source and
  * logs a console error on every page load. A rejected source grants nothing, so
@@ -107,7 +109,7 @@ export const PRODUCTION_CSP = [
  *
  * COOP + COEP are what make the renderer cross-origin isolated. CORP is on
  * every response because COEP `require-corp` rejects any subresource that does
- * not opt in — including this origin's own wasm assets, which are fetched from
+ * not opt in — including this origin's own `/wasm/**`, which is fetched from
  * worklet and worker contexts.
  */
 export const ISOLATION_HEADERS: Readonly<Record<string, string>> = {
@@ -118,7 +120,7 @@ export const ISOLATION_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export type ContentRoots = {
-    /** The Vite build output: the HTML entry plus its bundled assets, wasm and audio-worklet modules. */
+    /** The Vite build output: `index.html`, `assets/**`, `wasm/**`, `audio/worklets/**`. */
     readonly distDir: string;
     /** Bundled audio content, shipped outside the asar as a packaged resource. */
     readonly samplesDir: string;
@@ -152,11 +154,11 @@ export const registerAppScheme = (): void => {
 /**
  * Where the shell reads content from.
  *
- * Packaged: the web build is inside the asar and the sample library sits beside
- * it among the app resources, unpacked, because the sample loader hands real
- * filesystem paths to the audio backend. Unpackaged (`pnpm desktop:dev`): both
- * come from the checkout, since the process resources path then points into
- * Electron's own bundle and holds nothing of ours.
+ * Packaged: `dist/` is inside the asar and `samples/` sits beside it in
+ * `resources/`, unpacked, because the sample loader hands real filesystem paths
+ * to the audio backend. Unpackaged (`pnpm desktop:dev`): both come from the
+ * checkout, since `process.resourcesPath` then points into Electron's own
+ * bundle and holds nothing of ours.
  */
 export const resolveContentRoots = (): ContentRoots => {
     if (app.isPackaged) {
@@ -200,11 +202,11 @@ const resolveWithinRoot = (root: string, requestPath: string): string | undefine
 /**
  * Map a request pathname onto a file.
  *
- * The sample prefix is the only one that leaves the web build. Everything else
- * is a build artifact. A path with no file extension that misses is treated as a
- * client route and served the HTML entry, which is what the router expects on a
- * reload; a miss that looks like an asset stays a 404, so a broken wasm URL
- * fails loudly instead of parsing HTML as wasm.
+ * `/samples/**` is the only prefix that leaves `dist/`. Everything else is a
+ * build artifact. A path with no file extension that misses is treated as a
+ * client route and served `index.html`, which is what the router expects on a
+ * reload; a miss that looks like an asset stays a 404, so a broken `/wasm/**`
+ * URL fails loudly instead of parsing HTML as wasm.
  */
 /**
  * Total, not merely `ENOENT`-tolerant.
@@ -212,11 +214,11 @@ const resolveWithinRoot = (root: string, requestPath: string): string | undefine
  * `throwIfNoEntry: false` suppresses `ENOENT` and `ENOTDIR` and nothing else:
  * `statSync` still throws on `EACCES`, `ELOOP` and `ENAMETOOLONG`, and it
  * throws `ERR_INVALID_ARG_VALUE` for a path containing a NUL byte — which is
- * reachable straight from the URL as an encoded NUL. Both call sites sit outside
- * the handler's `try`, so a throw here would reject a request that has to
- * answer 404. This is the one function in the shell that touches
- * attacker-influenceable input; an unreadable, cyclic, over-long or malformed
- * path is not a file, and that is the whole answer.
+ * reachable straight from the URL, since `app://sourdaw/a%00.js` decodes to
+ * one. Both call sites sit outside the handler's `try`, so a throw here would
+ * reject a request that has to answer 404. This is the one function in the
+ * shell that touches attacker-influenceable input; an unreadable, cyclic,
+ * over-long or malformed path is not a file, and that is the whole answer.
  */
 const isFile = (filePath: string): boolean => {
     try {
@@ -237,11 +239,11 @@ export const resolveRequestPath = (roots: ContentRoots, pathname: string): strin
     if (filePath === undefined) {
         return undefined;
     }
-    // `isFile`, not "exists": the asset and wasm directories are real
-    // directories, and a directory handed to `net.fetch` over `file://` answers
-    // with a generated listing. That is a 200 with the wrong body — a route
-    // collision would ship an HTML index page where the router expects the HTML
-    // entry, and the failure would surface as a parse error far from its cause.
+    // `isFile`, not "exists": `/assets` and `/wasm` are real directories, and a
+    // directory handed to `net.fetch` over `file://` answers with a generated
+    // listing. That is a 200 with the wrong body — a route collision would ship
+    // an HTML index page where the router expects `index.html`, and the failure
+    // would surface as a parse error far from its cause.
     if (isFile(filePath)) {
         return filePath;
     }
@@ -278,9 +280,9 @@ export const handleAppProtocol = (roots: ContentRoots): void => {
         if (filePath === undefined) {
             return withIsolationHeaders(new Response('Forbidden', { status: 403 }));
         }
-        // Second directory guard, for the sample root and for the
+        // Second directory guard, for the `/samples/**` root and for the
         // extension-bearing miss that `resolveRequestPath` deliberately lets
-        // through so it can 404 here rather than fall back to the HTML entry.
+        // through so it can 404 here rather than fall back to `index.html`.
         if (!isFile(filePath)) {
             return withIsolationHeaders(new Response('Not found', { status: 404 }));
         }

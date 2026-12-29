@@ -1,14 +1,14 @@
-# Desktop packaging for the Electron shell.
+# Desktop packaging for the Electron shell (REQ-009, REQ-010).
 #
-# The renderer is the unmodified web build; the shell is the compiled Electron
-# main process. Everything below exists to make the packaged layout the shell
-# already assumes: the web build inside the asar, the sample library and the
-# native addon beside it among the app resources.
+# The renderer is the unmodified web build in `dist/`; the shell is the compiled
+# `electron/out/`. Everything below exists to make the packaged layout the one
+# `electron/main.ts` and `electron/protocol.ts` already assume: `dist/` inside
+# the asar, the sample library and the native addon beside it in `Resources/`.
 #
 # No signing identity, no notarization, no updater. `identity: '-'` is ad-hoc
 # signing, which is not distribution — it is what makes the app runnable on
 # Apple silicon after the fuses are flipped, and what anchors the asar
-# integrity hash in the app's bundle metadata.
+# integrity hash in `Info.plist`.
 
 appId: com.sourdaw.daw
 productName: Sourdaw
@@ -18,10 +18,10 @@ directories:
     buildResources: build
 
 # Nothing in `dependencies` is a Node runtime dependency — every one of them is
-# a renderer library that Vite has already bundled into the web build. There is
-# no native module to rebuild against Electron's headers, so a rebuild is pure
-# cost and one more way for a machine without a toolchain to fail a build it
-# does not need.
+# a renderer library that Vite has already bundled into `dist/`. There is no
+# native module to rebuild against Electron's headers, so a rebuild is pure cost
+# and one more way for a machine without a toolchain to fail a build it does not
+# need.
 npmRebuild: false
 
 # No publish provider. The shell has no updater, and a configured provider is
@@ -33,8 +33,8 @@ asar: true
 # dylib it links against. These are extension rules, not explicit paths: any
 # native-library file that reaches the packaged inputs ships unpacked — and
 # unpacked files sit outside boot-time asar integrity, inside only the codesign
-# seal. Keeping native libraries out of the web build and the compiled shell
-# output is what keeps this surface empty.
+# seal. Keeping native libraries out of `dist/` and `electron/out/` is what
+# keeps this surface empty (it is empty today).
 asarUnpack:
     - '**/*.node'
     - '**/*.dylib'
@@ -46,19 +46,18 @@ asarUnpack:
 files:
     - package.json
     - electron/out/**/*
-    # The packaging build compiles the shell with specs excluded. This pattern
-    # covers the other way they get there: the compiled shell output is not
-    # cleaned between builds, so a dev run leaves compiled specs behind for the
-    # next package step to pick up.
+    # `desktop:build` compiles through `electron/tsconfig.build.json`, which
+    # leaves the specs out. This pattern covers the other way they get there:
+    # `electron/out/` is not cleaned between builds, so a `pnpm desktop:dev`
+    # run leaves compiled specs behind for the next package step to pick up.
     - '!electron/out/**/__tests__/**'
     # Exclude stale shell sourcemaps as well as renderer maps below.
     - '!**/*.map'
     # Production dependencies are renderer libraries, already bundled. Without
     # this, electron-builder copies every one of them into the asar.
     - '!node_modules/**/*'
-    # Keep renderer declarations in the same canonical web build consumed by
-    # proof. Samples ship separately; stale samples and maps must never enter
-    # the ASAR.
+    # Keep renderer declarations in the same canonical dist consumed by proof.
+    # Samples ship separately; stale samples and maps must never enter the ASAR.
     - from: dist
       to: dist
       filter:
@@ -70,16 +69,18 @@ extraResources:
     # LGPL notices and relinking material remain readable outside the asar.
     - from: public/legal
       to: legal
-    # `resolveContentRoots()` reads packaged samples from the app resources'
-    # samples directory.
+    # `resolveContentRoots()` in `electron/protocol.ts` reads packaged samples
+    # from `<Resources>/samples`.
     - from: public/samples
       to: samples
-    # `resolveNativeAddonPath()` reads the packaged addon from the app
-    # resources, and `resolveScanHelperPath()` reads the packaged plugin-scan
-    # leaf helper from there (`.exe` on Windows). Both artifacts are guaranteed
-    # by the native build earlier in the packaging chain, which fails the build
-    # when it cannot produce either; this glob only carries them (and any
-    # addon-adjacent dylib) into the app resources.
+    # `resolveNativeAddonPath()` in `electron/native.ts` reads the packaged
+    # addon from `<Resources>/sourdaw-native.node`, and `resolveScanHelperPath()`
+    # reads the packaged plugin-scan leaf helper from
+    # `<Resources>/sourdaw-plugin-scan-helper` (`.exe` on Windows). Both
+    # artifacts are guaranteed by `scripts/buildNativeAddon.ts` earlier in the
+    # `desktop:build` chain, which fails the build when it cannot produce
+    # either; this glob only carries them (and any addon-adjacent dylib) into
+    # Resources.
     - from: crates/sourdaw-native
       to: .
       filter:
@@ -110,9 +111,9 @@ mac:
         - target: zip
           arch:
               - arm64
-    # electron-builder's `extendInfo` takes an inline object only — there is no
-    # path form — so the entries live here rather than in a second property
-    # list.
+    # Carried over from the Tauri-era Info.plist. electron-builder's `extendInfo`
+    # takes an inline object only — there is no path form — so the entries live
+    # here rather than in a second plist under `build/`.
     extendInfo:
         NSMicrophoneUsageDescription: Sourdaw needs microphone access for audio recording and voice commands.
         NSHighResolutionCapable: true
