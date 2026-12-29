@@ -72,18 +72,10 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'deploy-web': ['Checkout the validated revision'],
         'nightly-report': ['Checkout'],
     },
-    'quantum-measurements.yml': {
-        measure: ['Checkout workflow control', 'Checkout WASM freshness control', 'Checkout source head'],
-    },
     'validation.yml': {
         'affected-unit': ['Checkout'],
-        'native-macos': ['Checkout'],
-        'native-linux': ['Checkout'],
-        'native-windows-crate': ['Checkout'],
-        'guard-storage-macos': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
-    'wasm-artifacts.yml': { 'build-artifacts': ['Checkout workflow control', 'Checkout source head'] },
 };
 
 // `Gate` is the one required context, and GitHub satisfies it with the newest

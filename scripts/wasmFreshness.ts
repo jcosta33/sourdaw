@@ -64,9 +64,8 @@ export function formatStaleWasmArtifacts(
     headSha: string
 ): string {
     const routes = [
-        'The canonical WASM artifacts are the Ubuntu-hosted build. Run the Hosted WASM artifacts workflow',
-        '(all four packages) for this head and copy its verified qualified artifact, or rebuild with the matching',
-        '`pnpm wasm:*` script on the same Ubuntu platform as the required freshness job, then run',
+        'The canonical WASM artifacts are the Ubuntu-hosted build; all four packages have a matching',
+        '`pnpm wasm:*` script. Rebuild on the same Ubuntu platform as the required freshness job, then run',
         '`pnpm wasm:manifest`. A local macOS rebuild alone cannot prove byte freshness. Commit the regenerated',
         'files and run `pnpm wasm:verify` after staging.',
     ];

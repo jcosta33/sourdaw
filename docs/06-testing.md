@@ -960,19 +960,12 @@ build, with one live run at a time host-wide. The
 [listening-tests skill](../.agents/skills/listening-tests/SKILL.md) holds the scenario format, safety
 invariants, expectation rules and the defect-versus-owner-audition line.
 
-### Hosted browser quantum measurements
+### Committed browser quantum cost table
 
-Changes to the browser quantum harness, its measured DSP closure, or the committed WASM it loads trigger
-`quantum-measurements.yml`. The workflow measures the complete reference project on a standard Ubuntu runner,
-checks the resulting JSON and Markdown against the checked-out pull-request head, and returns a one-day artifact
-containing those two data files, the raw log, and a receipt bound to the repository, pull request, head, run, and
-attempt. It never commits measurement data.
-
-Treat the returned artifact as a candidate, not repository evidence. Before installing its JSON and Markdown,
-independently obtain the workflow run and artifact metadata, verify the receipt identity and file hashes, and
-compare the recorded source revision, source digests, and full device population with the clean consumer head.
-Failed runs produce no qualified artifact; their Actions log is diagnostic evidence and must not be retried
-unchanged into a passing record.
+The committed reference-machine quantum cost table
+(`crates/daw-dsp/benches/quantum-cost-table.json` and `crates/daw-dsp/benches/quantum-cost-table.md`)
+remains the measurement evidence. Nightly's `pnpm test:release-inventory` and the release proof
+enforce it (ADR 0038). Pull-request CI runs no hosted quantum measurement.
 
 ---
 
@@ -1023,12 +1016,13 @@ The deterministic selector in `scripts/prValidationScope.ts` reads the complete 
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
 with the selected profile and lint plan and the reasons per path. Documentation and known
 review tooling take the narrow profiles: a documentation-only pull request runs the standing static
-and security jobs; explicitly known review tooling also runs script types, lint, static contracts
-and security checks. Application builds and native checks require a product or unclassified
-change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
-broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
-and boundaries. Required validation also runs the bounded `Affected unit tests` job: an affected
-selection executes the sealed changed product unit specs and fails `Gate` when it fails;
+type, script and contract checks plus the security jobs; explicitly known review tooling also runs
+script types, lint, static contracts and security checks. Nightly owns application builds and the
+native checks, and the complete application unit suite. Unknown scripts, build configuration and
+mixed product changes keep broad coverage. A change that touches only `tests/e2e/**` or
+`playwright.config.ts` still selects lint. Required validation also runs the bounded `Affected unit
+tests` job: an affected selection executes the sealed changed product unit specs and fails `Gate`
+when it fails;
 `not-applicable` and `full` run no unit tests, and `full` explicitly states that Nightly owns the
 complete unit suite. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.
