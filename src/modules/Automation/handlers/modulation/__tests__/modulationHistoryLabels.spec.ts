@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type Modulator } from '../../../models/Modulator';
 import { modulationStore } from '../../../stores/modulationStore';
@@ -14,6 +15,12 @@ const mapping = {
     targetParamId: 'filter-cutoff',
     amount: 0.4,
 };
+
+function labelAfter(prior: AppAction): string {
+    const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
+    const context = { actions: [prior, action], actionIndex: 1 };
+    return handleAddMapping.describe(action, context).label;
+}
 
 const modulator: Modulator = {
     id: 'mod-1',
@@ -49,22 +56,15 @@ afterEach(() => {
 
 describe('modulation mapping history labels', () => {
     it('uses the track state left by earlier batch actions', () => {
-        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
         const rename = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } } as const;
-        expect(handleAddMapping.describe(action, { actions: [rename, action], actionIndex: 1 }).label).toBe(
-            'Map Filter wobble to Sub bass · Warm filter · Cutoff'
-        );
+        expect(labelAfter(rename)).toBe('Map Filter wobble to Sub bass · Warm filter · Cutoff');
         const remove = { type: 'removeTrack', payload: { trackId: 'track-1' } } as const;
-        expect(handleAddMapping.describe(action, { actions: [remove, action], actionIndex: 1 }).label).toBe(
-            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
-        );
+        expect(labelAfter(remove)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         const removeAll = { type: 'removeAllTracks' } as const;
         const discard = { type: 'discardCreatedTrack', payload: { trackId: 'track-1' } } as const;
         const discardMany = { type: 'discardCreatedTracks', payload: { trackIds: ['track-1'] } } as const;
         for (const removal of [removeAll, discard, discardMany]) {
-            expect(handleAddMapping.describe(action, { actions: [removal, action], actionIndex: 1 }).label).toBe(
-                'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
-            );
+            expect(labelAfter(removal)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         }
     });
 
@@ -112,10 +112,7 @@ describe('modulation mapping history labels', () => {
                 devices: [],
             },
         } as const;
-        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
-        expect(handleAddMapping.describe(action, { actions: [preset, action], actionIndex: 1 }).label).toBe(
-            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
-        );
+        expect(labelAfter(preset)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         const otherPreset = { ...preset, payload: { ...preset.payload, trackId: 'other-track' } } as const;
         const otherPlugin = {
             type: 'loadExternalPlugin',
@@ -123,17 +120,13 @@ describe('modulation mapping history labels', () => {
         } as const;
         const newTrackPlugin = { type: 'loadExternalPlugin', payload: { pluginId: 'plugin' } } as const;
         for (const unrelated of [otherPreset, otherPlugin, newTrackPlugin]) {
-            expect(handleAddMapping.describe(action, { actions: [unrelated, action], actionIndex: 1 }).label).toBe(
-                'Map Filter wobble to Bass · Warm filter · Cutoff'
-            );
+            expect(labelAfter(unrelated)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
         }
         const affectedPlugin = {
             ...otherPlugin,
             payload: { ...otherPlugin.payload, trackId: 'track-1' },
         } as const;
-        expect(handleAddMapping.describe(action, { actions: [affectedPlugin, action], actionIndex: 1 }).label).toBe(
-            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
-        );
+        expect(labelAfter(affectedPlugin)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
     });
 
     it('names a device restored by an earlier preset-chain action', () => {
@@ -154,10 +147,7 @@ describe('modulation mapping history labels', () => {
                 ],
             },
         } as const;
-        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
-        expect(handleAddMapping.describe(action, { actions: [restore, action], actionIndex: 1 }).label).toBe(
-            'Map Filter wobble to Bass · Restored filter · Cutoff'
-        );
+        expect(labelAfter(restore)).toBe('Map Filter wobble to Bass · Restored filter · Cutoff');
     });
 
     it('identifies an unresolved destination without losing the original mapping', () => {
