@@ -74,7 +74,7 @@ async function replaceHistory({
     if (!replacePlaybackBuffer(owner, buffer)) {
         return;
     }
-    let installed = false;
+    const installation = { applied: false };
     try {
         await publishCommittedLoopTake({
             slot: { ...committed, audioBufferId: history.bufferId, layers: history.layers },
@@ -85,7 +85,7 @@ async function replaceHistory({
                 owner.history === history &&
                 owner.bufferId === committed.audioBufferId,
             install: () => {
-                installed = true;
+                installation.applied = true;
                 publishHistory({ slot, owner, history, nextDirection });
             },
         });
@@ -94,7 +94,7 @@ async function replaceHistory({
         notifyUser('The loop could not be restored. Try again.', 'error');
     } finally {
         if (
-            !installed &&
+            !installation.applied &&
             loopSlotAudio.get(slot.id) === owner &&
             originalBuffer &&
             captureProjectRootIdentity() === history.root
