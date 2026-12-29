@@ -109,6 +109,31 @@ function handleQuarantinePeerMessage(
     sessionSyncHooks.setPeerSyncQuarantined(quarantinedPeerId, true);
 }
 
+/**
+ * §fix-16 — As host, tell the joiner the color we assigned it (chosen in
+ * acceptAnswer) so it can reconcile its locally-picked color. The joiner
+ * recognises a peer-info whose id matches its own localPeerId as its
+ * host-assigned record.
+ */
+function sendAssignedPeerInfo(owner: InstalledSessionOwner, peerId: PeerId): void {
+    const hostState = collaborationStore.value;
+    if (!hostState?.isHost) {
+        return;
+    }
+    const assigned = hostState.peers.find((param) => param.id === peerId);
+    if (!assigned) {
+        return;
+    }
+    void owner.peerManager
+        ?.sendCrdtSync({
+            peerId,
+            message: { type: 'peer-info', peer: { ...assigned, isConnected: true, lastSeen: Date.now() } },
+        })
+        .catch((error: unknown) => {
+            logger.warn('[Collaboration] Failed to send assigned peer-info to', peerId, error);
+        });
+}
+
 function handlePeerConnected(
     owner: InstalledSessionOwner,
     sessionState: SessionState,
@@ -136,24 +161,7 @@ function handlePeerConnected(
             logger.warn('[Collaboration] Failed to send peer-info to', peerId, error);
         });
 
-    // §fix-16 — As host, tell the joiner the color we assigned it (chosen in
-    // acceptAnswer) so it can reconcile its locally-picked color. The joiner
-    // recognises a peer-info whose id matches its own localPeerId as its
-    // host-assigned record.
-    const hostState = collaborationStore.value;
-    if (hostState?.isHost) {
-        const assigned = hostState.peers.find((param) => param.id === peerId);
-        if (assigned) {
-            void owner.peerManager
-                ?.sendCrdtSync({
-                    peerId,
-                    message: { type: 'peer-info', peer: { ...assigned, isConnected: true, lastSeen: Date.now() } },
-                })
-                .catch((error: unknown) => {
-                    logger.warn('[Collaboration] Failed to send assigned peer-info to', peerId, error);
-                });
-        }
-    }
+    sendAssignedPeerInfo(owner, peerId);
 
     // No role or capability is assigned on connect. Completing the handshake
     // *is* the grant: this peer now has unconditional write access to the

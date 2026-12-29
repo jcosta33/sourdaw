@@ -8,8 +8,6 @@ import {
     runCrdtPersistenceBarrier,
 } from '#/modules/CrdtDocument/useCases';
 
-import type { PeerId, PeerMessage } from '../../models/CollaborationTypes';
-
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionBranchSync } from './sessionBranchSync';
 import {
@@ -26,6 +24,8 @@ import { sessionInviteCodec } from './sessionInviteCodec';
 import { sessionPeerRoster } from './sessionPeerRoster';
 import { sessionPresence } from './sessionPresence';
 import { sessionRuntimeComposition } from './sessionRuntimeComposition';
+
+import type { PeerId, PeerMessage } from '../../models/CollaborationTypes';
 
 /** Outcomes that leave the session record durable, so a retry can still finish it. */
 const RETRYABLE_BRANCH_SESSION_END: readonly BranchSessionEndOutcome[] = [

@@ -1,5 +1,3 @@
-import type { Doc, SyncState } from '@automerge/automerge';
-
 import { subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 
 import { type AutomergeSyncHooks, type PeerSyncTransport } from './automergeSyncContracts';
@@ -10,6 +8,7 @@ import { AutomergeSyncPersistence } from './automergeSyncPersistence';
 import { AutomergeSyncSanitation } from './automergeSyncSanitation';
 
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
+import type { Doc, SyncState } from '@automerge/automerge';
 
 export type { AutomergeSyncHooks } from './automergeSyncContracts';
 

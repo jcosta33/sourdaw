@@ -32,11 +32,7 @@ import {
     type PerDocSyncStateMap,
     type SyncAcceptance,
 } from './automergeSyncContracts';
-import {
-    DOC_PREFIX_BRANCH,
-    SANITATION_ATTEMPTS_PER_DELIVERY,
-    automergeSyncRules,
-} from './automergeSyncProtocolRules';
+import { DOC_PREFIX_BRANCH, SANITATION_ATTEMPTS_PER_DELIVERY, automergeSyncRules } from './automergeSyncProtocolRules';
 import { peerSyncChannel } from './peerSyncChannel';
 
 import type { PeerId } from '../models/CollaborationTypes';
@@ -185,7 +181,7 @@ export class AutomergeSyncInbound {
     }
 
     private receiveAcceptedSync(input: AcceptedDelivery): void {
-        const { peerId, docId, generation, acceptance } = input;
+        const { peerId, docId, generation } = input;
         if (input.generation !== this.deps.getGeneration()) {
             return;
         }
@@ -245,19 +241,11 @@ export class AutomergeSyncInbound {
         // when this delivery also moved a head or converged: the live document
         // must not gain either until every dependency is here.
         if (peerSyncChannel.awaitsDependencies(sanitizedDoc)) {
-            peerStates.set(docId, {
-                syncState,
-                waiting: { document: sanitizedDoc, liveHeads: beforeHeads },
-            });
+            peerStates.set(docId, { syncState, waiting: { document: sanitizedDoc, liveHeads: beforeHeads } });
             this.deps.peerState.set(peerId, peerStates);
             // Nothing reached the live document, so only this peer needs the
             // reply that asks for what is still missing.
-            this.deps.outbound.scheduleAcceptedSyncProgress({
-                peerId,
-                docId,
-                documentChanged: false,
-                generation,
-            });
+            this.deps.outbound.scheduleAcceptedSyncProgress({ peerId, docId, documentChanged: false, generation });
             return;
         }
         let rootHeads: string[] = [];

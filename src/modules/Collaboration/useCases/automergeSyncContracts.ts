@@ -1,8 +1,8 @@
 import type { runCrdtPersistenceBarrier } from '#/modules/CrdtDocument/useCases';
 import type { SettledProjectIdentity } from '#/modules/Project/stores';
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
-import type { Doc, Heads, SyncState } from '@automerge/automerge';
 import type { PeerSyncChannel } from './peerSyncChannel';
+import type { Doc, Heads } from '@automerge/automerge';
 
 /** Transport surface the sync protocol drives; it never owns the transport. */
 export type PeerSyncTransport = {

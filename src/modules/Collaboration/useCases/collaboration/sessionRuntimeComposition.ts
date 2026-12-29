@@ -111,12 +111,15 @@ function installSessionAssetRuntime(
             }
         },
     };
-    const assetTransfer = options
-        ? new AssetTransfer(peerManager, callbacks, assetOwnerId, undefined, {
-              durableStagingReady: options.rebindToSynchronizedOwner !== true,
-              handoffSourceOwnerIds: options.handoffSourceOwnerIds,
-          })
-        : new AssetTransfer(peerManager, callbacks, assetOwnerId);
+    let assetTransfer: AssetTransfer;
+    if (options) {
+        assetTransfer = new AssetTransfer(peerManager, callbacks, assetOwnerId, undefined, {
+            durableStagingReady: options.rebindToSynchronizedOwner !== true,
+            handoffSourceOwnerIds: options.handoffSourceOwnerIds,
+        });
+    } else {
+        assetTransfer = new AssetTransfer(peerManager, callbacks, assetOwnerId);
+    }
     owner.assetTransfer = assetTransfer;
     state.assetTransfer = assetTransfer;
     owner.unsubscribeAssetAliases = sessionAssetResolution.observeActiveAssetAliases(owner, liveness);

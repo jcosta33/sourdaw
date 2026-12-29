@@ -19,6 +19,7 @@ import { collaborationStore } from '../../stores/collaborationStore';
 import { createHostProjectHolding } from './hostProjectHolding';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
+
 import type { SessionReceiver } from './sessionContracts';
 
 /** Claims nothing about the open project, because opening can fail after the switch. */

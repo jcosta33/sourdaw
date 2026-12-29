@@ -71,26 +71,10 @@ function reportSyncChannelQuarantine(owner: InstalledSessionOwner, quarantinedPe
     }
 }
 
-/**
- * Build the hooks AutomergeSync uses to (1) keep branch metadata
- * host-authoritative and (2) surface persistence failures.
- *
- * There is deliberately no per-peer permission check here. An invite string
- * grants unconditional write access to the project: any peer that completes
- * the WebRTC handshake may mutate the root document and any branch content
- * document, with no role, capability or approval step in between. See
- * `generateInvite` and ADR 0016 (ruling 4) — a role scaffold with `viewer`
- * and `transport-controller` tiers used to sit at this call site, was never
- * reachable (`editor` was the only state ever granted), and was deleted
- * rather than left implying an enforcement that did not exist. Restricting
- * what a peer may do requires building and enforcing a real permission
- * model, not re-reading a role off the sync path.
- */
-function buildAutomergeSyncHooks(
+function buildSyncAcceptanceHooks(
     owner: InstalledSessionOwner,
-    liveness: SessionOwnerLiveness,
-    disconnectUnrelatedPeer: (owner: InstalledSessionOwner, peerId: PeerId) => void
-): AutomergeSyncHooks {
+    liveness: SessionOwnerLiveness
+): Pick<AutomergeSyncHooks, 'captureSyncAcceptance' | 'canApplySync' | 'getProtectedProjectId'> {
     return {
         captureSyncAcceptance: ({ peerId, docId }) => {
             if (!liveness.canWrite(owner)) {
@@ -135,6 +119,31 @@ function buildAutomergeSyncHooks(
             const senderIsHost = state.peers.some((peer) => peer.id === peerId && peer.isHost);
             return senderIsHost ? undefined : getSettledProjectId();
         },
+    };
+}
+
+/**
+ * Build the hooks AutomergeSync uses to (1) keep branch metadata
+ * host-authoritative and (2) surface persistence failures.
+ *
+ * There is deliberately no per-peer permission check here. An invite string
+ * grants unconditional write access to the project: any peer that completes
+ * the WebRTC handshake may mutate the root document and any branch content
+ * document, with no role, capability or approval step in between. See
+ * `generateInvite` and ADR 0016 (ruling 4) — a role scaffold with `viewer`
+ * and `transport-controller` tiers used to sit at this call site, was never
+ * reachable (`editor` was the only state ever granted), and was deleted
+ * rather than left implying an enforcement that did not exist. Restricting
+ * what a peer may do requires building and enforcing a real permission
+ * model, not re-reading a role off the sync path.
+ */
+function buildAutomergeSyncHooks(
+    owner: InstalledSessionOwner,
+    liveness: SessionOwnerLiveness,
+    disconnectUnrelatedPeer: (owner: InstalledSessionOwner, peerId: PeerId) => void
+): AutomergeSyncHooks {
+    return {
+        ...buildSyncAcceptanceHooks(owner, liveness),
         onPersistError: () => {
             if (liveness.canWrite(owner)) {
                 setCollaborationError('Failed to save received changes locally.');
