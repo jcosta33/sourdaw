@@ -630,7 +630,7 @@ describe('master native analysis selection and pump', () => {
             tick();
         };
 
-        await driveTicksUntil(advanceTick, () => warn.mock.calls.length >= 1);
+        await driveTicksUntil(advanceTick, () => warn.mock.calls.length > 0);
         expect(warn).toHaveBeenCalledTimes(1);
 
         const callsAtFirstWarn = mocks.resetPcm.mock.calls.length;
