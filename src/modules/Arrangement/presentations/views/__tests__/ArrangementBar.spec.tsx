@@ -215,7 +215,7 @@ describe('ArrangementBar', () => {
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         fireEvent.click(screen.getByText('Rename'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '  Chorus  ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -230,7 +230,7 @@ describe('ArrangementBar', () => {
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         fireEvent.click(screen.getByText('Rename'));
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -243,7 +243,7 @@ describe('ArrangementBar', () => {
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         fireEvent.click(screen.getByText('Rename'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: 'Verse' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -254,7 +254,7 @@ describe('ArrangementBar', () => {
         // Re-open rename then Escape must not commit a change.
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         fireEvent.click(screen.getByText('Rename'));
-        const input2 = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input2 = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input2, { target: { value: 'Ignore' } });
         fireEvent.keyDown(input2, { key: 'Escape' });
         // Still only the single Enter-driven rename dispatch.

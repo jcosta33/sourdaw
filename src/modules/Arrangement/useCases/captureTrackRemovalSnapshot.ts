@@ -14,7 +14,8 @@ import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
 import { trackLoopOwnership } from './trackLoopOwnership';
 
-// Local structural shapes (AGENTS.md model isolation). These match the minimum
+// Local structural shapes (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). These match the minimum
 // guarantees of MIDI's store entries — used purely to produce inverse-action snapshots.
 type MidiNoteEntry = { readonly id: string };
 type MidiCcEntry = { readonly id: string };

@@ -4,6 +4,9 @@ Maintainer reference for the resource guard's storage, ownership, process and fi
 reclamation and explicit recovery proof, and for CI and nightly test infrastructure. Contributor-facing
 testing instructions live in [docs/06-testing.md](06-testing.md).
 
+Agents do not run local checks. The guard remains available for optional maintainer diagnostics and
+for the CI infrastructure it supports.
+
 ## Resource guard
 
 ### Storage
@@ -204,6 +207,86 @@ environment. Other scripts, including `dev:no-hmr`, and extra node arguments are
 Explicit proofs cannot be combined with lint-target replacement; ordinary `--recover` replay is
 unchanged.
 
+### Corrected test-filter recovery
+
+When a stop's recorded `pnpm test:run` command used a test-name filter that selects no executable
+tests at the current lane head, rerun the failed run with a corrected filter:
+
+```sh
+pnpm guard --recover --replace-test-filter '<corrected filter>'
+```
+
+Run it from the lane whose receipt was recorded, or invoke the updated checkout's
+`scripts/resourceGuard.ts` by absolute path with `node` while keeping that lane as the working
+directory. The flag is valid only with `--recover`, may appear once, and cannot be combined with
+`--replace-lint-target` or an explicit proof after `--`. No `--clear-receipt` option exists.
+
+An eligible receipt is active, records `command: 'pnpm'` and `args[0]: 'test:run'`, has at least one
+positional test target, and contains exactly one test-name filter in one of the forms `-t <value>`,
+`--testNamePattern <value>`, or `--testNamePattern=<value>`. It must contain no other recorded flags
+and no `--`; `-t=<value>` and other forms are refused. Recorded targets and the recorded filter must
+be non-empty, must not start with `-`, and must contain no control characters. The corrected value is
+the single flag argument: it must be non-empty, differ from the recorded value, not start with `-`,
+and contain no control characters. The route replaces only that recorded filter value in a copy of
+the recorded args; command, positional targets and recorded cwd remain the receipt's, and the
+profile remains the recorded profile unless `--profile` explicitly overrides it. The receipt's
+`lane` and `branch` must equal the detected lane's `laneName` and `branch`, and the recorded cwd
+must pass the existing canonical and `--original-cwd` validation before anything spawns.
+
+Before running the corrected command, the guard runs Vitest's own collection from the lane/package
+root that `pnpm test:run` executes Vitest in, through the same guarded admission and the receipt's
+profile and budget (`--max-rss-mib` overrides, otherwise the receipt's budget), with the recovery
+timeout, disk reserve and output settings:
+
+```sh
+pnpm exec vitest list <recorded positional targets...> -t <recorded filter> --no-staticParse --json=<private temp file>
+```
+
+The corrected `pnpm test:run` command still runs from the receipt's recorded cwd and under its
+recorded profile unless `--profile` overrides it.
+
+`--no-staticParse` makes the proof use Vitest's runtime collection so dynamically generated tests
+are not missed by an AST approximation; `-t` applies the same test-name selection semantics as
+`vitest run`. Vitest's JSON array lists selected executable tests and omits tests whose state is
+skipped, so the proof establishes that the recorded filter selects zero executable tests for the
+recorded targets at the current head. A filter that matches only an explicitly skipped test can
+legitimately yield an empty array; the guard does not claim the pattern matched no declared titles.
+Any non-zero exit, guard failure, timeout, RSS stop, missing, malformed or wrong-shape JSON, or
+non-empty array refuses immediately: a recorded filter that still selects even one executable test
+is refused even when the corrected filter would pass, and the corrected command is not run. Failed,
+timed-out or zero-test evidence never clears the receipt.
+
+Only after an empty array and a fresh lane re-detection matching the start `primaryRoot`,
+`laneName`, `branch`, `worktreePath` and `headSha` does the guard run the corrected `pnpm test:run
+...` through the existing guarded recovery path. The `pnpm test:run` zero-test wrapper exits
+non-zero unless real assertions execute, so a clean corrected exit proves the corrected filter
+selected and executed at least one real test that passed. Any corrected exit failure, zero-test
+exit, signal or guard stop preserves the guard-failure receipt and does not clear it. A preserved
+receipt older than the current head does not block ordinary guarded verification at that head;
+normal verification and admission rules are unchanged. After a clean corrected exit the guard
+re-detects the lane again and requires the same identity and head before clearing; if the lane or
+head moved, or the lane is no longer detected, it emits the guarded result, reports that the
+corrected evidence is not at the current lane head, and returns 1 without clearing.
+
+Clearing uses only the existing `clearGuardFailureReceiptIfUnchanged` snapshot and atomic route. A
+receipt replaced concurrently is preserved by its existing mismatch path. This route never rewrites
+a failed receipt with a new reason or head: every refusal, proof failure, corrected failure, guard
+failure, stale-head or identity result and concurrent replacement leaves the original receipt
+byte-identical, or leaves the newer receipt in place. Guard-failure diagnostics are still emitted.
+It is not a blanket clear or delete route, and it does not allow failed or zero-test evidence to
+clear; no `--clear-receipt` option is accepted.
+
+Other refusals include no active receipt, malformed receipt JSON, a missing or unreadable recorded
+cwd, a cwd outside the lane, a missing cwd without `--original-cwd`, wrong receipt lane or branch,
+non-`pnpm test:run` receipts, missing, zero or multiple recorded filters, a missing or invalid
+recorded filter value, unsupported recorded flags, `--replace-test-filter` without `--recover` or
+repeated, invalid corrected values (empty, equal to recorded, flag-like, or containing control
+characters), and ambiguous multiple orphaned receipt claims. Audit logs record the
+recorded-to-corrected filter change, the guarded selection proof command, the zero selected
+executable test count at the current head, and the verified current lane head before clearing; the
+private JSON contents are never printed. Ordinary `--recover` replay, exact-match discharge,
+baseline-aware lint discharge and explicit dev proofs are unchanged.
+
 ### Hosted Linux unit shards
 
 Hosted Linux unit shards prepare a fresh unprivileged account before installing dependencies.
@@ -244,7 +327,8 @@ cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resource
 on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
 configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
 script suite excludes the three files: guard sources are not review tooling, so a head that changes
-them takes the broad profile; Nightly then runs its isolated unit shards and `guard-storage-macos`.
+them takes the broad profile; required validation keeps `guard-storage-macos` for that closure and
+Nightly runs its isolated unit shards.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -292,7 +376,7 @@ keeps the portion of its range that fits its estimated capacity, and the excess 
 shards. Every collected project occurrence keeps its own specification. Vitest still orders the
 selected files for dispatch. Nightly coverage shards reuse this measured balanced 8-shard sequencer,
 the measured PR 8-shard layout, selected by the shard env `SOURDAW_PR_UNIT_COVERAGE_SHARD`; 22–31
-minutes per shard were observed. Local runs use Vitest's default ordering.
+minutes per shard were observed.
 
 ### Coverage-shard delta proof
 

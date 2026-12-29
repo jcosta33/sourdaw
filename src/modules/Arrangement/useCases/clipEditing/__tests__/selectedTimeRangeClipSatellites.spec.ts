@@ -8,6 +8,7 @@ import {
     prepareAutomationTimeStateRestore,
     restoreAutomationSnapshot,
 } from '#/modules/Automation/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { prepareMidiGlobalTimeTransaction, prepareMidiTimeStateRestore } from '#/modules/MIDI/useCases';
@@ -25,6 +26,7 @@ import {
 import { markerStore } from '../../../stores/markerStore';
 import { trackStore } from '../../../stores/trackStore';
 import { setWarpState, warpStates } from '../../../stores/warpStates';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { executeGlobalTimeOperation } from '../../timeOperations/executeGlobalTimeOperation';
 import { setTimeOperationDependencies } from '../../timeOperations/timeOperationDependencies';
 import { deleteTimeRange } from '../deleteTimeRange';
@@ -125,6 +127,8 @@ describe('Delete Time Range retires per-clip satellite data', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         warpStates.clear();
         __resetGainEnvelopesForTest();
@@ -140,10 +144,11 @@ describe('Delete Time Range retires per-clip satellite data', () => {
 
     afterEach(() => {
         clearUndoHistory();
+        clearHandlerRegistry();
         vi.restoreAllMocks();
     });
 
-    it('leaves later time operations working after deleting a range over an automated clip', () => {
+    it('leaves later time operations working after deleting a range over an automated clip', async () => {
         restoreAutomationSnapshot({
             lanes: [
                 createLane({ id: 'lane-clip', clipId: 'automated', beat: 2 }),
@@ -151,7 +156,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
             ],
         });
 
-        deleteTimeRange(0, 4, [TRACK_ID]);
+        await deleteTimeRange(0, 4, [TRACK_ID]);
         expect(clipIds()).toEqual(['keeper']);
 
         // Before the fix the removed clip's lane survived this path entirely,
@@ -160,11 +165,11 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         const inserted = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 0, durationBeats: 4 } });
         expect(inserted.status).toBe('applied');
 
-        deleteTimeRange(12, 16, [TRACK_ID]);
+        await deleteTimeRange(12, 16, [TRACK_ID]);
         expect(clipIds()).toEqual([]);
     });
 
-    it('removes the automation lane, gain envelope, and warp state of a removed clip', () => {
+    it('removes the automation lane, gain envelope, and warp state of a removed clip', async () => {
         restoreAutomationSnapshot({
             lanes: [
                 createLane({ id: 'lane-clip', clipId: 'automated', beat: 2 }),
@@ -176,7 +181,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         setWarpState('automated', createWarpState());
         setWarpState('keeper', createWarpState());
 
-        deleteTimeRange(0, 4, [TRACK_ID]);
+        await deleteTimeRange(0, 4, [TRACK_ID]);
 
         expect(laneIds()).toEqual(['lane-keeper']);
         expect(getEnvelope('automated')).toBeUndefined();
@@ -190,7 +195,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         setEnvelope('automated', createGainEnvelope('automated'));
         setWarpState('automated', createWarpState());
 
-        deleteTimeRange(0, 4, [TRACK_ID]);
+        await deleteTimeRange(0, 4, [TRACK_ID]);
         expect(laneIds()).toEqual([]);
 
         await undo();
@@ -255,7 +260,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
             ],
         });
 
-        deleteTimeRange(2, 6, [TRACK_ID]);
+        await deleteTimeRange(2, 6, [TRACK_ID]);
 
         const fragmentId = clipIds().find((id) => id.startsWith('clip-dtr-'));
         expect(clipIds()).toEqual(['spanning', fragmentId, 'keeper']);
@@ -345,7 +350,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         expect(inserted.status).toBe('applied');
     });
 
-    it('cuts the spanning fragment warp axis at content beats under stretch', () => {
+    it('cuts the spanning fragment warp axis at content beats under stretch', async () => {
         // Clip 0..8 stretched 2x consumes 2 content beats per timeline beat:
         // the deleted range [2, 6) spans content [4, 12), and the fragment at
         // timeline [6, 8) plays content [12, 16). The warp cut must land at
@@ -388,7 +393,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
             ],
         });
 
-        deleteTimeRange(2, 6, [TRACK_ID]);
+        await deleteTimeRange(2, 6, [TRACK_ID]);
 
         const fragmentId = clipIds().find((id) => id.startsWith('clip-dtr-'));
         // The left half is untouched; the deleted span's marker (sounding at
@@ -410,7 +415,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         });
     });
 
-    it('advances a mode-off clip by the plain timeline delta, ignoring its dormant ratio', () => {
+    it('advances a mode-off clip by the plain timeline delta, ignoring its dormant ratio', async () => {
         // The runtimes consume 1x unless stretch is on, so a mode-off clip
         // holding a dormant ratio must split as if unstretched — the pre-fix
         // plain delta was scheduler-correct for exactly this population.
@@ -435,7 +440,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
             }),
         ]);
 
-        deleteTimeRange(2, 6, [TRACK_ID]);
+        await deleteTimeRange(2, 6, [TRACK_ID]);
 
         const clips = trackStore.value?.tracks[0]?.clips ?? [];
         const fragmentId = clips.find((clip) => clip.id.startsWith('clip-dtr-'))?.id;
@@ -446,7 +451,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
         });
     });
 
-    it('bounds an out-of-range ratio instead of rejecting the deletion on an infinite offset', () => {
+    it('bounds an out-of-range ratio instead of rejecting the deletion on an infinite offset', async () => {
         // A hydrate-admissible finite ratio is not guaranteed in range; the
         // schedulable bound (100) caps the consumed conversion so the offset
         // stays finite and the deletion applies.
@@ -462,7 +467,7 @@ describe('Delete Time Range retires per-clip satellite data', () => {
             }),
         ]);
 
-        deleteTimeRange(2, 6, [TRACK_ID]);
+        await deleteTimeRange(2, 6, [TRACK_ID]);
 
         const clips = trackStore.value?.tracks[0]?.clips ?? [];
         const fragmentId = clips.find((clip) => clip.id.startsWith('clip-dtr-'))?.id;
