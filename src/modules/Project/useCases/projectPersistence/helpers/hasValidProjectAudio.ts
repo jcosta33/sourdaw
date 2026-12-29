@@ -58,6 +58,35 @@ function collectAudioBufferReferences(
     return census;
 }
 
+function hasValidAudioBufferFormat(buffer: Record<string, unknown>): boolean {
+    return (
+        typeof buffer.sampleRate === 'number' &&
+        Number.isFinite(buffer.sampleRate) &&
+        buffer.sampleRate > 0 &&
+        typeof buffer.numberOfChannels === 'number' &&
+        Number.isInteger(buffer.numberOfChannels) &&
+        buffer.numberOfChannels > 0 &&
+        Array.isArray(buffer.channelData) &&
+        buffer.channelData.length === buffer.numberOfChannels &&
+        buffer.channelData.every((channel) => typeof channel === 'string')
+    );
+}
+
+function hasValidFreezeReference(
+    bufferId: string,
+    buffer: Record<string, unknown>,
+    projectId: number,
+    references: AudioBufferReferenceCensus
+): boolean {
+    return (
+        buffer.freezeProjectId === undefined ||
+        (buffer.freezeProjectId === projectId &&
+            references.frozenIds.has(bufferId) &&
+            !references.ordinaryIds.has(bufferId) &&
+            !hasForeignEncodedFreezeProjectId(bufferId, projectId))
+    );
+}
+
 function isAudioBuffers(
     value: unknown,
     projectId: number,
@@ -68,20 +97,8 @@ function isAudioBuffers(
         Object.entries(value).every(
             ([bufferId, buffer]) =>
                 isRecord(buffer) &&
-                typeof buffer.sampleRate === 'number' &&
-                Number.isFinite(buffer.sampleRate) &&
-                buffer.sampleRate > 0 &&
-                typeof buffer.numberOfChannels === 'number' &&
-                Number.isInteger(buffer.numberOfChannels) &&
-                buffer.numberOfChannels > 0 &&
-                Array.isArray(buffer.channelData) &&
-                buffer.channelData.length === buffer.numberOfChannels &&
-                buffer.channelData.every((channel) => typeof channel === 'string') &&
-                (buffer.freezeProjectId === undefined ||
-                    (buffer.freezeProjectId === projectId &&
-                        references.frozenIds.has(bufferId) &&
-                        !references.ordinaryIds.has(bufferId) &&
-                        !hasForeignEncodedFreezeProjectId(bufferId, projectId)))
+                hasValidAudioBufferFormat(buffer) &&
+                hasValidFreezeReference(bufferId, buffer, projectId, references)
         )
     );
 }
