@@ -36,9 +36,8 @@ function projectDiscardedClip(
 function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected: Track): void {
     const patchedRouting = applyRestoreTrackRoutingPatch(projected, action.payload);
     if (patchedRouting) {
-        projected.outputId = patchedRouting.outputId;
-        projected.sends = patchedRouting.sends;
-        projected.midiOutputTrackId = patchedRouting.midiOutputTrackId ?? projected.midiOutputTrackId;
+        // Own fields only: an explicit null clears the route, while a legacy omission leaves it.
+        Object.assign(projected, patchedRouting);
     }
     const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
     if (patchedVca) {

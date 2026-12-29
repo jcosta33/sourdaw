@@ -525,6 +525,28 @@ describe('projectTrackAction', () => {
             expect(routed.outputId).toBe('gone');
             expect(routed.midiOutputTrackId).toBe('preserved-destination');
         });
+
+        it('clears the projected MIDI route when a routing patch carries an explicit null', () => {
+            const routed = { ...base, midiOutputTrackId: 'cleared-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: {
+                                outputId: 'master',
+                                sends: base.sends,
+                                midiOutputTrackId: 'cleared-destination',
+                            },
+                            replacement: { outputId: 'gone', sends: [], midiOutputTrackId: null },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.midiOutputTrackId).toBeNull();
+        });
     });
 
     it('projects the kind carried by a restored track clip state', () => {
