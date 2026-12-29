@@ -1,11 +1,4 @@
-import {
-    type ReactElement,
-    type MouseEvent,
-    type ReactNode,
-    useState,
-    useRef,
-    useEffect,
-} from 'react';
+import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
