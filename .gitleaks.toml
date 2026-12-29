@@ -18,13 +18,13 @@ regexes = [
   '''64c64660ceed813476b314f52136d9698e075622''',
   '''0354489231f6a874331aer4927569297c7fea4d5''',
 
-  # Test fixture: the literal batch idempotency key a contract spec sends.
+  # Test fixture: the literal batch idempotency key a contract test sends.
   # Matched only because the surrounding key is named `idempotencyKey`.
   '''idempotency-1''',
 
   # Public SHA-256 checksum for the pinned Gitleaks v8.30.1 Linux x64 archive.
-  # The health-gate contract repeats it to verify both the workflow pin and the
-  # helper download, so the surrounding names read like a generic API key.
+  # It must match both the workflow pin and the helper download, so the
+  # surrounding names read like a generic API key.
   '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
 
   # RFC 4122 example UUIDs used as GitHub App token fixtures.

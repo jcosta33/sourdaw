@@ -3,9 +3,8 @@
  *
  * This one is not emitted by `tsc`. The window uses `sandbox: true`, and
  * Electron's sandboxed preload gets a polyfilled `require` that resolves only
- * `electron`. A relative import of a sibling file is not resolvable, so a
- * sandboxed preload has to be a single bundled CommonJS file. The bundler
- * produces it and the main process loads that artifact by name.
+ * `electron`. A relative import is not resolvable, so a sandboxed preload has
+ * to be a single bundled CommonJS file, loaded by name from the main process.
  *
  * The file holds no behaviour of its own. `createSourdawBridge` builds the
  * object and this only hands it across the context boundary, so the bridge

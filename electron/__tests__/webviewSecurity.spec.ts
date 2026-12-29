@@ -12,8 +12,7 @@
  * - the navigation lockdown: `will-navigate` denies off-origin, and
  *   `windowOpenHandler` denies every target.
  *
- * The command sets are pinned in the command spec, where they are re-derived
- * from Rust.
+ * The command sets are re-derived from Rust.
  */
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -300,7 +299,7 @@ describe('the sender-origin check every handler runs', () => {
     });
     // The export the shell installs, not a re-statement of it. Composing the
     // check here instead would leave the one line that actually guards every
-    // handler unreachable by any spec, and these assertions would be observing
+    // handler unreachable by any test, and these assertions would be observing
     // a copy of it.
     const guard = trustedFrameGuard(() => origins);
     const handler = withTrustedSender('test_command', guard, () => 'ran');

@@ -3,14 +3,13 @@
 /** @type {import('dependency-cruiser').IConfiguration} */
 
 // The dependency validation runs every cruise with --no-cache and rejects
-// every error row: this main cruise (value and tagged type-only edges;
-// warnings stay visible), the causal-component reachability check, the
-// type-only boundary check, the test-inclusive barrel check, the contract
-// re-export register (a private symbol may reach a contract surface only
-// through a registered publication — dependency edges cannot see
-// re-exports), and the module tier register (static module-pair edges checked
-// against reasoned allowances rather than a baseline file, plus every
-// module-level cycle that file-level no-circular cannot see).
+// any error row while warnings stay visible. It covers value and tagged
+// type-only edges, reachability, type-only boundaries, test-inclusive barrel
+// boundaries, contract re-exports (a private symbol may reach a contract
+// surface only through a registered publication — dependency edges cannot see
+// re-exports), and module tiers (static module-pair edges checked against
+// reasoned allowances rather than a baseline file, plus every module-level
+// cycle that file-level no-circular cannot see).
 //
 // Sourdaw TypeScript module architecture enforcement.
 //
@@ -818,7 +817,7 @@ module.exports = {
         },
         {
             name: 'no-orphans',
-            // Specs are excluded from the main graph, so helpers they own must be
+            // Tests are excluded from the main graph, so helpers they own must be
             // excluded as well. Every remaining row is a production orphan and
             // stays visible until it is integrated or removed.
             severity: 'warn',

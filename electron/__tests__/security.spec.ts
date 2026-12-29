@@ -90,11 +90,11 @@ vi.mock('electron', () => {
 
 // `startNativeSurface` (inside the main process's `whenReady` callback) resolves
 // `resolveNativeAddonPath` for real and hands it to `loadNativeAddon`, which
-// otherwise `require`s whatever that path names — a build artifact this unit
-// spec must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON` env
+// otherwise `require`s whatever that path names — a build artifact these unit
+// tests must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON` env
 // var could point anywhere. Only the loader is stubbed; every other export — the
 // path resolution, the env constants — stays real through `importOriginal`, so
-// this spec still exercises the seam the main process actually calls through.
+// this test still exercises the seam the main process actually calls through.
 vi.mock('../native.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../native.js')>();
     return {

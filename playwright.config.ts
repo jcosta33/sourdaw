@@ -104,7 +104,7 @@ function builtShardWebServers(): WebServer[] {
     return servers;
 }
 
-// oxlint-disable typescript/no-unsafe-member-access -- Typed by the test project.
+// oxlint-disable typescript/no-unsafe-member-access -- Typed by the tests.
 // oxlint-disable-next-line import/no-default-export -- Playwright requires this export shape.
 export default defineConfig({
     testDir: './tests/e2e',

@@ -351,7 +351,7 @@ export default tseslint.config(
         files: ['**/*.{ts,mts,cts}'],
         ignores: [
             '**/*.spec.ts',
-            // Browser end-to-end helpers seed and read page storage the way a spec does.
+            // Browser end-to-end helpers seed and read page storage the way a test does.
             'tests/e2e/**/*.ts',
             'src/infra/store/storage/createLocalStorage.ts',
             'src/infra/store/storage/createPartitionedLocalStorage.ts',

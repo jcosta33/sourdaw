@@ -211,10 +211,10 @@ describe('the Electron command surface', () => {
     });
 
     it('keeps shell runtime code out of the renderer tree', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
-        // Only the specs may reach into the renderer (this file cross-checks
+        // Only tests may reach into the renderer (this file cross-checks
         // the renderer's seam table, through the explicit relative import at the
-        // top). The shell's TypeScript project carries no `paths` alias, so `#/`
-        // is unresolvable in the shell to begin with; this pin is what keeps
+        // top). The shell's TypeScript configuration carries no `paths` alias, so
+        // `#/` is unresolvable in the shell to begin with; this pin is what keeps
         // either route from becoming a runtime dependency on the renderer.
         const shellSource = await readProductionTypescript('electron');
 

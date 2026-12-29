@@ -16,8 +16,8 @@
  * every candidate burned its leaf bound, and the scan budget expired before a
  * musician's plugin was ever reached.
  *
- * The leaf now runs in `sourdaw-plugin-scan-helper`, a native executable the
- * application ships and builds with no napi or Electron surface at all.
+ * The leaf now runs in a native helper executable the application ships and
+ * builds with no napi or Electron surface at all.
  * `scanWorkerLaunchEnvironment` names it to the Rust policy
  * through `SCAN_WORKER_COMMAND_ENV`, and the policy launches it directly — no
  * runtime, Electron or otherwise, is ever re-entered to inspect a plugin. The
@@ -35,8 +35,8 @@ import { resolveRuntimeScope } from './runtimeScope.js';
  * The env var carrying the leaf spawn command to the Rust policy.
  *
  * Mirrors `SCAN_WORKER_COMMAND_ENV` in the Rust scan policy; the two names are
- * one contract, and the scan worker spec pins them against each other so a
- * rename on one side cannot land alone.
+ * one contract, and tests pin them against each other so a rename on one side
+ * cannot land alone.
  */
 export const SCAN_WORKER_COMMAND_ENV = 'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND' as const;
 
@@ -234,7 +234,7 @@ const main = (): void => {
     });
 };
 
-// Only when this file is the process entry. A spec importing it for the pure
+// Only when this file is the process entry. A test importing it for the pure
 // helpers above must not load a native addon or claim `parentPort`.
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
     main();

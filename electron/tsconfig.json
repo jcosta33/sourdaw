@@ -2,21 +2,18 @@
     // Type-resolution and build project for the Electron main process.
     //
     // It sits at the shell root so oxlint's type-aware pass, which discovers the
-    // nearest TypeScript project per file, finds it; the root project covers
-    // only the renderer.
+    // nearest TypeScript project per file, finds it.
     //
-    // Three differences from the root project, each describing how this code
-    // actually executes. It runs in Electron's Node process, so it gets Node's
-    // types and no DOM lib — `document` and `window` do not exist here, and the
-    // fetch/`Response` globals it does use come from Node's types. It is
-    // resolved and emitted as real Node ESM (the package manifest declares
-    // `"type": "module"`), so relative imports carry the `.js` specifier Node
-    // requires at runtime.
+    // It describes how this code actually executes. It runs in Electron's Node
+    // process, so it gets Node's types and no DOM lib — `document` and
+    // `window` do not exist here, and the fetch/`Response` globals it does use
+    // come from Node's types. It is resolved and emitted as real Node ESM (the
+    // package manifest declares `"type": "module"`), so relative imports carry
+    // the `.js` specifier Node requires at runtime.
     //
     // This project is typecheck-only (`pnpm typecheck:electron`) and the only
-    // one that sees the specs. Emit happens through the extending dev and build
-    // projects, whose spec-free scope compiles into the gitignored shell output
-    // directory.
+    // one that sees the specs. Production emit uses a specs-excluded scope into
+    // the gitignored shell output directory.
     "extends": "../tsconfig.json",
     "compilerOptions": {
         "lib": ["ES2024"],
@@ -26,7 +23,7 @@
         // No alias: the specs cross-check the shell's command table against
         // the renderer's `SOURDAW_COMMAND_ARGUMENTS` through an explicit
         // relative import, and shell runtime code must not touch the renderer at
-        // all — the command spec pins that boundary.
+        // all — tests pin that boundary.
         "paths": {}
     },
     "include": ["."],

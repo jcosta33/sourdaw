@@ -1,7 +1,6 @@
 {
-    // App-only typecheck gate (`pnpm typecheck`). Same compiler options as the
-    // base project, but excludes specs. Spec files are type-checked by
-    // `pnpm typecheck:test`.
+    // App-only typecheck gate (`pnpm typecheck`). Excludes specs. Spec files
+    // are type-checked by `pnpm typecheck:test`.
     "extends": "./tsconfig.json",
     "include": ["src", "vite-env.d.ts"],
     "exclude": ["dist", "build", "coverage", "storybook-static", "src/**/*.spec.ts", "src/**/*.spec.tsx"]

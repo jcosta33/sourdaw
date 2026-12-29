@@ -81,8 +81,8 @@ function sourdawE2eServingCheckoutPlugin(): Plugin {
  * (Vite 8) does not support. The base64 entrypoint is functionally identical
  * but inlines the wasm as base64. Resolve through `import.meta.resolve` so Node
  * walks up from this build config to the checkout that owns the install (a
- * review worktree has no installed dependencies of its own), then pin the
- * base64 sibling in that entrypoint.
+ * review worktree has no installed dependencies of its own), then pin that
+ * base64 entrypoint.
  */
 const AUTOMERGE_BASE64_ENTRY = fileURLToPath(
     new URL('./fullfat_base64.js', import.meta.resolve('@automerge/automerge'))
@@ -236,18 +236,18 @@ export default defineConfig({
          * Agent worktrees and review probe trees mirror the renderer sources —
          * exclude them so `vitest run` only hits the main tree. Author lanes and
          * probe fixtures each live in their own agent-state directory. The
-         * collection-scope check fails the gate if either stops matching.
+         * gate fails if either exclusion stops matching.
          */
         exclude: [
             ...configDefaults.exclude,
             'dist/**',
-            // `pnpm desktop:dev` compiles the Electron shell — specs and all —
+            // `pnpm desktop:dev` compiles the Electron shell — tests and all —
             // into this gitignored directory. The sources are collected; the
             // build output of the same sources must not be, or the run doubles
             // up on any machine that has started the shell.
             'electron/out/**',
-            // The collaboration server's specs use node:test and are owned by
-            // `pnpm health:server:full`, not the root Vitest harness.
+            // The collaboration server's tests use node:test and are owned by
+            // `pnpm health:server:full`, not this Vitest run.
             'server/**',
             '.agents/worktrees/**',
             '.agents/review-worktrees/**',

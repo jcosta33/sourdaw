@@ -6,7 +6,7 @@ packages:
 enableGlobalVirtualStore: false
 
 # Refuse stale dependencies before scripts; automatic installs would run before
-# the resource guard package script can reserve memory. Install explicitly.
+# memory is reserved. Install explicitly.
 verifyDepsBeforeRun: error
 
 allowBuilds:

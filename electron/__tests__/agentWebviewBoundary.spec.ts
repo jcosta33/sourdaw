@@ -314,10 +314,10 @@ describe('the Rust to renderer event bound matches the renderer figure it claims
     const PROVIDER_GATEWAY_PATH = 'src/modules/AiRuntime/repositories/providerGateway.ts';
 
     const rendererMaxProviderEvents = (): number => {
-        // The renderer cannot be imported from the electron test tree (its
-        // TypeScript project carries no path alias into the renderer), so its
-        // own constant is read as text instead of hardcoding a duplicate literal
-        // that could silently drift from it.
+        // The renderer cannot be imported from the electron test tree (there is
+        // no path alias into the renderer), so its own constant is read as text
+        // instead of hardcoding a duplicate literal that could silently drift
+        // from it.
         const source = readFileSync(resolve(PROVIDER_GATEWAY_PATH), 'utf8');
         const match = /const MAX_PROVIDER_EVENTS = (\d+);/u.exec(source);
         if (match?.[1] === undefined) {

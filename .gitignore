@@ -6,8 +6,8 @@ coverage/
 # Compiled Electron main process (`pnpm desktop:dev` output)
 electron/out/
 
-# Packaged desktop artifacts (`pnpm desktop:build` output). The release directory
-# itself is tracked — it holds the open-source inventory.
+# Packaged desktop artifacts (`pnpm desktop:build` output). Release metadata
+# stays tracked.
 release/desktop/
 
 .env

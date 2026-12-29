@@ -9,7 +9,7 @@
  * ## Where these names come from
  *
  * - **Registered** — every renderer-invokable `#[napi]` item in the native
- *   addon, minus the shell-plumbing methods the spec pins by name. That is the
+ *   addon, minus the shell-plumbing methods pinned by name. That is the
  *   set of command bodies the product ships.
  * - **Exposed** — the product's decision about what a renderer may invoke.
  *   This list is that decision's record: exposing a command means reviewing
@@ -19,11 +19,10 @@
  *   reachable in-process (the exit cascade closes plugin editors through one
  *   of them), but no renderer may ask for them.
  *
- * The command spec re-derives the registered set from the Rust source at test
- * time and fails unless these two lists partition it exactly, so adding a Rust
- * command without deciding which side of this boundary it falls on cannot pass
- * silently. A list pinned by a hand-copied count instead would pass while blind
- * to exactly that.
+ * Tests re-derive the registered set from the Rust source at test time and fail
+ * unless these two lists partition it exactly, so adding a Rust command without
+ * deciding which side of this boundary it falls on cannot pass silently. A list
+ * pinned by a hand-copied count instead would pass while blind to exactly that.
  */
 
 /**
@@ -35,7 +34,7 @@
  * moment its audio stream is gone; plugin admission closes all three at quit.
  * Each is a member of `EXPOSED_COMMANDS` below, and the renderer-side argument
  * table restates the same names (no import route crosses the shell boundary;
- * the command spec pins both sides against the Rust source).
+ * tests pin both sides against the Rust source).
  */
 export const APPLY_GRAPH_COMMANDS = 'apply_graph_commands';
 export const RETIRE_NATIVE_ENGINE = 'retire_native_engine';

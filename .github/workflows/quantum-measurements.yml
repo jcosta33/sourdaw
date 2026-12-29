@@ -153,7 +153,7 @@ jobs:
       #
       # The installer's apt runs inherit APT_CONFIG, so they read every source
       # except the image's standalone Microsoft product feed, whose 403 fails
-      # `apt-get update`; the wrapper used here filters that feed out.
+      # `apt-get update`; that feed is filtered out.
       #
       # `--force`: sudo's env_reset drops CI, which `env "PATH=$PATH"` does not
       # restore, and without CI or --force Playwright skips a non-hermetic

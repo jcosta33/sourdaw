@@ -284,7 +284,7 @@ export const isNavigationAllowed = (allowedOrigins: readonly string[], url: stri
  *
  * The same allow-list navigation uses, lifted here rather than composed at the
  * call site: this one line is the whole sender-origin guard, and a copy of it
- * living in the composition root is a line no spec can reach. The spoofed-frame
+ * living in the composition root is a line no test can reach. The spoofed-frame
  * assertions drive this export, so they observe the guard the shell installs
  * rather than a re-implementation of it.
  *

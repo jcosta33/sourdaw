@@ -8,7 +8,7 @@
  * thing (a stale build, a partially linked binary) must fail here, naming what
  * was missing, rather than at the first command a musician invokes.
  *
- * Everything below takes its loader as an argument. That is what lets the specs
+ * Everything below takes its loader as an argument. That is what lets tests
  * exercise the validation and the resolution without a compiled binary present.
  */
 import { join } from 'node:path';
@@ -135,7 +135,7 @@ export const NATIVE_SCAN_HELPER_PATH_ENV = 'SOURDAW_PLUGIN_SCAN_HELPER';
 /**
  * The plugin-scan leaf helper's file name for a platform.
  *
- * A function of `platform` rather than a bare constant so a spec can assert
+ * A function of `platform` rather than a bare constant so a test can assert
  * the Windows suffix without running on Windows.
  */
 export const NATIVE_SCAN_HELPER_FILE = (platform: NodeJS.Platform): string =>
@@ -206,7 +206,7 @@ export const asNativeAddon = (loaded: unknown, path: string): NativeAddon => {
 
 export type LoadNativeAddonInput = {
     readonly path: string;
-    /** `createRequire(import.meta.url)` in production; a stub in the specs. */
+    /** `createRequire(import.meta.url)` in production; a stub in tests. */
     readonly load: (path: string) => unknown;
 };
 

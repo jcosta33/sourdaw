@@ -2,9 +2,8 @@
     // Type-resolution project for the collaboration server's specs.
     //
     // oxlint's type-aware pass (tsgolint) discovers the nearest TypeScript
-    // project per file. The server's build project includes only its sources, so the
-    // specs need their own project; it does not emit, so the build never
-    // compiles specs into the build output.
+    // project per file. The specs have their own non-emitting project for type
+    // coverage, so the build never compiles specs into the build output.
     "extends": "../tsconfig.json",
     "compilerOptions": {
         "noEmit": true,
