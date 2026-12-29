@@ -88,6 +88,19 @@ describe('ModelManagerPanel', () => {
         use_case_mocks.removeModel.mockResolvedValue(undefined);
     });
 
+    it.each([
+        [50, 'bg-[var(--color-accent-steel)]'],
+        [80, 'bg-[var(--color-accent-steel)]'],
+        [81, 'bg-[var(--color-accent-orange)]'],
+    ])('shows the storage fill color at %i%% usage', (percent, fillClass) => {
+        mocks.registryState = { ...create_base_registry(), storageUsedBytes: (2 * 1024 ** 3 * percent) / 100 };
+
+        render(<ModelManagerPanel />);
+
+        const storageBar = screen.getByRole('progressbar', { name: `Storage used: ${percent}% of 2 GB` });
+        expect(storageBar.firstElementChild).toHaveClass(fillClass);
+    });
+
     it('hides every DDSP surface when release admission is disabled', () => {
         release_gate.ddsp = false;
         mocks.registryState = create_registry_with_ddsp({ 'ddsp-violin': 'ready' });
