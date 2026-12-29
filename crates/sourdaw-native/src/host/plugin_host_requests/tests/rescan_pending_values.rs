@@ -209,6 +209,22 @@ impl LiveClap {
     fn runtime(&self) -> Arc<SharedHostedPlugin> {
         Arc::clone(&self.state.engine_plugins.lock().expect("plugins")["inst-1"].runtime)
     }
+
+    fn vendor_gain(&self) -> Option<f64> {
+        let runtime = self.runtime();
+        let visit = runtime
+            .control_visit()
+            .expect("the vendor read acquires the control gate");
+        visit
+            .on_ui_thread(self.ui.as_ref(), CONTROL_TIMEOUT, |plugin| {
+                plugin
+                    .get_parameters()
+                    .into_iter()
+                    .find(|parameter| parameter.id == GAIN_PARAM_ID)
+                    .map(|parameter| parameter.value)
+            })
+            .expect("the vendor answers on its registered UI thread")
+    }
 }
 
 impl Drop for LiveClap {
@@ -241,18 +257,7 @@ fn a_clap_rescan_keeps_the_accepted_value_until_the_native_slot_delivers_it() {
     assert!(runtime.has_pending_parameter_writes());
     assert_eq!(parameters(&live.state)[0].value, 0.75);
 
-    let vendor_gain = runtime
-        .control_visit()
-        .expect("the vendor read acquires the control gate")
-        .on_ui_thread(live.ui.as_ref(), CONTROL_TIMEOUT, |plugin| {
-            plugin
-                .get_parameters()
-                .into_iter()
-                .find(|parameter| parameter.id == GAIN_PARAM_ID)
-                .map(|parameter| parameter.value)
-        })
-        .expect("the vendor answers on its registered UI thread");
-    assert_eq!(vendor_gain, Some(GAIN_DEFAULT));
+    assert_eq!(live.vendor_gain(), Some(GAIN_DEFAULT));
 
     assert_eq!(rescan_wake(&live.state).len(), 1);
     assert!(runtime.has_pending_parameter_writes());
@@ -262,6 +267,7 @@ fn a_clap_rescan_keeps_the_accepted_value_until_the_native_slot_delivers_it() {
     let mut right = [0.0; 64];
     slot.process_audio(&mut left, &mut right, 64);
 
+    assert_eq!(live.vendor_gain(), Some(0.75));
     assert!(!runtime.has_pending_parameter_writes());
     assert_eq!(parameters(&live.state)[0].value, 0.75);
 }
