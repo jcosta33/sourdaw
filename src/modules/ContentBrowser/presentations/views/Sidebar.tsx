@@ -316,10 +316,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         }
         if (libSubTab === 'mine') {
             return (
-                <div
-                    className="flex min-h-0 flex-1 flex-col px-2"
-                    data-testid="browser-imported-content"
-                >
+                <div className="flex min-h-0 flex-1 flex-col px-2" data-testid="browser-imported-content">
                     <input
                         ref={fileInputRef}
                         type="file"
