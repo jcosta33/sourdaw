@@ -355,7 +355,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         mixError += (mixedSample - (drySample + wetSample) * 0.5) ** 2;
         wetEnergyLive += wetSample * wetSample;
         const elapsed = frame / liveDry.rate;
-        if (elapsed > 0.13 && elapsed < 0.20) {
+        if (elapsed > 0.13 && elapsed < 0.2) {
             liveHighDry += drySample * drySample;
             liveHighWet += wetSample * wetSample;
             liveHighCross += input * wetSample;
