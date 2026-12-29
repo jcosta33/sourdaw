@@ -13,7 +13,6 @@ import {
 import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/externalPluginTailStore';
 
 import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
-import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { activationFailureMessage } from './activationFailureMessage';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
@@ -54,6 +53,7 @@ import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDeviceP
 import { restoreCarriedForActivation } from './restoreCarriedForActivation';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { settleActivationTask } from './settleActivationTask';
 import { settleOvertakenActivation } from './settleOvertakenActivation';
 import { SUPERSEDED_LOAD, SUPERSEDED_RESTORE } from './supersededActivationOutcomes';

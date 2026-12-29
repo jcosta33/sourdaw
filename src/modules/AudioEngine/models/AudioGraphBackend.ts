@@ -630,21 +630,22 @@ type HostedParameterTouchIdentity = Readonly<{
     gesture: number;
 }>;
 
-export type AudioGraphHostedParameterTouchCommand = HostedParameterTouchIdentity & Readonly<{
-    kind: 'hosted-parameter-touch';
-    target: AudioGraphDeviceParameterTarget;
-}> & (
-    | Readonly<{ operation: 'acquire' | 'write'; value: number }>
-    | Readonly<{ operation: 'release' }>
-);
+export type AudioGraphHostedParameterTouchCommand = HostedParameterTouchIdentity &
+    Readonly<{
+        kind: 'hosted-parameter-touch';
+        target: AudioGraphDeviceParameterTarget;
+    }> &
+    (Readonly<{ operation: 'acquire' | 'write'; value: number }> | Readonly<{ operation: 'release' }>);
 
-export type NativeHostedParameterTouchReceipt = HostedParameterTouchIdentity & Readonly<{
-    operation: 'acquire' | 'write' | 'release';
-}> & (
-    | Readonly<{ disposition: 'applied'; frame: number; loopWraps: number; beat: number; sampleRate: number }>
-    | Readonly<{ disposition: 'refused'; reason: string; ownership: 'none' | 'matching' | 'different' }>
-    | Readonly<{ disposition: 'unobserved'; reason: string }>
-);
+export type NativeHostedParameterTouchReceipt = HostedParameterTouchIdentity &
+    Readonly<{
+        operation: 'acquire' | 'write' | 'release';
+    }> &
+    (
+        | Readonly<{ disposition: 'applied'; frame: number; loopWraps: number; beat: number; sampleRate: number }>
+        | Readonly<{ disposition: 'refused'; reason: string; ownership: 'none' | 'matching' | 'different' }>
+        | Readonly<{ disposition: 'unobserved'; reason: string }>
+    );
 
 /** Update the live registry fold before replaying this strip's raw fader in the same batch. */
 export type AudioGraphSetStripVcaMultiplierCommand = Readonly<{

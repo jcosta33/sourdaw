@@ -42,7 +42,9 @@ function refreshCurve(
 ): void {
     const key = liveAutomationTargetKey(command.target);
     const pass = nativeLiveAutomationWriter.pass;
-    for (const slot of [...(pass?.targets ?? []), ...(pass?.loopTargets ?? [])]) {
+    const targets = pass?.targets ?? [];
+    const loopTargets = pass?.loopTargets ?? [];
+    for (const slot of [...targets, ...loopTargets]) {
         if (liveAutomationTargetKey(slot.target) === key) {
             slot.queued = [];
         }
@@ -179,11 +181,14 @@ export function applyNativeHostedParameterTouch(
     const backend = nativeLiveGraphSession.backend;
     const epoch = nativeLiveGraphSession.rearmEpoch;
     const root = captureProjectRootIdentity();
-    const authorityIsCurrent = () =>
-        backend !== null &&
-        nativeLiveGraphSession.backend === backend &&
-        nativeLiveGraphSession.rearmEpoch === epoch &&
-        captureProjectRootIdentity() === root;
+    function authorityIsCurrent(): boolean {
+        return (
+            backend !== null &&
+            nativeLiveGraphSession.backend === backend &&
+            nativeLiveGraphSession.rearmEpoch === epoch &&
+            captureProjectRootIdentity() === root
+        );
+    }
 
     return queueOnNativeLiveGraphSession(async (): Promise<Outcome> => {
         if (!backend || !mayDispatch(command, authorityIsCurrent, sourceIsCurrent)) {
@@ -199,10 +204,11 @@ export function applyNativeHostedParameterTouch(
             owner = { command, status: 'pending', isCurrent: () => authorityIsCurrent() && sourceIsCurrent() };
             nativeHostedTouchOwners.set(key, owner);
         } else if (command.operation === 'release') {
-            owner =
-                previous && sameGesture(previous, command)
-                    ? previous
-                    : { command, status: 'unobserved', isCurrent: authorityIsCurrent };
+            if (previous && sameGesture(previous, command)) {
+                owner = previous;
+            } else {
+                owner = { command, status: 'unobserved', isCurrent: authorityIsCurrent };
+            }
         } else {
             if (!previous || !previous.isCurrent() || !sameGesture(previous, command) || previous.status !== 'held') {
                 return { disposition: 'refused', reason: 'The hosted Touch gesture no longer owns this parameter' };

@@ -564,7 +564,15 @@ function serializeDeviceWrite(
         case 'write-parameter':
             return { kind: 'write-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'hosted-parameter-touch':
-            return { ...command, target: { ...command.target } };
+            return {
+                ...command,
+                target: {
+                    kind: command.target.kind,
+                    trackId: command.target.trackId,
+                    deviceId: command.target.deviceId,
+                    parameterId: command.target.parameterId,
+                },
+            };
         case 'write-device-parameter':
             return { kind: 'write-device-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'set-grinder-model':

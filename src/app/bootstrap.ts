@@ -1,6 +1,5 @@
 // registerDependencies owns app singleton construction; bootstrap wires those
 // instances into module-owned dependency ports before runtime subscribers start.
-import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { setRuntimeLogger } from '#/infra/logger/runtimeLogger';
 import { flushDeferredStorageNotice } from '#/infra/store/storage/storageFullNotice';
 import { externalClientManifestPort } from '#/modules/AgentAdapters/useCases';
@@ -159,6 +158,7 @@ import { getProductionCommandHandlerMaps } from './getProductionCommandHandlerMa
 import { initAudioBufferCacheAccess } from './initAudioBufferCacheAccess';
 import { initCrumbsModePush } from './initCrumbsModePush';
 import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
+import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { registerCommandPorts } from './registerCommandPorts';

@@ -129,18 +129,37 @@ describe('createNativeLiveGraphBackend', () => {
         const touch = {
             kind: 'hosted-parameter-touch',
             target: { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' },
-            instanceId: 'instance', generation: 55, gesture: 1, operation: 'acquire', value: 0.7,
+            instanceId: 'instance',
+            generation: 55,
+            gesture: 1,
+            operation: 'acquire',
+            value: 0.7,
         } as const;
         const receipt = {
-            instanceId: 'instance', generation: 55, gesture: 1, operation: 'acquire',
-            disposition: 'applied', frame: 36_000, loopWraps: 2, beat: 7, sampleRate: 48_000,
+            instanceId: 'instance',
+            generation: 55,
+            gesture: 1,
+            operation: 'acquire',
+            disposition: 'applied',
+            frame: 36_000,
+            loopWraps: 2,
+            beat: 7,
+            sampleRate: 48_000,
         } as const;
-        const response = { acceptance: 'accepted', application: 'applied', runtimeRevision: 1,
-            reports: [], engineIncarnation: 'engine:1', admittedBatch: 4 };
+        const response = {
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+            engineIncarnation: 'engine:1',
+            admittedBatch: 4,
+        };
         const applyGraphCommands = vi.fn().mockResolvedValue({ ...response, hostedParameterTouches: [receipt] });
         const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
         await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).resolves.toMatchObject({
-            hostedParameterTouches: [receipt], engineIncarnation: 'engine:1', admittedBatch: 4,
+            hostedParameterTouches: [receipt],
+            engineIncarnation: 'engine:1',
+            admittedBatch: 4,
         });
         expect(applyGraphCommands.mock.calls[0]?.[0].batch.commands).toEqual([touch]);
         applyGraphCommands.mockResolvedValue(response);

@@ -20,7 +20,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
-import { midiFxNotesProjectionByActionType } from './midiFxNotesProjectionByActionType';
+import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNotesProjectionByActionType';
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
@@ -38,10 +38,6 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
     const notesWithAllFields = notes as readonly MidiNote[];
     return notesWithAllFields.map((note) => structuredClone(note));
-}
-
-function noNotesProjection(): void {
-    return undefined;
 }
 
 function projectNotes(

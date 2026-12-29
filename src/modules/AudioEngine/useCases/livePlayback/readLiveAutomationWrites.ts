@@ -165,10 +165,10 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         deviceParameterLaw: law,
     });
 
+    const unheldEntries = projected.entries.filter(({ target }) => !isNativeHostedTouchHeld(target));
     return {
         ...projected,
-        entries: projected.entries
-            .filter(({ target }) => !isNativeHostedTouchHeld(target))
+        entries: unheldEntries
             .filter(
                 ({ target }) =>
                     target.kind !== 'device-parameter' ||

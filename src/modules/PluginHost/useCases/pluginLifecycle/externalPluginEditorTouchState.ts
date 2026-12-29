@@ -5,10 +5,8 @@ type Address = Readonly<{
     gesture: number;
 }>;
 
-export type ExternalPluginEditorTouch = Address & (
-    | Readonly<{ kind: 'value'; value: number }>
-    | Readonly<{ kind: 'release' | 'cancel' }>
-);
+export type ExternalPluginEditorTouch = Address &
+    (Readonly<{ kind: 'value'; value: number }> | Readonly<{ kind: 'release' | 'cancel' }>);
 
 export const externalPluginEditorTouchState = {
     nextGesture: 1,

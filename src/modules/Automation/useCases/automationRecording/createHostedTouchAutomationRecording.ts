@@ -10,9 +10,7 @@ import { makeKey } from './makeKey';
 import { pendingHostedTouchRecordings, type HostedTouchRecordingClaim } from './pendingHostedTouchRecordings';
 import { withheldTouchTerminals } from './withheldTouchTerminalState';
 
-type Operation =
-    | { phase: 'sample'; value: number; beat: number; loopWraps: number }
-    | { phase: 'release' | 'cancel' };
+type Operation = { phase: 'sample'; value: number; beat: number; loopWraps: number } | { phase: 'release' | 'cancel' };
 
 async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation): Promise<boolean> {
     const { trackId, parameterId, laneId, authority, isCurrent } = claim;
@@ -56,7 +54,11 @@ async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation):
     }
 }
 
-export function createHostedTouchAutomationRecording(trackId: string, parameterId: string, nativeIsCurrent: () => boolean) {
+export function createHostedTouchAutomationRecording(
+    trackId: string,
+    parameterId: string,
+    nativeIsCurrent: () => boolean
+) {
     const root = captureProjectRootIdentity();
     const lane = automationStore.value?.lanes.find(
         (candidate) => candidate.trackId === trackId && candidate.parameterId === parameterId
@@ -67,14 +69,9 @@ export function createHostedTouchAutomationRecording(trackId: string, parameterI
     const authority = captureTouchAutomationRecordingAuthority(trackId, parameterId);
     let closed = false;
     let terminalStarted = false;
-    const isCurrent = () => {
+    function ownsRecordingTarget(): boolean {
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
         return (
-            !closed &&
-            withheldTouchTerminals.get(authority.owner)?.phase !== 'withdrawn' &&
-            captureProjectRootIdentity() === root &&
-            nativeIsCurrent() &&
-            transportStore.value?.isPlaying === true &&
             track?.automationMode === 'touch' &&
             !track.frozen &&
             automationStore.value?.lanes.some(
@@ -82,7 +79,18 @@ export function createHostedTouchAutomationRecording(trackId: string, parameterI
                     candidate.id === lane.id && candidate.trackId === trackId && candidate.parameterId === parameterId
             ) === true
         );
-    };
+    }
+    function isCurrent(): boolean {
+        return (
+            !closed &&
+            withheldTouchTerminals.get(authority.owner)?.phase !== 'withdrawn' &&
+            captureProjectRootIdentity() === root &&
+            nativeIsCurrent() &&
+            transportStore.value?.isPlaying === true &&
+            ownsRecordingTarget()
+        );
+    }
+
     const claim = { trackId, parameterId, laneId: lane.id, authority, isCurrent };
     return {
         sample: (value: number, beat: number, loopWraps: number) => {

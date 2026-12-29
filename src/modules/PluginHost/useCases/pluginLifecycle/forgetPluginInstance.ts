@@ -15,7 +15,6 @@ import { dropExternalPluginTail } from '../../stores/externalPluginTailStore';
 import { defaultPluginGuiState, pluginGuiStore } from '../../stores/pluginGuiStore';
 
 import { clearExternalPluginSyncTracking } from './clearExternalPluginSyncTracking';
-import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import { externalPluginActivationOutcomes, externalPluginActivationTasks } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
@@ -28,6 +27,7 @@ import {
     loadedExternalInstances,
 } from './loadedExternalInstances';
 import { pluginGuiShownWindowLabels } from './pluginGuiState';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 export function forgetPluginInstance(instanceId: string): void {

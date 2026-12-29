@@ -74,9 +74,13 @@ describe('hasDeterministicSerializedArguments', () => {
         }
     });
     it('never turns a serialized hosted receipt index into replay authority', () => {
-        expect(hasDeterministicSerializedArguments('recordHostedParameterTouch', {
-            receiptId: 1, trackId: 'track', parameterId: 'device:4', laneId: 'lane',
-        })).toBe(false);
+        expect(
+            hasDeterministicSerializedArguments('recordHostedParameterTouch', {
+                receiptId: 1,
+                trackId: 'track',
+                parameterId: 'device:4',
+                laneId: 'lane',
+            })
+        ).toBe(false);
     });
-
 });

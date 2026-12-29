@@ -11,11 +11,16 @@ export const handleRecordHostedParameterTouch = createHandler<'recordHostedParam
         const restoreRecording = captureAutomationRecordingRollback();
         const key = makeKey(action.payload.trackId, action.payload.parameterId);
         const previous = pendingAutoMatch.get(key);
-        const snapshot = previous ? { ...previous } : undefined;
+        const snapshot = previous
+            ? { releasedValue: previous.releasedValue, startedAtSeconds: previous.startedAtSeconds }
+            : undefined;
         return () => {
             restoreRecording();
             if (snapshot) {
-                pendingAutoMatch.set(key, { ...snapshot });
+                pendingAutoMatch.set(key, {
+                    releasedValue: snapshot.releasedValue,
+                    startedAtSeconds: snapshot.startedAtSeconds,
+                });
             } else {
                 pendingAutoMatch.delete(key);
             }

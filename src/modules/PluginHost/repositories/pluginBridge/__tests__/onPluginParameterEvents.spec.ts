@@ -68,11 +68,15 @@ describe('onPluginParameterEvents', () => {
 
     it('preserves native activation and editor loss provenance through the preload boundary', async () => {
         const { push, received } = await subscribed();
-        const payload = { instance_id: 'inst-1', generation: 55, events: [
-            { param_id: 4, kind: 'gesture_begin', editor: true },
-            { param_id: 4, kind: 'value', editor: true, value: 0.7 },
-            { param_id: 4, kind: 'gesture_end', cancelled: true },
-        ] };
+        const payload = {
+            instance_id: 'inst-1',
+            generation: 55,
+            events: [
+                { param_id: 4, kind: 'gesture_begin', editor: true },
+                { param_id: 4, kind: 'value', editor: true, value: 0.7 },
+                { param_id: 4, kind: 'gesture_end', cancelled: true },
+            ],
+        };
         push({ payload });
         expect(received).toEqual([payload]);
         push({ payload: { ...payload, generation: Number.MAX_SAFE_INTEGER + 1 } });

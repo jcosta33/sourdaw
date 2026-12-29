@@ -37,9 +37,9 @@ import { automationStore, type AutomationStoreState } from '../../../stores/auto
 import { getAutomationHandlers } from '../../getAutomationHandlers';
 import { pendingAutoMatch } from '../autoMatchState';
 import { createHostedTouchAutomationRecording } from '../createHostedTouchAutomationRecording';
-import { pendingHostedTouchRecordings } from '../pendingHostedTouchRecordings';
 import { isRecordingAutomation } from '../isRecordingAutomation';
 import { makeKey } from '../makeKey';
+import { pendingHostedTouchRecordings } from '../pendingHostedTouchRecordings';
 import { recordAutomationValue } from '../recordAutomationValue';
 import { setAutomationRecordingDependencies } from '../recordingDependencies';
 import { activeRecording, pendingPoints, touchActive } from '../recordingSessionState';
@@ -222,7 +222,11 @@ describe('recorded automation ride project authority and guarded action history'
     it('consumes hosted claims once through Command and retains the recorded pass Undo', async () => {
         const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
         const keeper = createTrack({ id: 'keeper-track', name: 'Keeper', kind: 'audio', withoutDefaultDevice: true });
-        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }, keeper], selectedTrackId: track.id, ghostClips: [] });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }, keeper],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
         automationStore.set({ lanes: structuredClone([rideLane, keeperLane]) });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
@@ -237,9 +241,15 @@ describe('recorded automation ride project authority and guarded action history'
         const staleReceipt = pendingHostedTouchRecordings.nextReceipt;
         expect(await recorder.sample(0.8, 2, 0)).toBe(true);
         expect(pendingHostedTouchRecordings.requests.size).toBe(0);
-        await executeAppAction({ type: 'recordHostedParameterTouch', payload: {
-            receiptId: staleReceipt, trackId: track.id, parameterId: 'gain', laneId: rideLane.id,
-        } });
+        await executeAppAction({
+            type: 'recordHostedParameterTouch',
+            payload: {
+                receiptId: staleReceipt,
+                trackId: track.id,
+                parameterId: 'gain',
+                laneId: rideLane.id,
+            },
+        });
         expect(await recorder.sample(0.2, 3, 0)).toBe(true);
         expect(await recorder.sample(0.8, 4, 0)).toBe(true);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -264,7 +274,11 @@ describe('recorded automation ride project authority and guarded action history'
     it('refuses a consumed finish whose commit is withdrawn and restores pending samples and AutoMatch', async () => {
         const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
         const keeper = createTrack({ id: 'keeper-track', name: 'Keeper', kind: 'audio', withoutDefaultDevice: true });
-        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }, keeper], selectedTrackId: track.id, ghostClips: [] });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }, keeper],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
         automationStore.set({ lanes: structuredClone([rideLane, keeperLane]) });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
@@ -298,7 +312,11 @@ describe('recorded automation ride project authority and guarded action history'
 
     it('ends a native pass when wraps advance even if the next raw beat is higher', async () => {
         const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
-        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
         automationStore.set({ lanes: [structuredClone(rideLane)] });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
@@ -310,7 +328,10 @@ describe('recorded automation ride project authority and guarded action history'
         expect(await recorder.sample(0.8, 2, 0)).toBe(true);
         expect(await recorder.sample(0.2, 3, 2)).toBe(true);
         expect(automationStore.value?.lanes[0]?.points).toContainEqual({
-            beat: 1.5, value: 0.8, curve: 'linear', tension: 0,
+            beat: 1.5,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
         });
         expect(pendingPoints.get(makeKey(track.id, 'gain'))).toEqual([
             { beat: 2.5, value: 0.2, curve: 'linear', tension: 0 },
@@ -320,7 +341,11 @@ describe('recorded automation ride project authority and guarded action history'
 
     it('keeps an earlier committed native pass while Stop withdraws the denied terminal pass', async () => {
         const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
-        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
         automationStore.set({ lanes: [structuredClone(rideLane)] });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
@@ -355,7 +380,11 @@ describe('recorded automation ride project authority and guarded action history'
         'preserves an actually committed ride when publication fails %s',
         async (failureAt) => {
             const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
-            trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+            trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
             automationStore.set({ lanes: [structuredClone(rideLane)] });
             transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
             flushAutomergeStorageWrites();
@@ -375,7 +404,10 @@ describe('recorded automation ride project authority and guarded action history'
                 return {
                     ...result,
                     commitValidation: {
-                        documentId: 'root', beforeCommit: () => null, validateDocument: () => null, release: () => {},
+                        documentId: 'root',
+                        beforeCommit: () => null,
+                        validateDocument: () => null,
+                        release: () => {},
                         afterPublication: () => {
                             if (failureAt === 'before-ack') {
                                 throw new Error('publication failed before acknowledgement');

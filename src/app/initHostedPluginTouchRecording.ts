@@ -36,25 +36,36 @@ function sameGesture(left: Touch, right: Touch): boolean {
     return left.generation === right.generation && left.gesture === right.gesture;
 }
 
+function findTrackTarget(
+    track: NonNullable<typeof trackStore.value>['tracks'][number],
+    event: Touch
+): Target | undefined {
+    if (track.automationMode !== 'touch' || track.frozen || track.disabled) {
+        return undefined;
+    }
+    const device = track.devices.find((candidate) => candidate.externalInstanceId === event.instanceId);
+    if (!device || device.bypassed) {
+        return undefined;
+    }
+    const parameterId = String(event.parameterId);
+    const laneParameter = `${device.id}:${parameterId}`;
+    const hasLane = automationStore.value?.lanes.some(
+        (lane) => lane.trackId === track.id && lane.parameterId === laneParameter && lane.enabled
+    );
+    if (!hasLane) {
+        return undefined;
+    }
+    return { kind: 'device-parameter', trackId: track.id, deviceId: device.id, parameterId };
+}
+
 function findTarget(event: Touch): Target | undefined {
     if (!transportStore.value?.isPlaying) {
         return undefined;
     }
     for (const track of trackStore.value?.tracks ?? []) {
-        if (track.automationMode !== 'touch' || track.frozen || track.disabled) {
-            continue;
-        }
-        const device = track.devices.find((candidate) => candidate.externalInstanceId === event.instanceId);
-        if (!device || device.bypassed) {
-            continue;
-        }
-        const parameterId = String(event.parameterId);
-        const laneParameter = `${device.id}:${parameterId}`;
-        const hasLane = automationStore.value?.lanes.some(
-            (lane) => lane.trackId === track.id && lane.parameterId === laneParameter && lane.enabled
-        );
-        if (hasLane) {
-            return { kind: 'device-parameter', trackId: track.id, deviceId: device.id, parameterId };
+        const target = findTrackTarget(track, event);
+        if (target) {
+            return target;
         }
     }
     return undefined;
@@ -100,7 +111,7 @@ async function finishRecording(current: Current, deliberate: boolean): Promise<b
         await current.recorder.discard();
         return true;
     }
-    let committed = false;
+    let committed: boolean;
     try {
         committed = await current.recorder.release();
     } catch (error) {
@@ -166,7 +177,12 @@ async function consumeTerminal(actor: Actor, event: Touch): Promise<void> {
 type Accepted = Extract<Awaited<ReturnType<typeof applyNativeHostedParameterTouch>>, { disposition: 'applied' }>;
 type ValueTouch = Extract<Touch, { kind: 'value' }>;
 
-async function recordAcceptedSample(actor: Actor, current: Current, event: ValueTouch, result: Accepted): Promise<void> {
+async function recordAcceptedSample(
+    actor: Actor,
+    current: Current,
+    event: ValueTouch,
+    result: Accepted
+): Promise<void> {
     if (!result.isCurrent) {
         current.status = 'unobserved';
         report('The native sample did not retain its recording authority.');
@@ -245,7 +261,8 @@ function appendEvent(actor: Actor, event: Touch): void {
     }
     if (actor.queue.length > MAX_PENDING_EVENTS) {
         actor.saturated = true;
-        actor.queue = [{ ...(actor.current?.event ?? event), kind: 'cancel' }];
+        const cancelled = actor.current?.event ?? event;
+        actor.queue = [{ ...cancelled, kind: 'cancel' }];
         report('The editor event backlog exceeded its bound; the pending ride was cancelled.');
     }
 }
@@ -318,7 +335,7 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
             }
         }
         disposed = true;
-        await Promise.all([...actors.values()].map((actor) => actor.draining));
+        await Promise.all(Array.from(actors.values(), (actor) => actor.draining));
         for (const actor of actors.values()) {
             if (actor.current) {
                 await terminate(actor.current, false);

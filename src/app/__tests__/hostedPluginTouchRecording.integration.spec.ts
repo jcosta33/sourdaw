@@ -2,18 +2,40 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { spy } from '#/infra/di/testing/spy';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { applyNativeHostedParameterTouch, getAudioContext, readAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import {
+    applyNativeHostedParameterTouch,
+    getAudioContext,
+    type readAudioEngine,
+    registerAudioEngine,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { captureTouchAutomationRecordingAuthority, getAutomationHandlers, recordAutomationValue, setAutomationRecordingDependencies, startAutomationRecording,
-    stopAutomationRecording } from '#/modules/Automation/useCases';
+import {
+    captureTouchAutomationRecordingAuthority,
+    getAutomationHandlers,
+    recordAutomationValue,
+    setAutomationRecordingDependencies,
+    startAutomationRecording,
+    stopAutomationRecording,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
-import { createCrdtDoc, getCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc,
-    resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
-import { isExternalPluginEditorActivationCurrent, observeExternalPluginEditorTouches } from '#/modules/PluginHost/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import {
+    isExternalPluginEditorActivationCurrent,
+    observeExternalPluginEditorTouches,
+} from '#/modules/PluginHost/useCases';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { notePanicParticipants, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -24,7 +46,7 @@ import { registerProjectSlotProjections } from '../registerProjectSlotProjection
 import { fillCommandRegisteredPorts } from './fillCommandRegisteredPorts';
 
 vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
-    ...await original<typeof import('#/modules/AudioEngine/useCases')>(),
+    ...(await original<typeof import('#/modules/AudioEngine/useCases')>()),
     applyNativeHostedParameterTouch: vi.fn(),
     getAudioContext: vi.fn(),
     stopAllScheduled: vi.fn(),
@@ -33,8 +55,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
     stopNativeLiveGraphSession: vi.fn(async () => ({ outcome: 'declined', reason: 'fixture has no audio device' })),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (original) => ({
-    ...await original<typeof import('#/modules/PluginHost/useCases')>(),
-    observeExternalPluginEditorTouches: vi.fn(), isExternalPluginEditorActivationCurrent: vi.fn(),
+    ...(await original<typeof import('#/modules/PluginHost/useCases')>()),
+    observeExternalPluginEditorTouches: vi.fn(),
+    isExternalPluginEditorActivationCurrent: vi.fn(),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -84,19 +107,52 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             },
         });
         engine.beginAudioPreviewIntent.mockReturnValue({
-            signal: new AbortController().signal, isCurrent: () => true, release: () => {},
+            signal: new AbortController().signal,
+            isCurrent: () => true,
+            release: () => {},
         });
         injectDependencies(stopPlayback, { audioEngine: engine });
         registerAudioEngine(engine);
         setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 1 });
         const track = createTrack({ id: 'track', name: 'VST3 Touch', kind: 'audio', withoutDefaultDevice: true });
-        trackStore.set({ tracks: [{ ...track, automationMode: 'touch', devices: [{
-            id: 'device', name: 'VST3 fixture', type: 'plugin', bypassed: false, parameterValues: {},
-            externalPluginId: 'vst3:fixture', externalInstanceId: 'instance',
-        }] }], selectedTrackId: track.id, ghostClips: [] });
-        automationStore.set({ lanes: [{ id: 'ride', trackId: track.id, parameterId: 'device:4',
-            parameterName: 'Cutoff', points: structuredClone(initialPoints), objects: [], visible: true,
-            enabled: true, collapsed: false, minValue: 0, maxValue: 1 }] });
+        trackStore.set({
+            tracks: [
+                {
+                    ...track,
+                    automationMode: 'touch',
+                    devices: [
+                        {
+                            id: 'device',
+                            name: 'VST3 fixture',
+                            type: 'plugin',
+                            bypassed: false,
+                            parameterValues: {},
+                            externalPluginId: 'vst3:fixture',
+                            externalInstanceId: 'instance',
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'ride',
+                    trackId: track.id,
+                    parameterId: 'device:4',
+                    parameterName: 'Cutoff',
+                    points: structuredClone(initialPoints),
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
         startAutomationRecording();
@@ -111,8 +167,12 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         });
         vi.mocked(applyNativeHostedParameterTouch).mockImplementation(async (command) => {
             operations.push(command.operation);
-            const identity = { instanceId: command.instanceId, generation: command.generation,
-                gesture: command.gesture, operation: command.operation };
+            const identity = {
+                instanceId: command.instanceId,
+                generation: command.generation,
+                gesture: command.gesture,
+                operation: command.operation,
+            };
             if (unknownAcquire && command.operation === 'acquire') {
                 return { ...identity, disposition: 'unobserved', reason: 'callback missing' };
             }
@@ -122,9 +182,16 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             if (command.operation === 'release' && nativeCurrent && !refuseWrite && !unknownAcquire) {
                 expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.7)).toBe(true);
             }
-            return { ...identity, disposition: 'applied', frame: operations.length * 24_000,
-                loopWraps: 0, beat: operations.length + 1, sampleRate: 48_000,
-                engineIncarnation: 'engine:1', isCurrent: () => nativeCurrent };
+            return {
+                ...identity,
+                disposition: 'applied',
+                frame: operations.length * 24_000,
+                loopWraps: 0,
+                beat: operations.length + 1,
+                sampleRate: 48_000,
+                engineIncarnation: 'engine:1',
+                isCurrent: () => nativeCurrent,
+            };
         });
         dispose = initHostedPluginTouchRecording();
     });
@@ -185,45 +252,63 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             });
             await emit({ ...address, kind: 'value', value: 0.7 }, 1);
             push({ ...address, kind: 'release' });
-            await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(
-                expect.stringContaining('ride was not saved'), 'warning'));
+            await vi.waitFor(() =>
+                expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('ride was not saved'), 'warning')
+            );
             withdraw.mockRestore();
             expect(operations).toEqual(['acquire']);
             if (boundary === 'read') {
                 await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'read' } });
-                flushAutomergeStorageWrites();
-                expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
-                const readDocument = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
-                expect(readDocument?.automation.lanes[0]?.points).toEqual(initialPoints);
             }
+            flushAutomergeStorageWrites();
+            expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
+            const readDocument = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
+            expect(readDocument?.automation.lanes[0]?.points).toEqual(initialPoints);
             await stopPlayback();
             await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
-            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(2,
-                expect.objectContaining({ operation: 'release', generation: 55, gesture: 1,
-                    target: { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' } }),
-                expect.any(Function));
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    operation: 'release',
+                    generation: 55,
+                    gesture: 1,
+                    target: { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' },
+                }),
+                expect.any(Function)
+            );
             flushAutomergeStorageWrites();
             expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
             const document = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
             expect(document?.automation.lanes[0]?.points).toEqual(initialPoints);
             expect(undoHistoryStore.value?.past).toHaveLength(boundary === 'read' ? 1 : 0);
-            expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
-                entry.action.type === 'restoreAutomationLanePoints')).toEqual([]);
+            expect(
+                undoHistoryStore.value?.past.filter(
+                    (entry) => entry.kind === 'action' && entry.action.type === 'restoreAutomationLanePoints'
+                )
+            ).toEqual([]);
 
-            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'touch' } },
-                { skipUndo: true });
+            await executeAppAction(
+                { type: 'setAutomationMode', payload: { trackId: 'track', mode: 'touch' } },
+                { skipUndo: true }
+            );
             transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
             startAutomationRecording();
             nativeCurrent = true;
             const fresh = { ...address, gesture: 2 };
             await emit({ ...fresh, kind: 'value', value: 0.7 }, 3);
             await emit({ ...fresh, kind: 'release' }, 4);
-            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(4,
-                expect.objectContaining({ operation: 'release', generation: 55, gesture: 2 }), expect.any(Function));
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
+                4,
+                expect.objectContaining({ operation: 'release', generation: 55, gesture: 2 }),
+                expect.any(Function)
+            );
             await stopPlayback();
             expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.7)).toBe(true);
-            expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
-                entry.action.type === 'restoreAutomationLanePoints')).toHaveLength(1);
+            expect(
+                undoHistoryStore.value?.past.filter(
+                    (entry) => entry.kind === 'action' && entry.action.type === 'restoreAutomationLanePoints'
+                )
+            ).toHaveLength(1);
         }
     );
 
@@ -243,16 +328,20 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         });
         await emit({ ...address, kind: 'value', value: 0.7 }, 1);
         push({ ...address, kind: 'release' });
-        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(
-            expect.stringContaining('ride was not saved'), 'warning'));
+        await vi.waitFor(() =>
+            expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('ride was not saved'), 'warning')
+        );
         withdraw.mockRestore();
         await stopPlayback();
         await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
         const points = automationStore.value?.lanes[0]?.points;
         expect(points?.some((point) => point.value === 0.7)).toBe(false);
         expect(points).toContainEqual({ beat: 1.5, value: 0.35, curve: 'linear', tension: 0 });
-        expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
-            entry.action.type === 'restoreAutomationLanePoints')).toHaveLength(1);
+        expect(
+            undoHistoryStore.value?.past.filter(
+                (entry) => entry.kind === 'action' && entry.action.type === 'restoreAutomationLanePoints'
+            )
+        ).toHaveLength(1);
     });
 
     it('leaves Read mode untouched', async () => {

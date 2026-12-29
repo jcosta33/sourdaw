@@ -1,7 +1,6 @@
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { handleAddAutomationLane } from '../handlers/automation/handleAddAutomationLane';
-import { handleRecordHostedParameterTouch } from '../handlers/automation/handleRecordHostedParameterTouch';
 import { handleAddAutomationPoint } from '../handlers/automation/handleAddAutomationPoint';
 import { handleAutomateParameterRange } from '../handlers/automation/handleAutomateParameterRange';
 import { handleAutomateSendRange } from '../handlers/automation/handleAutomateSendRange';
@@ -10,6 +9,7 @@ import { handleAutomateTrackGainRange } from '../handlers/automation/handleAutom
 import { handleInsertAutomationLanePoints } from '../handlers/automation/handleInsertAutomationLanePoints';
 import { handleInvertAutomation } from '../handlers/automation/handleInvertAutomation';
 import { handleQuantizeAutomation } from '../handlers/automation/handleQuantizeAutomation';
+import { handleRecordHostedParameterTouch } from '../handlers/automation/handleRecordHostedParameterTouch';
 import { handleRemoveAutomationLane } from '../handlers/automation/handleRemoveAutomationLane';
 import { handleRemoveAutomationPoint } from '../handlers/automation/handleRemoveAutomationPoint';
 import { handleRemoveSendAutomationRange } from '../handlers/automation/handleRemoveSendAutomationRange';

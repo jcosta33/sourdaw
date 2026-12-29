@@ -4,8 +4,8 @@ import { onPluginParameterEvents } from '../../repositories/pluginBridge/onPlugi
 import { type PluginParameterEvents } from '../../repositories/pluginBridge/types';
 
 import { type ExternalPluginParameterEdit } from './externalPluginParameterEditObservers';
-import { publishExternalPluginParameterEdit } from './publishExternalPluginParameterEdit';
 import { publishExternalPluginEditorTouches } from './publishExternalPluginEditorTouches';
+import { publishExternalPluginParameterEdit } from './publishExternalPluginParameterEdit';
 
 /**
  * The single live subscription, or `null` when none is running. Held as the

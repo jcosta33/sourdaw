@@ -38,6 +38,29 @@ function captureGestureBaseline(session: RecordingSession, mode: string): void {
     session.touchGesture = true;
 }
 
+function endedPassBoundary(
+    session: RecordingSession,
+    beat: number,
+    nativeLoopWraps: number | undefined
+): number | undefined {
+    const previousRawBeat = session.lastRawBeat;
+    if (previousRawBeat === undefined || previousRawBeat === null) {
+        return undefined;
+    }
+    if (beat < previousRawBeat) {
+        return previousRawBeat;
+    }
+    const previousNativeLoopWraps = session.lastNativeLoopWraps;
+    if (
+        nativeLoopWraps !== undefined &&
+        previousNativeLoopWraps !== undefined &&
+        nativeLoopWraps > previousNativeLoopWraps
+    ) {
+        return previousRawBeat;
+    }
+    return undefined;
+}
+
 export function recordAutomationValue(
     trackId: string,
     parameterId: string,
@@ -103,15 +126,12 @@ export function recordAutomationValue(
     // pass's boundary is its own last known raw beat — the best position this
     // gesture-driven detection can name, and equal to the last gesture, so the
     // boundary hold collapses to what the clear already covered.
-    const previousRawBeat = session.lastRawBeat;
-    const previousNativeLoopWraps = session.lastNativeLoopWraps;
-    const nativePassChanged = nativeLoopWraps !== undefined && previousNativeLoopWraps !== undefined &&
-        nativeLoopWraps > previousNativeLoopWraps;
-    if (previousRawBeat !== undefined && previousRawBeat !== null && (beat < previousRawBeat || nativePassChanged)) {
+    const boundary = endedPassBoundary(session, beat, nativeLoopWraps);
+    if (boundary !== undefined) {
         commitRecordedPass(
             key,
             track.automationMode === 'write' || track.automationMode === 'latch' ? track.automationMode : 'touch',
-            previousRawBeat
+            boundary
         );
         session.startBeat = compensatedBeat;
         // The ended pass owned the writing span; the next gesture re-seeds it.

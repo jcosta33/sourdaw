@@ -1,5 +1,3 @@
-import { externalPluginEditorTouchState } from './externalPluginEditorTouchState';
-import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
@@ -22,6 +20,7 @@ import {
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
 } from './externalPluginActivationTasks';
+import { externalPluginEditorTouchState } from './externalPluginEditorTouchState';
 import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
@@ -32,6 +31,7 @@ import {
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 /**

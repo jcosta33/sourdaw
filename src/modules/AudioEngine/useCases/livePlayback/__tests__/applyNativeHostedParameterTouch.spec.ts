@@ -42,8 +42,12 @@ function command(gesture: number, operation: Command['operation']): Command {
 }
 let replies: NativeHostedParameterTouchReceipt[];
 let fence: number;
-function reply(gesture: number, operation: Command['operation'], disposition: 'applied' | 'unobserved' | 'refused',
-    ownership: 'none' | 'matching' | 'different' = 'none'): NativeHostedParameterTouchReceipt {
+function reply(
+    gesture: number,
+    operation: Command['operation'],
+    disposition: 'applied' | 'unobserved' | 'refused',
+    ownership: 'none' | 'matching' | 'different' = 'none'
+): NativeHostedParameterTouchReceipt {
     const identity = { instanceId: 'instance', generation: 55, gesture, operation };
     if (disposition === 'applied') {
         return { ...identity, disposition, frame: 36_000, loopWraps: 2, beat: 7, sampleRate: 48_000 };
@@ -54,8 +58,13 @@ function reply(gesture: number, operation: Command['operation'], disposition: 'a
     return { ...identity, disposition, reason: 'callback unobserved' };
 }
 const apply = vi.fn<AudioGraphBackend['apply']>(async () => ({
-    acceptance: 'accepted', application: 'applied', runtimeRevision: 1, reports: [],
-    engineIncarnation: 'engine:1', admittedBatch: ++fence, hostedParameterTouches: replies,
+    acceptance: 'accepted',
+    application: 'applied',
+    runtimeRevision: 1,
+    reports: [],
+    engineIncarnation: 'engine:1',
+    admittedBatch: ++fence,
+    hostedParameterTouches: replies,
 }));
 
 describe('callback-owned hosted Touch arbitration', () => {
