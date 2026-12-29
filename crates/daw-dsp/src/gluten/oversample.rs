@@ -166,9 +166,7 @@ impl ConfigurableOversample {
                 self.stage1.downsample(p0, p1)
             }
             _ => {
-                // 4x: cascade two 2x stages
                 let (a0, a1) = self.stage1.upsample(input);
-                // Each 2x sample gets upsampled again
                 let (b0, b1) = self.stage2.upsample(a0);
                 let r0 = f(b0);
                 let r1 = f(b1);
@@ -314,8 +312,9 @@ mod tests {
     /// the strip is then exactly the oversampler, so its output level is the
     /// oversampler's round-trip gain measured where the mix bus hears it.
     ///
-    /// Measured 0.999997x on the shipped "Punch" style, which forces
-    /// `Topology::Fet`.
+    /// Measured 0.999997x on that neutral path. The shipped "Punch" style
+    /// forces `Topology::Fet`; the pre-fix 2.0683x (+6.312 dB) was the level a
+    /// user heard on that style.
     #[test]
     fn fet_topology_is_level_neutral_when_its_nonlinearities_are_off() {
         let mut fet = FetCompressor::new(SAMPLE_RATE);

@@ -1,15 +1,14 @@
-//! Every selectable Bacteria distortion mode must render differently, and the
-//! delay any of them imposes must be the delay the host is told about.
+//! Every selectable Bacteria distortion mode that has its own DSP must render
+//! differently, and the delay any of them imposes must be the delay the host
+//! is told about.
 //!
 //! `BacteriaPanel` offers nine modes and `DISTORTION_MODE_INDEX` encodes all
 //! nine down to the engine. A mode that renders bit-identically to another one
-//! is a control that reaches no DSP. `breakdown` (6) and `smudge` (7) must not
-//! fall through to `soft_clip` in `DistortionProcessor::process_sample`; that
-//! left the two panel buttons and the 0–4 octave `breakdownDepth` slider with a
-//! max divergence of exactly 0.000e0 against `soft-clip`.
-//!
-//! Smudge is wired; breakdown is not, and the tests at the bottom pin *why*
-//! rather than leaving it to be rediscovered.
+//! is a control that reaches no DSP. `smudge` (7) must not fall through to
+//! `soft_clip` in `DistortionProcessor::process_sample`. `breakdown` (6) still
+//! does: its processor is a stub with no pitch shift, so the mode and the
+//! 0–4 octave `breakdownDepth` slider intentionally render as `soft-clip`
+//! rather than reaching DSP.
 
 #![allow(
     clippy::unwrap_used,

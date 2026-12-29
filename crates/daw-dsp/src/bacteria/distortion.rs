@@ -20,6 +20,11 @@ const CHANNELS: usize = 2;
 /// arbitrary stretch — and that same window is what survives a mode change.
 const MAX_SR_DIVIDER: u32 = 64;
 
+/// Selects the shaping stage applied to Bacteria's driven signal.
+///
+/// `Breakdown` and `Custom` take the soft-clip path here: Breakdown has no
+/// distinct algorithm, and Custom is the waveshaper's mode handled outside
+/// this type.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DistortionMode {
     SoftClip,
@@ -71,8 +76,8 @@ pub struct DistortionProcessor {
     /// to line up with the divider. At an odd divider the two channels
     /// alternate, and each one is handed the other's held sample — a silent
     /// channel comes back carrying the loud one.
-    sr_counter: [u32; CHANNELS], // sample-rate reduction counter
-    sr_hold: [f32; CHANNELS], // held sample for SR reduction
+    sr_counter: [u32; CHANNELS],
+    sr_hold: [f32; CHANNELS],
 
     /// Per-channel Smudge state.
     ///
@@ -209,7 +214,6 @@ impl DistortionProcessor {
             }
         };
 
-        // Apply asymmetry: blend between symmetric and asymmetric
         if self.asymmetry.abs() > 0.001 {
             let asym = if shaped > 0.0 {
                 shaped * (1.0 + self.asymmetry * 0.5)

@@ -183,7 +183,6 @@ impl TriodeStage {
         // Grid voltage = input signal + bias + coupling cap charge offset
         let vgk = self.vgk + input_d * 50.0 + self.bias_offset - self.coupling_cap_charge;
 
-        // Grid conduction
         let ig = self.grid_current_model(vgk);
         self.grid_current = ig;
 
@@ -193,7 +192,6 @@ impl TriodeStage {
             dt * (ig * charge_drive - self.coupling_cap_charge / self.coupling_cap_tau);
         self.coupling_cap_charge = self.coupling_cap_charge.clamp(-5.0, 5.0);
 
-        // Plate current
         let conduction_drop = ig * (420.0 + self.grid_conduction_amount * 980.0);
         let effective_vgk = vgk - conduction_drop;
         let vpk = self.plate_voltage;

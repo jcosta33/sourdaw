@@ -76,7 +76,7 @@ pub struct MasterSynth {
     /// would mean "what was *this layer* last audible for", not "what did the
     /// player last play", because the layer fan-out skips muted layers,
     /// non-solo layers while any layer is soloed, layers outside
-    /// `num_active_layers`, and layers past the per-note voice ceiling.
+    /// `num_active_layers`, and layers beyond the shared `max_voices` fan-out limit.
     ///
     /// A layer brought into range inherits this history, so its first note
     /// *glides* rather than snapping. That is deliberate: the field means the

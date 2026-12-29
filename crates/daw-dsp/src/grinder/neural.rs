@@ -145,10 +145,10 @@ impl LstmCell {
         }
 
         for i in 0..h {
-            let i_gate = sigmoid(self.gates[i]); // input gate
-            let f_gate = sigmoid(self.gates[h + i]); // forget gate
-            let g_gate = self.gates[2 * h + i].tanh(); // cell gate
-            let o_gate = sigmoid(self.gates[3 * h + i]); // output gate
+            let i_gate = sigmoid(self.gates[i]);
+            let f_gate = sigmoid(self.gates[h + i]);
+            let g_gate = self.gates[2 * h + i].tanh();
+            let o_gate = sigmoid(self.gates[3 * h + i]);
 
             self.cell[i] = f_gate * self.cell[i] + i_gate * g_gate;
             self.hidden[i] = o_gate * self.cell[i].tanh();

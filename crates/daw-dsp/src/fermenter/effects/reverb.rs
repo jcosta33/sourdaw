@@ -101,13 +101,11 @@ const APF2_LEN: usize = 107;
 const APF3_LEN: usize = 379;
 const APF4_LEN: usize = 277;
 
-// Tank delay lengths
 const DELAY1_LEN: usize = 672;
 const DELAY2_LEN: usize = 1800;
 const DELAY3_LEN: usize = 908;
 const DELAY4_LEN: usize = 2656;
 
-// Allpass decay coefficients
 const APF_COEFF: f32 = 0.7;
 const DECAY: f32 = 0.5;
 
