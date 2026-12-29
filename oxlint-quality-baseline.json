@@ -9882,11 +9882,6 @@
             "count": 1
         }
     },
-    "src/modules/CommandInterface/presentations/views/keyboardShortcutsContract.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/CommandInterface/stores/__tests__/shortcutStoreDeep.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
