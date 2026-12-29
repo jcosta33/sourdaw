@@ -133,6 +133,9 @@ function devicesMatch(live: readonly Device[], expected: readonly DeviceSnapshot
  * tables: the restore replaces the whole `alternatives` array, so every field on a lane
  * is a field it overwrites, and one added later must not become writable before
  * somebody decides how the guard sees it.
+ *
+ * This element was the one hop in the chain without that gate — hand-written over a
+ * subset while its three neighbours were mapped — and `name` is what fell through it.
  */
 type AlternativeFieldComparators = {
     readonly [Key in keyof TrackAlternative]-?: (
@@ -232,8 +235,8 @@ const TRACK_FIELD_COMPARATORS: TrackFieldComparators = {
  * onto it since survive the restore untouched and must not refuse it.
  *
  * That reasoning is exact for this guard and deliberately incomplete for the handler,
- * and the gap is accepted rather than unnoticed. This and the other snapshot guards
- * read the *`expected`* entry's keys, while `writeTrackClipState` writes the
+ * and the gap is accepted rather than unnoticed. This and the three satellite guards
+ * beside it read the *`expected`* entry's keys, while `writeTrackClipState` writes the
  * *`replacement`* entry's keys, and the two are independent captures taken at different
  * moments — so a key the replacement carries and `expected` does not is written without
  * this guard ever having looked at it. It is accepted because both entries come from
@@ -255,9 +258,9 @@ function midiLanesMatch(
  * sides projected onto the shape `writeClipSatelliteEntry` stores: the live
  * read is normalized on read, and the recorded side is normalized through
  * {@link normalizeClipSatelliteEntry} — the same decode the write applies. A
- * recorded envelope carrying a legacy stretch mode (which the widened wire
- * union admits) therefore replays as written instead of conflicting on an id
- * the write itself would have decoded away.
+ * recorded envelope carrying a pre-ADR legacy stretch mode (which the widened
+ * wire union admits) therefore replays as written instead of conflicting on an
+ * id the write itself would have decoded away.
  */
 function clipSatellitesMatch(expected: readonly ClipSatelliteEntrySnapshot[]): boolean {
     return expected.every((satellite) =>
@@ -271,11 +274,12 @@ function clipSatellitesMatch(expected: readonly ClipSatelliteEntrySnapshot[]): b
  * the snapshot is a key `writeTrackClipState` will write, and it does not compile
  * until this table says how the guard sees it.
  *
- * Every key needs a guard: `captureTrackClipStates` snapshots MIDI and satellites for
- * *every* clip id on the track — clips the operation never touched, and clips inside
- * hidden alternatives — and the restore writes all of them back. Without these
- * comparators, a note edited on a clip that merely shares a track with the cut clip is
- * reverted by that cut's undo and reported as `written`.
+ * The table exists because the four MIDI and satellite keys were being written with no
+ * comparator at all. `captureTrackClipStates` snapshots MIDI and satellites for *every*
+ * clip id on the track — clips the operation never touched, and clips inside hidden
+ * alternatives — and the restore writes all of them back. A note edited on a clip that
+ * merely shares a track with the cut clip was therefore reverted by that cut's undo,
+ * and reported as `written`.
  */
 type SnapshotEntryGuards = {
     readonly [Key in keyof TrackClipStateSnapshot]-?: (track: Track, entry: TrackClipStateSnapshot) => boolean;
@@ -316,7 +320,7 @@ const SNAPSHOT_ENTRY_GUARDS: SnapshotEntryGuards = {
 };
 
 /**
- * The live track still holds everything this snapshot is about to overwrite. The
+ * The live track still holds everything this snapshot is about to overwrite. The four
  * callers all capture `expected` as the post-write state, so on an undivergent undo
  * every one of these already agrees and the strict comparison costs them nothing.
  */
@@ -420,8 +424,8 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for the device
- * fields a save writes with no undo entry.
+ * The devices to write, which is the snapshot's devices except for the save-written
+ * fields (`SaveWrittenDeviceFields`).
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
  * rule: `deviceMatches` does not compare these fields, so the write must not replace
@@ -547,7 +551,7 @@ function transitionRetiredTakeLanes(
         // The clip universe spans the active collection AND every hidden
         // alternative: a redo that drops a hidden clip must re-retire its takes
         // just as the forward did, or the take survives naming a clip no track
-        // holds.
+        // holds (#4518).
         const replacementClipIds = new Set(snapshotClipIds(entry));
         for (const clipId of snapshotClipIds(expectedEntry)) {
             if (!replacementClipIds.has(clipId)) {
@@ -561,7 +565,7 @@ function transitionRetiredTakeLanes(
         // explicit replaced-id list, so the redo re-retires every captured id
         // whose clip is absent from the replacement's ACTIVE collection —
         // identical to the universe diff for flatten, the only signal for
-        // consolidate.
+        // consolidate (#4518).
         const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
         for (const lane of expectedEntry.retiredTakeLanes) {
             const retiredIds = lane.retiredTakeIds ?? [];
@@ -745,7 +749,10 @@ function clearMidiClipDataDroppedByRestore(
  * all-or-nothing guarantee is real but inherited from the caller, not produced
  * locally by this loop's ordering — reordering the loop, adding an early return,
  * or introducing an `await` would silently remove it while leaving this
- * comment's claim intact.
+ * comment's claim intact. If this handler ever needs the guarantee to hold
+ * locally instead, `restoreStripSilenceState` and `restoreClipGlueState` show
+ * the route: pre-flight every entry with
+ * `clipAutomationLaneTransitionMatchesStore` before applying any of them.
  *
  * `undoable: false` — invoked only by undo/redo machinery; must not itself
  * create a new undo entry.

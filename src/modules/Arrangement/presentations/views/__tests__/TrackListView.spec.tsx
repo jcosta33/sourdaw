@@ -32,6 +32,7 @@ type EmptyStateMockProps = {
 // The tooltip's portal keeps its content out of the grid's row order.
 vi.unmock('#/components/ui/tooltip');
 
+// Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(function useStoreMock<Value>(_store: unknown, defaultValue: Value): Value {
         return defaultValue;
@@ -144,6 +145,7 @@ const openTrackOptions = (name = 'Track options'): void => {
 describe('TrackListView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // Reset mock to default state
         const mockedUseTracks = vi.mocked(useTracks);
         mockedUseTracks.mockReturnValue({
             tracks: [
@@ -322,8 +324,8 @@ describe('TrackListView', () => {
         }
     });
 
-    // A ring on the row itself lies under the neighbouring rows' grounds; the mark is drawn inside
-    // the row instead.
+    // A ring on the row itself lies under the neighbouring rows' grounds; `main.css` draws the mark
+    // inside the row instead.
     it('gives a row no ring or outline of its own', () => {
         renderWithTooltip(<TrackListView />);
 
@@ -357,6 +359,7 @@ describe('TrackListView', () => {
     });
 
     it('should handle keyboard navigation with ArrowUp', () => {
+        // Reset mock to verify ArrowUp doesn't throw
         const mockedUseTracks = vi.mocked(useTracks);
         mockedUseTracks.mockReturnValue({
             tracks: [
@@ -382,6 +385,7 @@ describe('TrackListView', () => {
         renderWithTooltip(<TrackListView />);
         const grid = screen.getByRole('grid');
         fireEvent.keyDown(grid, { key: 'ArrowUp' });
+        // ArrowUp from t2 should call selectTrack with t1
         expect(selectTrack).toHaveBeenCalled();
     });
 
@@ -420,12 +424,15 @@ describe('TrackListView', () => {
         const { container } = renderWithTooltip(<TrackListView />);
         const scrollEl = container.querySelector('.overflow-y-auto') as HTMLElement;
 
+        // Three scroll events before any frame flushes — should schedule once
+        // and write nothing until the frame runs.
         fireEvent.scroll(scrollEl);
         fireEvent.scroll(scrollEl);
         fireEvent.scroll(scrollEl);
         expect(setScrollY).not.toHaveBeenCalled();
         expect(rafCallbacks.length).toBe(1);
 
+        // Flushing the scheduled frame writes exactly once.
         rafCallbacks[0]?.(0);
         expect(setScrollY).toHaveBeenCalledTimes(1);
 
@@ -611,6 +618,7 @@ describe('TrackListView', () => {
 
             const upperRow = screen.getByTestId('variation-lanes-upper').parentElement!;
             const lowerRow = screen.getByTestId('track-lower').closest('[role="row"]')!;
+            // The upper row holds header + lane block; the lower row follows it in the list.
             expect(upperRow.nextElementSibling).toBe(lowerRow);
             expect(upperRow.lastElementChild).toBe(screen.getByTestId('variation-lanes-upper'));
         });
@@ -789,8 +797,8 @@ describe('TrackListView', () => {
     });
 
     it('claims Enter so the window-level shortcut layer never sees the keydown', async () => {
-        // Enter is bound to transport.stopPlayback at the window; one keystroke
-        // must switch mode without also stopping playback.
+        // #3620 — Enter there is bound to transport.stopPlayback; one
+        // keystroke must switch mode without also stopping playback.
         const { setWorkspaceMode } = await import('#/modules/WorkspaceShell/useCases');
         const windowKeyDown = vi.fn();
         window.addEventListener('keydown', windowKeyDown);
@@ -839,7 +847,8 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         // The Delete key takes the undoable `removeTrack` action, not the bare
-        // use case, which captures no inverse.
+        // use case, which captures no inverse (audit M-015). The end-to-end
+        // undo is asserted in `trackDeleteUndo.integration.spec.tsx`.
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 't1' } });
         expect(removeTrack).not.toHaveBeenCalled();
     });
@@ -872,6 +881,7 @@ describe('TrackListView', () => {
         window.removeEventListener('keydown', windowKeyDown);
         await Promise.resolve();
         await Promise.resolve();
+        // The track deletion itself still runs once the user confirms.
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 't1' } });
     });
 
@@ -1082,11 +1092,12 @@ describe('TrackListView', () => {
         const { container } = renderWithTooltip(<TrackListView />);
         const rows = container.querySelectorAll('[role="row"]');
         const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+        // Drag the second row onto the first.
         fireEvent.dragStart(rows[1]!, { dataTransfer });
         fireEvent.dragOver(rows[0]!, { dataTransfer });
         fireEvent.drop(rows[0]!, { dataTransfer });
 
-        // The undoable `reorderTrack` action, not the bare use case.
+        // The undoable `reorderTrack` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'reorderTrack',
             payload: { trackId: 't2', newIndex: 0 },
@@ -1211,7 +1222,7 @@ describe('TrackListView', () => {
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder' }));
-        // The undoable `createFolder` action, not the bare use case.
+        // The undoable `createFolder` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createFolder',
             payload: { name: 'Folder 1' },
@@ -1222,14 +1233,17 @@ describe('TrackListView', () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { addTrack } = await import('../../../useCases/addTrack');
         renderWithTooltip(<TrackListView />);
-        // Radix DropdownMenu triggers open on pointerdown.
+        // Radix DropdownMenu triggers open on pointerdown (see the
+        // components/ui dropdown-menu spec for the canonical jsdom probe).
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1 });
         await waitFor(() => {
             expect(screen.getByTestId('add-track-audio')).toBeInTheDocument();
         });
         fireEvent.click(screen.getByTestId('add-track-audio'));
         // The undoable `addTrack` action, not the bare use case: the use case
-        // captures no inverse, so a menu-created track would leave no history.
+        // captures no inverse, so a menu-created track left no history
+        // (issue #3696). `trackCreateUndo.integration.spec.tsx` asserts the
+        // resulting undo/redo end-to-end.
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'addTrack',
