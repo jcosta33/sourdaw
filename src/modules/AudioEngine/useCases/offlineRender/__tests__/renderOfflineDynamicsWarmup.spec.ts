@@ -12,6 +12,7 @@ import { offlineDeviceParameterLawState } from '../../../repositories/offlineSch
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureOfflineDeviceParameterLaw } from '../../configureOfflineDeviceParameterLaw';
+import { renderOffline } from '../../renderOffline';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { executeOfflineRender } from '../executeOfflineRender';
 import { type OfflineRenderContext } from '../resolveRenderContext';
@@ -144,6 +145,10 @@ class RecordingOfflineAudioContext {
         this.frames = frames;
         this.sampleRate = sampleRate;
         createdContextFrames.push(frames);
+    }
+
+    createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
+        return new AudioBuffer({ length, numberOfChannels: channels, sampleRate });
     }
 
     createBufferSource() {
@@ -399,6 +404,62 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         Object.assign(offlineDeviceParameterLawState, previousParameterLaw);
         mocks.buffers.clear();
         vi.unstubAllGlobals();
+    });
+
+    it('hands the Web Audio source band-limited 44.1 kHz PCM for an opted-in unity-rate mixdown', async () => {
+        const pcm = new AudioBuffer({ length: 48_000, numberOfChannels: 1, sampleRate: 48_000 });
+        const samples = pcm.getChannelData(0);
+        for (let frame = 0; frame < pcm.length; frame++) {
+            samples[frame] = Math.sin((2 * Math.PI * 23_000 * frame) / pcm.sampleRate);
+        }
+        mocks.buffers.set('pcm', pcm);
+        const track = makeClipTrack([]);
+        mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, t: Track) =>
+            Promise.resolve(makeStrip(t.id))
+        );
+        const options = {
+            ...exportOptions,
+            sampleRate: 44_100,
+            bandLimitUnityAudioClips: true,
+        };
+
+        const rendered = await renderOffline(options);
+
+        expect(createdContextFrames).toEqual([44_100]);
+        expect(rendered.sampleRate).toBe(44_100);
+        expect(rendered.length).toBe(44_100);
+        expect(startedSources).toHaveLength(1);
+        expect(startedSources[0]).toMatchObject({ when: 0, offset: 0, duration: 1 });
+        const scheduled = startedSources[0]!.buffer!;
+        expect(scheduled.sampleRate).toBe(44_100);
+        expect(scheduled.length).toBe(44_100);
+        const middle = scheduled.getChannelData(0).subarray(4_410, 39_690);
+        const rms = Math.sqrt(middle.reduce((sum, value) => sum + value * value, 0) / middle.length);
+        expect(20 * Math.log10(rms / Math.SQRT1_2)).toBeLessThan(-90);
+        expect(mocks.buffers.get('pcm')).toBe(pcm);
+    });
+
+    it.each([
+        { sampleRate: 48_000, bandLimitUnityAudioClips: false },
+        { sampleRate: 48_000, bandLimitUnityAudioClips: true },
+        { sampleRate: 44_100, bandLimitUnityAudioClips: false },
+    ])('keeps source PCM identity for the unchanged render plan %j', async (plan) => {
+        const pcm = mocks.buffers.get('pcm')!;
+        const track = makeClipTrack([]);
+        mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, t: Track) =>
+            Promise.resolve(makeStrip(t.id))
+        );
+
+        const rendered = await renderOffline({ ...exportOptions, ...plan });
+
+        expect(rendered.sampleRate).toBe(plan.sampleRate);
+        expect(rendered.length).toBe(plan.sampleRate);
+        expect(createdContextFrames).toEqual([plan.sampleRate]);
+        expect(startedSources).toHaveLength(1);
+        expect(startedSources[0]).toMatchObject({ buffer: pcm, when: 0, offset: 0, duration: 1 });
+        expect(startedSources[0]!.buffer).toBe(pcm);
     });
 
     it('adds 100 ms warmup frames, primes attack/release on main and twin, shifts clips, and crops the head', async () => {
