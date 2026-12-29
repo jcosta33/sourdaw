@@ -77,10 +77,10 @@ function buildProductionPorts(): SupportingServicePorts {
  * stale on, the onboarding tour and the sample catalog reach them through
  * ports this composition root fills. ElasticAudio's transient and sensitivity
  * paths read the project root identity the same way, and Transport asks through
- * a port whether the Loop Station is recording before a seek. Called by
- * `bootstrapApplication` and by `main.tsx` before it first renders `App`,
- * beside `registerDeviceEnginePorts`, because `main.tsx` loads the two
- * independently; registering the same ports twice is a no-op.
+ * a port whether the Loop Station is recording before a seek. The renderer entry
+ * calls this before the first `App` render, and the application bootstrap calls
+ * it too, beside `registerDeviceEnginePorts`, because the renderer entry loads
+ * the two independently; registering the same ports twice is a no-op.
  */
 export function registerSupportingServicePorts(): void {
     productionPorts ??= buildProductionPorts();

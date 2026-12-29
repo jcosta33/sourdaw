@@ -60,7 +60,7 @@ export const defaultWorkspaceState: WorkspaceState = {
     trackListWidth: 246,
     activeTool: 'select',
     commandPaletteOpen: false,
-    sidebarWidth: 224,
+    sidebarWidth: 222,
     inspectorWidth: 256,
     mixerHeight: 208,
     editorHeight: 360,

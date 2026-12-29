@@ -254,6 +254,16 @@ describe('Sidebar', () => {
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
+    it('closes the browser from its own header through the injected handler', () => {
+        const onClose = vi.fn();
+        render(<Sidebar onClose={onClose} />);
+
+        const closeButton = screen.getByRole('button', { name: 'Close browser' });
+        expect(closeButton).toBeInTheDocument();
+        fireEvent.click(closeButton);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {
         render(<Sidebar />);
         fireEvent.click(screen.getByText('Effects'));

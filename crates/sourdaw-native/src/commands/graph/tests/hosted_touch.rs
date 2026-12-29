@@ -1,6 +1,22 @@
-use super::*;
+use super::support::{attached, batch, hosted_plugin_strip, sample_pool, send_mapped};
+use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::apply_graph_commands;
+use crate::commands::graph::device::{AttachedCrumbs, HostedInstances};
+use crate::commands::graph::ledger::DeviceParamStamp;
+use crate::commands::graph::mapping::map_batch;
+use crate::commands::graph::registry::GraphRegistry;
+use crate::commands::graph::wire::GraphCommandPayload;
+use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::hosted_parameter_touch;
+use crate::commands::levain::LevainBankStore;
+use crate::state::AppState;
+use daw_engine::offline::OfflineRenderer;
 use daw_engine::plugin_slot::NativePlugin;
+use daw_engine::scheduler::GraphCommand;
+use daw_engine::timeline::DeviceParamTarget;
 use daw_engine::transport_map::{TempoMap, TimeSignatureMap, TransportMaps};
+use serde_json::{json, Value};
 
 #[test]
 fn live_graph_command_future_is_send_without_polling() {
@@ -89,10 +105,10 @@ fn admit(
             _ => None,
         }),
         &mapped.ops,
-        working.batches_sent,
+        working.batches_sent(),
         working.engine_incarnation().as_deref(),
     )?;
-    working.hosted_touch_pending.extend(receipts);
+    working.record_hosted_touch_receipts(&receipts);
     send_mapped(renderer, mapped.ops);
     *registry = working;
     Ok(())
@@ -138,15 +154,15 @@ fn callback_acquire_and_release_free_only_the_selected_tail_for_immediate_fresh_
         .map(|index| step(if index % 2 == 0 { 4 } else { 8 }))
         .collect();
     admit(&mut registry, &mut renderer, Value::Array(fill)).unwrap();
-    assert_eq!(registry.device_param_pending[&1_007].len(), 64);
+    assert_eq!(registry.device_param_pending()[&1_007].len(), 64);
     admit(&mut registry, &mut renderer, json!([touch("acquire", 1)])).unwrap();
     renderer.render(1);
     registry.reconcile_hosted_touch_receipts();
-    assert_eq!(registry.device_param_pending[&1_007].len(), 32);
-    assert!(registry.device_param_pending[&1_007]
+    assert_eq!(registry.device_param_pending()[&1_007].len(), 32);
+    assert!(registry.device_param_pending()[&1_007]
         .iter()
         .all(|stamp| stamp.param == DeviceParamTarget::Hosted { id: 8 }));
-    let neighbors: Vec<_> = registry.device_param_pending[&1_007]
+    let neighbors: Vec<_> = registry.device_param_pending()[&1_007]
         .iter()
         .map(|stamp| (stamp.at_frame, stamp.admitted_batch))
         .collect();
@@ -160,9 +176,9 @@ fn callback_acquire_and_release_free_only_the_selected_tail_for_immediate_fresh_
     admit(&mut registry, &mut renderer, json!([touch("release", 1)])).unwrap();
     renderer.render(1);
     registry.reconcile_hosted_touch_receipts();
-    assert_eq!(registry.device_param_pending[&1_007].len(), 32);
+    assert_eq!(registry.device_param_pending()[&1_007].len(), 32);
     assert_eq!(
-        registry.device_param_pending[&1_007]
+        registry.device_param_pending()[&1_007]
             .iter()
             .map(|stamp| (stamp.at_frame, stamp.admitted_batch))
             .collect::<Vec<_>>(),
@@ -174,7 +190,7 @@ fn callback_acquire_and_release_free_only_the_selected_tail_for_immediate_fresh_
         Value::Array(vec![step(4); 32]),
     )
     .expect("fresh selected projection fits immediately");
-    assert_eq!(registry.device_param_pending[&1_007].len(), 64);
+    assert_eq!(registry.device_param_pending()[&1_007].len(), 64);
 }
 
 #[test]
@@ -185,9 +201,9 @@ fn an_older_acquire_observation_cannot_clear_a_newer_admission_fence() {
     renderer.render(1);
     // Delay observation until a later ordinary pump has been admitted.
     admit(&mut registry, &mut renderer, json!([step(4)])).unwrap();
-    let newer_fence = registry.batches_sent;
+    let newer_fence = registry.batches_sent();
     registry.reconcile_hosted_touch_receipts();
-    let stamps = &registry.device_param_pending[&1_007];
+    let stamps = &registry.device_param_pending()[&1_007];
     assert_eq!(stamps.len(), 2);
     assert!(stamps
         .iter()
@@ -196,7 +212,7 @@ fn an_older_acquire_observation_cannot_clear_a_newer_admission_fence() {
     assert!(stamps
         .iter()
         .any(|stamp| stamp.param == DeviceParamTarget::Hosted { id: 8 }));
-    assert!(registry.hosted_touch_pending.is_empty());
+    assert!(registry.pending_hosted_touch_receipts().is_empty());
 }
 
 #[test]
@@ -229,7 +245,7 @@ fn a_matching_terminal_reaches_the_callback_after_rescan_removes_the_parameter()
             _ => None,
         }),
         &mapped.ops,
-        registry.batches_sent,
+        registry.batches_sent(),
         registry.engine_incarnation().as_deref(),
     )
     .unwrap();
@@ -246,7 +262,7 @@ fn replacing_the_handle_after_admission_withdraws_receipt_authority_and_preserve
     let (mut registry, mut renderer) = prepared();
     admit(&mut registry, &mut renderer, json!([touch("acquire", 1)])).unwrap();
     let admitted_incarnation = registry.engine_incarnation();
-    let pending = registry.hosted_touch_pending.clone();
+    let pending = registry.pending_hosted_touch_receipts().to_vec();
     renderer.render(1);
     let mut replies = block_on_test(hosted_parameter_touch::observe_receipts(pending));
     assert_eq!(
@@ -255,7 +271,8 @@ fn replacing_the_handle_after_admission_withdraws_receipt_authority_and_preserve
     );
     registry.reset_for_engine_restart();
     assert_ne!(registry.engine_incarnation(), admitted_incarnation);
-    registry.device_param_pending.insert(
+    let mut budgets = registry.seed_queue_budgets();
+    budgets.device_params.insert(
         1_007,
         vec![DeviceParamStamp {
             param: DeviceParamTarget::Hosted { id: 4 },
@@ -264,11 +281,12 @@ fn replacing_the_handle_after_admission_withdraws_receipt_authority_and_preserve
             landed_wraps: None,
         }],
     );
+    registry.commit_queue_budgets(budgets);
     registry.finish_hosted_touch_receipts(admitted_incarnation.as_deref(), &mut replies);
     assert_eq!(
         serde_json::to_value(&replies).unwrap()[0]["disposition"],
         "unobserved"
     );
-    assert_eq!(registry.device_param_pending[&1_007].len(), 1);
-    assert_eq!(registry.device_param_pending[&1_007][0].admitted_batch, 1);
+    assert_eq!(registry.device_param_pending()[&1_007].len(), 1);
+    assert_eq!(registry.device_param_pending()[&1_007][0].admitted_batch, 1);
 }

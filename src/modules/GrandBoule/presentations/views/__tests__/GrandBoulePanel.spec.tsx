@@ -37,7 +37,7 @@ vi.mock('#/infra/store/useStore', () => ({
     }),
 }));
 
-// Non-spread listing of defaultTrackState and trackStore — GrandBoulePanel imports both; helpers.ts and commitGrandBouleDeviceState.ts import trackStore for Mix knob commits.
+// Non-spread listing of defaultTrackState and trackStore — the panel imports both, and the mix-knob helpers read trackStore too.
 vi.mock('#/modules/Arrangement/stores', () => ({
     defaultTrackState: { tracks: [], selectedTrackId: null, ghostClips: [] },
     trackStore: {
@@ -103,9 +103,9 @@ const executeAppAction = vi.hoisted(() =>
 
 const executeUserAppAction = executeAppAction;
 
-// Non-spread listing of the dispatchers — helpers.ts imports executeUserAppAction and
-// commitGrandBouleDeviceState.ts imports executeAppAction, both bound to one mock that
-// writes authoritative parameter truth for parameter and morph commits.
+// Non-spread listing of the dispatchers — the mix-knob helpers import executeUserAppAction
+// and device-state commits import executeAppAction, binding both to one mock that writes
+// authoritative parameter truth for parameter and morph commits.
 vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction,
     executeUserAppAction: executeAppAction,

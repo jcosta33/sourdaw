@@ -274,8 +274,7 @@ export function reprojectFromDocument(): void {
 
 /**
  * A non-load re-projection: it keeps declared runtime fields (selection, transport) and must leave every
- * durable field equal to the document (CrdtDocument CLAUDE.md, "A Projection Leaves Durable Fields Equal To
- * The Document" and "A Re-Projection Keeps Runtime Fields").
+ * durable field equal to the document.
  */
 export function reprojectKeepingRuntimeState(): void {
     flushAutomergeStorageWrites();
