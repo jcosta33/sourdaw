@@ -85,7 +85,6 @@ export const ScratchPadView = ({
     const captureButtonRef = useRef<HTMLButtonElement>(null);
     const clearButtonRef = useRef<HTMLButtonElement>(null);
     const clearRequestedRef = useRef(false);
-    const clearHeldFocusRef = useRef(false);
     const closeRequestedRef = useRef(false);
 
     const editingSectionId = editing?.sectionId;
@@ -100,11 +99,10 @@ export const ScratchPadView = ({
         if (sections.length > 0) {
             return;
         }
-        if (!clearRequestedRef.current && !clearHeldFocusRef.current) {
+        if (!clearRequestedRef.current) {
             return;
         }
         clearRequestedRef.current = false;
-        clearHeldFocusRef.current = false;
         const active = document.activeElement;
         if (active !== null && active !== document.body && active.isConnected) {
             return;
@@ -206,16 +204,12 @@ export const ScratchPadView = ({
                                 size="icon-xs"
                                 type="button"
                                 aria-label="Clear scratch pad"
-                                onFocus={() => {
-                                    clearHeldFocusRef.current = true;
-                                }}
                                 onBlur={() => {
                                     queueMicrotask(() => {
                                         if (
                                             clearButtonRef.current?.isConnected &&
                                             document.activeElement !== clearButtonRef.current
                                         ) {
-                                            clearHeldFocusRef.current = false;
                                             clearRequestedRef.current = false;
                                         }
                                     });

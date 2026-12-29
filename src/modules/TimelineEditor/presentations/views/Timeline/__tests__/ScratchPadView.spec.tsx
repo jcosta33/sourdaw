@@ -402,6 +402,24 @@ describe('ScratchPadView', () => {
         expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
     });
 
+    it('does not focus Capture when sections empty while Clear was only focused', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        expect(clear).toHaveFocus();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+
+        mockScratchPadState = { sections: [] };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.queryByLabelText('Clear scratch pad')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(document.body);
+        expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+    });
+
     it('focuses the workspace landmark when Close unmounts the panel', () => {
         render(<ScratchPadCloseHarness />);
         const close = screen.getByLabelText('Close scratch pad');
