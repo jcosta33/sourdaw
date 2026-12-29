@@ -1036,6 +1036,37 @@ describe('what a measured comparison can still play', () => {
             measuredRange,
             excerptSeconds,
         });
+
+        const committedRevision = captureProjectRevision();
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => {
+                    if (track.id !== 'drums') {
+                        return track;
+                    }
+                    return { ...track, clips: [{ ...clip, endBeat: 8 }] };
+                }),
+            };
+        });
+        expect(readArrangementRange(getProjectContext())).toEqual({ startBeat: 0, endBeat: 8, sectionId: null });
+        expect(captureProjectRevision()).toBe(committedRevision);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        flushAutomergeStorageWrites();
+
+        expect(captureProjectRevision()).not.toBe(committedRevision);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
     });
 
     it.each([
