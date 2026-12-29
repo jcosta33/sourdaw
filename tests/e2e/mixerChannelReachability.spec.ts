@@ -72,7 +72,7 @@ async function expectDockControlReachable(control: Locator, name: string): Promi
 
 async function expectMixerGridFitsViewport(viewport: Locator): Promise<void> {
     const geometry = await viewport.evaluate((element) => {
-        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label="Mixer channels"]');
+        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label^="Mixer channels"]');
         if (!grid) {
             throw new Error('Mixer grid geometry is unavailable');
         }
@@ -173,7 +173,7 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     await expect(recallSnapshot()).toBeEnabled();
     await page.keyboard.press('Escape');
 
-    const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+    const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
     const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
     await expect
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))

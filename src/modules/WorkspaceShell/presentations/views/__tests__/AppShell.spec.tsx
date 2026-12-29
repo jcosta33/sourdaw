@@ -33,6 +33,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { defaultWorkspaceState, type WorkspaceState } from '../../../models/WorkspaceState';
 import { alphaNoticeStore } from '../../../stores/alphaNoticeStore';
 import { workspaceStore } from '../../../stores/workspaceStore';
+import { closeMixer } from '../../../useCases/togglePanel/panelToggles/closeMixer';
 import { setWorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { deliverToCaptureListeners } from '../../hooks/__tests__/helpers/trustedPointerDelivery';
 import { type ActiveDevicePanel } from '../../hooks/useActiveDevicePanel';
@@ -1022,7 +1023,9 @@ describe('AppShell', () => {
             fireEvent.click(screen.getByRole('tab', { name: 'Mixer' }));
             expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
 
-            fireEvent.click(screen.getByRole('button', { name: 'Close bottom dock' }));
+            act(() => {
+                closeMixer();
+            });
             expect(workspaceStore.value?.mixerOpen).toBe(false);
 
             mockWorkspaceEventBus.on.mockClear();
