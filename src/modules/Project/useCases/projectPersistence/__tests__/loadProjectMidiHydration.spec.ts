@@ -8,7 +8,8 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore, trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
+import { arrangementStore, markerStore, trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { projectCrdtToStores } from '#/modules/CrdtDocument/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
@@ -98,6 +99,16 @@ function readMarkerDocument(peer: ReturnType<typeof createPeer>): unknown {
     return JSON.parse(JSON.stringify(markers));
 }
 
+function arrangement_snapshot(id: string, tracks: ReturnType<typeof createTrack>[]) {
+    return {
+        id,
+        name: id,
+        tracks: { tracks, selectedTrackId: null },
+        automation: { lanes: [] },
+        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+    };
+}
+
 describe('project-load MIDI hydration', () => {
     const frameCallbacks: FrameRequestCallback[] = [];
 
@@ -144,6 +155,51 @@ describe('project-load MIDI hydration', () => {
 
         expect(midiStore.value).toEqual(persisted);
         expect(readMidiDocument(peer)).toEqual(persisted);
+    });
+
+    it('clears invalid MIDI routes in an inactive CRDT arrangement snapshot', () => {
+        const inactive_destination = createTrack({
+            id: 'inactive-destination',
+            name: 'Inactive destination',
+            kind: 'midi',
+        });
+        const active_state = {
+            arrangements: [
+                arrangement_snapshot('active', []),
+                arrangement_snapshot('inactive', [
+                    {
+                        ...createTrack({ id: 'inactive-dangling', name: 'Inactive dangling', kind: 'midi' }),
+                        midiOutputTrackId: 'missing',
+                    },
+                    {
+                        ...createTrack({ id: 'inactive-valid', name: 'Inactive valid', kind: 'midi' }),
+                        midiOutputTrackId: 'inactive-destination',
+                    },
+                    inactive_destination,
+                ]),
+            ],
+            activeArrangementId: 'active',
+        };
+        const peer = createPeer(from<RootDocument>({ arrangements: active_state }));
+        configureAutomergeStoragePort(peer.port);
+
+        resetModuleStoresToDefault({
+            resetGrooveTemplates: false,
+            resetMidiState: false,
+            resetYeastState: false,
+        });
+        projectCrdtToStores();
+
+        while (frameCallbacks.length > 0) {
+            frameCallbacks.shift()?.(100);
+        }
+
+        const inactive = arrangementStore.value?.arrangements.find((snapshot) => snapshot.id === 'inactive');
+        expect(inactive?.tracks.tracks.map((track) => [track.id, track.midiOutputTrackId])).toEqual([
+            ['inactive-dangling', null],
+            ['inactive-valid', 'inactive-destination'],
+            ['inactive-destination', null],
+        ]);
     });
 
     it('preserves persisted arrangement sections through reset, projection, and the deferred frame', () => {
