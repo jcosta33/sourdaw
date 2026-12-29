@@ -86,6 +86,16 @@ describe('Rust source line counting', () => {
         expect(countRustSourceLines('example.rs', source)).toBe(9);
     });
 
+    it('distinguishes raw identifiers adjacent to ordinary strings from raw strings', () => {
+        const source = [
+            'macro_rules! ignore { ($($t:tt)*) => {} }',
+            'ignore!(r#r"abc\\"/*");',
+            'ignore!(r#é"abc\\"//");',
+            'let raw = r#"/* literal */"#;',
+        ].join('\n');
+        expect(countRustSourceLines('tokens.rs', source)).toBe(4);
+    });
+
     it.each(['/* unclosed', 'let s = "unclosed', 'let s = r#"unclosed'])(
         'reports incomplete lexical input %s',
         (source) => {
