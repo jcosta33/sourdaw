@@ -8,7 +8,7 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
-import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
+import { resolveModifiedTakeSelected, resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 import { type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 export type TakeReKeyWriteDirection = 'apply' | 'restore';
@@ -31,7 +31,21 @@ function isModifiedByTransition(take: Take, other: Take): boolean {
     );
 }
 
-function reconcileModifiedTake(target: Take, source: Take | undefined, liveTake: Take): Take {
+type ModifiedTakeSelection = {
+    reconciled: readonly Take[];
+    live: readonly Take[];
+    toById: ReadonlyMap<string, Take>;
+    fromIds: ReadonlySet<string>;
+    isCandidateAvailable: (candidate: Take) => boolean;
+    hasSelectedTake: boolean;
+};
+
+function reconcileModifiedTake(
+    target: Take,
+    source: Take | undefined,
+    liveTake: Take,
+    selection: ModifiedTakeSelection
+): { take: Take; hasSelectedTake: boolean } {
     const peerRows =
         source?.midiSource &&
         target.midiSource &&
@@ -40,11 +54,20 @@ function reconcileModifiedTake(target: Take, source: Take | undefined, liveTake:
         valuesEqual(source.midiSource.rows, target.midiSource.rows)
             ? liveTake.midiSource.rows
             : undefined;
-    const reconciledTake = { ...target, selected: liveTake.selected };
+    const selected = resolveModifiedTakeSelected({
+        target,
+        reconciled: selection.reconciled,
+        live: selection.live,
+        toById: selection.toById,
+        fromIds: selection.fromIds,
+        isCandidateAvailable: selection.isCandidateAvailable,
+        liveSelected: liveTake.selected,
+    });
+    const reconciledTake = { ...target, selected };
     if (peerRows && target.midiSource) {
         reconciledTake.midiSource = { ...target.midiSource, rows: structuredClone(peerRows) };
     }
-    return reconciledTake;
+    return { take: reconciledTake, hasSelectedTake: selection.hasSelectedTake || selected };
 }
 
 /**
@@ -55,10 +78,12 @@ function reconcileModifiedTake(target: Take, source: Take | undefined, liveTake:
  * back when its clip is live (a take whose clip is gone has no material to
  * resolve against — the liveness rule every take replay follows); a take it
  * re-keyed, split, trimmed, or shifted takes the target side's fields, except
- * `selected` — interaction state the operation never owns, so a live toggle
- * survives either direction. A retained live selection wins over a missing
- * take's captured selection; without one, at most one restored take regains
- * selection. A take identical on both sides (including one
+ * `selected` — interaction state the operation never owns. A modified live take
+ * keeps its live selection; when that selection is false, a selected eligible
+ * split sibling promotes it. A missing take follows the same eligible-sibling
+ * rule: a live unselected sibling preserves the peer's current choice, and
+ * captured selection applies only when no live sibling remains (at most one
+ * prior group). A take identical on both sides (including one
  * the paired retirement removes: it is verbatim in both captures) is never
  * touched here — and when live no longer holds it, it stays absent: its
  * deletion is a write the capture never recorded, the resurrection doctrine
@@ -129,7 +154,16 @@ function reconcileTransitionTakes(
             continue;
         }
         if (modifiedIds.has(target.id)) {
-            reconciled.push(reconcileModifiedTake(target, fromById.get(target.id), liveTake));
+            const modified = reconcileModifiedTake(target, fromById.get(target.id), liveTake, {
+                reconciled,
+                live,
+                toById,
+                fromIds,
+                isCandidateAvailable,
+                hasSelectedTake,
+            });
+            hasSelectedTake = modified.hasSelectedTake;
+            reconciled.push(modified.take);
             continue;
         }
         reconciled.push(liveTake);

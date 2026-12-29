@@ -6,7 +6,7 @@ import { replaceBaseGapAudioSources } from '../../stores/takeLaneWriteJournal';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
-import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
+import { resolveModifiedTakeSelected, resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 
 function projectReKeyTakes(liveTakes: readonly Take[], from: readonly Take[], to: readonly Take[]): Take[] {
     const fromById = new Map(from.map((take) => [take.id, take]));
@@ -20,7 +20,16 @@ function projectReKeyTakes(liveTakes: readonly Take[], from: readonly Take[], to
         const live = liveById.get(target.id);
         const modified = !source || !valuesEqual({ ...source, selected: false }, { ...target, selected: false });
         if (modified && live) {
-            takes.push({ ...target, selected: live.selected });
+            const selected = resolveModifiedTakeSelected({
+                target,
+                reconciled: takes,
+                live: liveTakes,
+                toById,
+                fromIds,
+                liveSelected: live.selected,
+            });
+            hasSelectedTake = hasSelectedTake || selected;
+            takes.push({ ...target, selected });
         } else if (modified) {
             const selected = resolveRestoredTakeSelected({
                 target,

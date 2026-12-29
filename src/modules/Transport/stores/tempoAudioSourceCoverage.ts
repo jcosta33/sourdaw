@@ -285,7 +285,19 @@ function resolveEffectiveTakeSpans(
             );
         }
     );
-    const spans = selectedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }));
+    const spans: { startBeat: number; endBeat: number }[] = [];
+    for (const take of selectedTakes) {
+        const takeOwner = takeOwners.get(take.id);
+        if (!takeOwner) {
+            continue;
+        }
+        const startBeat = Math.max(take.startBeat, takeOwner.clip.startBeat);
+        const endBeat = Math.min(take.endBeat, takeOwner.clip.endBeat);
+        if (startBeat >= endBeat) {
+            continue;
+        }
+        spans.push({ startBeat, endBeat });
+    }
     return spans.sort((a, b) => a.startBeat - b.startBeat);
 }
 
