@@ -417,8 +417,7 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
         const otherAssignments =
             grooveTemplateStore.value?.assignments.filter(
                 (assignment) =>
-                    assignment.consumerId !== INACTIVE_CONSUMER_ID &&
-                    assignment.consumerId !== UNREACHABLE_CONSUMER_ID
+                    assignment.consumerId !== INACTIVE_CONSUMER_ID && assignment.consumerId !== UNREACHABLE_CONSUMER_ID
             ) ?? [];
         grooveTemplateStore.set({
             templates: defaultGrooveTemplateState.templates,

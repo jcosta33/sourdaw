@@ -100,9 +100,9 @@ describe('Yeast rack slot writer removal', () => {
         expect(Object.keys(racks)).toEqual(['keep-me']);
         const keepAfter = racks['keep-me'];
         expect(getObjectId(keepAfter)).toBe(keepRackObjectId);
-        expect(
-            getObjectId((keepAfter as { processors: Record<string, unknown> }).processors.kept)
-        ).toBe(keepProcessorObjectId);
+        expect(getObjectId((keepAfter as { processors: Record<string, unknown> }).processors.kept)).toBe(
+            keepProcessorObjectId
+        );
         expect(decodeProcessors(keepAfter)).toEqual([processor('kept')]);
         expect(Array.from(mirror.decodedRacks.keys())).toEqual(['keep-me']);
         expect(decodeProcessors(mirror.decodedRacks.get('keep-me'))).toEqual([processor('kept')]);
