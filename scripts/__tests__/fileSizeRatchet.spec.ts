@@ -32,6 +32,12 @@ describe('production line counting', () => {
         expect(countJavaScriptSourceLines('example.tsx', source)).toBe(4);
     });
 
+    it('names a quoted path when parsing fails', () => {
+        expect(() => countJavaScriptSourceLines('src/odd\"name.ts', 'const = ;')).toThrow(
+            'Cannot parse source "src/odd\\\"name.ts"'
+        );
+    });
+
     it('handles empty sources, line endings and unterminated final lines', () => {
         expect(countJavaScriptSourceLines('example.ts', '')).toBe(0);
         expect(countJavaScriptSourceLines('example.ts', '// comment\r\nconst a = 1;\r\n\r\nconst b = 2;')).toBe(2);
@@ -71,6 +77,7 @@ describe('production file limits', () => {
         ['scripts/task.mjs', { warning: 400, hard: 600 }],
         ['scripts/task.cts', { warning: 400, hard: 600 }],
         ['src/logic.mts', { warning: 300, hard: 400 }],
+        ['src/Upper.TS', { warning: 300, hard: 400 }],
         ['src/logic.js', undefined],
         ['scripts/task.py', undefined],
         ['src/example.ts.md', undefined],
@@ -82,7 +89,17 @@ describe('production file limits', () => {
 describe('file growth advisory CLI', () => {
     it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 240_000 }, () => {
         const dir = mkdtempSync(join(tmpdir(), 'file-size-ratchet-'));
-        const scriptNames = ['checkSizeBaselineShrinks.ts', 'lintSizeCeilings.ts', 'lintQualityBudget.ts', 'fileSizeRatchet.ts', 'prSizeMeasurement.ts', 'strictJson.ts', 'wasm-artifacts.ts', 'wasmToolchainPins.ts', 'workspaceManifestFingerprint.ts'];
+        const scriptNames = [
+            'checkSizeBaselineShrinks.ts',
+            'lintSizeCeilings.ts',
+            'lintQualityBudget.ts',
+            'fileSizeRatchet.ts',
+            'prSizeMeasurement.ts',
+            'strictJson.ts',
+            'wasm-artifacts.ts',
+            'wasmToolchainPins.ts',
+            'workspaceManifestFingerprint.ts',
+        ];
         const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
         const write = (path: string, text: string) => {
             const destination = join(dir, path);
@@ -110,12 +127,23 @@ describe('file growth advisory CLI', () => {
                 write(generator, '// generator\n');
             }
             const baseline = ['legacy.ts', ...GENERATED_SIZE_EXEMPTIONS.map(({ path }) => path)].sort();
-            write('.oxlint-plugins.json', JSON.stringify({
-                rules: {},
-                overrides: [{ files: baseline, rules: {
-                    'max-lines': 'warn', 'max-lines-per-function': 'warn', 'max-depth': 'warn', complexity: 'warn',
-                } }],
-            }));
+            write(
+                '.oxlint-plugins.json',
+                JSON.stringify({
+                    rules: {},
+                    overrides: [
+                        {
+                            files: baseline,
+                            rules: {
+                                'max-lines': 'warn',
+                                'max-lines-per-function': 'warn',
+                                'max-depth': 'warn',
+                                complexity: 'warn',
+                            },
+                        },
+                    ],
+                })
+            );
             write('scripts/lintSizeCeilings.json', '{\n    "legacy.ts": 600\n}\n');
             write('legacy.ts', 'export {};\n'.repeat(600));
             write('oxlint-quality-baseline.json', '{}\n');
@@ -125,6 +153,7 @@ describe('file growth advisory CLI', () => {
             write('src/Added.ts', 'export {};\n'.repeat(301));
             write('src/Reduced.tsx', 'export {};\n'.repeat(375));
             write('src/React.tsx', 'export {};\n'.repeat(351));
+            write('src/Upper.TS', 'export {};\n'.repeat(301));
             write('scripts/Task.ts', 'export {};\n'.repeat(401));
             write('scripts/task.sh', '#!/bin/sh\necho hello\n');
             write('src/__tests__/ignored.ts', 'export {};\n'.repeat(401));
@@ -134,7 +163,7 @@ describe('file growth advisory CLI', () => {
             for (const name of scriptNames) {
                 copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
             }
-            symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(dir, 'node_modules'));
+            symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(dir, 'node_modules'), 'junction');
             const ordinary = run();
             expect(ordinary.status).toBe(0);
             expect(ordinary.stdout).toBe('Size and lint quality baselines only shrink against the merge base.\n');
@@ -144,6 +173,7 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).not.toContain('candidate block "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
+            expect(warning.stdout).toContain('warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent');
             expect(warning.stdout).toContain('candidate block "src/React.tsx": 351 source lines; hard limit 350; previous absent');
             expect(warning.stdout).toContain('warning "scripts/Task.ts": 401 source lines; warning limit 400; previous absent');
             expect(warning.stdout).not.toContain('candidate block "src/Reduced.tsx"');

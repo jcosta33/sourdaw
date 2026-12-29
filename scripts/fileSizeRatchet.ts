@@ -5,9 +5,14 @@ import { parse } from '@typescript-eslint/parser';
 import { readSizeTrees } from './prSizeMeasurement.ts';
 
 export function countJavaScriptSourceLines(path: string, source: string): number {
-    const ast = parse(source, { filePath: path, comment: true, range: true });
+    let ast: ReturnType<typeof parse>;
+    try {
+        ast = parse(source, { filePath: path, comment: true, range: true });
+    } catch (error) {
+        throw new Error(`Cannot parse source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
     if (ast.comments === undefined) {
-        throw new Error(`Parser did not return comments for ${path}.`);
+        throw new Error(`Parser did not return comments for ${JSON.stringify(path)}.`);
     }
     let cursor = 0;
     let withoutComments = '';
@@ -44,13 +49,13 @@ const PRODUCTION_LIMITS = {
 } as const;
 
 export function productionFileLimits(path: string): { warning: number; hard: number } | undefined {
-    if (/\.[jt]sx$/.test(path)) {
+    if (/\.[jt]sx$/iu.test(path)) {
         return PRODUCTION_LIMITS.react;
     }
-    if (path.startsWith('scripts/') && /\.(?:[cm]?[jt]s)$/.test(path)) {
+    if (path.startsWith('scripts/') && /\.(?:[cm]?[jt]s)$/iu.test(path)) {
         return PRODUCTION_LIMITS.script;
     }
-    if (/\.(?:[cm]?ts)$/.test(path)) {
+    if (/\.(?:[cm]?ts)$/iu.test(path)) {
         return PRODUCTION_LIMITS.typescript;
     }
     return undefined;
@@ -67,20 +72,32 @@ export function reportProductionFileSizeGrowth(root: string, base: string, head:
         try {
             const bytes = execFileSync('git', ['cat-file', 'blob', oid], {
                 cwd: root,
-                env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
-                    GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+                env: {
+                    ...env,
+                    GIT_CONFIG_NOSYSTEM: '1',
+                    GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_NO_REPLACE_OBJECTS: '1',
+                    GIT_NO_LAZY_FETCH: '1',
+                    GIT_TERMINAL_PROMPT: '0',
+                },
                 maxBuffer: 128 * 1024 * 1024,
             });
             return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         } catch (error) {
-            throw new Error(`Cannot read source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(
+                `Cannot read source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`,
+                { cause: error }
+            );
         }
     };
     const findings = [`Production file size advisory (JS/TS source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);
-        if (entry.category !== 'production' || entry.generated ||
-            (old?.mode === entry.mode && old.oid === entry.oid)) {
+        if (
+            entry.category !== 'production' ||
+            entry.generated ||
+            (old?.mode === entry.mode && old.oid === entry.oid)
+        ) {
             continue;
         }
         const label = JSON.stringify(entry.path);
@@ -96,9 +113,13 @@ export function reportProductionFileSizeGrowth(root: string, base: string, head:
         }
         const result = evaluateFileGrowth(after, before, limits);
         if (result === 'block') {
-            findings.push(`candidate block ${label}: ${after} source lines; hard limit ${limits.hard}; previous ${before ?? 'absent'}`);
+            findings.push(
+                `candidate block ${label}: ${after} source lines; hard limit ${limits.hard}; previous ${before ?? 'absent'}`
+            );
         } else if (result === 'warn') {
-            findings.push(`warning ${label}: ${after} source lines; warning limit ${limits.warning}; previous ${before ?? 'absent'}`);
+            findings.push(
+                `warning ${label}: ${after} source lines; warning limit ${limits.warning}; previous ${before ?? 'absent'}`
+            );
         }
     }
     return findings;
