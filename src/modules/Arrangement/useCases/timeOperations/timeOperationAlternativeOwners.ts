@@ -13,6 +13,11 @@ export type TimeOperationOwner = {
     acceptsClipUpdate: boolean;
 };
 
+export type TimeOperationClipCollection = {
+    trackId: string;
+    clips: readonly Clip[];
+};
+
 type AlternativeBucket = {
     trackIndex: number;
     alternativeIndex: number | null;
@@ -247,9 +252,52 @@ function collectExistingClipIds(owners: readonly TimeOperationOwner[]): Readonly
     return ids;
 }
 
+function claimSourceClips(available: Map<string, Clip>, clips: readonly Clip[]): readonly Clip[] {
+    const claimed: Clip[] = [];
+    for (const clip of clips) {
+        const source = available.get(clip.id);
+        if (source !== undefined) {
+            claimed.push(source);
+            available.delete(clip.id);
+        }
+    }
+    return claimed;
+}
+
+function collectSourceClipCollections(
+    owners: readonly Pick<TimeOperationOwner, 'id' | 'source' | 'clips'>[]
+): readonly TimeOperationClipCollection[] {
+    const collections: TimeOperationClipCollection[] = [];
+    for (const owner of owners) {
+        const available = new Map(owner.clips.map((clip) => [clip.id, clip.source]));
+
+        const activeClips = claimSourceClips(available, owner.source.clips);
+        if (activeClips.length > 0) {
+            collections.push({ trackId: owner.id, clips: activeClips });
+        }
+        for (const alternative of owner.source.alternatives) {
+            if (alternative.id === owner.source.activeAlternativeId) {
+                continue;
+            }
+            const clips = claimSourceClips(available, alternative.clips);
+            if (clips.length > 0) {
+                collections.push({ trackId: owner.id, clips });
+            }
+        }
+        if (available.size > 0) {
+            collections.push({
+                trackId: owner.id,
+                clips: owner.clips.filter((clip) => available.has(clip.id)).map((clip) => clip.source),
+            });
+        }
+    }
+    return collections;
+}
+
 export const timeOperationAlternativeOwners = {
     normalizeTimeOperationOwners,
     runAlternativeBucketGeometry,
     collectTrackStateClipIds,
     collectExistingClipIds,
+    collectSourceClipCollections,
 };

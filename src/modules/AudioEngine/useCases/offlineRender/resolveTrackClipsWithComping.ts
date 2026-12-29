@@ -354,6 +354,33 @@ function resolveSelectedTakeRegion(
     return fragment;
 }
 
+function resolveEffectiveCompRegions(
+    lane: TakeLaneStoreState['lanes'][number],
+    clips: Track['clips']
+): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
+    if (lane.activeCompRegions.length > 0) {
+        return lane.activeCompRegions;
+    }
+    const clipsById = new Map(clips.map((clip) => [clip.id, clip]));
+    const regions: TakeLaneStoreState['lanes'][number]['activeCompRegions'] = [];
+    for (const take of lane.takes) {
+        if (!take.selected || take.endBeat <= take.startBeat) {
+            continue;
+        }
+        const sourceClip = clipsById.get(take.clipId);
+        if (sourceClip === undefined) {
+            continue;
+        }
+        const startBeat = Math.max(take.startBeat, sourceClip.startBeat);
+        const endBeat = Math.min(take.endBeat, sourceClip.endBeat);
+        if (startBeat >= endBeat) {
+            continue;
+        }
+        regions.push({ startBeat, endBeat, takeId: take.id });
+    }
+    return regions.sort((left, right) => left.startBeat - right.startBeat);
+}
+
 function resolveOfflineBaseGapWindow(
     clip: TrackClip,
     window: ReturnType<typeof partitionAudioSourceTiles>[number],
@@ -396,11 +423,12 @@ function resolveOfflineBaseGapWindow(
 function resolveBaseGapClips(
     clips: Track['clips'],
     lane: TakeLaneStoreState['lanes'][number],
+    effectiveRegions: TakeLaneStoreState['lanes'][number]['activeCompRegions'],
     timeline: ResolutionTempoTimeline
 ): ResolvedClip[] {
     const resolvedClips: ResolvedClip[] = [];
     for (const clip of clips) {
-        for (const gap of compBaseGapWindows(clip, lane.activeCompRegions)) {
+        for (const gap of compBaseGapWindows(clip, effectiveRegions)) {
             const windows = partitionAudioSourceTiles(
                 clip.id,
                 gap.startBeat,
@@ -417,8 +445,9 @@ function resolveBaseGapClips(
 
 /**
  * The clip set a track actually plays: comped takes where a take lane has
- * active regions, gap fills where the original clip still shows through, and
- * the clips unchanged when no comping applies.
+ * effective comp regions (explicit regions, or selected takes whose source
+ * clips are in the collection), gap fills where the original clip still shows
+ * through, and the clips unchanged when no comping applies.
  *
  * Shared by both renderers (#2225): the Web Audio scheduler
  * (`scheduleTrackClips`) and the native export path must schedule exactly the
@@ -451,11 +480,16 @@ export function resolveTrackClipsWithComping(
     }
 
     const lane = laneState.lanes.find((takeLane) => takeLane.trackId === trackId);
-    if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
+    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane, clips) : [];
+    if (!lane || (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
         return clips.map((clip) => ({
             ...clip,
             regionStartBeat: clip.startBeat,
             regionEndBeat: clip.endBeat,
+            // The pass count measures from the loop anchor, not the current
+            // placement: a start trim must not re-roll which passes sound
+            // (#4988). Unanchored clips anchor at their current start, which is
+            // exactly the pre-anchor reading.
             sourceStartBeat: resolveLoopAnchoredStartBeat({
                 startBeat: clip.startBeat,
                 loopOriginBeat: clip.loopOriginBeat,
@@ -466,13 +500,13 @@ export function resolveTrackClipsWithComping(
 
     const resolvedClips: ResolvedClip[] = [];
 
-    for (const region of lane.activeCompRegions) {
+    for (const region of effectiveRegions) {
         const fragment = resolveSelectedTakeRegion(region, lane, clips, timeline);
         if (fragment) {
             resolvedClips.push(fragment);
         }
     }
-    resolvedClips.push(...resolveBaseGapClips(clips, lane, timeline));
+    resolvedClips.push(...resolveBaseGapClips(clips, lane, effectiveRegions, timeline));
 
     return resolvedClips.sort((leftClip, rightClip) => leftClip.startBeat - rightClip.startBeat);
 }
