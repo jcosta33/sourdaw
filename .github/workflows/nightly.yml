@@ -501,8 +501,8 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
 
-      # The gate verifies rather than installs dependencies, so an unhydrated
-      # lockfile is a setup failure, not a gate verdict.
+      # Dependency verification does not install, so an unhydrated lockfile is a
+      # setup failure, not a check verdict.
       - name: Install server dependencies
         working-directory: server
         run: npm ci
@@ -713,9 +713,8 @@ jobs:
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
-      # python3-apt resolves the guest archives. The command is repeated when the
-      # guest-kernel cache is built, so the tools it resolves are the ones
-      # resolved here.
+      # python3-apt resolves the guest archives. Cache preparation repeats this
+      # command, so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
@@ -966,8 +965,8 @@ jobs:
     # over the DevTools protocol. It costs a desktop build plus two 20-second
     # legs, so it rides the nightly train rather than a pull request. Exit 1
     # (FAILED, plugin audio never reached the master meter) and exit 2 (NOT
-    # MEASURED, a precondition or a UI step did not hold) are the harness's own
-    # verdicts, and either one fails this job.
+    # MEASURED, a precondition or a UI step did not hold) are the measurement's
+    # own verdicts, and either one fails this job.
     if: needs.decide.outputs.heavy == 'true'
     runs-on: macos-latest
     timeout-minutes: 90
@@ -1064,8 +1063,8 @@ jobs:
         if: always() && steps.build-packaged-app.outcome == 'success'
         run: pnpm desktop:agent-proof --json measurements/desktop-agent-workspace/nightly-${{ github.sha }}.json
 
-      # The harness writes a record only for a MEASURED run, so this carries a
-      # baseline off the runner when the run earned one and reports no files
+      # A record exists only for a MEASURED run, so this carries a baseline off
+      # the runner when the run earned one and reports no files
       # when it did not. Kept far longer than a debugging blob: the point of a
       # baseline is the comparison a later run makes against it.
       - name: Upload the measurement record

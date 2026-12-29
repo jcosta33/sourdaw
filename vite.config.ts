@@ -235,8 +235,8 @@ export default defineConfig({
         /**
          * Agent worktrees and review probe trees mirror the renderer sources —
          * exclude them so `vitest run` only hits the main tree. Author lanes and
-         * probe fixtures each live in their own agent-state directory. The
-         * gate fails if either exclusion stops matching.
+         * probe fixtures each live in their own agent-state directory. Both
+         * exclusions must keep matching.
          */
         exclude: [
             ...configDefaults.exclude,

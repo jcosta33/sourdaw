@@ -23,8 +23,8 @@ regexes = [
   '''idempotency-1''',
 
   # Public SHA-256 checksum for the pinned Gitleaks v8.30.1 Linux x64 archive.
-  # It must match both the workflow pin and the helper download, so the
-  # surrounding names read like a generic API key.
+  # The archive's checksum is checked on download, so the surrounding names read
+  # like a generic API key.
   '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
 
   # RFC 4122 example UUIDs used as GitHub App token fixtures.
@@ -42,9 +42,7 @@ regexes = [
   # because the assignment is named `token`. It was never an issued credential.
   '''f515a71d-c25a-4714-b725-ef6e9b141005''',
 
-  # A delivery-lock owner token from a crashed delivery's v1 fencing nonce
-  # (pid 45432, dead). The follow-up incident pin needs the byte-exact literal,
-  # so this allowlist entry lands first. A compare-and-swap nonce, never an
-  # issued credential.
+  # A delivery-lock owner token from a crashed delivery's v1 fencing nonce. A
+  # compare-and-swap nonce, never an issued credential.
   '''8cd2556c-c162-45d7-bc73-17a019c581b1''',
 ]

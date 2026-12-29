@@ -148,8 +148,7 @@ jobs:
       # the job to its limit with no measurement. The whole install therefore
       # runs as root in an owned systemd cgroup with a manager deadline that
       # includes apt and curl descendants. The browser lands in the standard
-      # Chrome location the measurement harness finds through
-      # `channel: 'chrome'`.
+      # Chrome location `channel: 'chrome'` resolves.
       #
       # The installer's apt runs inherit APT_CONFIG, so they read every source
       # except the image's standalone Microsoft product feed, whose 403 fails
