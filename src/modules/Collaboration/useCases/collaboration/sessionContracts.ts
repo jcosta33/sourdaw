@@ -1,5 +1,5 @@
 import type { beginBranchSession, endBranchSession } from '#/modules/CrdtDocument/useCases';
-import type { PeerId } from '../../models/CollaborationTypes';
+import type { PeerId, PeerMessage } from '../../models/CollaborationTypes';
 import type { PeerConnectionManager } from '../../repositories/peerConnection';
 import type { AssetTransfer } from '../assetTransfer';
 import type { AutomergeSync } from '../automergeSync';
@@ -16,6 +16,14 @@ export type BranchSessionHandle = Extract<
 >['handle'];
 export type BranchSessionEndOutcome = Awaited<ReturnType<typeof endBranchSession>>;
 
+/** Takes a joiner's document traffic until the open project is the shared one. */
+export type SessionReceiver = {
+    receive: (input: { peerId: PeerId; message: PeerMessage }) => void;
+    hostConnected: (peerId: PeerId) => void;
+    /** The receiver decides when the departed host is removed. */
+    hostLost: (removeHost: () => void) => void;
+};
+
 export type InstalledSessionOwner = {
     retired: boolean;
     peerManager: PeerConnectionManager | null;
@@ -25,6 +33,10 @@ export type InstalledSessionOwner = {
     unsubscribeAssetAliases: (() => void) | null;
     resolvingAssetAliasKeys: Set<string>;
     synchronizeAssetOwner: ((nextOwnerId: string) => ReturnType<AssetTransfer['prepareDurableOwnerRebind']>) | null;
+    /** Peers disconnected for having a separately created project open. */
+    refusedPeerIds: Set<PeerId>;
+    /** Set while a joiner is still receiving the host's project. */
+    receiver: SessionReceiver | null;
 };
 
 export type SessionState = {
@@ -64,6 +76,11 @@ export type SessionState = {
      * the store's error text.
      */
     sessionEndedByHostDeparture: boolean;
+    /**
+     * Set when this join replaced the open project with the host's, so leaving
+     * keeps that one open. Records whether the replaced project was saved.
+     */
+    openedSharedProject: { ownProjectSaved: boolean } | null;
     synchronizeAssetOwner: ((nextOwnerId: string) => ReturnType<AssetTransfer['prepareDurableOwnerRebind']>) | null;
     assetOwnershipTask: Promise<void>;
 };

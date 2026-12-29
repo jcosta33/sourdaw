@@ -17,6 +17,7 @@ export const DEPENDENCY_BOUNDARY_BASELINE_FILES = [
     '.dependency-cruiser-known-violations-reachability.json',
     '.dependency-cruiser-known-violations-types.json',
     '.dependency-cruiser-known-violations-tests.json',
+    '.dependency-cruiser-warning-census.json',
 ] as const;
 
 /**

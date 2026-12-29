@@ -1,4 +1,4 @@
-//! The VST3 descriptor extractor: what a scan learns about a `.vst3` bundle.
+//! The VST3 descriptor extractor: what a scan learns about a VST3 bundle.
 //!
 //! Two entry points, matching the two the scan worker registry asks every format
 //! for. [`extract_vst3_metadata`] reads the bundle's own description of itself;
@@ -131,10 +131,10 @@ pub fn category_from_vst3_sub_categories(sub_categories: &[String]) -> String {
 
 /// Read a bundle's descriptor.
 ///
-/// The bundle's own `moduleinfo.json` is preferred: it answers the same question
-/// by reading a file, with the plugin's code never entering any process. Only a
-/// bundle that ships no such file — or ships one that describes no plugin class —
-/// is loaded to be asked.
+/// The bundle's own class-description metadata is preferred: it answers the same
+/// question by reading the description, with the plugin's code never entering
+/// any process. Only a bundle that ships none — or ships one that describes no
+/// plugin class — is loaded to be asked.
 ///
 /// # Safety
 /// May load and call into a native VST3 module. Bounded scan worker only.
@@ -145,13 +145,13 @@ pub fn extract_vst3_metadata(path: &Path) -> Result<Vst3DescriptorMetadata, Vst3
     read_metadata_from_module(path)
 }
 
-/// The largest `moduleinfo.json` this scan will read.
+/// The largest class-description metadata this scan will read.
 ///
-/// The file is a list of class descriptions written by the SDK's generator; a
-/// real one is kilobytes. The bound is here because the file is untrusted input
-/// sitting inside a plugin bundle, and a scan that reads it whole would size the
-/// scanner's memory from whatever a bundle chooses to put there. Generous enough
-/// that no honest bundle meets it.
+/// The metadata is a list of class descriptions written by the SDK's generator;
+/// a real one is kilobytes. The bound is here because the metadata is untrusted
+/// input sitting inside a plugin bundle, and a scan that reads it whole would
+/// size the scanner's memory from whatever a bundle chooses to put there.
+/// Generous enough that no honest bundle meets it.
 const MAX_MODULE_INFO_BYTES: u64 = 4 * 1024 * 1024;
 
 fn read_metadata_from_module_info(bundle: &Path) -> Option<Vst3DescriptorMetadata> {
@@ -504,8 +504,6 @@ mod tests {
         );
     }
 
-    /// Unrecognised or absent sub-categories fall back to the answer that was
-    /// always given, so no existing routing changes.
     #[test]
     fn anything_else_stays_an_effect() {
         assert_eq!(
@@ -527,9 +525,9 @@ mod tests {
         assert_eq!(split_sub_categories("Fx||Delay").len(), 2);
     }
 
-    /// The descriptor a `moduleinfo.json` yields must be the same shape the load
-    /// path yields, or a bundle's category and identity would depend on whether
-    /// it happened to ship the file.
+    /// The descriptor the class-description metadata yields must be the same
+    /// shape the load path yields, or a bundle's category and identity would
+    /// depend on whether it happened to ship the metadata.
     #[test]
     fn a_module_info_document_yields_a_complete_descriptor() {
         let document = r#"{

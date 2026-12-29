@@ -264,6 +264,7 @@ const lowerByActionType: {
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
+    pruneUnreachableYeastRacks: cloneForReplay,
     copyMidiArticulations: cloneForReplay,
     restoreMidiClipNotes: cloneForReplay,
     quantizeNoteLengths: cloneForReplay,
