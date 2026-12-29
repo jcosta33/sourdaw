@@ -62,6 +62,7 @@ function buildArchive(withAudio: boolean): Buffer {
 }
 
 async function readImportedClip(page: Page) {
+    const input = { entry: ENTRY, trackName: TRACK, clipName: CLIP };
     return page.evaluate(async ({ entry, trackName, clipName }) => {
         const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
         const track = arrangement.trackStore.value?.tracks.find((item) => item.name === trackName);
@@ -83,7 +84,7 @@ async function readImportedClip(page: Page) {
                   }
                 : null,
         };
-    }, { entry: ENTRY, trackName: TRACK, clipName: CLIP });
+    }, input);
 }
 
 for (const withAudio of [true, false]) {
