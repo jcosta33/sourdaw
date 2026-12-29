@@ -1,3 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -10,11 +17,6 @@ import {
     recordedClips,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';

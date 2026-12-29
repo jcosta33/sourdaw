@@ -1,3 +1,15 @@
+import { clone as cloneAutomergeDoc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { activeRecordingRef, takeLaneStore } from '#/modules/Arrangement/stores';
+import { getArrangementHandlers, resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { getCrdtDoc, replaceCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -11,16 +23,6 @@ import {
     expectProjectProjection,
     type Project,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clone as cloneAutomergeDoc } from '@automerge/automerge';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { activeRecordingRef, takeLaneStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc, replaceCrdtDoc } from '#/modules/CrdtDocument/useCases';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { secondsBetweenBeats } from '../../../models/TempoMap';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

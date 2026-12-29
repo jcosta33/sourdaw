@@ -1,3 +1,19 @@
+import { clone as cloneAutomergeDoc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import { discardRecording, resolveClipsWithComping, stageRecordingTake } from '#/modules/Arrangement/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
+import {
+    configureOfflineMidiEventProjection,
+    configureOfflinePpqEndpointProjection,
+    renderTrackSubgraphOffline,
+} from '#/modules/AudioEngine/useCases';
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { getCrdtDoc, replaceCrdtDoc } from '#/modules/CrdtDocument/useCases';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -11,21 +27,6 @@ import {
     recordedClips,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clone as cloneAutomergeDoc } from '@automerge/automerge';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { discardRecording, resolveClipsWithComping, stageRecordingTake } from '#/modules/Arrangement/useCases';
-import { registeredParameterChase } from '#/modules/AudioEngine/ports';
-import {
-    configureOfflineMidiEventProjection,
-    configureOfflinePpqEndpointProjection,
-    renderTrackSubgraphOffline,
-} from '#/modules/AudioEngine/useCases';
-import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc, replaceCrdtDoc } from '#/modules/CrdtDocument/useCases';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

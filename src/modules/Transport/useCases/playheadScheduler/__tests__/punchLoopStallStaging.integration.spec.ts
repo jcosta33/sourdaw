@@ -1,3 +1,7 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -8,8 +12,6 @@ import {
     lane,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';

@@ -1,6 +1,8 @@
 import { vi } from 'vitest';
+
 import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
 import { type startAudioRecording } from '#/modules/AudioEngine/useCases';
+
 import { playheadClockRef } from '../stores/playheadClockRef';
 import { tempoMapStore } from '../stores/tempoMapStore';
 import { transportStore } from '../stores/transportStore';

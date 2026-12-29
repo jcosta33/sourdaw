@@ -1,6 +1,6 @@
-import { hardware, type InputCapture } from './punchLoopCapturePlacementHardware';
-import { expect, vi } from 'vitest';
 import { load as loadAutomergeDoc, save as saveAutomergeDoc } from '@automerge/automerge';
+import { expect, vi } from 'vitest';
+
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -30,18 +30,21 @@ import {
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { setMonitoredSynthVoicePort } from '#/modules/MIDI/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
+import { prepareMonitoredSynthVoice } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { setGestureClockSource } from '../stores/gestureClockSource';
 import { playheadWrapCountRef } from '../stores/playheadWrapCountRef';
 import { tempoMapStore } from '../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../stores/transportStore';
 import { getTransportHandlers } from '../useCases/getTransportHandlers';
-import { recordingLifecycle } from '../useCases/transportControls/recordingLifecycle';
 import { disposePlayheadScheduler } from '../useCases/playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../useCases/playheadScheduler/schedulerSession';
-import { setMonitoredSynthVoicePort } from '#/modules/MIDI/useCases';
-import { prepareMonitoredSynthVoice } from '#/modules/Transport/useCases';
+import { recordingLifecycle } from '../useCases/transportControls/recordingLifecycle';
+
+import { hardware, type InputCapture } from './punchLoopCapturePlacementHardware';
 
 export { hardware };
 export type { InputCapture };

@@ -1,3 +1,12 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { activeRecordingRef, takeLaneStore } from '#/modules/Arrangement/stores';
+import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -9,13 +18,6 @@ import {
     recordedClips,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { activeRecordingRef, takeLaneStore } from '#/modules/Arrangement/stores';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { secondsBetweenBeats } from '../../../models/TempoMap';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

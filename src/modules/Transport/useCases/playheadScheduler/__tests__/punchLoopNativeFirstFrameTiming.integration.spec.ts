@@ -1,3 +1,9 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -9,10 +15,6 @@ import {
     recordedClips,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeRecordingRef } from '#/modules/Arrangement/stores';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { undoHistoryStore } from '#/modules/Command/stores';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

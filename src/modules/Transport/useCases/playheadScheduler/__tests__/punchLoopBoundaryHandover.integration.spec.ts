@@ -1,3 +1,12 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
+import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -11,13 +20,6 @@ import {
     expectProjectProjection,
     type Project,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { activeRecordingRef } from '#/modules/Arrangement/stores';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

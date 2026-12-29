@@ -1,19 +1,6 @@
-import {
-    fillPunchLoopCapturePorts,
-    resetPunchLoopCapturePlacement,
-    teardownPunchLoopCapturePlacement,
-    hardware,
-    TRACK_ID,
-    TICK_SECONDS,
-    tick,
-    advanceUntil,
-    recordedClips,
-    expectProjectProjection,
-    reloadSavedRecordingGeometryWithLiveHistory,
-    type Project,
-} from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHeads, clone as cloneAutomergeDoc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
@@ -47,8 +34,23 @@ import {
     triggerLiveNoteOff,
     triggerLiveNoteOn,
 } from '#/modules/MIDI/useCases';
-import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
+
+import {
+    fillPunchLoopCapturePorts,
+    resetPunchLoopCapturePlacement,
+    teardownPunchLoopCapturePlacement,
+    hardware,
+    TRACK_ID,
+    TICK_SECONDS,
+    tick,
+    advanceUntil,
+    recordedClips,
+    expectProjectProjection,
+    reloadSavedRecordingGeometryWithLiveHistory,
+    type Project,
+} from '../../../__tests__/punchLoopCapturePlacementHarness';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';

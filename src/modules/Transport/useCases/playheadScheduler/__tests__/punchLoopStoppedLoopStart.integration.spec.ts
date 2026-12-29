@@ -1,3 +1,7 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { executeAppAction } from '#/modules/Command/useCases';
+
 import {
     fillPunchLoopCapturePorts,
     resetPunchLoopCapturePlacement,
@@ -9,8 +13,6 @@ import {
     recordedClips,
     expectProjectProjection,
 } from '../../../__tests__/punchLoopCapturePlacementHarness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeAppAction } from '#/modules/Command/useCases';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
 import { transportStore } from '../../../stores/transportStore';
