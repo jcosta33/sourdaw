@@ -33,9 +33,9 @@ type ReviewDossierBuildInput = {
     evidence: readonly { observable: string; verification: string; observed: string }[];
     comments: readonly ReviewDossierComment[];
     recommendation: ReviewRecommendation;
-    /** The bounded same-model fallback reason supplied in review.json, when one was supplied. */
+    /** An optional stored historical same-model reason supplied in the review document. */
     modelExhaustion?: string;
-    /** Author-matched model tokens admitted by the older exhaustion fallback; absent otherwise. */
+    /** Author-matched model tokens that carried the optional stored reason; absent otherwise. */
     authorMatchedModels?: readonly string[];
 };
 type ReviewDossierPublication = { dossier: ReviewDossier; canonical: string; fromPersisted: boolean };
@@ -74,8 +74,8 @@ export function persistedReviewDossier(raw: unknown): ReviewDossier | undefined 
 
 /**
  * The exhaustion fields a dossier build input carries for the live authorship fences. An opted-in
- * blind-session base records no exhaustion, so it gets none even when review.json carries a reason;
- * the policy is read only for an author-matched model that needs the older fallback.
+ * blind-session base records no exhaustion even when the review document carries a reason; otherwise the
+ * optional stored reason is attached to author-matched models.
  */
 export function exhaustionFallbackInput(
     document: Pick<ReviewDocument, 'reviewerModel' | 'draws' | 'modelExhaustion'>,

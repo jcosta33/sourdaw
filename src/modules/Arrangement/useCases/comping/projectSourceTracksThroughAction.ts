@@ -2,7 +2,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
