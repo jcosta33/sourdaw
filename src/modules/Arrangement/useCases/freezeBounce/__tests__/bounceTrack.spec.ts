@@ -180,7 +180,14 @@ function createAudioTrack(overrides: Partial<Track> = {}): Track {
 function takeLaneWithSpanningTake(selected: boolean): TakeLane {
     const lane = createTakeLane('track-1');
     lane.takes = [
-        { ...createTake('clip-a', 'Spanning take', 0, 8), id: 'take-span', selected },
+        {
+            ...createTake('clip-a', 'Spanning take', 0, 8),
+            id: 'take-span',
+            selected,
+            passAnchorSeconds: 0,
+            passDepthSeconds: 0,
+            passSourceEndSeconds: 1,
+        },
         { ...createTake('clip-b', 'Other take', 0, 8), id: 'take-other', selected: false },
     ];
     return lane;
@@ -1445,15 +1452,16 @@ describe('bounceTrack', () => {
             expect(withoutPreEdge?.skipMicroFadeOut).toBe(true);
         });
 
-        it('omits the right-edge skip flag when a selected take from a shorter clip masks the audio ending at the bounce end', async () => {
+        it('omits the right-edge skip flag when the effective take programme ends before the bounce end', async () => {
             const sourceTrack = createAudioTrack({
                 clips: [
-                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 4 }),
+                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 8 }),
                     createAudioClip({ id: 'clip-b', startBeat: 0, endBeat: 8 }),
                 ],
             });
-            // The selected take's [0,8] effective region masks clip-b, while its resolved
-            // fragment is clamped to clip-a's end at 4, so no resolved audio ends at the bounce end.
+            // The selected take's [0,8] region masks clip-b, while its placed pass ends at
+            // beat 2, so the effective programme ends before the bounce end. Raw clips
+            // would still end at the bounce end, so this observes the comped programme.
             takeLaneStore.set({ lanes: [takeLaneWithSpanningTake(true)] });
             setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
             mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
