@@ -250,14 +250,7 @@ describe('MixerLevelReadout', () => {
         mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
         const marks = <button type="button">Disarm</button>;
         const { rerender } = render(
-            <MixerLevelReadout
-                channelName="Kick"
-                trackId="track-1"
-                control={null}
-                value="0.0"
-                marks={marks}
-                wide
-            />
+            <MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0" marks={marks} wide />
         );
 
         tick();
@@ -268,14 +261,7 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
 
         rerender(
-            <MixerLevelReadout
-                channelName="Kick"
-                trackId="track-1"
-                control={null}
-                value="0.0"
-                marks={marks}
-                narrow
-            />
+            <MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0" marks={marks} narrow />
         );
 
         expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');

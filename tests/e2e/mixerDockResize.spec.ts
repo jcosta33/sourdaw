@@ -170,12 +170,8 @@ test('Mixer fader travel and meter height follow the dock height', async ({ page
     await expectDock(separator, maxDock);
 
     const growth = maxDock - 297;
-    await expect
-        .poll(async () => (await heightOf(faderTrack)) - defaultFaderHeight)
-        .toBeGreaterThan(growth * 0.75);
-    await expect
-        .poll(async () => (await heightOf(meter)) - defaultMeterHeight)
-        .toBeGreaterThan(growth * 0.75);
+    await expect.poll(async () => (await heightOf(faderTrack)) - defaultFaderHeight).toBeGreaterThan(growth * 0.75);
+    await expect.poll(async () => (await heightOf(meter)) - defaultMeterHeight).toBeGreaterThan(growth * 0.75);
 });
 
 test('Mixer preserves both panel floors when the virtual keyboard is open', async ({ page }) => {
