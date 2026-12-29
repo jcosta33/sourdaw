@@ -193,7 +193,8 @@ describe('lane:cleanup saved status', () => {
             expect(presentLine).toContain('2099-01-02');
             expect(absentLine).toContain('path absent');
             expect(absentLine).toMatch(/\bregistered\b/);
-            expect(absentLine).toContain('preserve');
+            expect(absentLine).toContain('preserve registration and index; ask the lane owner to reconcile custody');
+            expect(absentLine).not.toMatch(/earliest retry|next native worker run/);
             expect(replacedLine).toMatch(/\bregistered\b/);
             expect(replacedLine).toContain('preserve');
             expect(f.git(['worktree', 'list', '--porcelain'])).toBe(registrations);
