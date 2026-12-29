@@ -48,8 +48,8 @@ function readStereoPcm24(bytes: Buffer): number[][] {
 }
 
 function windowRms(a: number[][], startBeat: number, endBeat: number, b?: number[][]): number {
-    const start = Math.round(startBeat * SAMPLE_RATE / 2);
-    const end = Math.round(endBeat * SAMPLE_RATE / 2);
+    const start = Math.round((startBeat * SAMPLE_RATE) / 2);
+    const end = Math.round((endBeat * SAMPLE_RATE) / 2);
     let energy = 0;
     for (let channel = 0; channel < 2; channel++) {
         for (let frame = start; frame < end; frame++) {
