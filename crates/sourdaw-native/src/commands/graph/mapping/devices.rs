@@ -437,7 +437,7 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     budgets: &mut QueueBudgets,
     track_id: &str,
     device_id: &str,
-    assignments: &Vec<ModAssignmentPayload>,
+    assignments: &[ModAssignmentPayload],
 ) -> Result<(), GraphRefusal> {
     let device = registry
         .device(device_id)

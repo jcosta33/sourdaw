@@ -14,7 +14,7 @@ pub(in crate::commands::graph) fn create_track_strip(
     ctx: MappingContext<'_>,
     track_id: &str,
     state: &StripStatePayload,
-    devices: &Vec<DevicePayload>,
+    devices: &[DevicePayload],
     honor_muted: &bool,
     contributes_audio: &bool,
 ) -> Result<(), GraphRefusal> {
@@ -162,7 +162,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
     ctx: MappingContext<'_>,
     bus_id: &str,
     state: &StripStatePayload,
-    devices: &Vec<DevicePayload>,
+    devices: &[DevicePayload],
     honor_muted: &bool,
     contributes_audio: &bool,
 ) -> Result<(), GraphRefusal> {
