@@ -1,3 +1,4 @@
+use super::support::*;
 use super::*;
 use crate::commands::plugins::{
     activate_plugin_with_backend, set_plugin_state_bytes, PluginActivation,
