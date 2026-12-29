@@ -2,14 +2,14 @@
  * Tuner state store.
  * Keyed by deviceId to support multiple simultaneous instances.
  *
- * Write operations are exposed through useCases/:
+ * Write operations are exposed through use cases:
  *   - setDisplayMode (user preference)
- *   - updateTunerTelemetry (audio engine telemetry push — also re-exported here for
- *     backward compat with AudioEngine/engine/wasmDeviceRegistry which imports from this path)
+ *   - updateTunerTelemetry (audio engine telemetry push — also re-exported here
+ *     for backward compatibility with existing importers)
  *
  * `setA4Reference` is deliberately not among them. The concert-A reference is a
  * DSP input, not panel state, so it goes to `Device.parameterValues` through
- * the device-parameter write doors; see `models/A4Reference.ts`.
+ * the device-parameter write doors.
  */
 
 import { createStore } from '#/infra/store/createStore';
@@ -21,8 +21,8 @@ import {
     type TunerState,
 } from '../models/TunerState';
 
-// Re-exported here so existing importers of this store path keep resolving the
-// canonical definitions from ../models/TunerState (no duplicate, no drift).
+// Re-exported here so existing importers of this store keep resolving the
+// canonical definitions rather than duplicating them.
 export { DEFAULT_TUNER_STATE };
 export type { DisplayMode, TunerPolyStringState, TunerState };
 
@@ -56,8 +56,8 @@ export function mergeDeviceState(deviceId: string, patch: Partial<TunerState>): 
 
 /**
  * Push real-time tuner telemetry from the audio engine into the store.
- * Called by AudioEngine/engine/wasmDeviceRegistry on each audio callback.
- * High-frequency — does not go through an undo/redo boundary.
+ * Called by the audio engine on each audio callback. High-frequency — does not
+ * go through an undo/redo boundary.
  */
 export function updateTunerTelemetry(deviceId: string, data: Partial<TunerState>): void {
     mergeDeviceState(deviceId, data);

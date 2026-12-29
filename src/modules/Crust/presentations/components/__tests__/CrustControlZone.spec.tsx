@@ -75,14 +75,9 @@ describe('CrustControlZone', () => {
         expect(within(releaseControl).getByText('Auto', { exact: true })).toBeVisible();
     });
 
-    // NOTE on the `setParam` per-key type-safety fix (widened Setter -> generic
-    // `<K extends keyof CrustPatch>(key: K, value: CrustPatch[K])`):
-    // the defect is purely compile-time and has NO runtime manifestation. Its
-    // compile-time guarantee lives at the call site in CrustControlZone.tsx
-    // (where `setParam('algorithm', 7)` fails to compile) and is now enforced by
-    // the spec-inclusive `pnpm typecheck:test` gate. The test below instead pins
-    // the runtime wiring — that each pill forwards the correctly-typed value to
-    // `setParam`.
+    // The per-key `setParam` typing is a compile-time guarantee with no runtime
+    // manifestation; this test pins only the runtime wiring — that each pill
+    // forwards the correctly-typed value to `setParam`.
     it('forwards the algorithm id to setParam when a pill is clicked', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
         render(<CrustLimiterModeControls patch={DEFAULT_CRUST_PATCH} setParam={setParam} />);
@@ -97,10 +92,9 @@ describe('CrustControlZone', () => {
         expect(setParam).toHaveBeenCalledWith('algorithm', 'punchy');
     });
 
-    // Obs 7: attack "auto" and a literal 0 ms must be independent. Toggling Auto
-    // off writes only `attackAuto`, leaving `attack` untouched — so the
-    // previously-unreachable `attack=0, attackAuto=false` state is now reachable.
-    // The old UI coupled them (dialing 0 forced auto), so any write of `attack`
+    // Attack "auto" and a literal 0 ms must be independent. Toggling Auto off
+    // writes only `attackAuto`, leaving `attack` untouched, so the
+    // `attack=0, attackAuto=false` state must remain reachable; writing `attack`
     // alongside this toggle would be a regression.
     it('toggles attackAuto without touching the attack value', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();

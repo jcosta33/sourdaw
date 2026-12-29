@@ -9,13 +9,12 @@ import {
 } from '../createAutomergeStorage';
 
 /**
- * Audit CC-2 — `hydrate()` must be a pure reader.
+ * `hydrate()` must be a pure reader.
  *
- * The adapter contract (`StorageAdapter.hydrate`, storage/types.ts) says
- * "hydrate the cache from the backing store **without triggering a
- * write-back**". The known-but-absent branch violated it: a missing slot with
- * a live cache called `writeToCrdt(cachedValue)`, making the projection a
- * second writer, recursing back through the projection bridge, and bleeding a
+ * The adapter contract (`StorageAdapter.hydrate`) says "hydrate the cache from the
+ * backing store **without triggering a write-back**". A missing slot with a live
+ * cache must not call `writeToCrdt(cachedValue)`: that would make the projection
+ * a second writer, recurse back through the projection bridge, and bleed a
  * previous project's cache into a fresh document.
  */
 

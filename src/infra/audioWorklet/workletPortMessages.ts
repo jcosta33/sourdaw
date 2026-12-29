@@ -6,7 +6,7 @@
  * Owned here so every main-thread sender and receiver shares one spelling — a
  * drifted discriminant silently drops messages, because neither side errors.
  * The isolated worklet realm cannot import these, so the processors restate
- * them; parity tests pin every copy equal.
+ * them and every copy must stay equal.
  */
 
 /** Hands the processor its telemetry SharedArrayBuffer slot. */

@@ -81,13 +81,28 @@ export function createCrumbsSampleProjectAccess(): {
             capture(deviceId);
         }
     };
+    const refreshPreservedOwners = (): void => {
+        for (const [deviceId, owner] of observed) {
+            if (owner.fingerprint === null) {
+                continue;
+            }
+            const fingerprint = readOwnerFingerprint(deviceId);
+            if (fingerprint !== null) {
+                observed.set(deviceId, { fingerprint, generation: owner.generation });
+            }
+        }
+    };
     let root = captureProjectRootIdentity();
-    const dispose = subscribeToActiveRootInstallations(() => {
+    const dispose = subscribeToActiveRootInstallations((installation) => {
         const installed = captureProjectRootIdentity();
         if (installed === root) {
             return;
         }
         root = installed;
+        if (installation.kind === 'installed' && installation.preservesLivePlayback) {
+            refreshPreservedOwners();
+            return;
+        }
         observed.clear();
         retireCrumbsProjectSessions();
     });

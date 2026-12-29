@@ -1,5 +1,5 @@
 /**
- * The command router (REQ-004).
+ * The command router.
  *
  * Everything here is driven through the handler `ipcMain.handle` would have
  * received, not through a re-implementation of it: a router that is correct in
@@ -72,7 +72,7 @@ const setup = ({
     return handlers;
 };
 
-// Dictation is routed by `voiceDictation.ts`, never by the generic command
+// Dictation is routed by its own handler, never by the generic command
 // router under test, so these stubs reject: reaching one from a router test
 // means the routing boundary moved.
 const refuseDictation = (name: string) => () => {
