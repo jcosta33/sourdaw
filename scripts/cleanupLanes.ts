@@ -402,10 +402,13 @@ function queueCleanupCandidates(
     return { candidates, outcomes };
 }
 
-function retireReplacedRecord(directory: string, record: CleanupRecord): CleanupOutcome {
+function retireReplacedRecord(directory: string, record: CleanupRecord, detail?: string): CleanupOutcome {
     delete record.removal;
     record.status = 'protected';
     record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
+    if (detail !== undefined) {
+        record.reason += `: ${detail}`;
+    }
     writeRecord(directory, record);
     return { lane: record.identity.path, status: record.status, reason: record.reason };
 }
@@ -462,11 +465,7 @@ function selectQueuedRecords(
                     port.removal.administrationDirectory
                 );
             } catch (error) {
-                const outcome: CleanupOutcome = {
-                    lane: lane.path,
-                    status: 'protected',
-                    reason: cleanupFailureReason(error),
-                };
+                const outcome = retireReplacedRecord(directory, record, cleanupFailureReason(error));
                 outcomes.push(outcome);
                 port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
                 continue;
