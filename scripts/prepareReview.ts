@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import {
@@ -21,6 +21,7 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import {
+    assertBundleSwapTargetAbsent,
     bundleSiblingPid,
     hasCanonicalBundle,
     recoverInterruptedBundle,
@@ -567,12 +568,8 @@ export function installBundleAtomically(
     }
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     const previous = `${destination}.previous-${process.pid}-${Date.now()}`;
-    if (lstatSync(previous, { throwIfNoEntry: false }) !== undefined) {
-        fail(`review bundle replacement target exists: ${previous}; inspect preserved evidence before retrying`);
-    }
-    if (lstatSync(staging, { throwIfNoEntry: false }) !== undefined) {
-        fail(`review bundle staging target exists: ${staging}; inspect preserved evidence before retrying`);
-    }
+    assertBundleSwapTargetAbsent(previous, 'replacement');
+    assertBundleSwapTargetAbsent(staging, 'staging');
     sweepStaleBundleSiblings(destination, checkProcessAlive);
     mkdirSync(dirname(destination), { recursive: true });
     mkdirSync(staging);
@@ -586,9 +583,7 @@ export function installBundleAtomically(
             const previousGenerated = readBundleGeneratedSet(destination);
             const generated = new Set([...(previousGenerated ?? []), ...Object.keys(files)]);
             preserveCallerFiles(destination, staging, generated, previousGenerated === undefined);
-            if (lstatSync(previous, { throwIfNoEntry: false }) !== undefined) {
-                fail(`review bundle replacement target exists: ${previous}; inspect preserved evidence before retrying`);
-            }
+            assertBundleSwapTargetAbsent(previous, 'replacement');
             renameSync(destination, previous);
             renameSync(staging, destination);
             rmSync(previous, { recursive: true, force: true });

@@ -10,6 +10,12 @@ export type ReviewBundleContext = {
     headSha: string;
 };
 
+export function assertBundleSwapTargetAbsent(target: string, kind: 'replacement' | 'staging'): void {
+    if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) {
+        fail(`review bundle ${kind} target exists: ${target}; inspect preserved evidence before retrying`);
+    }
+}
+
 export function hasCanonicalBundle(destination: string): boolean {
     const entry = lstatSync(destination, { throwIfNoEntry: false });
     if (entry === undefined) {
