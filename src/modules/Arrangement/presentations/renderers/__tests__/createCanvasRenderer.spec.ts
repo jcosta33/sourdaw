@@ -15,7 +15,7 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
-import { clipFade, clipInkVariant } from '../clipAppearance';
+import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
 import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
 import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
@@ -26,7 +26,14 @@ import { type ClipStacking, COMP_REGION_ALPHA, drawnClipRight } from '../timelin
 type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;
 
 type TransportSnapshot = { isLooping: boolean; loopStart: number; loopEnd: number };
-type TakeLaneTake = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };
+type TakeLaneTake = {
+    id: string;
+    clipId?: string;
+    name: string;
+    startBeat: number;
+    endBeat: number;
+    selected: boolean;
+};
 type TakeLaneRegion = { startBeat: number; endBeat: number; takeId: string };
 type TakeLaneSnapshot = { lanes: { trackId: string; takes: TakeLaneTake[]; activeCompRegions: TakeLaneRegion[] }[] };
 
@@ -1037,6 +1044,36 @@ describe('createCanvasRenderer', () => {
             return [lane, palette.folderLane.rgba, ...bodies];
         };
 
+        /** The clip bodies, and the bodies with thinned content behind a take's name, for one colour. */
+        const clipGrounds = (color: string): { bodies: Rgba[]; underName: Rgba[] } => {
+            const palette = readTimelinePalette();
+            const lane = palette.lane.rgba;
+            const looks = [
+                { muted: false, selected: false, ghost: false },
+                { muted: false, selected: false, ghost: true },
+                { muted: false, selected: true, ghost: false },
+                { muted: false, selected: true, ghost: true },
+                { muted: true, selected: false, ghost: false },
+                { muted: true, selected: true, ghost: false },
+            ];
+            const bodies: Rgba[] = [];
+            const underName: Rgba[] = [];
+            for (const look of looks) {
+                const ink = palette.clipInk(color, clipInkVariant(look));
+                const fade = clipFade(look);
+                for (const paint of [ink.bodyTop, ink.bodyBottom]) {
+                    const body = over(paint.rgba, fade.body, lane);
+                    bodies.push(body);
+                    underName.push(
+                        body,
+                        over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
+                        over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body)
+                    );
+                }
+            }
+            return { bodies, underName };
+        };
+
         it.each([
             { state: 'selected', selected: true },
             { state: 'unselected', selected: false },
@@ -1074,6 +1111,62 @@ describe('createCanvasRenderer', () => {
                 }
                 for (const behind of filled) {
                     expect(contrast(rgbaOf(name.fillStyle), tint(behind))).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        });
+
+        it('keeps the outline and name of a chosen and an other take readable over a custom white clip', () => {
+            const clip = () => createTestClip({ id: 'c', color: '#ffffff', startBeat: 0, endBeat: 16 });
+            const trackColor = TRACK_COLOR_PALETTE[0];
+            takeLaneMock.takeLanes = {
+                lanes: [
+                    { trackId: 'chosen', takes: [{ ...takes_of(1, true)[0]!, clipId: 'c' }], activeCompRegions: [] },
+                    {
+                        trackId: 'other',
+                        takes: [{ ...takes_of(1)[0]!, id: 'take-other', name: 'Take other', clipId: 'c' }],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+            const tracks = [
+                createTestTrack({ id: 'chosen', index: 0, color: trackColor, height: 64, clips: [clip()] }),
+                createTestTrack({ id: 'other', index: 1, color: trackColor, height: 64, clips: [clip()] }),
+            ];
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders, fills } = recordTakes();
+
+            renderer.render(createTestModel({ tracks }));
+
+            const palette = readTimelinePalette();
+            const ground = clipGrounds('#ffffff');
+            const takeFills = fills.filter((entry) => entry.h === 15);
+            const names = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
+            expect(borders).toHaveLength(2);
+            expect(takeFills).toHaveLength(2);
+            expect(names.map((entry) => entry.text)).toEqual(['Take 0', 'Take other']);
+
+            const tints = [
+                (colour: Rgba) => colour,
+                (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+            ];
+            for (const [index, selected] of [[0, true], [1, false]] as const) {
+                const line = borders[index]!;
+                const fill = takeFills[index]!;
+                const name = names[index]!;
+                const fillInk = rgbaOf(fill.ink);
+                const filled = ground.bodies.map((body) => over(fillInk, fill.alpha, body));
+                const lineGrounds = selected ? [...ground.bodies, ...filled] : [...filled, palette.lane.rgba];
+                const nameGrounds = ground.underName.map((behind) => over(fillInk, fill.alpha, behind));
+
+                for (const tint of tints) {
+                    for (const body of lineGrounds) {
+                        const drawnLine = over(rgbaOf(line.ink), line.alpha, body);
+                        expect(contrast(tint(drawnLine), tint(body))).toBeGreaterThanOrEqual(3);
+                    }
+                    for (const behind of nameGrounds) {
+                        expect(contrast(rgbaOf(name.fillStyle), tint(behind))).toBeGreaterThanOrEqual(4.5);
+                    }
                 }
             }
         });

@@ -11,6 +11,7 @@ import {
     removeShippedTheme,
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
+import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
@@ -23,13 +24,19 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
-import { FADE_WEDGE_ALPHA, HINT_BAR_ALPHA } from '../clipAppearance';
+import {
+    clipFade,
+    clipInkVariant,
+    CONTENT_SHARE_BEHIND_TAKE_NAME,
+    FADE_WEDGE_ALPHA,
+    HINT_BAR_ALPHA,
+} from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-import { COMP_REGION_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA, TAKE_NAME_INK, takeBox, takeLinePixels, takeRowHeight } from '../timelineRows';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
@@ -3800,6 +3807,137 @@ describe('createWebGpuRenderer frame composition', () => {
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).not.toContain('Take A');
             expect(names).not.toContain('Take B');
+        });
+
+        const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => {
+            const share = ink[3] * alpha;
+            const mix = (channel: 0 | 1 | 2) => ink[channel] * share + ground[channel] * (1 - share);
+            return [mix(0), mix(1), mix(2), 1];
+        };
+
+        const luminance = ([red, green, blue]: Rgba) => {
+            const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        };
+
+        const contrast = (first: Rgba, second: Rgba) => {
+            const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+            return (high! + 0.05) / (low! + 0.05);
+        };
+
+        const rgba_of = (rect: DecodedRect): Rgba => [rect.rgb[0]! / 255, rect.rgb[1]! / 255, rect.rgb[2]! / 255, 1];
+
+        /** The clip bodies, and the bodies with thinned content behind a take's name, for one colour. */
+        const clip_grounds = (color: string): { bodies: Rgba[]; underName: Rgba[] } => {
+            const palette = readTimelinePalette();
+            const lane = palette.lane.rgba;
+            const looks = [
+                { muted: false, selected: false, ghost: false },
+                { muted: false, selected: false, ghost: true },
+                { muted: false, selected: true, ghost: false },
+                { muted: false, selected: true, ghost: true },
+                { muted: true, selected: false, ghost: false },
+                { muted: true, selected: true, ghost: false },
+            ];
+            const bodies: Rgba[] = [];
+            const underName: Rgba[] = [];
+            for (const look of looks) {
+                const ink = palette.clipInk(color, clipInkVariant(look));
+                const fade = clipFade(look);
+                for (const paint of [ink.bodyTop, ink.bodyBottom]) {
+                    const body = over(paint.rgba, fade.body, lane);
+                    bodies.push(body);
+                    underName.push(
+                        body,
+                        over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
+                        over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body)
+                    );
+                }
+            }
+            return { bodies, underName };
+        };
+
+        describe.each(['dark', 'light'] as const)('take ink over a custom clip in the %s theme', (theme) => {
+            beforeEach(() => applyShippedTheme(theme));
+
+            it('keeps the outline and name of chosen and other takes over a custom white clip', async () => {
+                const trackColor = TRACK_COLOR_PALETTE[0];
+                const trackHeight = 64;
+                const white_clip = () => ({ ...clip_at('c', 0, 12), color: '#ffffff' });
+                const tracks = [
+                    { ...track_of('chosen', 0, [white_clip()]), color: trackColor, height: trackHeight },
+                    { ...track_of('other', 1, [white_clip()]), color: trackColor, height: trackHeight },
+                ];
+                mocks.takeLanes = {
+                    lanes: [
+                        {
+                            id: 'lane-chosen',
+                            trackId: 'chosen',
+                            takes: [take('Take A', 2, 6, true)],
+                            activeCompRegions: [],
+                        },
+                        {
+                            id: 'lane-other',
+                            trackId: 'other',
+                            takes: [take('Take B', 2, 6, false)],
+                            activeCompRegions: [],
+                        },
+                    ],
+                };
+
+                const { handles, rects } = await render(tracks, 160);
+
+                const palette = readTimelinePalette();
+                const grounds = clip_grounds('#ffffff');
+                const nameInk = palette[TAKE_NAME_INK].rgba;
+                const names = handles.labelFillText.mock.calls.map(([text]) => text);
+                expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
+
+                const tints = [
+                    (colour: Rgba) => colour,
+                    (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+                ];
+                for (const [index, selected] of [[0, true], [1, false]] as const) {
+                    const box = takeBox(
+                        { startBeat: 2, endBeat: 6 },
+                        { viewportStartBeat: 0, pixelsPerBeat: 25, dpr: 1 },
+                        { laneBottom: (index + 1) * trackHeight, rowHeight: takeRowHeight(trackHeight, 1) },
+                        0
+                    );
+                    const line = takeLinePixels(selected, 1);
+                    const fill = rects.find(
+                        (rect) =>
+                            rect.x1 === box.left &&
+                            rect.y1 === box.top &&
+                            rect.x2 === box.right &&
+                            rect.y2 === box.bottom
+                    );
+                    const outline = rects.find(
+                        (rect) =>
+                            rect.x1 === box.left &&
+                            rect.y1 === box.top &&
+                            rect.x2 === box.right &&
+                            rect.y2 === box.top + line
+                    );
+                    expect(fill).toBeDefined();
+                    expect(outline).toBeDefined();
+                    const fillInk = rgba_of(fill!);
+                    const lineInk = rgba_of(outline!);
+                    const filled = grounds.bodies.map((body) => over(fillInk, fill!.alpha, body));
+                    const lineGrounds = selected ? [...grounds.bodies, ...filled] : [...filled, palette.lane.rgba];
+                    const nameGrounds = grounds.underName.map((behind) => over(fillInk, fill!.alpha, behind));
+
+                    for (const tint of tints) {
+                        for (const body of lineGrounds) {
+                            const drawnLine = over(lineInk, outline!.alpha, body);
+                            expect(contrast(tint(drawnLine), tint(body))).toBeGreaterThanOrEqual(3);
+                        }
+                        for (const behind of nameGrounds) {
+                            expect(contrast(nameInk, tint(behind))).toBeGreaterThanOrEqual(4.5);
+                        }
+                    }
+                }
+            });
         });
     });
 });
