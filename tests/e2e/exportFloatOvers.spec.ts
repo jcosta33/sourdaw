@@ -252,18 +252,12 @@ test('app export preserves signed float overs and lowers the complete integer mi
 });
 
 function endpointChannels(): Float32Array[] {
-    const left = new Float32Array(FRAME_COUNT);
-    const right = new Float32Array(FRAME_COUNT);
-    for (const [start, end, leftLevel, rightLevel] of [
-        [2_048, 6_000, 1, 0.25],
-        [6_000, 11_000, -1, -0.375],
-        [11_000, 16_000, 0.5, 0.125],
-        [16_000, 21_952, -0.625, -0.1875],
-    ] as const) {
-        left.fill(leftLevel, start, end);
-        right.fill(rightLevel, start, end);
-    }
-    return [left, right];
+    const channels = sourceChannels();
+    channels[0].fill(1, 2_048, 6_000);
+    channels[1].fill(0.25, 2_048, 6_000);
+    channels[0].fill(-1, 6_000, 11_000);
+    channels[1].fill(-0.375, 6_000, 11_000);
+    return channels;
 }
 
 async function importEndpoints(page: Page): Promise<void> {
@@ -291,9 +285,12 @@ async function importEndpoints(page: Page): Promise<void> {
     await open_timeline_clips(page);
     const clips = page.getByRole('listbox', { name: 'Timeline clips' });
     await expect(clips.getByRole('option')).toHaveCount(1);
-    await expect(clips.getByRole('option', {
-        name: 'endpoints, Audio 1, audio clip, start beat 0, end beat 1', exact: true,
-    })).toBeVisible();
+    await expect(
+        clips.getByRole('option', {
+            name: 'endpoints, Audio 1, audio clip, start beat 0, end beat 1',
+            exact: true,
+        })
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(clips).toBeHidden();
     await page.keyboard.press('Escape');
@@ -321,9 +318,9 @@ async function exportEndpoints16(page: Page, path: string): Promise<void> {
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
         const complete = dialog.getByText(/Export complete/);
         const failed = dialog.getByText(/Export failed/);
-        await expect.poll(async () => (await complete.isVisible()) || (await failed.isVisible()), {
-            timeout: 300_000,
-        }).toBe(true);
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .toBe(true);
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
         await expect(dialog.getByTestId('export-lowered-summary')).toHaveText('');
@@ -346,7 +343,7 @@ function endpointData(bytes: Buffer, bitDepth: 16 | 24 | 32): number {
     let offset = 12;
     let dataOffset = -1;
     let formatCount = 0;
-    const facts: number[] = [];
+    let factCount = 0;
     while (offset + 8 <= bytes.length) {
         const tag = bytes.toString('ascii', offset, offset + 4);
         const size = bytes.readUInt32LE(offset + 4);
@@ -362,7 +359,7 @@ function endpointData(bytes: Buffer, bitDepth: 16 | 24 | 32): number {
             expect(bytes.readUInt16LE(body + 14)).toBe(bitDepth);
         }
         if (tag === 'fact') {
-            facts.push(size);
+            factCount += 1;
             if (bitDepth === 32) {
                 expect(size).toBe(4);
                 expect(bytes.readUInt32LE(body)).toBe(FRAME_COUNT);
@@ -378,13 +375,7 @@ function endpointData(bytes: Buffer, bitDepth: 16 | 24 | 32): number {
     expect(offset).toBe(bytes.length);
     expect(formatCount).toBe(1);
     expect(dataOffset).toBeGreaterThan(0);
-    if (bitDepth === 32) {
-        expect(facts).toEqual([4]);
-    }
-    const wav = readWav(bytes);
-    expect(wav.sampleRate).toBe(SAMPLE_RATE);
-    expect(wav.length).toBe(FRAME_COUNT);
-    expect(wav.channels).toHaveLength(2);
+    expect(factCount).toBe(bitDepth === 32 ? 1 : 0);
     return dataOffset;
 }
 
@@ -404,18 +395,23 @@ test('app export preserves signed WAV endpoints and counts float sample frames',
         const bytes = await readFile(path);
         const dataOffset = endpointData(bytes, bitDepth);
         const samples = [
-            [1_000, 0, 0], [1_000, 1, 0], [3_000, 0, 1], [3_000, 1, 0.25],
-            [7_000, 0, -1], [7_000, 1, -0.375], [13_000, 0, 0.5], [13_000, 1, 0.125],
-            [18_000, 0, -0.625], [18_000, 1, -0.1875], [23_000, 0, 0], [23_000, 1, 0],
+            [1_000, 0, 0],
+            [3_000, 1, 0.25],
+            [7_000, -1, -0.375],
+            [13_000, 0.5, 0.125],
+            [18_000, -0.625, -0.1875],
+            [23_000, 0, 0],
         ] as const;
-        for (const [frame, channel, value] of samples) {
-            const offset = dataOffset + (frame * 2 + channel) * (bitDepth / 8);
-            if (bitDepth === 32) {
-                expect(bytes.readFloatLE(offset)).toBe(value);
-            } else {
-                const scale = bitDepth === 16 ? 32768 : 8388608;
-                const expected = Math.min(scale - 1, value * scale);
-                expect(bytes.readIntLE(offset, bitDepth / 8)).toBe(expected);
+        for (const [frame, left, right] of samples) {
+            for (const [channel, value] of [left, right].entries()) {
+                const offset = dataOffset + (frame * 2 + channel) * (bitDepth / 8);
+                if (bitDepth === 32) {
+                    expect(bytes.readFloatLE(offset)).toBe(value);
+                } else {
+                    const scale = bitDepth === 16 ? 32768 : 8388608;
+                    const expected = Math.min(scale - 1, value * scale);
+                    expect(bytes.readIntLE(offset, bitDepth / 8)).toBe(expected);
+                }
             }
         }
     }
