@@ -62,6 +62,7 @@ import {
 } from '../../stores/crumbsNativeLifecycleStore';
 import { subscribeCrumbsProjectRetirement } from '../../stores/crumbsProjectRetirement';
 import { crumbsStore, removeInstance } from '../../stores/crumbsStore';
+import { telemetryOwners, telemetryReservations } from '../../stores/crumbsTelemetryOwners';
 import { beginNativeOpening, finishNativeOpening } from '../../stores/nativeOpeningWitness';
 import { ensurePadInstance, removePadInstance } from '../../stores/padStore';
 import { ensureSliceInstance, removeSliceInstance } from '../../stores/sliceStore';
@@ -309,9 +310,11 @@ async function closeInstance(
     // refuses that batch whole.
     markCrumbsInstanceDetached(deviceId);
     forgetCrumbsInstanceLifecycle(deviceId);
-    removeInstance(deviceId);
-    removePadInstance(deviceId);
-    removeSliceInstance(deviceId);
+    if (!hasSuccessorCrumbsSession(deviceId, sync)) {
+        removeInstance(deviceId);
+        removePadInstance(deviceId);
+        removeSliceInstance(deviceId);
+    }
     try {
         await destroyCrumbsInstance(deviceId);
         const hold = closing.hold;
@@ -367,6 +370,15 @@ function syncBrowserCrumbsInstances(): () => void {
         unsubscribe();
         unsubscribeRetirement();
     };
+}
+
+function revokeClosingCrumbsTelemetry(deviceId: string): void {
+    telemetryOwners.delete(deviceId);
+    telemetryReservations.delete(deviceId);
+}
+
+function hasSuccessorCrumbsSession(deviceId: string, sync: NativeCrumbsSyncState): boolean {
+    return sync.live.has(deviceId) || telemetryOwners.has(deviceId) || telemetryReservations.has(deviceId);
 }
 
 type NativeOpeningToken = { dispatched: boolean; opening: ReturnType<typeof beginNativeOpening> };
@@ -452,6 +464,7 @@ function retireNativeCrumbsInstances(sync: NativeCrumbsSyncState): void {
 }
 
 function queueClosingCrumbsInstance(sync: NativeCrumbsSyncState, deviceId: string): void {
+    revokeClosingCrumbsTelemetry(deviceId);
     const closing: ClosingCrumbsCarrier = {};
     sync.closing.set(deviceId, closing);
     sync.queue(deviceId, async () => {
