@@ -2,6 +2,7 @@ import { pendingAutoMatch } from './autoMatchState';
 import { flushPendingPoints } from './flushPendingPoints';
 import { makeKey } from './makeKey';
 import { activeRecording, touchActive } from './recordingSessionState';
+import { withdrawWithheldTouchAutomation } from './withdrawWithheldTouchAutomation';
 
 export function releaseTouchAutomation(trackId: string, parameterId: string, recordingOwner?: symbol): void {
     const key = makeKey(trackId, parameterId);
@@ -9,6 +10,7 @@ export function releaseTouchAutomation(trackId: string, parameterId: string, rec
     if (recordingOwner !== undefined && session?.recordingOwner !== recordingOwner) {
         return;
     }
+    withdrawWithheldTouchAutomation(key, recordingOwner);
     touchActive.delete(key);
     flushPendingPoints(key, true);
 

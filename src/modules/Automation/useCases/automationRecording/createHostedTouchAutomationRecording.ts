@@ -6,7 +6,9 @@ import { transportStore } from '#/modules/Transport/stores';
 import { automationStore } from '../../stores/automationStore';
 
 import { captureTouchAutomationRecordingAuthority } from './captureTouchAutomationRecordingAuthority';
+import { makeKey } from './makeKey';
 import { pendingHostedTouchRecordings, type HostedTouchRecordingClaim } from './pendingHostedTouchRecordings';
+import { withheldTouchTerminals } from './withheldTouchTerminalState';
 
 type Operation =
     | { phase: 'sample'; value: number; beat: number; loopWraps: number }
@@ -40,6 +42,9 @@ async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation):
                 skipMacroRecording: true,
                 onCommitted: () => {
                     committed = true;
+                    if (operation.phase === 'release') {
+                        withheldTouchTerminals.delete(authority.owner);
+                    }
                 },
                 shouldExecute: () => operation.phase === 'cancel' || isCurrent(),
                 shouldCommit: () => operation.phase === 'cancel' || isCurrent(),
@@ -61,10 +66,12 @@ export function createHostedTouchAutomationRecording(trackId: string, parameterI
     }
     const authority = captureTouchAutomationRecordingAuthority(trackId, parameterId);
     let closed = false;
+    let terminalStarted = false;
     const isCurrent = () => {
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
         return (
             !closed &&
+            withheldTouchTerminals.get(authority.owner)?.phase !== 'withdrawn' &&
             captureProjectRootIdentity() === root &&
             nativeIsCurrent() &&
             transportStore.value?.isPlaying === true &&
@@ -78,9 +85,21 @@ export function createHostedTouchAutomationRecording(trackId: string, parameterI
     };
     const claim = { trackId, parameterId, laneId: lane.id, authority, isCurrent };
     return {
-        sample: (value: number, beat: number, loopWraps: number) =>
-            dispatch(claim, { phase: 'sample', value, beat, loopWraps }),
+        sample: (value: number, beat: number, loopWraps: number) => {
+            if (terminalStarted) {
+                return Promise.resolve(false);
+            }
+            return dispatch(claim, { phase: 'sample', value, beat, loopWraps });
+        },
         release: async () => {
+            if (closed || terminalStarted) {
+                return false;
+            }
+            terminalStarted = true;
+            withheldTouchTerminals.set(authority.owner, {
+                key: makeKey(trackId, parameterId),
+                phase: 'withheld',
+            });
             const committed = await dispatch(claim, { phase: 'release' });
             if (committed) {
                 closed = true;
@@ -92,6 +111,7 @@ export function createHostedTouchAutomationRecording(trackId: string, parameterI
                 return await dispatch(claim, { phase: 'cancel' });
             } finally {
                 authority.discard();
+                withheldTouchTerminals.delete(authority.owner);
                 closed = true;
             }
         },

@@ -6,6 +6,7 @@ import { findLaneId } from './findLaneId';
 import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import { withdrawWithheldTouchAutomation } from './withdrawWithheldTouchAutomation';
 
 // Automation-local mode union (docs/architecture/03-typescript-module.md
 // §Model isolation across modules). Mirrors Arrangement's AutomationMode;
@@ -66,6 +67,7 @@ function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number 
  * per-value `clearPointsInRange` ran a full lane re-map at roughly 100 Hz.
  */
 export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
+    withdrawWithheldTouchAutomation(key);
     const session = activeRecording.get(key);
     if (!session) {
         return;

@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { spy } from '#/infra/di/testing/spy';
 import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { applyNativeHostedParameterTouch } from '#/modules/AudioEngine/useCases';
+import { applyNativeHostedParameterTouch, getAudioContext, readAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationHandlers, setAutomationRecordingDependencies, startAutomationRecording,
+import { captureTouchAutomationRecordingAuthority, getAutomationHandlers, recordAutomationValue, setAutomationRecordingDependencies, startAutomationRecording,
     stopAutomationRecording } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
-import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc,
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { createCrdtDoc, getCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc,
     resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { isExternalPluginEditorActivationCurrent, observeExternalPluginEditorTouches } from '#/modules/PluginHost/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
+import { notePanicParticipants, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { initHostedPluginTouchRecording } from '../initHostedPluginTouchRecording';
@@ -21,7 +24,13 @@ import { registerProjectSlotProjections } from '../registerProjectSlotProjection
 import { fillCommandRegisteredPorts } from './fillCommandRegisteredPorts';
 
 vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
-    ...await original<typeof import('#/modules/AudioEngine/useCases')>(), applyNativeHostedParameterTouch: vi.fn(),
+    ...await original<typeof import('#/modules/AudioEngine/useCases')>(),
+    applyNativeHostedParameterTouch: vi.fn(),
+    getAudioContext: vi.fn(),
+    stopAllScheduled: vi.fn(),
+    stopAudioRecording: vi.fn(async () => {}),
+    cancelTrackAutomationRamps: vi.fn(),
+    stopNativeLiveGraphSession: vi.fn(async () => ({ outcome: 'declined', reason: 'fixture has no audio device' })),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (original) => ({
     ...await original<typeof import('#/modules/PluginHost/useCases')>(),
@@ -37,6 +46,9 @@ let refuseWrite: boolean;
 let unknownAcquire: boolean;
 let nativeCurrent: boolean;
 const address = { instanceId: 'instance', parameterId: 4, generation: 55, gesture: 1 };
+const settleGeneratedNotes = async () => {};
+notePanicParticipants.configure({ settleGeneratedNotes, voiceReleases: [] });
+
 const initialPoints = [0, 8].map((beat) => ({ beat, value: 0.2, curve: 'linear' as const, tension: 0 }));
 
 async function emit(touch: Touch, count: number): Promise<void> {
@@ -62,6 +74,21 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         const context = new AudioContext({ sampleRate: 48_000 });
         Object.defineProperties(context, { baseLatency: { value: 0 }, outputLatency: { value: 0 } });
         setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        vi.mocked(getAudioContext).mockReturnValue(context);
+        const engine = new Proxy(spy<ReturnType<typeof readAudioEngine>>(), {
+            get(target, key, receiver) {
+                if (key === 'context') {
+                    return context;
+                }
+                return Reflect.get(target, key, receiver);
+            },
+        });
+        engine.beginAudioPreviewIntent.mockReturnValue({
+            signal: new AbortController().signal, isCurrent: () => true, release: () => {},
+        });
+        injectDependencies(stopPlayback, { audioEngine: engine });
+        registerAudioEngine(engine);
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 1 });
         const track = createTrack({ id: 'track', name: 'VST3 Touch', kind: 'audio', withoutDefaultDevice: true });
         trackStore.set({ tracks: [{ ...track, automationMode: 'touch', devices: [{
             id: 'device', name: 'VST3 fixture', type: 'plugin', bypassed: false, parameterValues: {},
@@ -84,7 +111,8 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         });
         vi.mocked(applyNativeHostedParameterTouch).mockImplementation(async (command) => {
             operations.push(command.operation);
-            const identity = { ...address, operation: command.operation };
+            const identity = { instanceId: command.instanceId, generation: command.generation,
+                gesture: command.gesture, operation: command.operation };
             if (unknownAcquire && command.operation === 'acquire') {
                 return { ...identity, disposition: 'unobserved', reason: 'callback missing' };
             }
@@ -141,7 +169,63 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('callback missing'), 'warning');
     });
 
-    it('retains a finish whose real transaction loses commit authority until lifecycle cancellation', async () => {
+    it.each(['stop', 'read'] as const)(
+        'withdraws a denied ride through real %s finalization and admits a fresh successful owner',
+        async (boundary) => {
+            const handler = getAutomationHandlers().recordHostedParameterTouch;
+            const execute = handler.execute;
+            let calls = 0;
+            const withdraw = vi.spyOn(handler, 'execute').mockImplementation((action, context) => {
+                const result = execute(action, context);
+                calls += 1;
+                if (calls === 2) {
+                    nativeCurrent = false;
+                }
+                return result;
+            });
+            await emit({ ...address, kind: 'value', value: 0.7 }, 1);
+            push({ ...address, kind: 'release' });
+            await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('ride was not saved'), 'warning'));
+            withdraw.mockRestore();
+            expect(operations).toEqual(['acquire']);
+            if (boundary === 'read') {
+                await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'read' } });
+            }
+            await stopPlayback();
+            await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(2,
+                expect.objectContaining({ operation: 'release', generation: 55, gesture: 1,
+                    target: { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' } }),
+                expect.any(Function));
+            flushAutomergeStorageWrites();
+            expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
+            const document = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
+            expect(document?.automation.lanes[0]?.points).toEqual(initialPoints);
+            expect(undoHistoryStore.value?.past).toHaveLength(boundary === 'read' ? 1 : 0);
+            expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
+                entry.action.type === 'restoreAutomationLanePoints')).toEqual([]);
+
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'touch' } },
+                { skipUndo: true });
+            transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+            startAutomationRecording();
+            nativeCurrent = true;
+            const fresh = { ...address, gesture: 2 };
+            await emit({ ...fresh, kind: 'value', value: 0.7 }, 3);
+            await emit({ ...fresh, kind: 'release' }, 4);
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(4,
+                expect.objectContaining({ operation: 'release', generation: 55, gesture: 2 }), expect.any(Function));
+            await stopPlayback();
+            expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.7)).toBe(true);
+            expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
+                entry.action.type === 'restoreAutomationLanePoints')).toHaveLength(1);
+        }
+    );
+
+    it('preserves a prior producer on the denied target when real Stop withdraws the hosted producer', async () => {
+        const prior = captureTouchAutomationRecordingAuthority('track', 'device:4');
+        recordAutomationValue('track', 'device:4', 0.35, 1.5, prior.owner);
         const handler = getAutomationHandlers().recordHostedParameterTouch;
         const execute = handler.execute;
         let calls = 0;
@@ -157,13 +241,14 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         push({ ...address, kind: 'release' });
         await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(
             expect.stringContaining('ride was not saved'), 'warning'));
-        expect(operations).toEqual(['acquire']);
-        expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
-        push({ ...address, kind: 'release' });
-        transportStore.set({ ...defaultTransportState, isPlaying: false });
-        await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
         withdraw.mockRestore();
-        expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
+        await stopPlayback();
+        await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
+        const points = automationStore.value?.lanes[0]?.points;
+        expect(points?.some((point) => point.value === 0.7)).toBe(false);
+        expect(points).toContainEqual({ beat: 1.5, value: 0.35, curve: 'linear', tension: 0 });
+        expect(undoHistoryStore.value?.past.filter((entry) => entry.kind === 'action' &&
+            entry.action.type === 'restoreAutomationLanePoints')).toHaveLength(1);
     });
 
     it('leaves Read mode untouched', async () => {

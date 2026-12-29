@@ -1733,7 +1733,7 @@ mod tests {
             batch.events,
             vec![
                 PluginParameterEvent::gesture_begin(9),
-                PluginParameterEvent::gesture_end(9),
+                PluginParameterEvent::gesture_cancel(9),
             ]
         );
         assert!(open.is_empty());

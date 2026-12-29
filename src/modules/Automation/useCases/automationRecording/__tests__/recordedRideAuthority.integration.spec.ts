@@ -12,6 +12,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore 
 import {
     clearUndoHistory,
     executeAppAction,
+    isAppActionCommittedError,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -45,6 +46,7 @@ import { activeRecording, pendingPoints, touchActive } from '../recordingSession
 import { releaseTouchAutomation } from '../releaseTouchAutomation';
 import { startAutomationRecording } from '../startAutomationRecording';
 import { stopAutomationRecording } from '../stopAutomationRecording';
+import { withheldTouchTerminals } from '../withheldTouchTerminalState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -315,6 +317,99 @@ describe('recorded automation ride project authority and guarded action history'
         ]);
         await recorder.discard();
     });
+
+    it('keeps an earlier committed native pass while Stop withdraws the denied terminal pass', async () => {
+        const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+        automationStore.set({ lanes: [structuredClone(rideLane)] });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+        startAutomationRecording();
+        let nativeCurrent = true;
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        if (!recorder) {
+            throw new Error('Expected the hosted recorder');
+        }
+        expect(await recorder.sample(0.8, 2, 0)).toBe(true);
+        expect(await recorder.sample(0.2, 3, 1)).toBe(true);
+        const committedPass = structuredClone(automationStore.value?.lanes[0]?.points);
+        const handler = getAutomationHandlers().recordHostedParameterTouch;
+        const execute = handler.execute;
+        const withdraw = vi.spyOn(handler, 'execute').mockImplementationOnce((action, context) => {
+            const result = execute(action, context);
+            nativeCurrent = false;
+            return result;
+        });
+        expect(await recorder.release()).toBe(false);
+        withdraw.mockRestore();
+        expect(await recorder.sample(0.9, 4, 1)).toBe(false);
+        expect(await recorder.release()).toBe(false);
+        stopAutomationRecording(8);
+        expect(automationStore.value?.lanes[0]?.points).toEqual(committedPass);
+        expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.2)).toBe(false);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        await recorder.discard();
+    });
+
+    it.each(['before-ack', 'after-ack'] as const)(
+        'preserves an actually committed ride when publication fails %s',
+        async (failureAt) => {
+            const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+            trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+            automationStore.set({ lanes: [structuredClone(rideLane)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+            flushAutomergeStorageWrites();
+            startAutomationRecording();
+            const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => true);
+            if (!recorder) {
+                throw new Error('Expected the hosted recorder');
+            }
+            expect(await recorder.sample(0.8, 2, 0)).toBe(true);
+            const handler = getAutomationHandlers().recordHostedParameterTouch;
+            const execute = handler.execute;
+            const publication = vi.spyOn(handler, 'execute').mockImplementationOnce(async (action, context) => {
+                const result = await execute(action, context);
+                if (!result || result.status !== 'written') {
+                    throw new Error('Expected the real recording handler result');
+                }
+                return {
+                    ...result,
+                    commitValidation: {
+                        documentId: 'root', beforeCommit: () => null, validateDocument: () => null, release: () => {},
+                        afterPublication: () => {
+                            if (failureAt === 'before-ack') {
+                                throw new Error('publication failed before acknowledgement');
+                            }
+                        },
+                    },
+                    afterCommit: () => {
+                        if (failureAt === 'after-ack') {
+                            throw new Error('publication failed after acknowledgement');
+                        }
+                    },
+                    afterAmbiguousCommit: () => {
+                        throw new Error('publication reconciliation could not settle');
+                    },
+                };
+            });
+            let failure: unknown;
+            try {
+                await recorder.release();
+            } catch (error) {
+                failure = error;
+            }
+            publication.mockRestore();
+            expect(isAppActionCommittedError(failure)).toBe(true);
+            expect(withheldTouchTerminals.size).toBe(failureAt === 'before-ack' ? 1 : 0);
+            const committed = structuredClone(automationStore.value?.lanes[0]?.points);
+            expect(committed).toContainEqual({ beat: 1.5, value: 0.8, curve: 'linear', tension: 0 });
+            stopAutomationRecording(8);
+            expect(automationStore.value?.lanes[0]?.points).toEqual(committed);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            await recorder.discard();
+            expect(withheldTouchTerminals.size).toBe(0);
+        }
+    );
 
     it.each(cases)(
         '$mode ride survives real Undo/Redo while preserving other edits',
