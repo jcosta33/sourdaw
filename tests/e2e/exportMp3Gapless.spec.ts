@@ -72,6 +72,7 @@ async function importSource(page: Page): Promise<void> {
 }
 
 function expectMp3Structure(bytes: Buffer): void {
+    // One Info frame precedes 22 audio frames. Removing 576 delay and 768 padding leaves 24,000 samples.
     expect(bytes.length).toBe(23 * 576);
     expect(bytes.toString('ascii', 36, 40)).toBe('Info');
     expect(bytes.readUInt32BE(40)).toBe(15);
@@ -141,7 +142,7 @@ function expectMarker(samples: Float32Array, marker: (typeof MARKERS)[number], c
     correlations.sort((a, b) => b.correlation - a.correlation);
     const best = correlations[0];
     expect(best.correlation, 'positive correlation with the distinct tapered marker').toBeGreaterThan(0.65);
-    expect(Math.abs(best.shift), 'codec-aligned marker position in PCM frames').toBeLessThanOrEqual(8);
+    expect(best.shift, 'codec-aligned marker position in PCM frames').toBe(0);
 }
 
 test('app MP3 save preserves exact decoded length and both edge markers', async ({ page }, info) => {
@@ -157,6 +158,8 @@ test('app MP3 save preserves exact decoded length and both edge markers', async 
         await dialog.getByLabel('Tail seconds').fill('0');
         await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
         await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByLabel('Output channels').selectOption('2');
+        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
         await dialog.getByTestId('export-format-mp3').click();
         await dialog.getByTestId('export-format-wav').click();
         await dialog.getByRole('button', { name: '192k', exact: true }).click();
