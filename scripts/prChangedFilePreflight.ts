@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { lstatSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
@@ -73,6 +75,98 @@ function run(root: string, args: string[]): void {
     }
 }
 
+function diagnosticText(text: string): string {
+    return JSON.stringify(text.slice(0, 240))
+        .replaceAll('##[', '\\u0023#[')
+        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => {
+            return `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`;
+        });
+}
+
+function formattingSuggestion(root: string, target: string): void {
+    let path = root;
+    const parts = target.split('/');
+    for (const [index, part] of parts.entries()) {
+        if (part === '' || part === '.' || part === '..') {
+            return;
+        }
+        path = resolve(path, part);
+        const stat = lstatSync(path);
+        if (index < parts.length - 1) {
+            if (!stat.isDirectory()) {
+                return;
+            }
+        } else if (!stat.isFile() || stat.size > 64 * 1024) {
+            return;
+        }
+    }
+    const source = readFileSync(path, 'utf8');
+    if (Buffer.byteLength(source) > 64 * 1024) {
+        return;
+    }
+    const require = createRequire(import.meta.url);
+    const prettierDirectory = dirname(require.resolve('prettier/package.json', { paths: [root] }));
+    const prettier = resolve(prettierDirectory, 'bin/prettier.cjs');
+    const result = spawnSync(process.execPath, [prettier, '--stdin-filepath', target], {
+        cwd: root,
+        input: source,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024,
+        timeout: 2000,
+        killSignal: 'SIGKILL',
+    });
+    if (result.error || result.status !== 0 || result.signal || result.stdout === source) {
+        return;
+    }
+    const before = source.split('\n');
+    const after = result.stdout.split('\n');
+    const line = before.findIndex((value, index) => value !== after[index]);
+    if (line < 0) {
+        return;
+    }
+    console.error(`Prettier suggestion for ${diagnosticText(target)}, line ${line + 1}`);
+    for (const value of before.slice(line, line + 4)) {
+        console.error(`  - ${diagnosticText(value)}`);
+    }
+    for (const value of after.slice(line, line + 4)) {
+        console.error(`  + ${diagnosticText(value)}`);
+    }
+}
+
+function checkFormatting(root: string, batch: string[], budget: { remaining: number }): void {
+    const args = ['exec', 'prettier', '--check', '--', ...batch];
+    if (process.env.GITHUB_ACTIONS !== 'true') {
+        run(root, args);
+        return;
+    }
+    const result = spawnSync('pnpm', args, {
+        cwd: root,
+        stdio: ['inherit', 'inherit', 'pipe'],
+        encoding: 'utf8',
+    });
+    process.stderr.write(result.stderr ?? '');
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status === 1 && !result.signal) {
+        const warnings = new Set(stripVTControlCharacters(result.stderr).split(/\r?\n/u));
+        for (const target of batch) {
+            if (budget.remaining === 0 || !warnings.has(`[warn] ${target}`)) {
+                continue;
+            }
+            budget.remaining--;
+            try {
+                formattingSuggestion(root, target);
+            } catch {
+                console.error('Prettier suggestion unavailable.');
+            }
+        }
+    }
+    if (result.status !== 0) {
+        throw new Error('preflight command failed: prettier');
+    }
+}
+
 function checkQuality(root: string, targets: string[]): void {
     const result = spawnSync(
         'pnpm',
@@ -120,9 +214,15 @@ function recordFailure(failures: string[], stage: string, check: () => void): vo
     }
 }
 
-function checkBatch(root: string, batch: string[], batchLabel: string, failures: string[]): void {
+function checkBatch(
+    root: string,
+    batch: string[],
+    batchLabel: string,
+    failures: string[],
+    budget: { remaining: number }
+): void {
     recordFailure(failures, `prettier${batchLabel}`, () => {
-        run(root, ['exec', 'prettier', '--check', '--', ...batch]);
+        checkFormatting(root, batch, budget);
     });
     recordFailure(failures, `native oxlint${batchLabel}`, () => {
         const nativeTargets = expectedPluginFiles(batch, root, '.oxlintrc.json');
@@ -159,12 +259,13 @@ function preflight(root: string, base: string, head: string): void {
     }
     const targetBatches = batches(changedTargets(root, readCheckoutDiff(root, base, head).diff));
     const failures: string[] = [];
+    const budget = { remaining: 3 };
     for (const [index, batch] of targetBatches.entries()) {
         let batchLabel = '';
         if (targetBatches.length > 1) {
             batchLabel = ` (batch ${index + 1} of ${targetBatches.length})`;
         }
-        checkBatch(root, batch, batchLabel, failures);
+        checkBatch(root, batch, batchLabel, failures, budget);
     }
     if (failures.length > 0) {
         throw new Error(['preflight failed:', ...failures].join('\n'));

@@ -142,6 +142,52 @@ it(
 );
 
 it(
+    'keeps formatting diagnostics unchanged outside GitHub Actions',
+    () => {
+        const f = fixture();
+        f.write('src/space café.ts', 'export const value=1\n');
+        const result = f.run();
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[warn] src/space café.ts');
+        expect(output).not.toContain('Prettier suggestion for');
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
+    'does not suggest formatting for hosted parser errors',
+    () => {
+        const f = fixture();
+        f.write('src/broken.ts', 'export const =\n');
+        const result = f.run(ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = result.stdout + result.stderr;
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('SyntaxError');
+        expect(output).not.toContain('Prettier suggestion for');
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
+    'escapes legacy workflow markers in hosted formatting suggestions',
+    () => {
+        const f = fixture();
+        f.write('src/marker.ts', 'export const value="##[warning]benign"\n');
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = result.stdout + result.stderr;
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('Prettier suggestion for "src/marker.ts", line 1');
+        expect(output).toContain('\\u0023#[warning]benign');
+        expect(output).not.toContain('##[warning]');
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
     'fails the entry point for public lint errors after formatting passes',
     () => {
         const f = fixture();
