@@ -8,9 +8,9 @@ use crate::predelay_transition::PredelayTransition;
 use super::primitives::{scale_delay, Allpass, DelayLine, OnePole};
 use super::shimmer::{GranularShifter, SHIMMER_LEFT_SEED, SHIMMER_RIGHT_SEED};
 
-// ---------------------------------------------------------------------------
+//
 // Reference delays at 29761 Hz (Dattorro Table 1)
-// ---------------------------------------------------------------------------
+//
 
 pub(super) const REF_RATE: f32 = 29761.0;
 
@@ -163,9 +163,9 @@ pub struct ProofChamber {
     pub(super) lfo_phase_r: f32,
     pub(super) excursion: f32,
 
-    /// Wet-path tone and width. Shared with the FDN, spring and reverse
-    /// engines so the same two filters and the same mid/side matrix mean one
-    /// thing across the device.
+    /// Wet-path stage: all engines share the two tone filters; the plate, FDN
+    /// and spring engines also share the mid/side matrix. Reverse is
+    /// structurally width-less.
     pub(super) output: OutputStage,
 
     // Shimmer. One shifter per tank half: a shifter holds a delay line of its

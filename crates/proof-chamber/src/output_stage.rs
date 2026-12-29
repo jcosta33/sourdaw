@@ -1,4 +1,4 @@
-//! Wet-path tone and width, shared by every Dutch Oven algorithm.
+//! Wet-path tone filters shared by every Dutch Oven algorithm, plus the stereo width matrix.
 //!
 //! `high_cut`, `low_cut` and `width` are not properties of a reverberation
 //! topology. They are a two-filter, one-matrix stage sitting on the wet signal

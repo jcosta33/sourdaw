@@ -92,11 +92,11 @@ impl DelayLine {
         //   render an engine that emitted nothing for 500 ms and then started,
         //   which is the audible shape of the bug this avoids.
         //
-        // The defect is a class, not an instance: the same expression on the
-        // same pointer order is live in the granular engine, where Position at
-        // its declared minimum of 0 would play audio from two seconds ago, and
-        // latent in the convolution engine's true-stereo head. The
-        // early-reflection delay line counts from the same place as this one.
+        // The defect is a class, not an instance: the granular engine had the
+        // same expression on the same pointer order, where Position at its
+        // minimum played audio from two seconds ago; it now counts from the
+        // newest sample. It is latent in the convolution engine's true-stereo
+        // head, while the early-reflection delay line counts from the same place.
         //
         // The FDN's inline pre-delay reads *before* it advances its write
         // position and has always been correct; this is the same expression
