@@ -8,19 +8,17 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { automergeRepository } from '#/modules/CrdtDocument/repositories/automergeRepository';
-import { projectCrdtToStores } from '#/modules/CrdtDocument/useCases/projection/projectProjection';
-import { registerCrdtStorageRuntime } from '#/modules/CrdtDocument/useCases/registerCrdtStorageRuntime';
-import { decodeSdawFile } from '#/modules/CrdtDocument/useCases/sdawFileFormat/decodeSdawFile';
-import { encodeSdawFile } from '#/modules/CrdtDocument/useCases/sdawFileFormat/encodeSdawFile';
 
-import {
-    readYeastRack,
-    setActiveYeastDevice,
-    writeYeastRackForDevice,
-    yeastStore,
-    type YeastProcessorInfo,
-} from '../yeastStore';
+import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
+import { readYeastRack, setActiveYeastDevice, yeastStore, type YeastProcessorInfo } from '#/modules/Yeast/stores';
+import { setYeastProcessorParam } from '#/modules/Yeast/useCases';
+
+import { automergeRepository } from '../../repositories/automergeRepository';
+import { agentProjectInspectionPort } from '../agentProjectInspectionPort';
+import { projectCrdtToStores } from '../projection/projectProjection';
+import { registerCrdtStorageRuntime } from '../registerCrdtStorageRuntime';
+import { decodeSdawFile } from '../sdawFileFormat/decodeSdawFile';
+import { encodeSdawFile } from '../sdawFileFormat/encodeSdawFile';
 
 const ACTIVE_DEVICE = 'device-active';
 const TARGET_DEVICE = 'device-target';
@@ -54,6 +52,7 @@ describe('Yeast non-active rack save and reopen', () => {
         automergeRepository.createProject('Yeast save and reopen');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
         projectCrdtToStores({ resetProjections: true });
         trackStore.set({
             ...defaultTrackState,
@@ -62,8 +61,10 @@ describe('Yeast non-active rack save and reopen', () => {
         });
         flushAutomergeStorageWrites();
         setActiveYeastDevice(ACTIVE_DEVICE);
-        writeYeastRackForDevice(ACTIVE_DEVICE, [processor('active')]);
-        writeYeastRackForDevice(TARGET_DEVICE, [processor('target')]);
+        yeastStore.set({ processors: [processor('active')], uiLevel: 1 });
+        setActiveYeastDevice(TARGET_DEVICE);
+        yeastStore.set({ processors: [processor('target')], uiLevel: 1 });
+        setActiveYeastDevice(ACTIVE_DEVICE);
         flushAutomergeStorageWrites();
     });
 
@@ -87,13 +88,17 @@ describe('Yeast non-active rack save and reopen', () => {
             entity.value.name = 'Peer name';
         });
 
-        const pending = runWithAutomergeStorageTransaction(undefined, () => {
-            writeYeastRackForDevice(TARGET_DEVICE, [{ ...processor('target'), bypassed: true }]);
-        });
+        const pending = runWithAutomergeStorageTransaction(undefined, () =>
+            setYeastProcessorParam(TARGET_DEVICE, 'target', { name: 'depth', value: 0.75 })
+        );
+        if (pending.status === 'threw') {
+            throw pending.error;
+        }
+        await pending.value;
         automergeRepository.mergeRemoteDoc('root', save(peer));
         projectCrdtToStores();
 
-        const expectedTarget = [{ ...processor('target'), name: 'Peer name', bypassed: true }];
+        const expectedTarget = [{ ...processor('target'), name: 'Peer name', params: { depth: 0.75 } }];
         expect(readYeastRack(TARGET_DEVICE).processors).toEqual(expectedTarget);
         expect(yeastStore.value?.processors).toEqual([processor('active')]);
         pending.commit();
