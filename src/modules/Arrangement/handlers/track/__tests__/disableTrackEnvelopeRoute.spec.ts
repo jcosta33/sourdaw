@@ -156,6 +156,26 @@ describe('disableTrack through the versioned envelope route', () => {
         expect(readTrack('master')?.disabled).toBe(false);
     });
 
+    it('refuses a new hideTrack on a VCA track through the envelope route and leaves it shown', async () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
+                TrackDummy.create({ id: 'track-1' }),
+                TrackDummy.create({ id: 'vca-1', name: 'VCA 1', kind: 'vca' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        const action: AppAction = { type: 'hideTrack', payload: { trackId: 'vca-1', hidden: true } };
+        const result = await runActionThroughEnvelope(action, 'Hide VCA track', 'vca-hide');
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain('A VCA cannot be hidden');
+        expect(readTrack('vca-1')?.hidden).toBe(false);
+    });
+
     it('refuses oversize setTrackNotes that names the live notes on both the envelope and batch routes and leaves notes unchanged', async () => {
         trackStore.set({
             tracks: [

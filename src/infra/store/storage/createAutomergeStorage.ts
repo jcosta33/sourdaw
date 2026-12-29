@@ -27,6 +27,7 @@ import {
 import {
     collectPendingViewMetadata,
     projectAutomergeStorageView,
+    createAuthorityProjectors,
     type PendingViewProjector,
 } from './projectAutomergeStorageView';
 import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
@@ -309,6 +310,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
     preserveLocalRuntimeStateOnRecompute?: true;
+    /** Project explicit local runtime updates across committed and pending owners. */
+    projectLocalRuntimeUpdatesAcrossOwners?: true;
 };
 
 export type AutomergeStoragePreparationOptions = {
@@ -1833,33 +1836,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return decodeClonedValues(JSON.parse(JSON.stringify(incomingValues)) as unknown[]);
     };
 
-    const mergePartialAuthority = (localValue: TData | null, authorityValue: TData): TData => {
-        if (toCrdt && localValue !== null && typeof localValue === 'object' && typeof authorityValue === 'object') {
-            return { ...localValue, ...authorityValue };
-        }
-        return authorityValue;
-    };
-
-    const projectCommitLocalState = (authorityValue: TData | null, localValue: TData | null): TData | null => {
-        if (!projectCommittedLocalState || authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return projectCommittedLocalState({ authorityValue, localValue });
-    };
-
-    const keepLocalRuntimeState = (
-        authorityValue: TData | null,
-        localValue: TData | null,
-        options: StorageHydrateOptions | undefined
-    ): TData | null => {
-        if (!options?.keepLocalRuntimeState || !projectCommittedLocalState) {
-            return authorityValue;
-        }
-        if (authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return projectCommittedLocalState({ authorityValue, localValue });
-    };
+    const { mergePartialAuthority, projectCommitLocalState, keepLocalRuntimeState } = createAuthorityProjectors(
+        Boolean(toCrdt),
+        projectCommittedLocalState
+    );
 
     const guardInboundValue = (value: TData | null, purpose: 'baseline' | 'visible'): TData | null => {
         if (!inboundProjector) {
@@ -2091,7 +2071,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const projectLocalRuntimeUpdate = (value: TData, previousValue: TData): void => {
-        if (!preserveLocalRuntimeStateOnRecompute || !projectCommittedLocalState) {
+        if (
+            !(preserveLocalRuntimeStateOnRecompute || options?.projectLocalRuntimeUpdatesAcrossOwners) ||
+            !projectCommittedLocalState
+        ) {
             return;
         }
         const project = (authorityValue: TData): TData =>
@@ -2428,7 +2411,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         // A later owner may already be visible. Only this owner's view (with
         // explicit local edits projected into it) belongs in its committed baseline.
-        const localValue = preserveLocalRuntimeStateOnRecompute ? pending.value : cachedValue;
+        const selectLocalValue = (): TData | null => {
+            if (preserveLocalRuntimeStateOnRecompute) {
+                return pending.value;
+            }
+            if (options?.projectLocalRuntimeUpdatesAcrossOwners) {
+                if (committedCacheRevision > pending.revision) {
+                    return committedCacheValue;
+                }
+                if (cachedRevision > committedCacheRevision && cachedRevision !== pending.revision) {
+                    return pending.value;
+                }
+            }
+            return cachedValue;
+        };
+        const localValue = selectLocalValue();
         const projectionPurpose = pending.revision === cachedRevision ? 'visible' : 'baseline';
         let projected: TData | null;
         if (decoded === undefined) {
@@ -2442,7 +2439,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 settleStaleCommittedWrite(pending, claimRevision);
                 return;
             }
-            const currentLocalValue = preserveLocalRuntimeStateOnRecompute ? pending.value : cachedValue;
+            const currentLocalValue = selectLocalValue();
             if (projected !== null && currentLocalValue !== null && projectCommittedLocalState) {
                 projected = projectCommittedLocalState({ authorityValue: projected, localValue: currentLocalValue });
             }
