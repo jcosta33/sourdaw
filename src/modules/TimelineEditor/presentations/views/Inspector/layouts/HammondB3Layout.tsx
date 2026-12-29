@@ -71,9 +71,7 @@ export const HammondB3Layout = ({ device, trackId, parameters }: DeviceLayoutPro
                                         }}
                                     />
                                 </div>
-                                <span
-                                    className="text-[10px] font-mono font-medium text-foreground/60 whitespace-nowrap"
-                                >
+                                <span className="text-[10px] font-mono font-medium text-foreground/60 whitespace-nowrap">
                                     {footage}
                                 </span>
                                 <span className="text-[10px] font-mono text-foreground/80">{Math.round(val)}</span>
