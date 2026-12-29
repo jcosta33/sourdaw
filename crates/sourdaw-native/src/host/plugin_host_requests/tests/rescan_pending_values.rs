@@ -56,8 +56,14 @@ fn a_clap_rescan_keeps_pending_writable_values_and_refreshes_metadata_and_read_o
         newly_writable.value = 0.3;
         let mut previously_read_only = fixture_parameter(11);
         previously_read_only.is_read_only = true;
-        let (plugins, runtime) =
-            rescan_fixture(vec![renamed, read_only, added, newly_writable], true);
+        let mut sibling = fixture_parameter(12);
+        sibling.value = 0.6;
+        let mut cached_sibling = fixture_parameter(12);
+        cached_sibling.value = 0.1;
+        let (plugins, runtime) = rescan_fixture(
+            vec![renamed, read_only, added, newly_writable, sibling],
+            true,
+        );
         plugins
             .lock()
             .expect("plugins")
@@ -68,6 +74,7 @@ fn a_clap_rescan_keeps_pending_writable_values_and_refreshes_metadata_and_read_o
             fixture_parameter(8),
             fixture_parameter(9),
             previously_read_only,
+            cached_sibling,
         ];
         let mut state = AppState::default();
         state.engine_plugins = plugins;
@@ -92,6 +99,10 @@ fn a_clap_rescan_keeps_pending_writable_values_and_refreshes_metadata_and_read_o
             state.engine_plugins.lock().expect("plugins")["inst-1"].parameters[0].value,
             expected_value
         );
+        assert_eq!(
+            state.engine_plugins.lock().expect("plugins")["inst-1"].parameters[4].value,
+            0.6
+        );
         let refreshed = parameters(&state);
         let cutoff = &refreshed[0];
         assert_eq!(cutoff.value, expected_value);
@@ -106,9 +117,10 @@ fn a_clap_rescan_keeps_pending_writable_values_and_refreshes_metadata_and_read_o
         assert!(refreshed[1].is_read_only);
         assert_eq!(refreshed[3].value, 0.3);
         assert!(!refreshed[3].is_read_only);
+        assert_eq!(refreshed[4].value, 0.6);
         assert_eq!(
             refreshed.iter().map(|entry| entry.id).collect::<Vec<_>>(),
-            vec![7, 8, 10, 11]
+            vec![7, 8, 10, 11, 12]
         );
         assert_eq!(runtime.has_pending_parameter_writes(), pending);
     }
@@ -228,6 +240,20 @@ fn a_clap_rescan_keeps_the_accepted_value_until_the_native_slot_delivers_it() {
     .expect("the host accepts the gain write");
     assert!(runtime.has_pending_parameter_writes());
     assert_eq!(parameters(&live.state)[0].value, 0.75);
+
+    let vendor_gain = runtime
+        .control_visit()
+        .expect("the vendor read acquires the control gate")
+        .on_ui_thread(live.ui.as_ref(), CONTROL_TIMEOUT, |plugin| {
+            plugin
+                .get_parameters()
+                .into_iter()
+                .find(|parameter| parameter.id == GAIN_PARAM_ID)
+                .map(|parameter| parameter.value)
+        })
+        .expect("the vendor answers on its registered UI thread");
+    assert_eq!(vendor_gain, Some(GAIN_DEFAULT));
+
     assert_eq!(rescan_wake(&live.state).len(), 1);
     assert!(runtime.has_pending_parameter_writes());
     assert_eq!(parameters(&live.state)[0].value, 0.75);
