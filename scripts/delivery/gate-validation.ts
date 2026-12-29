@@ -1,12 +1,7 @@
 import { validateGateProvenance } from '../healthGateProvenance.ts';
 import { assertConventionalSubject, fail, PR_STATE } from '../prContract.ts';
 
-import {
-    type CheckEvidencePort,
-    type DeliveryPort,
-    type HeadCheckRun,
-    type PullRequestSnapshot,
-} from './contracts.ts';
+import { type CheckEvidencePort, type DeliveryPort, type HeadCheckRun, type PullRequestSnapshot } from './contracts.ts';
 
 export const REQUIRED_CHECK_NAME = 'Gate';
 export const SETTLED_CHECK_STATUS = 'COMPLETED';
