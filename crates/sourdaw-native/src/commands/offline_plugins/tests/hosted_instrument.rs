@@ -298,3 +298,87 @@ fn notes_past_the_offline_ceiling_across_batches_refuse_the_render_by_name() {
     );
     assert_eq!(ui.tasks_run(), 0, "nothing was constructed");
 }
+
+#[test]
+fn hosted_instruments_audition_while_stopped_and_release_on_key_off_or_stop() {
+    const BLOCK: usize = 64;
+    const VELOCITY: u8 = 91;
+
+    for format in [Format::Clap, Format::Vst3] {
+        let fx = InstalledFx::create(&format!("stopped-audition-{format:?}"));
+        let (mut engine, mut output) =
+            daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+        // Drop the state's command producer before the driver reclaims its consumer.
+        let (state, hosted) = state_with_live_instrument(&fx, format);
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .expect("register the live instrument as a hosted slot");
+        *state.engine.lock().expect("engine") = Some(engine);
+
+        let apply = |commands| {
+            let result = block_on_test(apply_graph_commands(
+                batch(commands),
+                &state,
+                &CrumbsState::default(),
+            ))
+            .expect("submit the audition to the native graph");
+            assert_eq!(result["application"], "applied", "{format:?}: {result}");
+        };
+        let note = |is_note_on| {
+            json!({ "kind": "send-midi-note", "trackId": "t1", "deviceId": "d-fx",
+                    "note": 60, "velocity": VELOCITY, "channel": 0, "isNoteOn": is_note_on })
+        };
+        let transport = |playing| {
+            json!({ "kind": "set-transport", "playing": playing,
+                    "positionSeconds": 0, "locate": false })
+        };
+        let assert_callback = |output: &mut daw_engine::CaptureLifecycleDriver,
+                               level: f32,
+                               playing: bool,
+                               playhead: u64| {
+            output.service_owner_commands();
+            let pcm = output
+                .render_pcm(BLOCK)
+                .expect("native stereo callback PCM");
+            assert_eq!(pcm.len(), BLOCK * 2);
+            for (frame, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                assert_eq!(*stereo, [level; 2], "{format:?} callback frame {frame}");
+            }
+            let position = state
+                .engine
+                .lock()
+                .expect("engine")
+                .as_mut()
+                .expect("registered engine")
+                .transport_position_snapshot();
+            assert_eq!(position.playing, playing, "{format:?}");
+            assert_eq!(position.playhead_frame, playhead, "{format:?}");
+        };
+        let sounding = instrument_level(format, VELOCITY);
+        assert!(
+            sounding > 0.0,
+            "the expected voice must discriminate silence"
+        );
+
+        apply(vec![strip("t1", json!([fx_device()])), transport(false)]);
+        assert_callback(&mut output, 0.0, false, 0);
+
+        apply(vec![note(true)]);
+        assert_callback(&mut output, sounding, false, 0);
+        assert_callback(&mut output, sounding, false, 0);
+
+        apply(vec![note(false)]);
+        assert_callback(&mut output, 0.0, false, 0);
+
+        apply(vec![transport(true)]);
+        assert_callback(&mut output, 0.0, true, BLOCK as u64);
+
+        apply(vec![note(true)]);
+        assert_callback(&mut output, sounding, true, 2 * BLOCK as u64);
+        assert_callback(&mut output, sounding, true, 3 * BLOCK as u64);
+
+        apply(vec![transport(false)]);
+        assert_callback(&mut output, 0.0, false, 3 * BLOCK as u64);
+        assert_callback(&mut output, 0.0, false, 3 * BLOCK as u64);
+    }
+}

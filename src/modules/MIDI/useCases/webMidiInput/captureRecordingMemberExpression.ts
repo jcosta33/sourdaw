@@ -4,8 +4,15 @@ import { memberExpressionState } from '../../repositories/webMidi/memberExpressi
 
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 
+function readAppliedMemberExpression(channel: number): ReturnType<typeof memberExpressionState.get> {
+    return memberExpressionState.get(channel);
+}
+
 /** Member state at key strike, before a queued gesture can advance it. */
-export function captureRecordingMemberExpression(channel: number):
+export function captureRecordingMemberExpression(
+    channel: number,
+    readMemberExpression: typeof readAppliedMemberExpression = readAppliedMemberExpression
+):
     | {
           pressure?: number;
           slide?: number;
@@ -16,7 +23,7 @@ export function captureRecordingMemberExpression(channel: number):
     if (!getMpeEnabled() || channel < MPE_FIRST_MEMBER_CHANNEL) {
         return undefined;
     }
-    const member = memberExpressionState.get(channel);
+    const member = readMemberExpression(channel);
     if (!member) {
         return undefined;
     }

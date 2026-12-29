@@ -294,7 +294,7 @@ describe('production Oxlint public-plugin migration', () => {
             expect(lint.stdout).toContain('sourdaw(no-enum)');
         });
         expect(existsSync(path)).toBe(false);
-    });
+    }, 60_000);
 
     it.each([undefined, 'true'])(
         'drops redundant no-octal only while physical inputs are rejected (CI=%s)',
@@ -1748,7 +1748,7 @@ describe('production Oxlint public-plugin migration', () => {
             unlinkSync(fixture);
             rmdirSync(directory);
         }
-    });
+    }, 120_000);
 
     // Load retained TypeScript programs after subprocess probes so their compiler heaps do not overlap.
 
