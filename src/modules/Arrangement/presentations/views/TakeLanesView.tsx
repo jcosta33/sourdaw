@@ -353,10 +353,11 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     const handleAddLane = (event: MouseEvent<HTMLButtonElement>): void => {
         const initializeButton = event.currentTarget;
         const hadFocus = document.activeElement === initializeButton;
+        const existingLane = getTakeLaneForTrack(trackId);
 
         addTakeLane(trackId);
 
-        if (!hadFocus || document.activeElement !== initializeButton) {
+        if (existingLane || !hadFocus || document.activeElement !== initializeButton) {
             return;
         }
 

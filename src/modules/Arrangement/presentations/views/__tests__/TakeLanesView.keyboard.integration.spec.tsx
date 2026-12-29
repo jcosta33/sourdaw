@@ -86,6 +86,21 @@ describe('TakeLanesView keyboard focus', () => {
         expect(addTake).toHaveFocus();
     });
 
+    it('does not transfer focus for a stale Initialize button when the lane already exists', () => {
+        renderView();
+        const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
+        initialize.focus();
+
+        act(() => {
+            addTakeLane('focus-track');
+            const history = captureUndoHistory();
+            initialize.click();
+            expect(initialize).toHaveFocus();
+            expect(captureUndoHistory()).toEqual(history);
+        });
+        expect(takeLaneStore.value?.lanes.map((lane) => lane.trackId)).toEqual(['focus-track']);
+    });
+
     it('does not change focus or history when the lane store is unavailable', () => {
         renderView();
         const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
