@@ -998,6 +998,9 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
 
     it('admits the source-only candidate through check-source and refuses it through check', async () => {
         const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
+        await expect(
+            runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
+        ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
         const stagedBytes = Buffer.from('staged non-proprietary dylib fixture');
         write(join(root, STAGED_ELECTRON_FFMPEG_PATH), stagedBytes);
         const checkContract: ElectronRuntimeContract = {
@@ -1015,9 +1018,6 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
             throw new Error('unexpected FFmpeg network fetch during staged cache hit');
         };
 
-        await expect(
-            runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
-        ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
         await expect(
             runReleaseProofCli(['check', '--candidate', candidate], root, checkContract, { fetcher: offlineFetcher })
         ).rejects.toThrow('release-proof.json: file is missing or unsafe');
