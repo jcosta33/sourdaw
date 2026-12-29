@@ -105,6 +105,48 @@ function validateParamRedo(
     );
 }
 
+function validateDeleteParamForward(action: UpdateMidiFxParamAction): boolean {
+    return hasValidParamGuards(action.payload, action.payload.value, true);
+}
+
+function validateDeleteParamInverse(
+    action: UpdateMidiFxParamAction,
+    inverseAction: AppAction | null
+): boolean {
+    if (
+        inverseAction === null ||
+        inverseAction.type !== 'updateMidiFxParam' ||
+        inverseAction.payload.trackId !== action.payload.trackId ||
+        inverseAction.payload.fxId !== action.payload.fxId ||
+        inverseAction.payload.paramId !== action.payload.paramId ||
+        inverseAction.payload.deleteParameter === true ||
+        !Object.is(inverseAction.payload.value, action.payload.value)
+    ) {
+        return false;
+    }
+    return hasValidParamGuards(inverseAction.payload, action.payload.value, false);
+}
+
+function validateDeleteParamRedo(
+    action: UpdateMidiFxParamAction,
+    redoAction: AppAction | undefined
+): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    if (
+        redoAction.type !== 'updateMidiFxParam' ||
+        redoAction.payload.trackId !== action.payload.trackId ||
+        redoAction.payload.fxId !== action.payload.fxId ||
+        redoAction.payload.paramId !== action.payload.paramId ||
+        redoAction.payload.deleteParameter !== true ||
+        !Object.is(redoAction.payload.value, action.payload.value)
+    ) {
+        return false;
+    }
+    return hasValidParamGuards(redoAction.payload, action.payload.value, true);
+}
+
 function describeDeleteParameter(
     action: UpdateMidiFxParamAction,
     label: string,
@@ -239,10 +281,16 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
             action.payload.fxId.length === 0 ||
             typeof action.payload.paramId !== 'string' ||
             action.payload.paramId.length === 0 ||
-            !Number.isFinite(action.payload.value) ||
-            action.payload.deleteParameter === true
+            !Number.isFinite(action.payload.value)
         ) {
             return false;
+        }
+        if (action.payload.deleteParameter === true) {
+            return (
+                validateDeleteParamForward(action) &&
+                validateDeleteParamInverse(action, inverseAction) &&
+                validateDeleteParamRedo(action, redoAction)
+            );
         }
         if (!validateParamInverse(action, inverseAction)) {
             return false;

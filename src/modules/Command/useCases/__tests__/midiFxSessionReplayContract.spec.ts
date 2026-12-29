@@ -800,4 +800,66 @@ describe('MIDI FX session replay contracts', () => {
             })
         ).toBe(false);
     });
+
+    it('accepts a guarded delete forward action with a value-restore inverse and guarded-delete redo', () => {
+        const contract = getContract('updateMidiFxParam');
+        const deleteForward = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                deleteParameter: true,
+                expectedValue: 0.5,
+                expectedValuePresent: true,
+            },
+        };
+        const restore = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                expectedValuePresent: false,
+            },
+        };
+        const guardedDelete = { ...deleteForward };
+        const validate = (action: AppAction, inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(deleteForward, restore, guardedDelete)).toBe(true);
+        expect(validate(deleteForward, restore)).toBe(true);
+
+        // The forward delete must name the value it expects to remove.
+        expect(
+            validate(
+                {
+                    ...deleteForward,
+                    payload: { ...deleteForward.payload, expectedValue: 0.75 },
+                },
+                restore,
+                guardedDelete
+            )
+        ).toBe(false);
+        // Its inverse restores the value only while the parameter is absent.
+        expect(
+            validate(
+                deleteForward,
+                {
+                    ...restore,
+                    payload: { ...restore.payload, expectedValuePresent: true, expectedValue: 0.5 },
+                },
+                guardedDelete
+            )
+        ).toBe(false);
+        // Its redo deletes only while that value is present.
+        expect(
+            validate(deleteForward, restore, {
+                ...guardedDelete,
+                payload: { ...guardedDelete.payload, expectedValuePresent: false, expectedValue: undefined },
+            })
+        ).toBe(false);
+    });
 });
