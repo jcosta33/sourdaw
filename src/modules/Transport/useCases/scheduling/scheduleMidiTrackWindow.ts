@@ -126,6 +126,47 @@ async function prepareTrackYeast(
     );
 }
 
+type TrackWindowPlannerInput = {
+    context: MidiTrackWindowContext;
+    track: SchedulerTrack;
+    route: MidiNoteRoute;
+    hasYeastTransform: boolean;
+    liveYeastNotesByRoute: ReadonlyMap<string, LiveYeastNote[]>;
+    trackScopedYeastNoteIds: ReadonlySet<string>;
+};
+
+function createTrackWindowPlanner({
+    context,
+    track,
+    route,
+    hasYeastTransform,
+    liveYeastNotesByRoute,
+    trackScopedYeastNoteIds,
+}: TrackWindowPlannerInput): MidiWindowTrackPlanner {
+    // The whole timeline, read when the first note that can bend starts: the
+    // bend in force at its start is the last move of any earlier clip.
+    const readChannelBend = context.expressions.createChannelBendReader(track);
+    return createMidiWindowTrackPlanner({
+        track,
+        midiState: context.midiState,
+        changes: context.changes,
+        transport: context.transport,
+        fromBeat: context.fromBeat,
+        toBeat: context.toBeat,
+        eventSchedulingAnchor: context.eventSchedulingAnchor,
+        rawSegmentFloorBeat: context.rawSegmentFloorBeat,
+        clockFloorBeat: context.clockFloorBeat,
+        clock: context.clock,
+        midiFxWindow: context.midiFxWindow,
+        route,
+        hasYeastTransform,
+        liveYeastNotesByRoute,
+        trackScopedYeastNoteIds,
+        readChannelBend,
+        resolveScheduledMpeParams: context.expressions.resolveScheduledMpeParams,
+    });
+}
+
 function scheduleFrozenTrackIfNeeded(
     context: MidiTrackWindowContext,
     track: SchedulerTrack,
@@ -362,27 +403,13 @@ export async function scheduleMidiTrackWindow(
     const posts = createSameFramePostQueue();
     const strip = ensureTrackStrip(track.id);
     const route = playback.resolveRoute(strip);
-    // The whole timeline, read when the first note that can bend starts: the
-    // bend in force at its start is the last move of any earlier clip.
-    const readChannelBend = context.expressions.createChannelBendReader(track);
-    const planner = createMidiWindowTrackPlanner({
+    const planner = createTrackWindowPlanner({
+        context,
         track,
-        midiState: context.midiState,
-        changes: context.changes,
-        transport: context.transport,
-        fromBeat: context.fromBeat,
-        toBeat: context.toBeat,
-        eventSchedulingAnchor: context.eventSchedulingAnchor,
-        rawSegmentFloorBeat: context.rawSegmentFloorBeat,
-        clockFloorBeat: context.clockFloorBeat,
-        clock: context.clock,
-        midiFxWindow: context.midiFxWindow,
         route,
         hasYeastTransform: playback.hasYeastTransform,
         liveYeastNotesByRoute,
         trackScopedYeastNoteIds,
-        readChannelBend,
-        resolveScheduledMpeParams: context.expressions.resolveScheduledMpeParams,
     });
     const reached = runTrackClips({
         context,
