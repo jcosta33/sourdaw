@@ -49,6 +49,17 @@ function recoveredApprovalCanAuthorize(
             const priorId = publishedReviewId(root) ?? fail('supplemental recovery requires its exact root approval');
             assertApprovalHealth(number, head, port, priorId, { requirePriorLatest: false });
             authorizeDelivery = matchesBoundBase();
+            if (authorizeDelivery) {
+                const current = port.pullRequest(number);
+                if (current.state !== 'OPEN' || current.head !== head) {
+                    return false;
+                }
+                if (current.mergeable !== 'MERGEABLE') {
+                    fail(
+                        `supplemental approval recovery requires live MERGEABLE before authorization; observed ${current.mergeable ?? 'unavailable'}`
+                    );
+                }
+            }
         }
     }
     return authorizeDelivery;

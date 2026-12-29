@@ -18,7 +18,10 @@ import {
     type ReviewDocument,
 } from '../../publishReview.ts';
 import {
+    isReviewPublicationPullRequestMutationLockOwner,
     pullRequestMutationLockRef,
+    readPullRequestMutationLockOid,
+    readPullRequestMutationLockOwner,
     writePullRequestMutationLockOwner,
     type PullRequestReviewPublicationMutationBoundary,
 } from '../../pullRequestMutationLock.ts';
@@ -265,26 +268,32 @@ function fixture() {
     const publish = () => runPublishReviewCli([String(number), '--reapprove', '99'], dependencies);
     const binding = () =>
         readDeliveryReviewAuthorization(root, number, head, () => '', () => ({ general: true, base: state.base }));
+    let recoveryOwner: string | undefined;
+    let originalRecoveryOwner: string | undefined;
     const recover = async (inspect?: () => RecoveryInspection) => {
         if (journal === undefined) {
             throw new Error('expected journal before interruption');
         }
-        execFileSync('git', ['init'], { cwd: root, stdio: 'pipe' });
-        const owner = writePullRequestMutationLockOwner(
-            root,
-            {
-                ...journal,
-                version: 3,
-                pid: 999_999,
-                token: randomUUID(),
-                operation: 'review-publication',
-                number,
-                ownerFence: { kind: 'pid', pid: 999_999, startedAt: 'dead-fixture' },
-                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
-            },
-            number
-        );
-        execFileSync('git', ['update-ref', pullRequestMutationLockRef(number), owner], { cwd: root });
+        if (recoveryOwner === undefined) {
+            execFileSync('git', ['init'], { cwd: root, stdio: 'pipe' });
+            recoveryOwner = writePullRequestMutationLockOwner(
+                root,
+                {
+                    ...journal,
+                    version: 3,
+                    pid: 999_999,
+                    token: randomUUID(),
+                    operation: 'review-publication',
+                    number,
+                    ownerFence: { kind: 'pid', pid: 999_999, startedAt: 'dead-fixture' },
+                    mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+                },
+                number
+            );
+            originalRecoveryOwner = recoveryOwner;
+            execFileSync('git', ['update-ref', pullRequestMutationLockRef(number), recoveryOwner], { cwd: root });
+        }
+        const owner = recoveryOwner;
         const recovery = {
             primaryRoot: () => root,
             authenticateReviewer: dependencies.authenticateReviewer,
@@ -298,9 +307,31 @@ function fixture() {
         try {
             await runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery);
             await runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery);
+        } catch (error) {
+            const retained = readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number);
+            if (retained !== undefined) {
+                recoveryOwner = retained;
+            }
+            throw error;
         } finally {
             state.locked = false;
         }
+    };
+    const recoveryJournal = () => {
+        const retained = readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number);
+        if (originalRecoveryOwner === undefined || retained === undefined) {
+            throw new Error('expected a retained native recovery journal');
+        }
+        return {
+            original: {
+                oid: originalRecoveryOwner,
+                record: readPullRequestMutationLockOwner(root, originalRecoveryOwner, number),
+            },
+            retained: {
+                oid: retained,
+                record: readPullRequestMutationLockOwner(root, retained, number),
+            },
+        };
     };
     const blockerRound = afterApprovalRoundPath(bundle, 100);
     const finding = async () => {
@@ -333,6 +364,7 @@ function fixture() {
         publish,
         binding,
         recover,
+        recoveryJournal,
         finding,
         writeJson,
     };
@@ -579,9 +611,11 @@ export function registerReviewReapprovalScenarios(): void {
                     f.state.afterPost = () => {
                         if (context === 'base-moved') {
                             f.state.base = 'c'.repeat(40);
+                            f.state.mergeable = 'CONFLICTING';
                         }
                         if (context === 'head-moved') {
                             f.state.head = 'c'.repeat(40);
+                            f.state.mergeable = 'UNKNOWN';
                             for (const review of f.remote) {
                                 review.state = 'DISMISSED';
                             }
@@ -601,6 +635,70 @@ export function registerReviewReapprovalScenarios(): void {
                         expect(f.binding).toThrow();
                     }
                     expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(original);
+                }),
+            30_000
+        );
+
+        it.each(['UNKNOWN', 'CONFLICTING'])(
+            'retains same-context interrupted recovery on %s until live mergeability is proved',
+            (mergeable) =>
+                withFixture(async (f) => {
+                    const originalDossier = readFileSync(join(f.bundle, 'dossier.json'));
+                    const originalCaller = readFileSync(join(f.bundle, 'review.json'));
+                    f.state.afterPost = () => {
+                        f.state.mergeable = mergeable;
+                        throw new Error('fixture interrupted after remote POST');
+                    };
+                    await expect(f.publish()).rejects.toThrow(/interrupted/);
+                    const pendingDossier = readFileSync(join(f.round, 'dossier.json'));
+                    const pendingCaller = readFileSync(join(f.round, 'review.json'));
+                    const landed = JSON.stringify(f.remote);
+                    let failure: unknown;
+                    try {
+                        await f.recover();
+                    } catch (error) {
+                        failure = error;
+                    }
+                    if (!(failure instanceof Error)) {
+                        throw new Error('expected native recovery to refuse uncertain mergeability');
+                    }
+                    expect(failure.message).toContain('requires live MERGEABLE');
+                    const { original, retained } = f.recoveryJournal();
+                    expect(failure.message).toContain(retained.oid);
+                    expect(retained.oid).not.toBe(original.oid);
+                    if (
+                        !isReviewPublicationPullRequestMutationLockOwner(original.record) ||
+                        !isReviewPublicationPullRequestMutationLockOwner(retained.record)
+                    ) {
+                        throw new Error('expected the original review-publication journal and retained adopted owner');
+                    }
+                    expect(retained.record).toMatchObject({
+                        operation: 'review-publication',
+                        number,
+                        expectedHead: head,
+                        payloadDigest: original.record.payloadDigest,
+                        reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                        afterApprovalId: 99,
+                        mutation: { phase: 'remote-mutation-attempted' },
+                    });
+                    expect(deliveryAuthorization(readDossier(f.round))).toBeUndefined();
+                    expect(readFileSync(join(f.round, 'dossier.json'))).toEqual(pendingDossier);
+                    expect(readFileSync(join(f.round, 'review.json'))).toEqual(pendingCaller);
+                    expect(JSON.stringify(f.remote)).toBe(landed);
+                    expect(f.state.posts).toBe(1);
+
+                    f.state.mergeable = 'MERGEABLE';
+                    await f.recover();
+                    await f.publish();
+                    const recovered = readDossier(f.round);
+                    expect(deliveryAuthorization(recovered)?.reviewId).toBe(100);
+                    expect(recovered.events.filter((event) => event.kind === 'review-published')).toHaveLength(1);
+                    expect(recovered.events.filter((event) => event.kind === 'delivery-authorized')).toHaveLength(1);
+                    expect(f.state.posts).toBe(1);
+                    expect(JSON.stringify(f.remote)).toBe(landed);
+                    expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(originalDossier);
+                    expect(readFileSync(join(f.bundle, 'review.json'))).toEqual(originalCaller);
+                    expect(readFileSync(join(f.round, 'review.json'))).toEqual(pendingCaller);
                 }),
             30_000
         );

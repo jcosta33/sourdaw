@@ -42,7 +42,8 @@ uses its own `<bundle>/after-approval/<replacement-review-id>/review.json` round
 both the preserved root and the generated replacement, retaining every other candidate as evidence.
 `--after-approval` remains reserved for genuine `REQUEST_CHANGES` findings. Replay posts nothing.
 Recovery uses the same journal-bound supplemental document and never reposts; moved head or base
-authorizes no delivery.
+authorizes no delivery. When absent, unknown or conflicting mergeability retains the journal, resume
+`review:publish:recover` with the printed retained owner after GitHub reports `MERGEABLE`.
 
 A retained publication lock
 is reconciled with `pnpm review:publish:recover <pr> --owner <oid>`.
