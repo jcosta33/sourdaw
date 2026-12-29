@@ -107,7 +107,7 @@ function resolveClipDragMode(
 }
 
 function beginClipPress(owner: ClipInteractionOwner, input: ClipPressInput): void {
-    const { x, y, clipHit } = input;
+    const { x, y } = input;
     if (!applyClipPressSelection(owner, input)) {
         return;
     }

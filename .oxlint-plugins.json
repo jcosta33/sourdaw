@@ -424,6 +424,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/DescriptorGuidance.ts",
                 "src/modules/Arrangement/models/Track.ts",
                 "src/modules/Arrangement/presentations/hooks/useTimelineFileDrop.ts",
+                "src/modules/Arrangement/presentations/hooks/useTimelineInteractions.ts",
                 "src/modules/Arrangement/presentations/renderers/clipDrawing.ts",
                 "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts",
                 "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts",

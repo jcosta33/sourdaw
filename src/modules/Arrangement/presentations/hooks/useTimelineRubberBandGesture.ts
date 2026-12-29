@@ -11,6 +11,7 @@ import { hitTestTrack } from '../../useCases/timelineInteractions/hitTestClip/hi
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { canvasXToBeat, getContentY } from '../helpers/timelineMouse';
 import { collectTimelineRectHits } from '../helpers/timelineRubberBand';
+
 import { type CanvasPoint } from './useTimelineCanvasGeometry';
 
 type ContentPoint = { beat: number; contentY: number };

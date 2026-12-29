@@ -1,6 +1,6 @@
 import { type CombinedStateRestorePlan } from './combinedStateRestorePlan';
-import { reverseTimeOperationOwnerPlan } from './reverseTimeOperationOwnerPlan';
 import { reverseTakeLaneTransitionPlan } from './reverseTakeLaneTransitionPlan';
+import { reverseTimeOperationOwnerPlan } from './reverseTimeOperationOwnerPlan';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
 
 function serializeOwnerPlan(value: Record<string, unknown> | null): unknown {

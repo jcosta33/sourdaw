@@ -1,7 +1,7 @@
-import { type Clip, type Track } from '../../models/Track';
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
+import { type Clip, type Track } from '../../models/Track';
 import { type ClipDragPreview, type ClipPreviewPosition } from '../../stores/clipDragPreviewRef';
-import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
+import type { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { type DragState } from '../../useCases/timelineInteractions/beginClipDrag';
 import { clipDropRejectionReason } from '../../useCases/timelineInteractions/clipDropRejectionReason';
 import { isClipDropCompatible } from '../../useCases/timelineInteractions/isClipDropCompatible';

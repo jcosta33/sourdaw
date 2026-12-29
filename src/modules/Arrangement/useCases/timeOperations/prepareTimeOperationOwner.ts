@@ -1,5 +1,5 @@
-import { reverseTimeOperationOwnerPlan } from './reverseTimeOperationOwnerPlan';
 import { type PreparedHandle } from './preparedHandle';
+import { reverseTimeOperationOwnerPlan } from './reverseTimeOperationOwnerPlan';
 import { type TimeOperationDependencies } from './timeOperationDependencies';
 
 function prepareChangedOwner(

@@ -10,6 +10,7 @@ import {
     type CommitInlineAutomationPaintInput,
 } from '../../useCases/timelineInteractions/commitInlineAutomationPaint';
 import { snapToGrid } from '../../useCases/timelineInteractions/snapToGrid';
+import { canvasXToBeat } from '../helpers/timelineMouse';
 import {
     handleAutomationTool,
     handleCutTool,
@@ -17,7 +18,6 @@ import {
     paintAutoDragPoint,
     tryPaintSubLane,
 } from '../helpers/timelineTools';
-import { canvasXToBeat } from '../helpers/timelineMouse';
 
 /**
  * Owns the tool gestures that paint or create: cut, draw, automation panel points

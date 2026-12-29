@@ -1,16 +1,17 @@
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { takeLaneStore } from '../../stores/takeLaneStore';
-
 import { planTakeRetirement } from '../comping/planTakeRetirement';
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { type PreparedHandle } from './preparedHandle';
 import { type PreparedLocalState } from './preparedLocalState';
-import { timeOperationStateCodec } from './timeOperationStateCodec';
 import { type TakeLaneTransitionPlan } from './takeLaneTransitionPlan';
+import { timeOperationStateCodec } from './timeOperationStateCodec';
 
 type PlannedTakeRetirement = NonNullable<ReturnType<typeof planTakeRetirement>>;
+type ReKeyedLane = NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number];
+type BaseGapAudioSource = NonNullable<ReKeyedLane['baseGapAudioSourcesBefore']>[number];
 
 function restoreRetiredTakes(retiredLanes: PlannedTakeRetirement['retiredLanes']): boolean {
     restoreTakesForClip(retiredLanes);
@@ -38,6 +39,66 @@ function restoreRetiredTakes(retiredLanes: PlannedTakeRetirement['retiredLanes']
     return true;
 }
 
+function collectTakeLaneOwnership(takeLanes: TakeLaneTransitionPlan | null): {
+    transitionTakeIds: Set<string>;
+    planOwnedLaneIds: Set<string>;
+} {
+    const transitionTakeIds = new Set<string>();
+    const planOwnedLaneIds = new Set<string>();
+    if (takeLanes === null) {
+        return { transitionTakeIds, planOwnedLaneIds };
+    }
+
+    // Captured identities must reach their own transition: removing them first
+    // can leave the owning leg without a lane to retire or reconcile.
+    for (const lane of takeLanes.reKeyedLanes ?? []) {
+        const takes = takeLanes.appliedEffect === 'restore' ? lane.takesAfter : lane.takesBefore;
+        for (const take of takes) {
+            transitionTakeIds.add(take.id);
+        }
+    }
+    if (takeLanes.appliedEffect === 'retire') {
+        for (const snapshot of takeLanes.retiredLanes) {
+            planOwnedLaneIds.add(snapshot.lane.id);
+            for (const takeId of snapshot.retiredTakeIds ?? []) {
+                transitionTakeIds.add(takeId);
+            }
+        }
+    }
+    return { transitionTakeIds, planOwnedLaneIds };
+}
+
+function collectPreservedLaneIds(
+    capturedState: typeof takeLaneStore.value,
+    planOwnedLaneIds: ReadonlySet<string>
+): Set<string> {
+    // A retire plan owns its captured hosts; other live hosts may have existed
+    // empty before deletion or replaced the captured lane through a peer edit.
+    const lanes = capturedState?.lanes ?? [];
+    return new Set(lanes.filter((lane) => !planOwnedLaneIds.has(lane.id)).map((lane) => lane.id));
+}
+
+function collectPreservedBaseGapAudioSources(takeLanes: TakeLaneTransitionPlan | null): BaseGapAudioSource[] {
+    const sources: BaseGapAudioSource[] = [];
+    if (takeLanes === null) {
+        return sources;
+    }
+
+    // The joined transition also owns its exact FROM source tiles. Retiring
+    // them here makes that owner's later source guard refuse its own replay.
+    for (const lane of takeLanes.reKeyedLanes ?? []) {
+        const laneSources =
+            takeLanes.appliedEffect === 'restore' ? lane.baseGapAudioSourcesAfter : lane.baseGapAudioSourcesBefore;
+        sources.push(...(laneSources ?? []));
+    }
+    if (takeLanes.appliedEffect === 'retire') {
+        for (const snapshot of takeLanes.retiredLanes) {
+            sources.push(...(snapshot.retiredBaseGapAudioSources ?? []));
+        }
+    }
+    return sources;
+}
+
 export function prepareDisappearingClipTakeRetirement(
     local: PreparedLocalState,
     takeLanes: TakeLaneTransitionPlan | null
@@ -49,39 +110,9 @@ export function prepareDisappearingClipTakeRetirement(
             .map((clip) => clip.id)
     );
     const capturedState = takeLaneStore.value;
-    // Captured identities must reach their own transition: removing them first
-    // can leave the owning leg without a lane to retire or reconcile.
-    const transitionTakeIds = new Set(
-        (takeLanes?.reKeyedLanes ?? []).flatMap((lane) =>
-            (takeLanes?.appliedEffect === 'restore' ? lane.takesAfter : lane.takesBefore).map((take) => take.id)
-        )
-    );
-    const planOwnedLaneIds = new Set<string>();
-    if (takeLanes?.appliedEffect === 'retire') {
-        for (const snapshot of takeLanes.retiredLanes) {
-            planOwnedLaneIds.add(snapshot.lane.id);
-            for (const takeId of snapshot.retiredTakeIds ?? []) {
-                transitionTakeIds.add(takeId);
-            }
-        }
-    }
-    // A retire plan owns its captured hosts; other live hosts may have existed
-    // empty before deletion or replaced the captured lane through a peer edit.
-    const preservedLaneIds = new Set(
-        (capturedState?.lanes ?? []).filter((lane) => !planOwnedLaneIds.has(lane.id)).map((lane) => lane.id)
-    );
-    // The joined transition also owns its exact FROM source tiles. Retiring
-    // them here makes that owner's later source guard refuse its own replay.
-    const preservedBaseGapAudioSources = (takeLanes?.reKeyedLanes ?? []).flatMap(
-        (lane) =>
-            (takeLanes?.appliedEffect === 'restore' ? lane.baseGapAudioSourcesAfter : lane.baseGapAudioSourcesBefore) ??
-            []
-    );
-    if (takeLanes?.appliedEffect === 'retire') {
-        preservedBaseGapAudioSources.push(
-            ...takeLanes.retiredLanes.flatMap((snapshot) => snapshot.retiredBaseGapAudioSources ?? [])
-        );
-    }
+    const { transitionTakeIds, planOwnedLaneIds } = collectTakeLaneOwnership(takeLanes);
+    const preservedLaneIds = collectPreservedLaneIds(capturedState, planOwnedLaneIds);
+    const preservedBaseGapAudioSources = collectPreservedBaseGapAudioSources(takeLanes);
     const retirement = planTakeRetirement(disappearingClipIds, transitionTakeIds, {
         preservedLaneIds,
         preservedBaseGapAudioSources,

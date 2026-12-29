@@ -14,11 +14,11 @@ import {
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
-import { encodeTracksForCrdt, trackCrdtEntityIdentity } from './trackCrdtEncoding';
 import { normalize_clip } from './trackClipSnapshot';
-import { sanitizeTrackSnapshot } from './trackSnapshotDecode';
+import { encodeTracksForCrdt, trackCrdtEntityIdentity } from './trackCrdtEncoding';
 import { rebasePendingTracks } from './trackPendingRebase';
 import { readTrackSelectionIntent } from './trackSelectionIntent';
+import { sanitizeTrackSnapshot } from './trackSnapshotDecode';
 import { is_not_null, is_plain_object, is_string_or_null } from './trackValueValidation';
 
 export type {
@@ -116,7 +116,6 @@ function project_track_local_state(input: {
     const local_state = get_valid_transient_state(input.localValue);
     const transient_state = local_state ?? defaultTrackTransientState;
     const previous = local_state ? input.previousLocalValue : undefined;
-    const authority_state = get_valid_transient_state(input.authorityValue) ?? defaultTrackTransientState;
     const requested_selection = resolve_requested_selection({
         authorityValue: input.authorityValue,
         localValue: input.localValue,

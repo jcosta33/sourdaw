@@ -8,8 +8,8 @@ import { type CombinedStateRestorePlan } from './combinedStateRestorePlan';
 import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { type PreparedHandle } from './preparedHandle';
 import { type PreparedLocalState } from './preparedLocalState';
-import { type TransactionPhase } from './transactionPhase';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
+import { type TransactionPhase } from './transactionPhase';
 import { UnrecoveredTimeOperationStateError } from './unrecoveredTimeOperationStateError';
 
 export type PreparedLocalTimeOperationState = {

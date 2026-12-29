@@ -1,10 +1,9 @@
 import { takeLaneStore } from '../../stores/takeLaneStore';
-
 import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySources';
 import { projectReplayFacets } from '../comping/replayFacetProjection';
 
-import { timeOperationStateCodec } from './timeOperationStateCodec';
 import { type TakeLaneTransitionPlan } from './takeLaneTransitionPlan';
+import { timeOperationStateCodec } from './timeOperationStateCodec';
 
 function reservedTakesOwnedByLane(
     lanes: NonNullable<typeof takeLaneStore.value>['lanes'],

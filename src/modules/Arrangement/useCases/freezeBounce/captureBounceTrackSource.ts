@@ -23,8 +23,8 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
-import { getTrackEligibility } from '../../stores/trackEligibility';
 import { encodeTracksForCrdt, trackCrdtEntityIdentity } from '../../stores/trackCrdtEncoding';
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
