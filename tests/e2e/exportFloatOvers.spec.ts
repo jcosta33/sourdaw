@@ -45,7 +45,8 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await tracks.getByRole('row').first().click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({
+    const fileChooser = await chooser;
+    await fileChooser.setFiles({
         name: 'float-overs.wav',
         mimeType: 'audio/wav',
         buffer: Buffer.from(writeWav({ sampleRate: SAMPLE_RATE, channels, format: 'pcm16' })),
@@ -124,7 +125,9 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         await dialog.getByRole('button', { name: `${bitDepth}-bit`, exact: true }).click();
         await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
         if (bitDepth === 24) {
-            await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+            const ditherOff = dialog.getByRole('button', { name: 'Off', exact: true });
+            await ditherOff.click();
+            await expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
         }
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
@@ -252,7 +255,7 @@ test('app export preserves signed float overs and lowers the complete integer mi
         const attenuation = label === 'hot' ? 1 / peak : 1;
         expectSamples(integer, float, attenuation, PCM24_STEP * 2);
         if (label === 'unity') {
-            expectSamples(integer, source, 1, PCM24_STEP);
+            expectSamples(integer, source, 1, 0);
         }
     }
 });
