@@ -979,7 +979,9 @@ describe('interrupted review bundle preparation', () => {
                 const manifest = readFileSync(join(preserved, 'manifest.json'));
                 const patch = readFileSync(join(preserved, 'diff.patch'));
 
-                expect(() => prepareReview(42, port)).toThrow('review bundle recovery uncertain');
+                const expectedError =
+                    condition === 'malformed' ? 'invalid review bundle manifest' : 'review bundle recovery uncertain';
+                expect(() => prepareReview(42, port)).toThrow(expectedError);
 
                 expect(existsSync(destination)).toBe(false);
                 expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
@@ -1000,6 +1002,30 @@ describe('interrupted review bundle preparation', () => {
         },
         30_000
     );
+
+    it.each(['previous', 'staging'])('preserves canonical and retained exact-name %s evidence', (kind) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
+        const port = recoveryPort(root);
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(123456789);
+        try {
+            const destination = prepareReview(42, port);
+            writeFileSync(join(destination, 'review.json'), 'Canonical review evidence\n');
+            const manifest = readFileSync(join(destination, 'manifest.json'));
+            const retained = `${destination}.${kind}-${process.pid}-123456789`;
+            mkdirSync(retained);
+            writeFileSync(join(retained, 'review.json'), 'Retained independent evidence\n');
+
+            const target = kind === 'previous' ? 'replacement' : 'staging';
+            expect(() => prepareReview(42, port)).toThrow(`review bundle ${target} target exists`);
+
+            expect(readFileSync(join(destination, 'review.json'), 'utf8')).toBe('Canonical review evidence\n');
+            expect(readFileSync(join(destination, 'manifest.json'))).toEqual(manifest);
+            expect(readFileSync(join(retained, 'review.json'), 'utf8')).toBe('Retained independent evidence\n');
+        } finally {
+            clock.mockRestore();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
 });
 
 function liveDeliveryTargetResponse() {

@@ -572,25 +572,25 @@ function recoverInterruptedBundle(
         fail(recoveryMessage);
     }
     const previous = join(parentDir, candidate.name);
-    try {
-        const manifestPath = join(previous, 'manifest.json');
-        const patchPath = join(previous, 'diff.patch');
-        if (!lstatSync(manifestPath).isFile() || !lstatSync(patchPath).isFile()) {
-            fail(recoveryMessage);
-        }
-        const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);
-        const original = readReviewBundleContext(previous);
-        if (
-            original.pr !== expected.pr ||
-            original.baseRefName !== expected.baseRefName ||
-            original.baseSha !== expected.baseSha ||
-            original.headSha !== expected.headSha ||
-            files['diff.patch'] === undefined ||
-            !readFileSync(patchPath).equals(Buffer.from(files['diff.patch']))
-        ) {
-            fail(recoveryMessage);
-        }
-    } catch {
+    const manifestPath = join(previous, 'manifest.json');
+    const patchPath = join(previous, 'diff.patch');
+    if (!lstatSync(manifestPath).isFile() || !lstatSync(patchPath).isFile()) {
+        fail(recoveryMessage);
+    }
+    const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);
+    const original = readReviewBundleContext(previous);
+    const freshPatch = files['diff.patch'];
+    if (
+        original.pr !== expected.pr ||
+        original.baseRefName !== expected.baseRefName ||
+        original.baseSha !== expected.baseSha ||
+        original.headSha !== expected.headSha ||
+        freshPatch === undefined
+    ) {
+        fail(recoveryMessage);
+    }
+    const expectedPatch = typeof freshPatch === 'string' ? Buffer.from(freshPatch) : freshPatch;
+    if (!readFileSync(patchPath).equals(expectedPatch)) {
         fail(recoveryMessage);
     }
     renameSync(previous, destination);
@@ -605,10 +605,17 @@ export function installBundleAtomically(
     if (recoverInterruptedBundle(destination, files, checkProcessAlive)) {
         return;
     }
-    sweepStaleBundleSiblings(destination, checkProcessAlive);
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     const previous = `${destination}.previous-${process.pid}-${Date.now()}`;
-    mkdirSync(staging, { recursive: true });
+    if (lstatSync(previous, { throwIfNoEntry: false }) !== undefined) {
+        fail(`review bundle replacement target exists: ${previous}; inspect preserved evidence before retrying`);
+    }
+    if (lstatSync(staging, { throwIfNoEntry: false }) !== undefined) {
+        fail(`review bundle staging target exists: ${staging}; inspect preserved evidence before retrying`);
+    }
+    sweepStaleBundleSiblings(destination, checkProcessAlive);
+    mkdirSync(dirname(destination), { recursive: true });
+    mkdirSync(staging);
     try {
         for (const [relative, contents] of Object.entries(files)) {
             const target = join(staging, relative);
@@ -619,13 +626,15 @@ export function installBundleAtomically(
             const previousGenerated = readBundleGeneratedSet(destination);
             const generated = new Set([...(previousGenerated ?? []), ...Object.keys(files)]);
             preserveCallerFiles(destination, staging, generated, previousGenerated === undefined);
+            if (lstatSync(previous, { throwIfNoEntry: false }) !== undefined) {
+                fail(`review bundle replacement target exists: ${previous}; inspect preserved evidence before retrying`);
+            }
             renameSync(destination, previous);
             renameSync(staging, destination);
             rmSync(previous, { recursive: true, force: true });
         } else {
             renameSync(staging, destination);
         }
-        sweepStaleBundleSiblings(destination, checkProcessAlive);
     } catch (error) {
         rmSync(staging, { recursive: true, force: true });
         throw error;
