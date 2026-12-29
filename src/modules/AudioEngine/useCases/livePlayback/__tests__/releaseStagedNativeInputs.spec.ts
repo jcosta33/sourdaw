@@ -28,6 +28,11 @@ function refusingBackend(): ReturnType<typeof createNativeLiveGraphBackend> {
             application: 'not-applied' as const,
             reason: 'engine-not-running',
         })),
+        applyClapDetector: vi.fn(async () => ({
+            acceptance: 'rejected' as const,
+            application: 'not-applied' as const,
+            reason: 'engine-not-running',
+        })),
         rollAtFinalAdmission: vi.fn(),
         dispose: vi.fn(),
     };

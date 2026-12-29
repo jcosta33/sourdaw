@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
     tracks: [] as Array<{
         id: string;
         kind: string;
-        devices: Array<{ id: string; type: string }>;
+        devices: Array<{ id: string; type: string; externalPluginId?: string }>;
         outputId?: string;
         sends?: Array<{ busId: string }>;
     }>,
@@ -58,6 +58,19 @@ const route = {
     targetDeviceId: 'sidechain-device',
     targetParameterId: 'threshold',
     gain: 0.75,
+};
+
+const savedDetectorRoute = {
+    id: 'saved-detector-route',
+    sourceTrackId: 'source',
+    targetTrackId: 'target',
+    targetDeviceId: 'detector-device',
+    clapDetector: {
+        pluginId: 'harness-fx-clap',
+        descriptorId: 'com.sourdaw.harness-fx.detector',
+        sourceChannel: 'right' as const,
+        portId: 47,
+    },
 };
 
 describe('sidechain route action use cases', () => {
@@ -232,5 +245,41 @@ describe('sidechain route action use cases', () => {
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('source', 'sidechain-device');
         expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device');
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts a saved CLAP detector route keyed by an audio track', () => {
+        mocks.tracks = [
+            { id: 'source', kind: 'audio', devices: [] },
+            {
+                id: 'target',
+                kind: 'audio',
+                devices: [{ id: 'detector-device', type: 'external-plugin', externalPluginId: 'harness-fx-clap' }],
+            },
+        ];
+        mockStoreValue.value = { routes: [] };
+
+        const result = addSidechainRouteSnapshot(savedDetectorRoute);
+
+        expect(result.status).toBe('written');
+        expect(mockStoreValue.value).toMatchObject({ clapDetectorRoute: savedDetectorRoute });
+    });
+
+    it('rejects a saved CLAP detector route keyed by a MIDI track or a bus', () => {
+        for (const kind of ['midi', 'bus'] as const) {
+            mocks.tracks = [
+                { id: 'source', kind, devices: [] },
+                {
+                    id: 'target',
+                    kind: 'audio',
+                    devices: [{ id: 'detector-device', type: 'external-plugin', externalPluginId: 'harness-fx-clap' }],
+                },
+            ];
+            mockStoreValue.value = { routes: [] };
+
+            const result = addSidechainRouteSnapshot(savedDetectorRoute);
+
+            expect(result.status).toBe('conflict');
+            expect(mockStoreValue.value).toEqual({ routes: [] });
+        }
     });
 });
