@@ -226,7 +226,9 @@ export const AutomationAddLaneControl = ({
                                     key={param.id}
                                     disabled={Boolean(param.unavailableReason)}
                                     aria-label={
-                                        param.unavailableReason ? `${param.name} Unavailable: ${param.unavailableReason}` : undefined
+                                        param.unavailableReason
+                                            ? `${param.name} Unavailable: ${param.unavailableReason}`
+                                            : undefined
                                     }
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
