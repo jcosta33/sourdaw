@@ -119,7 +119,7 @@ let currentTracks: Track[] = [];
 
 const renderList = (
     tracks: Track[],
-    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean } = {}
+    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean; outsideControl?: boolean } = {}
 ): { rerender: () => void } => {
     currentTracks = tracks;
     vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
@@ -132,6 +132,7 @@ const renderList = (
             ) : (
                 <TrackListView />
             )}
+            {options.outsideControl ? <button type="button">Outside control</button> : null}
             {options.confirmDialog ? <ConfirmDialogHarness /> : null}
         </TooltipProvider>
     );
@@ -286,6 +287,121 @@ describe('TrackListView focus after a header menu removes its row', () => {
             await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
             act(() => frames.runAll());
             expect(landmark).toHaveFocus();
+        } finally {
+            frames.restore();
+        }
+    });
+
+    it('keeps focus on the body when Delete resolves while the target row remains', async () => {
+        const frames = controlAnimationFrames();
+        try {
+            vi.mocked(executeUserAppAction).mockResolvedValueOnce(undefined);
+            renderList(threeTracks(), { confirmDialog: true });
+            answerConfirmWithDialog();
+            chooseFromMenu('b', 'Delete Track');
+            const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+            const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+            confirm.focus();
+            expect(confirm).toHaveFocus();
+
+            // Consume the menu-close frame while the dialog owns focus.
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+            expect(confirm).toHaveFocus();
+
+            fireEvent.click(confirm);
+
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'b' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('b')).toHaveFocus());
+            expect(getRow('b')).toBeInTheDocument();
+
+            getRow('b').blur();
+            expect(document.activeElement).toBe(document.body);
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+
+            expect(document.activeElement).toBe(document.body);
+            expect(getRow('a')).not.toHaveFocus();
+            expect(getRow('b')).not.toHaveFocus();
+            expect(getRow('c')).not.toHaveFocus();
+        } finally {
+            frames.restore();
+        }
+    });
+
+    it('keeps focus on an outside control after a successful removal and the last-track swap', async () => {
+        const frames = controlAnimationFrames();
+        try {
+            const { rerender } = renderList([makeTrack('a'), makeTrack('b')], {
+                confirmDialog: true,
+                swapToLandmarkWhenEmpty: true,
+                outsideControl: true,
+            });
+            answerConfirmWithDialog();
+            chooseFromMenu('b', 'Delete Track');
+            let dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'b' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('b')).toHaveFocus());
+
+            finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
+
+            const outside = screen.getByRole('button', { name: 'Outside control' });
+            expect(getRow('a')).toBeInTheDocument();
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+
+            outside.focus();
+            expect(outside).toHaveFocus();
+            act(() => frames.runAll());
+
+            expect(outside).toHaveFocus();
+
+            chooseFromMenu('a', 'Delete Track');
+            dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'a' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('a')).toHaveFocus());
+
+            finishRemoval(rerender, () => []);
+
+            const landmark = screen.getByRole('main');
+            const outsideAfterSwap = screen.getByRole('button', { name: 'Outside control' });
+            expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+            expect(document.activeElement).toBe(document.body);
+            // The list unmounted, so the remaining frame is the post-removal handoff.
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+
+            outsideAfterSwap.focus();
+            expect(outsideAfterSwap).toHaveFocus();
+            act(() => frames.runAll());
+
+            expect(outsideAfterSwap).toHaveFocus();
+            expect(landmark).not.toHaveFocus();
         } finally {
             frames.restore();
         }
