@@ -169,6 +169,9 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
         providerRan: false,
         dependenciesCaptured: false,
     };
+    // Read callback-mutated state through functions so control-flow narrowing cannot discard the guards.
+    const hasProviderRun = (): boolean => queryState.providerRan;
+    const readDependencyFiles = (): string[] | undefined => queryState.dependencyFiles;
     const vcsProvider: VCSProvider = {
         findChangedFiles: async ({ resolver }) => {
             if (queryState.dependenciesCaptured) {
@@ -224,12 +227,12 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             vitest.config.related = undefined;
 
             const specifications = await vitest.getRelevantTestSpecifications(filterPaths);
-            if (!queryState.providerRan) {
+            if (!hasProviderRun()) {
                 throw new Error(
                     'Vitest did not call the affected-unit VCS provider; refusing to trust an empty affected selection'
                 );
             }
-            const dependencyFiles = queryState.dependencyFiles;
+            const dependencyFiles = readDependencyFiles();
             if (dependencyFiles === undefined) {
                 throw new Error('Vitest ran the affected-unit VCS provider without dependency files');
             }
