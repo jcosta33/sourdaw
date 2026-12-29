@@ -15,7 +15,7 @@ export type CreateUtilityScanSupervisorInput = {
 /**
  * The plugin-scan supervisor, over a real `utilityProcess`.
  *
- * The adapter is here rather than in `scan.ts` so that the supervisor's logic —
+ * The adapter is separate from the supervisor so that the supervisor's logic —
  * single-flight, timeout, crash-is-a-failed-scan, next-scan-works — is testable
  * without an Electron process, and this is the only code that has to know what
  * Electron calls those two signals.
