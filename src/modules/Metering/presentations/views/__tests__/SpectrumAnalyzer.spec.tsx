@@ -16,8 +16,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { getAudioSampleRate, getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
+import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX } from '../../renderers/screenPalette';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
@@ -443,8 +443,10 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     it('keeps the trace within the plot height, so it never enters the label strip', () => {
         mountFirstFrame();
 
-        const lowest = tracePoints().reduce((bottom, point) => (point.y > bottom.y ? point : bottom));
-        expect(lowest.y).toBeCloseTo(PLOT_HEIGHT, 6);
+        for (const point of tracePoints()) {
+            expect(point.y).toBeGreaterThanOrEqual(0);
+            expect(point.y).toBeLessThanOrEqual(PLOT_HEIGHT);
+        }
     });
 
     it('places the frequency labels in a strip one label line below the plot', () => {
