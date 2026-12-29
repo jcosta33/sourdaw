@@ -58,10 +58,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A provenance check proves each pinned generated file against the
-          # commit its provenance pins, by `git show`-ing that blob. A shallow
-          # clone does not contain those commits, so the check cannot verify
-          # them and reports the immutable source as unreadable.
+          # `pnpm test:release-inventory` proves each pinned generated file
+          # against the commit its provenance pins, by `git show`-ing that blob.
+          # A shallow clone does not contain those commits, so verification
+          # reports the immutable source as unreadable; full history is required.
           fetch-depth: 0
 
       - name: Enable Corepack
@@ -713,8 +713,7 @@ jobs:
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
-      # python3-apt resolves the guest archives. Cache preparation repeats this
-      # command, so the tools it resolves are the ones resolved here.
+      # python3-apt resolves the guest archives.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
@@ -1850,11 +1849,11 @@ jobs:
     # nightly is the only thing that observes what pull-request path filters
     # skip, so its failures have to arrive somewhere a person looks.
     #
-    # Every `gh` invocation already passes `--repo`, but a `gh` build may still
-    # consult git for repository resolution, so the job runs inside a real
-    # repository rather than relying on the flag. The checkout is sparse,
-    # restricted to what the job reads, because the working tree otherwise
-    # carries the large sample payload this job has no use for.
+    # Every `gh issue` invocation already passes `--repo`, but a `gh` build may
+    # still consult git for repository resolution, so the job runs inside a real
+    # repository rather than relying on the flag. The checkout is sparse and
+    # minimal, just enough to provide a real repository, because the working tree
+    # otherwise carries the large sample payload this job has no use for.
     if: ${{ failure() && github.event_name == 'schedule' }}
     # `e2e-report` can fail while merging or uploading reports after `e2e`
     # succeeds. Keep it as a direct dependency so failure() admits this job and
