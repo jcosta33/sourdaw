@@ -41,9 +41,10 @@ import {
     type LaneAdoption,
 } from '../prContract.ts';
 import { localAdoptionPort, parsePublishLaneArgs } from '../publishLane.ts';
-import { resolveTrustedExecutable, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../trustedGithubWriteBootstrap.ts';
 
-import { writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { writeLocalLauncher, writeTrustedLauncherRuntime } from './fixtures/trustedLauncherOrigin.ts';
 
 const ARG_SEPARATOR = '\u001F';
 
@@ -485,6 +486,7 @@ function nativeFixture() {
     }
     // The launcher pins the fixture remote's main, the same remote the publisher reaches.
     writeLocalLauncher(join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'), remote);
+    writeTrustedLauncherRuntime(primary);
     const publisher = source('scripts/publishLane.ts');
     const contract = source('scripts/prContract.ts');
     const identity = source('scripts/githubAppIdentity.ts');

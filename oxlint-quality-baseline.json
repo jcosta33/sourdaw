@@ -949,17 +949,6 @@
             "count": 1
         }
     },
-    "scripts/trustedGithubWriteBootstrap.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "scripts/unitCoverageGate.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1

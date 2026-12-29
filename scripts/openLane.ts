@@ -31,7 +31,7 @@ import {
 } from './prContract.ts';
 import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import { assertStackAcyclic, readLaneStack, writeLaneStack, type LaneStack } from './stackedLanes.ts';
-import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 
 export const OPEN_LANE_USAGE =
     'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';

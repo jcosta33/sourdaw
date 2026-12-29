@@ -11,10 +11,16 @@ import { renderConfirmationReply } from '../../confirmReviewRepairs.ts';
 import { renderReviewRepairReply, type ReviewRepairRecord } from '../../reviewRepair.ts';
 import {
     BOOTSTRAP_PATH,
-    resolveTrustedExecutable,
     trustedDependencyGraphs,
-} from '../../trustedGithubWriteBootstrap.ts';
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from '../fixtures/trustedLauncherOrigin.ts';
+    trustedLauncherRuntimeFiles,
+} from '../../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../../trustedGithubWriteBootstrap.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from '../fixtures/trustedLauncherOrigin.ts';
 
 export const repositoryRoot = resolve(import.meta.dirname, '../../..');
 
@@ -34,6 +40,7 @@ const supersessionPaths = [
     'scripts/tokenBearingChildPlacement.ts',
     'scripts/prContract.ts',
     'scripts/guardFailureReceipt.ts',
+    ...trustedLauncherRuntimeFiles,
 ];
 export const retirementPaths = [...supersessionPaths, 'scripts/retirePullRequest.ts', 'scripts/retirementRecord.ts'];
 
@@ -76,9 +83,11 @@ export function withNativeReviewMutation(
         }
         env.PATH = [bin, dirname(process.execPath)].join(delimiter);
         for (const path of trustedDependencyGraphs[command]) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
             writeFileSync(join(root, path), readFileSync(join(repositoryRoot, path)));
         }
         writeLocalLauncher(join(root, BOOTSTRAP_PATH), launcherFixtureOrigin(root));
+        writeTrustedLauncherRuntime(root);
         const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8'));
         writeFileSync(
             join(root, 'package.json'),
@@ -187,9 +196,11 @@ export function withNativeSupersession(
         }
         env.PATH = [bin, dirname(process.execPath)].join(delimiter);
         for (const path of retirementMode === undefined ? supersessionPaths : retirementPaths) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
             writeFileSync(join(root, path), readFileSync(join(repositoryRoot, path)));
         }
         writeLocalLauncher(join(root, BOOTSTRAP_PATH), launcherFixtureOrigin(root));
+        writeTrustedLauncherRuntime(root);
         const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8'));
         writeFileSync(
             join(root, 'package.json'),

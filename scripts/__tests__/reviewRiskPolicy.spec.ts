@@ -11,12 +11,17 @@ import {
     planReviewRisk,
     reviewStanceFloor,
 } from '../reviewRiskPolicy.ts';
-import { BOOTSTRAP_PATH, commandEntries, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import {
+    BOOTSTRAP_PATH,
+    commandEntries,
+    trustedDependencyGraphs,
+    trustedLauncherRuntimeFiles,
+} from '../trusted-github/command-closures.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 import type { ReviewRiskClass, ReviewRiskPlan, ReviewStanceId } from '../reviewRiskPolicy.ts';
-import type { TrustedGithubWriteCommand } from '../trustedGithubWriteBootstrap.ts';
+import type { TrustedGithubWriteCommand } from '../trusted-github/command-closures.ts';
 
 /**
  * The stance union each class earns, declared independently of the policy under test so an omission
@@ -101,6 +106,11 @@ function assertDeclaredClosure(
     const expected = new Set(trustedLocalImportClosure(commandEntries[command].path, readSource));
     for (const path of trustedLocalImportClosure(BOOTSTRAP_PATH, readSource)) {
         expected.add(path);
+    }
+    for (const runtimeFile of trustedLauncherRuntimeFiles) {
+        for (const path of trustedLocalImportClosure(runtimeFile, readSource)) {
+            expected.add(path);
+        }
     }
     expect(new Set(declared), `${command} declared closure`).toEqual(expected);
 }

@@ -12,7 +12,8 @@ import {
     parseResolveReviewThreadArgs,
     runResolveReviewThreadCli,
 } from '../resolveThread.ts';
-import { executeTrustedSnapshot, trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyPaths } from '../trusted-github/command-closures.ts';
+import { executeTrustedSnapshot } from '../trusted-github/snapshot-runner.ts';
 
 const HEAD = 'a'.repeat(40);
 const THREAD = 'PRRT_kwDOabc';

@@ -43,9 +43,15 @@ import {
     type HistoricalAdmissionReceipt,
     type HistoricalStackObservation,
 } from '../syncParentLane.ts';
-import { resolveTrustedExecutable, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../trustedGithubWriteBootstrap.ts';
 
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from './fixtures/trustedLauncherOrigin.ts';
 
 const sha = (letter: string) => letter.repeat(40);
 const anchor = 'acf91c9e72a98ce6c25f019593df8813c7a3c61d';
@@ -2046,6 +2052,7 @@ else process.exit(result.status ?? 1);
             writeFileSync(join(root, file), readFileSync(join(process.cwd(), file)));
         }
         writeLocalLauncher(join(root, 'scripts/trustedGithubWriteBootstrap.ts'), launcherFixtureOrigin(root));
+        writeTrustedLauncherRuntime(root);
         const identityPath = join(root, 'scripts/githubAppIdentity.ts');
         const identity = readFileSync(identityPath, 'utf8');
         const start = identity.indexOf('export async function authenticateRole(');

@@ -80,5 +80,12 @@ export const REVIEW_TOOLING = new Set([
     'syncParentLane',
     'trustedLauncherBinding',
     'trustedGithubWriteBootstrap',
+    'trusted-github/command-closures',
+    'trusted-github/gate-workflow',
+    'trusted-github/import-scan',
+    'trusted-github/runtime',
+    'trusted-github/snapshot-runner',
+    'trusted-github/source-graph',
+    'trusted-github/source-lexer',
     'trackerIssueReconciliation',
 ]);

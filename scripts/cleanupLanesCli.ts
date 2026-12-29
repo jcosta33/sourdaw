@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { cleanupFailureReason, readCleanupRecords, runCleanup } from './cleanupLanes.ts';
 import { assertTrustedImportClosure, resolvePrimaryRoot } from './githubAppIdentity.ts';
-import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 
 async function main(): Promise<number> {
     try {

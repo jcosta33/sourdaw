@@ -68,7 +68,7 @@ import {
 } from '../githubAppIdentity.ts';
 import { TRUSTED_GH_PATH_ENV, TRUSTED_GIT_PATH_ENV } from '../prContract.ts';
 import { createIsolatedGitDirectory, releaseIsolatedGitDirectory } from '../tokenBearingChildPlacement.ts';
-import { snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
 
 vi.mock('node:child_process', async (importOriginal) => {
     const actual = await importOriginal<typeof import('node:child_process')>();

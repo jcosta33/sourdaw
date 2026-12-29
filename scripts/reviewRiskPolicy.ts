@@ -144,7 +144,7 @@ const ENTITLEMENTS_PATTERN = /^build\/entitlements[^/]*\.plist$/u;
  * superset of what a command executes (type-only edges included), and the loader is declared though
  * it never mints a role identity. Listed explicitly rather than by prefix — most of `scripts/` is
  * unprivileged tooling — and a spec pins this list to the closure union in
- * `trustedGithubWriteBootstrap.ts`, so adding a file to a closure without listing it here reddens
+ * `command-closures.ts`, so adding a file to a closure without listing it here reddens
  * that spec.
  */
 export const GOVERNANCE_TRANSITION_PATHS = [
@@ -282,6 +282,14 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/trackerStatusResumeApply.ts',
     'scripts/trustedLauncherBinding.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
+    'scripts/trusted-github/command-closures.ts',
+    'scripts/trusted-github/command-closures.json',
+    'scripts/trusted-github/gate-workflow.ts',
+    'scripts/trusted-github/import-scan.ts',
+    'scripts/trusted-github/runtime.ts',
+    'scripts/trusted-github/snapshot-runner.ts',
+    'scripts/trusted-github/source-graph.ts',
+    'scripts/trusted-github/source-lexer.ts',
     'scripts/wasm-artifacts.ts',
     'scripts/wasmToolchainPins.ts',
     'scripts/workspaceManifestFingerprint.ts',

@@ -28,7 +28,7 @@ import {
     type CleanupInstallationPort,
     type CleanupRuntimeBinding,
 } from '../installCleanupLanes.ts';
-import { snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 /** Mirrors `launchctl print`: top-level fields one tab deep, nested sections deeper with their own `state`. */
@@ -58,11 +58,13 @@ function fixture() {
     git(['remote', 'add', 'origin', 'https://github.com/jcosta33/sourdaw.git']);
     writeFileSync(join(root, '.git/info/exclude'), '# preserve existing bytes\nlocal-only\n');
     mkdirSync(join(root, 'scripts'));
+    mkdirSync(join(root, 'scripts/trusted-github'));
     writeFileSync(join(root, '.gitignore'), 'Library/\n');
     writeFileSync(join(root, 'scripts/trustedGithubWriteBootstrap.ts'), 'old approved launcher\n');
+    writeFileSync(join(root, 'scripts/trusted-github/workerHelper.ts'), 'export {};\n');
     writeFileSync(
         join(root, 'scripts/cleanupLanes.ts'),
-        "import { writeFileSync } from 'node:fs';\nexport async function runCleanup(root: string) { writeFileSync(root + '/observed', 'ran'); }\n"
+        "import { writeFileSync } from 'node:fs';\nimport './trusted-github/workerHelper.ts';\nexport async function runCleanup(root: string) { writeFileSync(root + '/observed', 'ran'); }\n"
     );
     writeFileSync(join(root, 'unrelated'), 'keep');
     git(['add', '.']);
