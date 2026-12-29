@@ -22,7 +22,7 @@ export type StoredControllerHosting = Readonly<{
 /**
  * The stored-controller hosting of every built-in device type, or null for a
  * device that ignores stored controllers. Exhaustive over the vocabulary, so a
- * new built-in id fails to compile here until its row is decided (ADR 0063).
+ * new built-in id fails to compile here until its row is decided.
  */
 const STORED_CONTROLLER_HOSTING_BY_DEVICE_TYPE: {
     readonly [Type in BuiltinDeviceType]: StoredControllerHosting | null;

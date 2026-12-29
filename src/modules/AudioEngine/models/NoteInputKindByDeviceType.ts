@@ -20,7 +20,7 @@ export type NoteReceivingInstrumentKind = 'drum' | 'toaster' | 'worklet-synth' |
  * The note-input family of every built-in device type, or null for a device
  * that takes no notes (an effect, a utility, a MIDI transform such as Yeast).
  * Exhaustive over the vocabulary, so a new built-in id fails to compile here
- * until someone decides whether it receives notes (ADR 0063).
+ * until someone decides whether it receives notes.
  *
  * The drum family keeps three live arms: `builtin-drum-kit` (the catalog kit),
  * `drum-kit` (the bare id factory presets and older projects carry) and the

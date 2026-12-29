@@ -1,5 +1,5 @@
 /**
- * Export parity across the D3.c.2 cutover (#2225), measured at the boundary a
+ * Export parity across the native-engine cutover, measured at the boundary a
  * user reaches: `renderOffline` itself, once with the native engine selected
  * and once with the Web Audio renderer, on the same multi-track project. The
  * two files must null against each other — every law the cutover carries
@@ -12,10 +12,10 @@
  * Both legs run the *production* `renderOffline`, differing only in what the
  * availability probe answers:
  *
- *   - **Native leg** — the probe answers an in-process transport over the
- *     built addon (`crates/sourdaw-native/sourdaw-native.node`), so the render
- *     goes through `selectOfflineRenderEngine` → `renderOfflineWithNativeEngine`
- *     → `createNativeOfflineGraphBackend` → the sectioned
+ *   - **Native leg** — the probe answers an in-process transport over the built
+ *     addon, so the render goes through `selectOfflineRenderEngine` →
+ *     `renderOfflineWithNativeEngine` → `createNativeOfflineGraphBackend` → the
+ *     sectioned
  *     `begin_graph_offline` / `next_graph_offline_section` protocol, the exact
  *     production chain minus the Electron wire.
  *   - **Web leg** — the probe answers `available: false`, so the render takes
@@ -35,8 +35,7 @@
  * neither engine's rate conversion is exercised at all by the equal-rate leg
  * above. Both convert by reading the material at `materialRate / renderRate`
  * source frames per rendered frame and interpolating linearly between the two
- * frames the read head falls between (`ClipSource::resampled_at` in
- * `crates/daw-engine/src/timeline.rs`; the harness's
+ * frames the read head falls between (`ClipSource::resampled_at`; the harness's
  * `AudioBufferSourceNode`, modelling Web Audio's implicit resample).
  *
  * Same law, different arithmetic: the native side carries that ratio in
@@ -45,11 +44,10 @@
  * exact ratio, and the read head accumulates that every rendered frame — so
  * by the end of this two-second render the two heads are 3.3e−3 source frames
  * apart. Against material whose adjacent samples differ by ~0.08 that is a
- * ~2.6e−4 sample difference, ~−70 dBFS after the fixture's gains, which is
- * what the leg measures (−70.68 dBFS; floor −68). The profile confirms the
- * mechanism rather than assuming it: the residual grows monotonically with
- * elapsed frames, and rendering the same fixture at 24 kHz — an exactly
- * representable 2:1 ratio — drops it to −118 dBFS with no growth at all.
+ * ~2.6e−4 sample difference, ~−70 dBFS after the fixture's gains, which is what
+ * the leg measures. The residual grows monotonically with elapsed frames, and
+ * rendering the same fixture at 24 kHz — an exactly representable 2:1 ratio —
+ * drops it to −118 dBFS with no growth at all.
  *
  * The floor is therefore a property of this fixture's *length*: the divergence
  * is a relative rate error, so it scales with the render. It is bounded in the
@@ -57,7 +55,7 @@
  * of drift across a three-minute export, and a pitch error of 4e−6 cents —
  * which is why this is a floor and not a content gate.
  *
- * ── Fixture constraints (the null test's own, restated) ───────────────────
+ * ── Fixture constraints ───────────────────────────────────────────────────
  *
  * Unstretched clips, device-free tracks, a plain bus, and every musical time
  * landing on an integral frame at 48 kHz — the envelope laws are provably
@@ -66,15 +64,13 @@
  * lane's ramp is gentle on purpose: the native ramp anchors one frame after
  * its predecessor (`convertRecordedAutomationEvents`), a deviation bounded by
  * `slope / sampleRate`, and the fixture keeps that far beneath the −90 dBFS
- * floor. `audioOffsetBeats` stays out of the fixture (#2217 is not this
- * change).
+ * floor. `audioOffsetBeats` stays out of the fixture.
  *
  * ── Skip law ───────────────────────────────────────────────────────────────
  *
- * The parity leg needs the built addon and skips without it, under the same
- * three guards `liveOfflineNullTest.spec.ts` carries: the probed path is
- * anchored to the crate, presence must mean loaded, and the skip itself is an
- * observable test result.
+ * The parity leg needs the built addon and skips without it, under three
+ * guards: the probed path is anchored to the crate, presence must mean loaded,
+ * and the skip itself is an observable test result.
  */
 
 import { Buffer as NodeBuffer } from 'node:buffer';
@@ -144,8 +140,8 @@ const SAMPLE_RATE = 48_000;
  */
 const DEFAULT_EXPORT_RATE = 44_100;
 /**
- * The off-rate leg's residual floor. Derived, not chosen — see the header's
- * "Off-rate leg" section; the observed residual is −70.7 dBFS.
+ * The off-rate leg's residual floor. Derived, not chosen; the observed residual
+ * is −70.7 dBFS.
  */
 const OFF_RATE_RESIDUAL_FLOOR_DBFS = -68;
 const DURATION_BEATS = 4;
@@ -153,8 +149,6 @@ const DURATION_BEATS = 4;
 const SECONDS_PER_BEAT = 0.5;
 const RENDER_SECONDS = DURATION_BEATS * SECONDS_PER_BEAT;
 const MATERIAL_FRAMES = RENDER_SECONDS * SAMPLE_RATE;
-
-// ── The seam mocks: what differs per leg, and nothing else ────────────────
 
 const mocks = vi.hoisted(() => {
     const state: {
@@ -209,9 +203,7 @@ vi.mock('#/modules/Automation/stores', async (importOriginal) => {
     };
 });
 
-// ── The addon, loaded exactly as the live/offline null test loads it ──────
-
-/** The napi surface the in-process transport drives — `SourdawNative` in `addon/mod.rs`. */
+/** The napi surface the in-process transport drives — `SourdawNative`. */
 type NativeHostAddon = {
     timelineSampleLifecycle: (request: unknown) => Promise<unknown>;
     registerTimelineMaterial: (
@@ -249,12 +241,12 @@ type NativeHostAddon = {
 
 const NATIVE_CRATE_DIR = join(
     dirname(fileURLToPath(import.meta.url)),
-    '..', // __tests__
-    '..', // offlineRender
-    '..', // useCases
-    '..', // AudioEngine
-    '..', // modules
-    '..', // src
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
     'crates',
     'sourdaw-native'
 );
@@ -374,8 +366,6 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
     };
 }
 
-// ── Globals the two legs construct through ────────────────────────────────
-
 /**
  * What `renderOfflineWithNativeEngine` builds its answer in. Structural,
  * because jsdom has no `AudioBuffer`; `instanceof` on the render result is the
@@ -410,10 +400,8 @@ class StubAudioBuffer {
     }
 }
 
-// ── Fixture: the project both legs render ─────────────────────────────────
-
-// Field-identical replica of Arrangement's TrackDummy fixture — foreign test
-// fixtures have no compliant cross-module path (models are not re-exported).
+// Field-identical replica of a track fixture — foreign test fixtures have no
+// compliant cross-module path (models are not re-exported).
 const TrackDummy = {
     create: (overrides?: Partial<Track>): Track => ({
         id: 'track-1',
@@ -510,9 +498,9 @@ function lane(input: {
  * - **track-b** — clip at beat 1–4 (a start offset, no user fades, micro fades
  *   only) with clip gain 0.35; a *step* pan lane whose first point equals the
  *   track's own pan (10 project = 0.2 node), stepping to −0.4 at beat 2.
- * - **bus-1** — mute, pan and solo are native-holdable (#3103 / #3110). The
- *   default fixture stays dry (pan 0, unmuted, unsoloed); the shaped-bus
- *   cases below overlay pan, mute, or solo on this same strip.
+ * - **bus-1** — mute, pan and solo are native-holdable. The default fixture stays
+ *   dry (pan 0, unmuted, unsoloed); the shaped-bus cases below overlay pan,
+ *   mute, or solo on this same strip.
  */
 type BusShape = Readonly<{ pan?: number; muted?: boolean; soloed?: boolean }>;
 
@@ -680,16 +668,14 @@ function fixtureMaterial(): { matA: AudioBuffer; matB: AudioBuffer } {
 }
 
 /**
- * The same material as one channel: what a recorded or mono-imported clip is
- * (#3773). Both engines receive a single channel, so the pan law each applies
- * to it is what the parity leg measures.
+ * The same material as one channel: what a recorded or mono-imported clip is.
+ * Both engines receive a single channel, so the pan law each applies to it is
+ * what the parity leg measures.
  */
 function toMono(material: HarnessAudioBuffer): AudioBuffer {
     const channel = material.getChannelData(0);
     return nativeAudioBuffer({ ...material, numberOfChannels: 1, getChannelData: () => channel });
 }
-
-// ── Running one leg ────────────────────────────────────────────────────────
 
 type LegMeasurement = {
     buffer: AudioBuffer;
@@ -698,11 +684,9 @@ type LegMeasurement = {
     rssBytes: number;
 };
 
-// ── The live automation writer, over the same project ────────────────────
-
 /**
  * What the live writer sends the engine for the same project the export bakes
- * into its batch (#3068).
+ * into its batch.
  *
  * The writer's own clock is the playhead feed's progress tick; here the pass is
  * walked by hand on half a window at a time, pumping until a position stops
@@ -1097,7 +1081,7 @@ describe('renderOffline — native/web export parity (#2225)', () => {
                     `signal ${result.signalPeakDbfs.toFixed(2)} dBFS, worst frame ${String(result.worstFrame)}\n`
             );
 
-            // The presence pin (ADR 0015 rule 4): a null against silence is not a null.
+            // The presence pin: a null against silence is not a null.
             expect(result.signalPeakDbfs).toBeGreaterThan(-30);
             expect(result.residualPeakDbfs).toBeLessThanOrEqual(-90);
         },
@@ -1163,9 +1147,9 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         30_000
     );
 
-    // #4686: a one-channel clip reached Web Audio's StereoPannerNode as one
-    // channel and took the mono law, 3.01 dB under the native engine at centre.
-    // The pan lane is dropped so the stored pan stays the case's own.
+    // A one-channel clip reached Web Audio's StereoPannerNode as one channel and
+    // took the mono law, 3.01 dB under the native engine at centre. The pan lane is
+    // dropped so the stored pan stays the case's own.
     it.runIf(nativeAddonPresent).each([
         { name: 'centre', storedPan: 0 },
         { name: 'half right', storedPan: 25 },
@@ -1203,13 +1187,12 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         30_000
     );
 
-    // ── The live writer against the same export (#3068) ───────────────────
     //
     // The export bakes the whole pass into one batch; the live writer feeds
     // the same engine a window at a time off the transport clock. Both read
     // `projectStripAutomationWrites`, so a divergence here is the *delivery*
     // — a window that drops a write, a cursor that skips one, an origin the
-    // live side never added back — not the lane law, which has its own specs.
+    // live side never added back — not the lane law.
 
     it.runIf(nativeAddonPresent)(
         'sends each parameter the same writes the export bakes into its batch, in the same order',
