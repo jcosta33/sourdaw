@@ -27,8 +27,8 @@ describe('asCrustOversampleFactor', () => {
     it('narrows a declared factor and refuses everything else', () => {
         expect(asCrustOversampleFactor(2)).toBe(2);
         expect(asCrustOversampleFactor(32)).toBe(32);
-        // 20 and 30 are both reachable in stored data because the generic
-        // inspector knob may step by 1, and neither is a factor.
+        // 20 and 30 may be present in stored data because the pre-declaration
+        // inspector knob stepped by 1 over 1..32; neither is a factor.
         expect(asCrustOversampleFactor(20)).toBeNull();
         expect(asCrustOversampleFactor(30)).toBeNull();
         expect(asCrustOversampleFactor(0)).toBeNull();

@@ -293,8 +293,8 @@ describe('CrustPanel', () => {
     });
 
     it('offers a chip for every oversampling factor the engine builds a stage for', () => {
-        // Enumerated from the model's list rather than retyped, so a missing or
-        // extra factor fails here.
+        // Enumerated from the model's list rather than retyped, so a factor the
+        // panel fails to render fails here.
         render(<CrustPanel deviceId="crust-1" />);
 
         for (const factor of CRUST_OVERSAMPLE_FACTORS) {
