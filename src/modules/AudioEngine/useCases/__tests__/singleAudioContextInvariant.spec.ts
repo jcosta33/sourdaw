@@ -187,8 +187,8 @@ describe('single AudioContext invariant census', () => {
         // as a structurally-checked AudioContext shim for the live engine's
         // fallback mode; it never carries live playback and does not compete
         // with the one live context asserted here. The permitted count bounds
-        // the exemption to that one shim: the same file constructing a second,
-        // unrelated OfflineAudioContext is still an offender.
+        // the exemption to that one shim: a second, unrelated OfflineAudioContext
+        // construction in repositories is still an offender.
         const permittedRepositoryOffenders = [
             {
                 path: 'modules/AudioEngine/repositories/webAudioEngine/createNoopAudioContext.ts',

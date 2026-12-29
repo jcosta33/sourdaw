@@ -25,7 +25,7 @@
  *            the real `buildDeviceChain` and the real device registry.
  *
  * Neither is stubbed. A projection that is wrong but self-consistent passes a
- * call-shape parity spec; this subtracts audio.
+ * call-shape check; this subtracts audio.
  *
  * ── How much of "two independent implementations" this really is ──────────
  *
@@ -40,10 +40,13 @@
  * and `createFilter`, `createGainDevice`, `createEq` and `createDistortion` all
  * ignore the `device` argument that distinguishes the two call sites. What
  * genuinely differs is chain topology, which `rebuildChain` and
- * `buildDeviceChain` build independently, and whether `applyParams` is called on
- * the offline side at all. Do not cite a green device-chain null as evidence
- * that two device builders agree; cite it as evidence that the topology agrees
- * and the parameters arrive.
+ * `buildDeviceChain` build independently. The live leg applies parameters one at
+ * a time and the offline leg hands `applyParams` the whole record, but that
+ * batch-versus-per-parameter difference can only produce a divergence for an
+ * applier with cross-parameter coupling; none of the four fixtured devices has
+ * any. Do not cite a green device-chain null as evidence that two device
+ * builders agree; cite it as evidence that the topology agrees and the
+ * parameters arrive.
  *
  * ── What this instrument does not cover ───────────────────────────────────
  *
@@ -65,7 +68,7 @@
  *     file is placed by an offline render, which bakes the whole pass into one
  *     batch. The live session instead feeds the engine an eight-slot queue a
  *     window at a time off the transport clock, and that delivery — the window,
- *     the cursor, the loop seam, a refused batch — is measured by another spec.
+ *     the cursor, the loop seam, a refused batch — is not measured here.
  *   - **VCA multipliers, `honorMuted` and `contributesAudio`.** Every fixture
  *     here is built with the mixdown's settings.
  *   - **Live mute parity.** `renderLive` calls `setMute`, but every live/offline
@@ -2227,9 +2230,8 @@ const LOOPED_CLIP_DIVERGENCES: Array<{ name: string; misread: LoopedClipMisread;
     {
         // The clip's source offset class: a runtime that enters the
         // material at its head instead of the offset the clip names plays a
-        // quarter second of the wrong material, on every iteration. The unit
-        // specs pin the projection's arithmetic; this keeps the class
-        // observable against a rendered frame.
+        // quarter second of the wrong material, on every iteration. This keeps
+        // the class observable against a rendered frame.
         name: 'enters each iteration at the head of the material',
         misread: (fixture) => ({
             ...fixture,

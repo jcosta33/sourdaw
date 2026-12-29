@@ -21,18 +21,22 @@ export const RENDER_TIMEOUT_MULTIPLIER = 10;
  * rejected a promise while the work continued. `Date.now()` is not monotonic
  * either.
  *
- * Derived from the reference project's worst quantum at an upper bound of
- * 1.9 ms, against a 2.667 ms budget. One {@link RENDER_SEGMENT_SECONDS} at
- * 48 kHz is 375 quanta, so a segment of worst-case quanta costs ~713 ms; 10 s is
- * that figure × 14, covering a slower machine, an offline render competing with
- * the UI, and a heavier project. The threshold distinguishes *wedged* from
- * *slow* and is deliberately generous.
+ * Derived from a measured worst quantum at an upper bound of 1.9 ms, against a
+ * 2.667 ms budget. One {@link RENDER_SEGMENT_SECONDS} at 48 kHz is 375 quanta,
+ * so a segment of worst-case quanta costs ~713 ms; 10 s is that figure × 14,
+ * covering a slower machine, an offline render competing with the UI, and a
+ * heavier project. The threshold distinguishes *wedged* from *slow* and is
+ * deliberately generous.
  *
  * The figure is per segment at the reference rate: a segment holds
  * `sampleRate / 128 × segmentSeconds` quanta, so a higher rate — 96 kHz is
  * offered by export — has proportionally more. `renderInSegments` scales by
  * {@link NO_PROGRESS_REFERENCE_SAMPLE_RATE} and {@link RENDER_SEGMENT_SECONDS}
  * at the call site.
+ *
+ * This is a derivation from a per-quantum measurement, not a directly measured
+ * per-segment wall clock; re-derive it against a measured segment time when a
+ * browser render can provide one.
  */
 export const NO_PROGRESS_TIMEOUT_MS = 10_000;
 

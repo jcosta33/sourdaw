@@ -9,9 +9,9 @@
  *
  * **Live playback only.** Offline renders run the engine inside the worklet
  * instead: an `OfflineAudioContext` has no deadline for the ring to protect
- * (Web Audio §2.6), so the ring's back-pressure and macrotask pacing only slow
- * an export. Nothing below is reached by an export; do not reason about one
- * from it.
+ * (Web Audio §2.6), so the ring's back-pressure and macrotask pacing starved
+ * exports into 97–99 % silence. Nothing below is reached by an export; do not
+ * reason about one from it.
  *
  * Note timing
  * -----------

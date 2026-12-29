@@ -1,8 +1,7 @@
 /**
  * `projectStripAutomationWrites` is the export's per-strip automation
  * projection, shared with the live producer. These specs pin its own contract
- * directly, with plain lane fixtures and no store or backend — the parity
- * between this projection and the actual export is another spec's job.
+ * directly, with plain lane fixtures and no store or backend.
  */
 
 import { describe, expect, it } from 'vitest';

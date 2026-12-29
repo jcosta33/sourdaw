@@ -4,8 +4,8 @@
  *
  * Answering "does an export sound like the session?" needs samples out of both
  * runtimes, and jsdom has no Web Audio beyond enough for `instanceof` checks
- * and node construction. Call-shape parity specs cannot answer it: a projection
- * that is wrong but self-consistent passes them.
+ * and node construction. Call-shape checks cannot answer it: a projection that
+ * is wrong but self-consistent passes them.
  *
  * An instrument that cannot see the parameter under test is worse than none: a
  * harness whose `AudioParam`s are no-ops, whose delay lines do not delay or
@@ -56,12 +56,11 @@
  * graph identically — not proof that an un-modelled browser behaviour also
  * agrees.
  *
- * **The cancellation is conditional on both legs being this model, and one
- * caller's are not**: a spec that subtracts a native render from a harness
- * render measures every modelled shortcut rather than cancelling it. A shortcut
- * taken here on the grounds that "no fixture exercises it" therefore has to be
- * revisited, not restated, when a fixture does — which is why the panner below
- * reads its position a-rate.
+ * **The cancellation is conditional on both legs using this model**: when a
+ * native render is subtracted from a harness render, every modelled shortcut is
+ * measured rather than cancelled. A shortcut taken here on the grounds that "no
+ * fixture exercises it" therefore has to be revisited, not restated, when a
+ * fixture does — which is why the panner below reads its position a-rate.
  *
  * ── Automation is settled, not glided ─────────────────────────────────────
  *
@@ -77,7 +76,7 @@
  * modelled here. It costs no sensitivity to the thing under test: settling
  * collapses to the value live actually wrote, so a live target that differs from
  * the offline assignment still reds. Automation *during* a render is a different
- * property with its own specs.
+ * property.
  *
  * **The settle is where a cancel-and-replace sequence comes to rest**, which is
  * what makes it an instrument for `ramp-to` and `hold` rather than a blind spot:

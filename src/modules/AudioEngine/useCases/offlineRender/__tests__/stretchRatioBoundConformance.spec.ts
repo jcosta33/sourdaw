@@ -9,14 +9,14 @@ import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlay
  *
  * The offline projector must realise every clip at the rate the shared stretch
  * kernel produces, because that kernel is also what the live scheduler routes
- * through — the mix you bounce is the mix you monitor. The live scheduler and
- * the kernel's own test pin the same law, so if either runtime re-forks its
- * bound, one of these trips.
+ * through — the mix you bounce is the mix you monitor. The live scheduler routes
+ * through the same kernel; if either runtime re-forks its bound, one of these
+ * trips.
  *
- * Both sibling specs pin the same clip geometry (4 beats at 120 BPM flat, a 100 s
- * buffer) so the material-seconds numbers below match what the live scheduler
- * hands `source.start()` as its duration argument: rate and material span agree
- * across the two runtimes, not just rate.
+ * The clip geometry (4 beats at 120 BPM flat, a 100 s buffer) makes the
+ * material-seconds numbers below match what the live scheduler hands
+ * `source.start()` as its duration argument: rate and material span agree across
+ * the two runtimes, not just rate.
  */
 
 const CLIP_SPAN_SECONDS = 2; // 4 beats at 120 BPM.

@@ -68,9 +68,9 @@
  *
  * ── Skip law ───────────────────────────────────────────────────────────────
  *
- * The parity leg needs the built addon and skips without it, under the same
- * three guards the null test carries: the probed path is anchored to the crate,
- * presence must mean loaded, and the skip itself is an observable test result.
+ * The parity leg needs the built addon and skips without it, under three
+ * guards: the probed path is anchored to the crate, presence must mean loaded,
+ * and the skip itself is an observable test result.
  */
 
 import { Buffer as NodeBuffer } from 'node:buffer';
@@ -1198,7 +1198,7 @@ describe('renderOffline — native/web export parity (#2225)', () => {
     // the same engine a window at a time off the transport clock. Both read
     // `projectStripAutomationWrites`, so a divergence here is the *delivery*
     // — a window that drops a write, a cursor that skips one, an origin the
-    // live side never added back — not the lane law, which has its own specs.
+    // live side never added back — not the lane law.
 
     it.runIf(nativeAddonPresent)(
         'sends each parameter the same writes the export bakes into its batch, in the same order',
