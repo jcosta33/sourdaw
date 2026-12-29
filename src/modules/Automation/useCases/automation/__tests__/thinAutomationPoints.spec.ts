@@ -5,7 +5,7 @@ import { automationStore } from '../../../stores/automationStore';
 import { thinAutomationPoints } from '../thinAutomationPoints';
 
 // These tests exercise the REAL dependency `simplifyAutomationPoints` — the
-// function `thinAutomationPoints` actually imports — rather than a mock of an
+// simplifier the thinning transform routes through — rather than a mock of an
 // unrelated simplifier. Mocking an unrelated function would be inert and the
 // suite would pass without observing any real thinning.
 

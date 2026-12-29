@@ -13,9 +13,8 @@ import { branchStateAuthority, type BranchStateBootOutcome } from '../repositori
  * asynchronous — so that runs behind `whenBranchStateSettled`, which the first
  * project load awaits.
  *
- * Nothing here throws: a storage refusal during module evaluation would take
- * every importer down before any catch is reachable — an unbootable app on a
- * full origin quota.
+ * Nothing here throws: a storage refusal is reported and the app starts on the
+ * default branch list — a full origin quota cannot make the app unbootable.
  */
 export function initBranchState(): void {
     if (branchStateAuthority.hydrateFromDurableState() === 'storage-unavailable') {

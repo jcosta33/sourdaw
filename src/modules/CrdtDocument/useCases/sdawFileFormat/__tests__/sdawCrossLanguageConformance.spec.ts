@@ -223,7 +223,7 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
  * run it after deliberately changing this encoder, then re-run the Rust conformance
  * tests — they are what proves the change is still readable from the other side:
  *
- *   SDAW_WRITE_FIXTURES=1 pnpm test:run -t "TypeScript-authored fixture generation"
+ *   Set `SDAW_WRITE_FIXTURES=1` to regenerate the TypeScript-authored fixtures.
  */
 describe('.sdaw conformance: TypeScript-authored fixture generation', () => {
     it.runIf(process.env.SDAW_WRITE_FIXTURES === '1')('writes the TypeScript-authored fixtures', () => {
