@@ -1,5 +1,5 @@
 import { type Modulator, type ModulatorKind, type ModulatorMapping } from '../../models/Modulator';
-import { type ModulationDestination } from '../../services/describeModulationDestination';
+import { type ModulationDestination } from '../../useCases/modulation/describeModulationDestination';
 
 export const KIND_LABELS: Record<ModulatorKind, string> = {
     lfo: 'LFO',

@@ -4,8 +4,8 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import {
     describeModulationDestination,
     formatModulationDestination,
-} from '../../services/describeModulationDestination';
-import { readModulationDisplayDependencies } from '../../services/modulationDisplayDependencies';
+} from '../../useCases/modulation/describeModulationDestination';
+import { readModulationDisplayDependencies } from '../../useCases/modulation/modulationDisplayDependencies';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
 export function describeMappingTarget(target: MappingTarget, context?: HandlerValidationContext): string {

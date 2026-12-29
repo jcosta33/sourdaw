@@ -1,1 +1,1 @@
-export { setModulationDisplayDependencies } from '../../services/modulationDisplayDependencies';
+export { setModulationDisplayDependencies } from './modulationDisplayDependencies';

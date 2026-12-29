@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { setModulationDisplayDependencies } from '../../../services/modulationDisplayDependencies';
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
+import { setModulationDisplayDependencies } from '../../../useCases/modulation/modulationDisplayDependencies';
 import { ModulationMatrix } from '../ModulationMatrix';
 
 type StoreValue = {

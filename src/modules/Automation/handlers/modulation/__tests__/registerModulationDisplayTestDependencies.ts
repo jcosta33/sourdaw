@@ -1,6 +1,6 @@
 import { getPlannedDisplayTrackState, getPluginById } from '#/modules/Arrangement/useCases';
 
-import { setModulationDisplayDependencies } from '../../../services/modulationDisplayDependencies';
+import { setModulationDisplayDependencies } from '../../../useCases/modulation/modulationDisplayDependencies';
 
 export function registerModulationDisplayTestDependencies(): void {
     setModulationDisplayDependencies({

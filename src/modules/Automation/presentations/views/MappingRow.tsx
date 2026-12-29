@@ -7,7 +7,7 @@ import { Button } from '#/components/ui/button';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { type Modulator, type ModulatorMapping } from '../../models/Modulator';
-import { formatModulationDestination } from '../../services/describeModulationDestination';
+import { formatModulationDestination } from '../../useCases/modulation/describeModulationDestination';
 import { beginMappingAmountDrag } from '../../useCases/modulation/beginMappingAmountDrag';
 import { endMappingAmountDrag } from '../../useCases/modulation/endMappingAmountDrag';
 import { isMappingAmountDragActive } from '../../useCases/modulation/isMappingAmountDragActive';
