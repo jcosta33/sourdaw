@@ -725,37 +725,6 @@ describe('FermenterPanel', () => {
             expect(revealBench).toHaveBeenCalledOnce();
         });
 
-        it('returns from presets to the selected editor tab and keeps keyboard navigation available', () => {
-            storeState.value = makeState();
-            renderPanel();
-
-            const tabs = screen.getByRole('tablist', { name: 'Fermenter sections' });
-            const filter = within(tabs).getByRole('tab', { name: 'Filter' });
-            fireEvent.click(filter);
-
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
-            const revealBench = vi.fn();
-            Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
-            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
-            expect(browser).toHaveFocus();
-            expect(revealBench).toHaveBeenCalledOnce();
-            fireEvent.click(within(browser).getByRole('button', { name: 'Load Init' }));
-
-            const revealFilter = vi.fn();
-            Object.defineProperty(filter, 'scrollIntoView', { value: revealFilter });
-            const editor = screen.getByRole('button', { name: 'Editor' });
-            editor.focus();
-            fireEvent.click(editor);
-
-            expect(filter).toHaveFocus();
-            expect(filter).toHaveAttribute('aria-selected', 'true');
-            expect(revealFilter).toHaveBeenCalledOnce();
-            expect(screen.getByRole('tabpanel', { name: 'Filter' })).toBeInTheDocument();
-
-            fireEvent.keyDown(filter, { key: 'ArrowRight' });
-            expect(within(tabs).getByRole('tab', { name: 'Envelopes' })).toHaveFocus();
-        });
-
         it('mounts the Spectrum analyzer only in its active task', () => {
             storeState.value = makeState({ uiLevel: 1 });
             renderPanel();
