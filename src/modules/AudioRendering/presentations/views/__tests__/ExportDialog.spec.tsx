@@ -378,6 +378,7 @@ vi.mock('#/modules/Automation/stores', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),

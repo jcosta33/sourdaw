@@ -39,7 +39,7 @@ function useGlutenPanelSource(deviceId: string) {
 
     useEffect(() => {
         hydrateGlutenPatchFromProject(deviceId);
-    }, [deviceId, projectParameterValues]);
+    }, [deviceId, projectParameterValues, projectDeviceState]);
 
     // A project restore can clear the session instance without changing absent metadata.
     useEffect(() => {

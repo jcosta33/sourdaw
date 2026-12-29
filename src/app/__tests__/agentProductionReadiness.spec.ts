@@ -40,8 +40,7 @@ type ManifestFixtureContract = {
 /** A manifest that satisfies every phase gate in isolation, so a mutated copy isolates one cause. */
 function buildPassingManifestFixture(): ManifestFixtureContract[] {
     const availableOperation = { name: 'op', version: '1', availability: 'available' };
-    // Mirrors the live `discovery` contract: one operation per published discovery domain, each of
-    // which `buildPassingCatalogFixture` gives a matching `discovery:<name>` catalog entry.
+    // Each discovery operation needs a matching `discovery:<name>` catalog entry.
     const discoveryOperations = [
         { name: 'device', version: '1', availability: 'available' },
         { name: 'preset', version: '1', availability: 'available' },
@@ -197,7 +196,6 @@ function buildPassingLedgerFixture(): ReturnType<typeof getAgentCommandLedger> {
 
 type LedgerEntryFixture = ReturnType<typeof buildPassingLedgerFixture>['entries'][number];
 
-/** Marks the `addTrack` entry interim-unsupported; every other entry passes through unchanged. */
 function markAddTrackInterimUnsupported(entry: LedgerEntryFixture): LedgerEntryFixture {
     if (entry.operationId !== 'addTrack') {
         return entry;
@@ -227,19 +225,12 @@ describe('agent production readiness', () => {
     it('fails previewable-basic-edits and external-adapters on the live head, blocking every phase after previewable-basic-edits', () => {
         const result = getAgentProductionReadiness();
 
-        // Verified against live code:
-        // - `previewable-basic-edits` requires every minimum-write-set entry to be `supported` AND
-        //   `previewExecution === 'isolated-project'`. Most minimum-write-set handlers (renameTrack,
-        //   muteTrack, setTrackGain, addMarker, addAutomationLane, ...) never declare
-        //   `previewExecution: 'isolated-project'`, so `getAppActionPreviewExecution` reports
-        //   `'unknown'` for them; only a handful (addTrack, createBus, addClip, moveClip, splitClip,
-        //   drawClip, duplicateClipAt, moveClips, addDevice, setDeviceParameter, addNotes) declare it.
-        //   The gate therefore fails independently of any other phase.
-        // - `external-adapters` requires the `external-adapter` contract's `availability ===
-        //   'available'`. `getAiRuntimeProtocolContracts.ts` sets it to `'available'` only when an
-        //   adapter operation is itself `'available'`, else `'runtime-dependent'`
-        //   (getAiRuntimeProtocolContracts.ts:63-65); no provider adapter is registered here, so it
-        //   stays `'runtime-dependent'` and this gate fails too, on top of being blocked.
+        // `previewable-basic-edits` requires every minimum-write-set entry to be `supported` and
+        // its preview execution to be `'isolated-project'`; most minimum-write-set handlers never
+        // declare an isolated preview, so this gate fails on its own.
+        // `external-adapters` requires the external-adapter contract to be `'available'`, which
+        // happens only when an adapter operation is available; no provider adapter is registered
+        // here, so this gate fails too, on top of being blocked.
         expect(result.phases).toEqual([
             { id: 'command-query-extraction', gate: 'passed', status: 'passed', blockedBy: null },
             { id: 'read-only-assistance', gate: 'passed', status: 'passed', blockedBy: null },
@@ -346,9 +337,8 @@ describe('agent production readiness', () => {
 
         const result = evaluateAgentProductionReadiness({ manifest, ledger, catalog });
 
-        // Ledger coverage was never the only live-head blocker: previewable-basic-edits and
-        // external-adapters fail on their own gates (see the second test in this file), so clearing
-        // uncoveredCategories only drops the four ledger:uncovered:* blockers, not the phase ones.
+        // Clearing `uncoveredCategories` drops only the ledger blockers; the previewable-basic-edits
+        // and external-adapters gates still fail on their own.
         expect(result.completionClaim).toBe(false);
         expect(result.completionBlockers).toEqual([
             'batches-and-transforms',

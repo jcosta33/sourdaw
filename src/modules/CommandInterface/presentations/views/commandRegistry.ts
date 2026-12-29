@@ -15,25 +15,19 @@ import { type CallableCommandEntry, searchCommandRegistry } from '../../useCases
 import { updateRecentCommandIds } from '../../useCases/updateRecentCommandIds';
 
 /**
- * Command registry — aggregates all commands from per-category sub-files.
+ * Aggregates all commands from the per-category command modules.
  *
- * To add a new command: find the relevant sub-file in
- * `../../useCases/commands/` and add it there. The data shape lives in
- * `../../models/CommandEntry.ts`; callable command ownership lives in
- * `../../useCases/searchCommandRegistry.ts`. Pure search helpers
- * (`fuzzyMatch`, `searchCommands`) live in `../../models/CommandSearch.ts`.
+ * To add a new command, add it to the relevant per-category command module.
+ * The data shape lives in the command entry model, callable command ownership
+ * in the search registry, and the pure search helpers in the command search
+ * model.
  *
- * This file owns only the aggregation and a thin search wrapper bound to the
- * aggregated catalog. Re-exports the type and helpers so existing in-module
- * consumers (e.g. CommandPalette.tsx) keep working.
+ * This module owns only the aggregation and a thin search wrapper bound to the
+ * aggregated catalog. Re-exports the type and helpers for in-module consumers.
  */
-
-// ── Re-exports for in-module consumers ────────────────────────────────────
 
 export type CommandEntry = CallableCommandEntry;
 export { discoverCommands, updateRecentCommandIds };
-
-// ── Aggregated registry ────────────────────────────────────────────────────
 
 export const commandRegistry: CallableCommandEntry[] = [
     ...transportCommands,

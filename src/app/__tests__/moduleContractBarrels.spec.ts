@@ -54,9 +54,8 @@ describe('module contract barrels', () => {
     });
 
     describe('CrdtDocument presentations/views barrel', () => {
-        // Regression: MergeResultDialog was tested but never re-exported from the
-        // module's public surface (presentations/views/index.ts), making it
-        // unreachable to any consumer. Keep it on the barrel.
+        // MergeResultDialog must stay on the public barrel; otherwise consumers
+        // cannot reach it.
         it('exposes MergeResultDialog as a function', () => {
             expect(crdtViews.MergeResultDialog).toBeTypeOf('function');
         });

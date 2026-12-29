@@ -4,12 +4,17 @@ import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testi
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { createEventBus } from '#/infra/events/createEventBus';
 import { useStore } from '#/infra/store/useStore';
 import { voiceInputAvailabilityStore, voiceStatusStore } from '#/modules/AiRuntime/stores';
+import { type TrackRemovedPayload, type TrackSelectionChangedPayload } from '#/modules/Arrangement/events';
 import { type Clip, type Track, clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     clearClipSelection,
     hydrateTracksForProject,
+    selectTrack,
     setMarqueeSelection,
     setTrackState,
 } from '#/modules/Arrangement/useCases';
@@ -353,6 +358,12 @@ describe('TransportBar', () => {
         let restoreBrowseFixture: (() => void) | null = null;
 
         beforeEach(() => {
+            const eventBus = createEventBus<{
+                'track.removed': TrackRemovedPayload;
+                'track.selectionChanged': TrackSelectionChangedPayload;
+            }>();
+            injectDependencies(selectTrack, { eventBus });
+
             const originalTracks = trackStore.value;
             const originalSelection = clipSelectionStore.value;
             const originalWorkspace = workspaceStore.value;
@@ -397,6 +408,7 @@ describe('TransportBar', () => {
             cleanup();
             restoreBrowseFixture?.();
             restoreBrowseFixture = null;
+            Container.clear();
         });
 
         const optionsKey = (): HTMLElement => screen.getByRole('button', { name: 'Playback options' });

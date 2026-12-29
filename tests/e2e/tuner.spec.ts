@@ -111,7 +111,6 @@ test.describe('Tuner (Scoring device panel)', () => {
         await page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' }).click();
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
         await browser.getByRole('tab', { name: 'Effects' }).click();
-        await browser.getByRole('button', { name: /^Audio FX\b/ }).click();
         await browser.getByRole('button', { name: /^Utility\b/ }).click();
         await browser.getByRole('button', { name: /^Scoring\b/ }).press('Enter');
 
