@@ -40,21 +40,24 @@ const combinedCallbackShortcuts = mergeCallbackTables([
 ]);
 
 export function executeShortcutAction(action: ShortcutAction, key: string): boolean {
-    if (action.type === 'appAction') {
-        if (selectedClipDuplicateShortcut.apply(action.action)) {
+    switch (action.type) {
+        case 'appAction': {
+            if (selectedClipDuplicateShortcut.apply(action.action)) {
+                return true;
+            }
+            void executeUserAppAction(action.action);
             return true;
         }
-        void executeUserAppAction(action.action);
-        return true;
-    }
-    if (action.type === 'callback') {
-        if (Object.hasOwn(combinedCallbackShortcuts, action.id)) {
-            const handler = combinedCallbackShortcuts[action.id];
-            if (handler) {
-                return handler(key);
+        case 'callback': {
+            if (Object.hasOwn(combinedCallbackShortcuts, action.id)) {
+                const handler = combinedCallbackShortcuts[action.id];
+                if (handler) {
+                    return handler(key);
+                }
             }
+            return loopStationPadShortcut.trigger(action.id);
         }
-        return loopStationPadShortcut.trigger(action.id);
+        default:
+            return false;
     }
-    return false;
 }
