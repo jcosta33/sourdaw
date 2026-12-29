@@ -3,7 +3,7 @@ use super::super::values::finite;
 use super::super::wire::DevicePayload;
 use super::body::{build_builtin_core, builtin_device_type, native_body};
 use super::chain::{builtin_chain_kind, charge_chain_slot};
-use super::hosted::{AttachedCrumbs, CRUMBS_DEVICE_TYPE};
+use super::hosted::{AttachedCrumbs, CRUMBS_DEVICE_TYPE, EngineOwnedDevice, HostedInstances};
 use super::params::{bacteria_mod_assignment_route_refusal, MAX_BACTERIA_MOD_ASSIGNMENTS};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
@@ -58,7 +58,7 @@ pub(in crate::commands::graph) fn map_device(
     }
 
     if let Some(instance_id) = device.external_instance_id.as_deref() {
-        let Some(super::super::EngineOwnedDevice {
+        let Some(EngineOwnedDevice {
             engine_plugin_id: effect_id,
             chain_kind,
         }) = hosted.bind(&device.id, instance_id, contributes_audio)?
@@ -335,7 +335,7 @@ pub(in crate::commands::graph) struct MappedDevice {
 /// banks the batch attaches, and the ops the batch is building.
 pub(in crate::commands::graph) struct MapEnv<'a> {
     pub(in crate::commands::graph) sample_rate: f32,
-    pub(in crate::commands::graph) hosted: &'a mut super::super::HostedInstances,
+    pub(in crate::commands::graph) hosted: &'a mut HostedInstances,
     pub(in crate::commands::graph) attached_crumbs: &'a mut AttachedCrumbs,
     pub(in crate::commands::graph) levain_banks: &'a mut LevainBankStore,
     pub(in crate::commands::graph) ops: &'a mut Vec<GraphCommand>,

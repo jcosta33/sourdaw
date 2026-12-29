@@ -137,7 +137,7 @@ impl GraphRegistry {
     pub(crate) fn release_engine_plugin(
         &mut self,
         engine_plugin_id: usize,
-    ) -> super::super::EngineReleaseResult {
+    ) -> EngineReleaseResult {
         self.clear_detector_for_effect(engine_plugin_id);
         self.clear_clap_aux_return_for_effect(engine_plugin_id);
         let mut released: Vec<String> = self

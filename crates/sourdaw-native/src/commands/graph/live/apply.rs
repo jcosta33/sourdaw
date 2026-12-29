@@ -33,7 +33,7 @@ pub async fn apply_graph_commands(
     crumbs: &CrumbsState,
 ) -> Result<Value, String> {
     let ui = crate::host::plugin_host_requests::registered_ui_thread();
-    super::super::apply_live_batch(batch, state, crumbs, ui.as_deref())
+    apply_live_batch(batch, state, crumbs, ui.as_deref())
         .await
         .map_err(|refusal| refusal.to_string())
 }
