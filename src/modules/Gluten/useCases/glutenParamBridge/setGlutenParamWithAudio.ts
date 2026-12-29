@@ -23,6 +23,9 @@ const latestParameterPreview = new Map<string, number>();
 /** Commits still referencing the newest move of each parameter. */
 const parameterMoveHolders = new Map<string, number>();
 
+/** Pending direct commits holding each exact move sequence of a parameter. */
+const directMoveHolders = new Map<string, Map<number, number>>();
+
 /** The undo-navigation revision when the newest move of each parameter was made. */
 const latestMoveNavigationRevision = new Map<string, number>();
 
@@ -222,6 +225,64 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     parameterMoveHistory.delete(key);
 }
 
+function holdDirectMove(deviceId: string, paramId: keyof GlutenPatch, sequence: number): void {
+    const key = parameterKey(deviceId, paramId);
+    const holders = directMoveHolders.get(key) ?? new Map<number, number>();
+    holders.set(sequence, (holders.get(sequence) ?? 0) + 1);
+    directMoveHolders.set(key, holders);
+}
+
+function releaseDirectMove(deviceId: string, paramId: keyof GlutenPatch, sequence: number): void {
+    const key = parameterKey(deviceId, paramId);
+    const holders = directMoveHolders.get(key);
+    if (holders === undefined) {
+        return;
+    }
+    const remaining = (holders.get(sequence) ?? 1) - 1;
+    if (remaining > 0) {
+        holders.set(sequence, remaining);
+        return;
+    }
+    holders.delete(sequence);
+    if (holders.size === 0) {
+        directMoveHolders.delete(key);
+    }
+}
+
+/** Whether a pending direct commit owns the newest move this source gesture has not previewed. */
+function pendingDirectMoveOwns(deviceId: string, paramId: keyof GlutenPatch, gestureId: number): boolean {
+    const key = parameterKey(deviceId, paramId);
+    const move = parameterMoveHistory
+        .get(key)
+        ?.moves.findLast(({ gestureId: previewGestureId }) => previewGestureId !== gestureId);
+    if (move === undefined) {
+        return false;
+    }
+    return (directMoveHolders.get(key)?.get(move.sequence) ?? 0) > 0;
+}
+
+function classifyRestingSource(
+    deviceId: string,
+    key: keyof GlutenPatch,
+    encodedValue: number,
+    gestureId: number,
+    linked: ReturnType<typeof planStoredLinkedParameterWrites>,
+    linkedWrites: readonly GlutenLinkedWrite[]
+): { restsAtProjectValue: boolean; pendingDirectTargets: Set<GlutenLinkedParamId> } {
+    const restingSource =
+        linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
+    const pendingDirectTargets = new Set(
+        linkedWrites
+            .filter(({ paramId }) => pendingDirectMoveOwns(deviceId, paramId, gestureId))
+            .map(({ paramId }) => paramId)
+    );
+    return {
+        restsAtProjectValue:
+            restingSource && (!parameterMoveHolders.has(parameterKey(deviceId, key)) || pendingDirectTargets.size > 0),
+        pendingDirectTargets,
+    };
+}
+
 type SettledParameterMove = {
     paramId: keyof GlutenPatch;
     sequence: number;
@@ -242,6 +303,32 @@ function movesForCommit(
             sequence: latestMoveOf(deviceId, paramId),
         })),
     ];
+}
+
+function holdCommitMoves(
+    deviceId: string,
+    key: keyof GlutenPatch,
+    moves: readonly SettledParameterMove[]
+): void {
+    for (const move of moves) {
+        holdParameterMove(deviceId, move.paramId);
+        if (move.paramId === key) {
+            holdDirectMove(deviceId, key, move.sequence);
+        }
+    }
+}
+
+function releaseCommitMoves(
+    deviceId: string,
+    key: keyof GlutenPatch,
+    moves: readonly SettledParameterMove[]
+): void {
+    for (const move of moves) {
+        if (move.paramId === key) {
+            releaseDirectMove(deviceId, key, move.sequence);
+        }
+        releaseParameterMove(deviceId, move.paramId);
+    }
 }
 
 function settleLatestMove(deviceId: string, move: SettledParameterMove, resting: RestingGlutenValue): void {
@@ -402,17 +489,22 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     paramBatcher.cancel(compositeKey);
     // A gesture that ends where the project rests writes nothing, so the engine comes back from
     // the last preview here. Writing an unsaved default would derive over the values that play.
-    // While an earlier commit is still saving, where the project rests is about to move.
-    const restsAtProjectValue =
-        linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
+    // While an earlier source commit is still saving, where the project rests is about to move,
+    // unless that earlier source would overwrite a newer direct target commit.
+    const { restsAtProjectValue, pendingDirectTargets } = classifyRestingSource(
+        deviceId,
+        key,
+        encodedValue,
+        gestureId,
+        linked,
+        linkedWrites
+    );
     let linkedWritesForCommit = linkedWrites;
     if (restsAtProjectValue) {
         // A resting source writes nothing. Its transient linked previews must not outrank a pending
         // direct commit on one of those targets; that commit restores the target from post-commit truth.
         withdrawGestureLinkedMoves(gestureId);
-        linkedWritesForCommit = linkedWrites.filter(
-            ({ paramId }) => !parameterMoveHolders.has(parameterKey(deviceId, paramId))
-        );
+        linkedWritesForCommit = linkedWrites.filter(({ paramId }) => !pendingDirectTargets.has(paramId));
         applyLinkedPanelValues(deviceId, linkedWritesForCommit, gestureId);
         closeGesture(compositeKey);
         if (!parameterMoveHolders.has(compositeKey)) {
@@ -429,9 +521,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         type: 'setDeviceParameter',
         payload: sourceCommitPayload(target.deviceId, key, encodedValue, restsAtProjectValue),
     });
-    for (const move of moves) {
-        holdParameterMove(deviceId, move.paramId);
-    }
+    holdCommitMoves(deviceId, key, moves);
     function settleMove(): void {
         // Settling now would release this move and any newer preview before the
         // replay says whether project truth moved past them.
@@ -442,9 +532,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         try {
             restoreSettledMove(deviceId, moves);
         } finally {
-            for (const move of moves) {
-                releaseParameterMove(deviceId, move.paramId);
-            }
+            releaseCommitMoves(deviceId, key, moves);
         }
     }
     void commit.finally(settleMove);

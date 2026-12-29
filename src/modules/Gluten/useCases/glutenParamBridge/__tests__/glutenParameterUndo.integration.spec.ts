@@ -32,6 +32,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
+import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 const commandDispatch = vi.hoisted(() => ({
@@ -294,6 +295,28 @@ function currentNavigationRevision(): number {
 
 function lastEngineWrite(paramId: string): number | undefined {
     return engineWrites.findLast((write) => write.paramId === paramId)?.value;
+}
+
+type LinkedEngineSettings = { amount: number; threshold: number; ratio: number };
+
+/** Gluten's Amount law as the engine applies it, with direct target writes landing after it. */
+function linkedEngineAfterWrites(
+    initial: LinkedEngineSettings,
+    writes: readonly Readonly<{ paramId: string; value: number }>[]
+): LinkedEngineSettings {
+    const engine = { ...initial };
+    for (const { paramId, value } of writes) {
+        if (paramId === 'amount') {
+            const clamped = Math.min(100, Math.max(0, value));
+            const amount = clamped / 100;
+            engine.amount = clamped;
+            engine.threshold = -5 - 35 * amount;
+            engine.ratio = 2 + 6 * amount;
+        } else if (paramId === 'threshold' || paramId === 'ratio') {
+            engine[paramId] = value;
+        }
+    }
+    return engine;
 }
 
 async function holdThresholdCommitWithNewerPreview() {
@@ -1084,6 +1107,11 @@ describe('Gluten parameter changes are undoable', () => {
     ])(
         'does not re-derive linked targets when a $label source releases during a pending target commit',
         async ({ saved, resting }) => {
+            const initialEngine = {
+                amount: saved.amount ?? 50,
+                threshold: saved.threshold ?? -18,
+                ratio: saved.ratio ?? 4,
+            };
             trackStore.set({
                 tracks: [glutenBus(saved)],
                 selectedTrackId: TRACK_ID,
@@ -1145,7 +1173,10 @@ describe('Gluten parameter changes are undoable', () => {
             await restingSettlement;
 
             expect(storedParam('amount')).toBe(resting);
+            expect(storedParam('ratio')).toBe(7.4);
             expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
             expect(engineWrites.filter((write) => write.paramId === 'threshold')).toHaveLength(thresholdWrites);
 
             targetGate.resolve();
@@ -1153,10 +1184,18 @@ describe('Gluten parameter changes are undoable', () => {
 
             expect(storedParam('amount')).toBe(resting);
             expect(storedParam('threshold')).toBe(-9);
+            expect(storedParam('ratio')).toBe(7.4);
             expect(getGlutenState(DEVICE_ID).patch.amount).toBe(resting);
             expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
             expect(lastEngineWrite('amount')).toBe(resting);
             expect(lastEngineWrite('threshold')).toBe(-9);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
+            expect(linkedEngineAfterWrites(initialEngine, engineWrites)).toEqual({
+                amount: resting,
+                threshold: -9,
+                ratio: 7.4,
+            });
         }
     );
 
@@ -1166,15 +1205,23 @@ describe('Gluten parameter changes are undoable', () => {
             selectedTrackId: TRACK_ID,
             ghostClips: [],
         });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
 
         await executeAppAction({
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 50, skipLinkedParameters: true },
         });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(storedParam('amount')).toBe(50);
         expect(storedParam('threshold')).toBe(-12);
         expect(storedParam('ratio')).toBe(3);
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(50);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(3);
+        // This forward action is the source-only leg a bridge commit records; its settlement
+        // reconciles the engine. A history replay has no bridge settlement, so undo and redo must
+        // restore the saved linked engine values themselves.
         expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([['amount', 50]]);
 
         const entry = undoHistoryStore.value?.past.at(-1);
@@ -1194,18 +1241,37 @@ describe('Gluten parameter changes are undoable', () => {
 
         engineWrites.length = 0;
         await undo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(storedParam('amount')).toBeUndefined();
         expect(storedParam('threshold')).toBe(-12);
         expect(storedParam('ratio')).toBe(3);
-        expect(engineWrites.map(({ paramId }) => paramId)).toEqual(['amount']);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(3);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 50],
+            ['threshold', -12],
+            ['ratio', 3],
+        ]);
+        const undoEngine = linkedEngineAfterWrites({ amount: 50, threshold: -12, ratio: 3 }, engineWrites);
+        expect(undoEngine).toEqual({ amount: 50, threshold: -12, ratio: 3 });
 
         engineWrites.length = 0;
         await redo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(storedParam('amount')).toBe(50);
         expect(storedParam('threshold')).toBe(-12);
         expect(storedParam('ratio')).toBe(3);
-        expect(engineWrites.map(({ paramId }) => paramId)).toEqual(['amount']);
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(50);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(3);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 50],
+            ['threshold', -12],
+            ['ratio', 3],
+        ]);
+        const redoEngine = linkedEngineAfterWrites({ amount: 50, threshold: -12, ratio: 3 }, engineWrites);
+        expect(redoEngine).toEqual({ amount: 50, threshold: -12, ratio: 3 });
     });
 });

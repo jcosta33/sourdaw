@@ -303,6 +303,7 @@ function handleGuardedSetDeviceParameter(
             deleteParameter: action.payload.deleteParameter,
             linkedValues: recordedLinkedValues(action.payload.linkedValues, context, skipLinkedParameters),
             skipLinkedParameters,
+            restoreSkippedLinkedEngineValues: context?.replaysRecordedHistory === true,
             projectOnly:
                 context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent()),
             runtimeOwner: runtimeAuthority?.owner,
@@ -333,7 +334,8 @@ function engineRestoreWrites(
     device: Device | undefined,
     paramId: string,
     value: number,
-    skipLinkedParameters: boolean
+    skipLinkedParameters: boolean,
+    restoreSkippedLinkedEngineValues: boolean
 ): readonly Readonly<{ paramId: string; engine: number }>[] {
     if (!device) {
         return [];
@@ -353,7 +355,7 @@ function engineRestoreWrites(
         value: previousValue ?? value,
         deleteParameter: previousValue === undefined,
         replay: {},
-        skipLinkedParameters,
+        skipLinkedParameters: skipLinkedParameters && !restoreSkippedLinkedEngineValues,
     }).writes;
     return [{ paramId, engine: restoredValue }, ...savedLinked];
 }
@@ -551,7 +553,8 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
             device,
             action.payload.paramId,
             action.payload.value,
-            action.payload.skipLinkedParameters === true
+            action.payload.skipLinkedParameters === true,
+            context?.replaysRecordedHistory === true
         );
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];

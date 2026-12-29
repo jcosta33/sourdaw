@@ -10,6 +10,7 @@ import {
     hasContradictoryLinkedWritePolicy,
     type LinkedParameterPlan,
     type LinkedParameterReplay,
+    keptLinkedParameterValues,
     planLinkedParameterWrites,
 } from '../../../models/LinkedParameterWrites';
 import { getTrackState } from '../../../repositories/track/getTrackState';
@@ -27,8 +28,10 @@ type SetDeviceParameterOptions = {
     deleteParameter?: boolean;
     /** A recorded undo or redo's values for the parameters set along with this one. */
     linkedValues?: LinkedParameterReplay;
-    /** True writes only the source parameter and leaves the parameters it sets along untouched. */
+    /** True leaves the parameters it sets along untouched in project truth. */
     skipLinkedParameters?: boolean;
+    /** A replayed skipped write restores its saved linked engine values without moving project truth. */
+    restoreSkippedLinkedEngineValues?: boolean;
     projectOnly?: boolean;
     /**
      * Independent of `projectOnly`: a suppressed write still reaches the audio
@@ -124,6 +127,39 @@ function planLinkedParametersForWrite(
     });
 }
 
+function planSkippedLinkedEngineWrites(
+    device: Track['devices'][number],
+    paramId: string,
+    value: number,
+    options: SetDeviceParameterOptions
+): LinkedParameterPlan {
+    const replay = keptLinkedParameterValues(device, paramId);
+    if (replay === undefined) {
+        return { writes: [], changesProject: false };
+    }
+    const planned = planLinkedParameterWrites({
+        device,
+        paramId,
+        value,
+        deleteParameter: options.deleteParameter,
+        replay,
+    });
+    return { writes: planned.writes, changesProject: false };
+}
+
+function planEngineLinkedParameters(
+    device: Track['devices'][number],
+    paramId: string,
+    value: number,
+    options: SetDeviceParameterOptions,
+    linked: LinkedParameterPlan
+): LinkedParameterPlan {
+    if (options.skipLinkedParameters === true && options.restoreSkippedLinkedEngineValues === true) {
+        return planSkippedLinkedEngineWrites(device, paramId, value, options);
+    }
+    return linked;
+}
+
 function assertLinkedWritePolicy(options: SetDeviceParameterOptions): void {
     if (hasContradictoryLinkedWritePolicy(options)) {
         throw new Error('setDeviceParameter cannot skip linked parameters while carrying linkedValues');
@@ -178,9 +214,10 @@ export function setDeviceParameter(
     const clamped = clampDeviceParameterValue({ deviceType: targetDevice.type, paramId, value });
 
     const linked = planLinkedParametersForWrite(targetDevice, paramId, clamped, options);
+    const engineLinked = planEngineLinkedParameters(targetDevice, paramId, clamped, options, linked);
 
     if (!options.projectOnly) {
-        writeToEngine({ device: targetDevice, linked, options, paramId, target, value: clamped });
+        writeToEngine({ device: targetDevice, linked: engineLinked, options, paramId, target, value: clamped });
     }
 
     if (!options.transient) {

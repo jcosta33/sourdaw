@@ -352,6 +352,38 @@ describe('a parameter that sets others along with it', () => {
         expect(asRecordedReplay(skipped, true)).toEqual(skipped);
     });
 
+    it('restores the saved linked engine values when a recorded skip replay runs', () => {
+        const action = setAmount(50);
+        action.payload.skipLinkedParameters = true;
+        const context = { actions: [action], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(handleSetDeviceParameter.execute(action, context)).not.toEqual({ status: 'conflict' });
+        expect(stored()).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+        expect(engineWrites()).toEqual([
+            ['amount', 50],
+            ['threshold', -18],
+            ['ratio', 4],
+        ]);
+    });
+
+    it('restores the saved linked engine values after an aborted recorded skip replay', () => {
+        const action = setAmount(50);
+        action.payload.skipLinkedParameters = true;
+        const context = { actions: [action], actionIndex: 0, replaysRecordedHistory: true };
+        const abort = handleSetDeviceParameter.prepareAbort?.(action, context);
+
+        expect(handleSetDeviceParameter.execute(action, context)).not.toEqual({ status: 'conflict' });
+        mocks.updateDeviceParam.mockClear();
+
+        void abort?.();
+
+        expect(engineWrites()).toEqual([
+            ['amount', 90],
+            ['threshold', -18],
+            ['ratio', 4],
+        ]);
+    });
+
     it('returns conflict without writing when a handler action both skips and carries linked values', () => {
         const action = setAmount(50);
         action.payload.skipLinkedParameters = true;
