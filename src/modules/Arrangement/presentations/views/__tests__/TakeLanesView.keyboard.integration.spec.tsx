@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { undoStore, undoTreeStore } from '#/modules/Command/stores';
 
 import { normalizeTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
@@ -10,10 +11,16 @@ import { addTakeLane } from '../../../useCases/comping/addTakeLane';
 import { TakeLanesView } from '../TakeLanesView';
 
 describe('TakeLanesView keyboard focus', () => {
-    const previousTracks = trackStore.value;
-    const previousLanes = takeLaneStore.value;
+    let previousTracks = trackStore.value;
+    let previousLanes = takeLaneStore.value;
+    let previousUndo = undoStore.value;
+    let previousUndoTree = undoTreeStore.value;
 
     beforeEach(() => {
+        previousTracks = trackStore.value;
+        previousLanes = takeLaneStore.value;
+        previousUndo = undoStore.value;
+        previousUndoTree = undoTreeStore.value;
         trackStore.set({
             tracks: [normalizeTrack({ id: 'focus-track', name: 'Vox', kind: 'audio', showVariationLanes: true })],
             selectedTrackId: null,
@@ -23,12 +30,10 @@ describe('TakeLanesView keyboard focus', () => {
     });
 
     afterEach(() => {
-        if (previousTracks) {
-            trackStore.set(previousTracks);
-        }
-        if (previousLanes) {
-            takeLaneStore.set(previousLanes);
-        }
+        trackStore.set(previousTracks);
+        takeLaneStore.set(previousLanes);
+        undoStore.set(previousUndo);
+        undoTreeStore.set(previousUndoTree);
     });
 
     const renderView = () => render(
@@ -37,7 +42,7 @@ describe('TakeLanesView keyboard focus', () => {
         </TooltipProvider>
     );
 
-    it('keeps keyboard focus on Add take when initializing the lane and preserves the next tab stop', () => {
+    it('focuses Add take after keyboard initialization and leaves the enabled buttons in order', () => {
         renderView();
         const addTake = screen.getByRole('button', { name: 'Add take' });
         const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
@@ -54,7 +59,8 @@ describe('TakeLanesView keyboard focus', () => {
 
         const flatten = screen.getByRole('button', { name: 'Flatten comp' });
         expect(flatten).toBeEnabled();
-        expect(addTake.compareDocumentPosition(flatten) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const enabledButtons = screen.getAllByRole('button').filter((button) => !button.hasAttribute('disabled'));
+        expect(enabledButtons).toEqual([addTake, flatten]);
     });
 
     it('does not move focus on a duplicate lane request or an unrelated track update', () => {
@@ -77,6 +83,19 @@ describe('TakeLanesView keyboard focus', () => {
         act(() => addTakeLane('focus-track'));
         expect(takeLaneStore.value?.lanes).toEqual([lane]);
         expect(addTake).toHaveFocus();
+    });
+
+    it('does not change focus or history when the lane store is unavailable', () => {
+        renderView();
+        const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
+        initialize.focus();
+        act(() => takeLaneStore.set(null));
+        const history = undoStore.value;
+
+        act(() => addTakeLane('focus-track'));
+        expect(takeLaneStore.value).toBeNull();
+        expect(undoStore.value).toBe(history);
+        expect(initialize).toHaveFocus();
     });
 
     it('does not focus Add take when a pointer initializes an unfocused lane', () => {
