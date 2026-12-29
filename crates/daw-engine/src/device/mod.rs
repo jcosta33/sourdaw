@@ -205,15 +205,30 @@ pub(crate) fn accept_input(
     Ok(device)
 }
 
-/// Backend evidence tying an opened source to one engine epoch.
+/// A source sample coordinate observed against a common clock domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SourceQualification {
+pub(crate) struct InputClockObservation {
     pub domain_id: u64,
-    pub engine_epoch: u64,
+    pub domain_frame: u64,
+    pub source_frame: u64,
     pub stream_epoch: u64,
-    pub source_anchor_frame: u64,
-    pub engine_anchor_frame: u64,
     pub valid: bool,
+}
+
+/// An engine sample coordinate observed against a common clock domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EngineClockObservation {
+    pub domain_id: u64,
+    pub domain_frame: u64,
+    pub engine_frame: u64,
+    pub engine_epoch: u64,
+    pub valid: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ClockObservations {
+    pub input: InputClockObservation,
+    pub engine: EngineClockObservation,
 }
 
 /// Source identity and first source frame for one callback block.
@@ -269,7 +284,7 @@ pub(crate) trait OpenInput {
     fn negotiated(&self) -> NegotiatedInput;
 
     /// Evidence supplied by the backend for this particular opened stream.
-    fn qualification(&self) -> Option<SourceQualification> {
+    fn qualification(&self) -> Option<ClockObservations> {
         None
     }
 
@@ -296,7 +311,7 @@ impl<O: OpenInput> PreparedInput<O> {
     pub(crate) fn negotiated(&self) -> NegotiatedInput {
         self.negotiated
     }
-    pub(crate) fn qualification(&self) -> Option<SourceQualification> {
+    pub(crate) fn qualification(&self) -> Option<ClockObservations> {
         self.open.qualification()
     }
     pub(crate) fn start(

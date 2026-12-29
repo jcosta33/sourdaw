@@ -228,6 +228,8 @@ mod tests {
             driver
                 .deliver_project_input(route, source, &data, epoch, streams[route])
                 .unwrap();
+            driver.service_owner_commands();
+            driver.render(64).unwrap();
         }
         driver.service_owner_commands();
         let take = ticket.wait().unwrap();
@@ -1005,7 +1007,13 @@ mod tests {
     }
     #[test]
     fn unqualified_second_route_refuses_before_any_stream_starts() {
-        for endpoint in ["missing", "degraded", "foreign"] {
+        for endpoint in [
+            "missing",
+            "degraded",
+            "foreign",
+            "wrong-engine-domain",
+            "stale-engine",
+        ] {
             let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
             let state = AppState::default();
             *state.engine.lock().unwrap() = Some(engine);

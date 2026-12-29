@@ -78,7 +78,7 @@ pub struct ProjectFixtureStamp {
 pub(super) struct FixtureCaptureStream {
     pub(super) capture: CaptureFn,
     pub(super) _errors: StreamErrorFn,
-    pub(super) qualification: Option<crate::device::SourceQualification>,
+    pub(super) qualification: Option<crate::device::ClockObservations>,
     pub(super) channels: usize,
     pub(super) sample_rate: f32,
 }
@@ -97,7 +97,7 @@ struct RefusedFixtureInput;
 struct FixtureOpenInput {
     rate: f32,
     channels: usize,
-    qualification: Option<crate::device::SourceQualification>,
+    qualification: Option<crate::device::ClockObservations>,
 }
 
 #[cfg(feature = "command-capture-fixture")]
@@ -117,9 +117,10 @@ impl InputBackend for FixtureInput {
     ) -> Result<Self::Open, InputOpenRefusal> {
         static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
         let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-        let anchor = match endpoint {
-            "first" | "wide-first" => 100,
-            "second" | "wide-second" | "missing" | "degraded" | "foreign" => 200,
+        let (domain_frame, source_frame) = match endpoint {
+            "first" | "wide-first" => (950, 50),
+            "second" | "wide-second" | "missing" | "degraded" | "foreign"
+            | "wrong-engine-domain" | "stale-engine" => (1060, 260),
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
         FIXTURE_OPENS.with(|count| count.set(count.get() + 1));
@@ -135,13 +136,29 @@ impl InputBackend for FixtureInput {
             qualification: if endpoint == "missing" {
                 None
             } else {
-                Some(crate::device::SourceQualification {
-                    domain_id: if endpoint == "foreign" { 2 } else { 1 },
-                    engine_epoch,
-                    stream_epoch,
-                    source_anchor_frame: anchor,
-                    engine_anchor_frame: 12,
-                    valid: endpoint != "degraded",
+                Some(crate::device::ClockObservations {
+                    input: crate::device::InputClockObservation {
+                        domain_id: if endpoint == "foreign" { 2 } else { 1 },
+                        domain_frame,
+                        source_frame,
+                        stream_epoch,
+                        valid: endpoint != "degraded",
+                    },
+                    engine: crate::device::EngineClockObservation {
+                        domain_id: if endpoint == "wrong-engine-domain" || endpoint == "foreign" {
+                            2
+                        } else {
+                            1
+                        },
+                        domain_frame: 1000,
+                        engine_frame: 12,
+                        engine_epoch: if endpoint == "stale-engine" {
+                            engine_epoch.wrapping_add(1)
+                        } else {
+                            engine_epoch
+                        },
+                        valid: true,
+                    },
                 })
             },
         })
@@ -164,7 +181,7 @@ impl OpenInput for FixtureOpenInput {
             period_frames: 512,
         }
     }
-    fn qualification(&self) -> Option<crate::device::SourceQualification> {
+    fn qualification(&self) -> Option<crate::device::ClockObservations> {
         self.qualification
     }
     fn start(
@@ -264,7 +281,7 @@ impl CaptureLifecycleDriver {
             .fixture_streams()
             .get(route)?
             .qualification
-            .map(|q| q.stream_epoch)
+            .map(|q| q.input.stream_epoch)
     }
 
     pub fn deliver_project_stamp(

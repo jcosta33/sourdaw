@@ -95,8 +95,8 @@ fn project_open_panic_refuses_request_and_owner_accepts_next() {
 #[test]
 fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
     use crate::device::{
-        CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput, OpenInput,
-        SourceQualification, StreamErrorFn,
+        CaptureFn, ClockObservations, EngineClockObservation, InputBackend, InputClockObservation,
+        InputOpenRefusal, InputOpenRequest, NegotiatedInput, OpenInput, StreamErrorFn,
     };
     use std::sync::{Mutex, OnceLock};
     struct StopGate {
@@ -124,14 +124,22 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
                 period_frames: 64,
             }
         }
-        fn qualification(&self) -> Option<SourceQualification> {
-            Some(SourceQualification {
-                domain_id: 1,
-                engine_epoch: self.epoch,
-                stream_epoch: 1,
-                source_anchor_frame: 0,
-                engine_anchor_frame: 0,
-                valid: true,
+        fn qualification(&self) -> Option<ClockObservations> {
+            Some(ClockObservations {
+                input: InputClockObservation {
+                    domain_id: 1,
+                    domain_frame: 10,
+                    source_frame: 10,
+                    stream_epoch: 1,
+                    valid: true,
+                },
+                engine: EngineClockObservation {
+                    domain_id: 1,
+                    domain_frame: 20,
+                    engine_frame: 20,
+                    engine_epoch: self.epoch,
+                    valid: true,
+                },
             })
         }
         fn start(self, _: CaptureFn, _: StreamErrorFn) -> Result<Stream, InputOpenRefusal> {

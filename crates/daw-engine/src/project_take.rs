@@ -5,8 +5,8 @@ use std::sync::{mpsc::Sender, Arc};
 use std::time::Instant;
 
 use crate::device::{
-    CaptureFn, InputBackend, InputOpenRequest, NegotiatedInput, OpenInput, PreparedInput,
-    SourceQualification, StreamErrorFn,
+    CaptureFn, ClockObservations, InputBackend, InputOpenRequest, NegotiatedInput, OpenInput,
+    PreparedInput, StreamErrorFn,
 };
 use crate::{ProjectTake, ProjectTakeError, ProjectTakeRequest};
 use rtrb::{Consumer, RingBuffer};
@@ -86,11 +86,45 @@ struct Route {
     destinations: Vec<usize>,
 }
 
+#[derive(Clone, Copy)]
+struct SourceMapping {
+    domain_id: u64,
+    engine_epoch: u64,
+    stream_epoch: u64,
+    offset: i128,
+}
+
+impl SourceMapping {
+    fn derive(observations: ClockObservations, engine_epoch: u64) -> Option<Self> {
+        let input = observations.input;
+        let engine = observations.engine;
+        if !input.valid
+            || !engine.valid
+            || input.domain_id == 0
+            || input.domain_id != engine.domain_id
+            || engine.engine_epoch == 0
+            || engine.engine_epoch != engine_epoch
+            || input.stream_epoch == 0
+        {
+            return None;
+        }
+        let offset = i128::from(input.domain_frame) - i128::from(input.source_frame)
+            + i128::from(engine.engine_frame)
+            - i128::from(engine.domain_frame);
+        Some(Self {
+            domain_id: input.domain_id,
+            engine_epoch: engine.engine_epoch,
+            stream_epoch: input.stream_epoch,
+            offset,
+        })
+    }
+}
+
 fn ring<const N: usize>(
     capacity: usize,
     selected: Vec<usize>,
     window: std::ops::Range<u64>,
-    q: SourceQualification,
+    q: SourceMapping,
     format: NegotiatedInput,
     fault: Arc<AtomicU8>,
 ) -> (CaptureFn, Box<dyn FrameConsumer>) {
@@ -233,13 +267,7 @@ impl<S> ProjectTakeController<S> {
             }
             let q = open
                 .qualification()
-                .filter(|q| {
-                    q.valid
-                        && q.engine_epoch == pending.engine_epoch
-                        && q.engine_epoch != 0
-                        && q.domain_id != 0
-                        && q.stream_epoch != 0
-                })
+                .and_then(|observations| SourceMapping::derive(observations, pending.engine_epoch))
                 .ok_or(ProjectTakeError::UnqualifiedClock)?;
             if domain.is_some_and(|id| id != q.domain_id) {
                 return Err(ProjectTakeError::UnqualifiedClock);
@@ -396,14 +424,8 @@ fn check_pending(pending: &PendingProjectTake) -> Result<(), ProjectTakeError> {
     Ok(())
 }
 
-fn translate(source: u64, q: SourceQualification) -> Option<u64> {
-    if source >= q.source_anchor_frame {
-        q.engine_anchor_frame
-            .checked_add(source - q.source_anchor_frame)
-    } else {
-        q.engine_anchor_frame
-            .checked_sub(q.source_anchor_frame - source)
-    }
+fn translate(source: u64, q: SourceMapping) -> Option<u64> {
+    u64::try_from(i128::from(source).checked_add(q.offset)?).ok()
 }
 
 fn fault_error(fault: u8) -> Option<ProjectTakeError> {
@@ -417,7 +439,38 @@ fn fault_error(fault: u8) -> Option<ProjectTakeError> {
 
 #[cfg(test)]
 mod layout_tests {
-    use super::Frame;
+    use super::{translate, Frame, SourceMapping};
+    use crate::device::{ClockObservations, EngineClockObservation, InputClockObservation};
+
+    #[test]
+    fn clock_translation_handles_negative_intermediate_and_rejects_out_of_range_frames() {
+        let mapping = SourceMapping::derive(
+            ClockObservations {
+                input: InputClockObservation {
+                    domain_id: 1,
+                    domain_frame: 0,
+                    source_frame: 100,
+                    stream_epoch: 2,
+                    valid: true,
+                },
+                engine: EngineClockObservation {
+                    domain_id: 1,
+                    domain_frame: 100,
+                    engine_frame: 0,
+                    engine_epoch: 3,
+                    valid: true,
+                },
+            },
+            3,
+        )
+        .unwrap();
+        assert_eq!(translate(200, mapping), Some(0));
+        assert_eq!(translate(199, mapping), None);
+        assert_eq!(translate(u64::MAX, mapping), Some(u64::MAX - 200));
+
+        let positive = SourceMapping { offset: 1, ..mapping };
+        assert_eq!(translate(u64::MAX, positive), None);
+    }
 
     #[test]
     fn bounded_frame_layout_keeps_ring_memory_within_budget() {
