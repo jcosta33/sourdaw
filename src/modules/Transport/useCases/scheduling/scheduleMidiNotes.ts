@@ -207,11 +207,49 @@ function resolveStoredControllerDevice(
     return node ? { device, node } : null;
 }
 
+/** The Faust receiver when it can sound a note through its loaded node, else null. */
+function resolveFaustVoicingDevice(
+    faustDevice: SchedulerTrack['devices'][number] | null,
+    deviceNodes: SchedulerTrackStrip['deviceNodes']
+): SchedulerTrack['devices'][number] | null {
+    if (!faustDevice) {
+        return null;
+    }
+    const faustNode = deviceNodes.find((data) => data.deviceId === faustDevice.id);
+    if (!isDeviceReleaseAdmitted(faustDevice.type)) {
+        return null;
+    }
+    if (!faustNode) {
+        return null;
+    }
+    const controller = faustNode.controller;
+    if (!controller) {
+        return null;
+    }
+    if (controller.ready !== true || typeof controller.keyOn !== 'function') {
+        return null;
+    }
+    return faustDevice;
+}
+
+/** The built-in synth voices a note without a Faust receiver and without a withheld voicing device. */
+function shouldUseBuiltinSynthFallback(
+    faustDevice: SchedulerTrack['devices'][number] | null,
+    withheldNoteVoicingDevice: ReturnType<typeof findWithheldNoteVoicingDevice>
+): boolean {
+    return !faustDevice && !withheldNoteVoicingDevice;
+}
+
 /** Toaster parent-device note controls shape (local — cross-module model isolation). */
 type ToasterControls = {
     ready: boolean;
     noteOn: (pad: number, velocity: number, pitchNote: number, sampleFrame?: number) => void;
 };
+
+/** Whether a toaster pad number can sound a note through ready controls. */
+function toasterPadIsReady(pad: number | null, controls: ToasterControls): pad is number {
+    return pad !== null && controls.ready;
+}
 
 /** Local view of the built-in synth's MPE params (cross-module model isolation). */
 type ScheduledMpeParams = {
@@ -357,6 +395,17 @@ function placeSamplesOnClock({
     return { time, sampleFrame: Math.round(time * sampleRate) };
 }
 
+/** A bypassed receiver or a loading worklet synth takes no note from this window. */
+function receiverCannotVoiceNote(
+    receiverBypassed: boolean,
+    workletSynthControls: { ready: boolean } | null,
+    workletSynthEntry: ReturnType<typeof resolveLiveNoteControls>
+): boolean {
+    const workletSynthNotReady =
+        workletSynthControls !== null && workletSynthEntry !== null && !workletSynthControls.ready;
+    return receiverBypassed || workletSynthNotReady;
+}
+
 function markVoicedPreparedYeastNote(
     voicedPreparedYeastNoteIds: Set<string>,
     yeastNotes: PreparedYeastTrackNotes | null | undefined,
@@ -365,6 +414,27 @@ function markVoicedPreparedYeastNote(
 ): void {
     if (voicesNote && yeastNotes?.processedEventsByNoteId.has(noteId)) {
         voicedPreparedYeastNoteIds.add(noteId);
+    }
+}
+
+/** Accepts the prepared outputs of the notes this window voiced, when the window is still current. */
+function acceptVoicedPreparedYeastNoteEvents(
+    yeastNotes: PreparedYeastTrackNotes | null | undefined,
+    voicedPreparedYeastNoteIds: ReadonlySet<string>,
+    trackId: string,
+    isCurrent: () => boolean
+): void {
+    if (isCurrent() && yeastNotes?.preparedStartup) {
+        const voicedEvents = new Set<LiveMidiProcessorEvent>();
+        for (const noteId of voicedPreparedYeastNoteIds) {
+            for (const event of yeastNotes.processedEventsByNoteId.get(noteId) ?? []) {
+                voicedEvents.add(event);
+            }
+        }
+        const acceptedEvents = yeastNotes.processedEvents.filter((event) => voicedEvents.has(event));
+        liveMidiProcessor
+            .read('scheduleMidiNotes')
+            .acceptPreparedOutputNotes(acceptedEvents, trackId, yeastNotes.preparedStartup);
     }
 }
 
@@ -894,7 +964,11 @@ export async function scheduleMidiNotes(
                     ? (workletSynthNode[workletSynthEntry.controlsKey] ?? null)
                     : null;
             // Controls exist while the device loads, but their noteOn is a no-op until ready.
-            const workletSynthNotReady = workletSynthControls && workletSynthEntry && !workletSynthControls.ready;
+            const receiverCannotVoice = receiverCannotVoiceNote(
+                receiverBypassed,
+                workletSynthControls,
+                workletSynthEntry
+            );
 
             // The `faust-` prefix is carried by every Faust module, effect or
             // instrument, so matching it took a MIDI track's notes into the
@@ -911,16 +985,8 @@ export async function scheduleMidiNotes(
                 toasterRoute || drumKitDef || drumKit || workletSynthControls
                     ? null
                     : (findReceiverOfKind(track.devices, 'faust') ?? null);
-            let faustNode: SchedulerTrackStrip['deviceNodes'][number] | undefined;
-            if (faustDevice) {
-                faustNode = strip.deviceNodes.find((data) => data.deviceId === faustDevice.id);
-            }
             // A Faust note sounds only through a loaded, admitted node's keyOn.
-            const faustCanVoiceNote =
-                faustDevice !== null &&
-                isDeviceReleaseAdmitted(faustDevice.type) &&
-                faustNode?.controller?.ready === true &&
-                typeof faustNode?.controller?.keyOn === 'function';
+            const faustVoicingDevice = resolveFaustVoicingDevice(faustDevice, strip.deviceNodes);
 
             // Stored controllers join the window's queue, which posts them ahead
             // of the note-ons of their frame (so a note struck there sounds under
@@ -1199,14 +1265,14 @@ export async function scheduleMidiNotes(
                         }).sampleFrame;
                         const noteGain = isTrackScopedYeastNote ? 1 : clip.gain;
 
-                        if (receiverBypassed || workletSynthNotReady) {
+                        if (receiverCannotVoice) {
                             continue;
                         }
                         let voicesNote = false;
                         if (toasterRoute) {
                             const pad = toasterRoute.pad >= 0 ? toasterRoute.pad : resolveToasterPadIndex(pitch);
                             // Controls exist while the device loads, but their noteOn is a no-op until ready.
-                            if (pad !== null && toasterRoute.controls.ready) {
+                            if (toasterPadIsReady(pad, toasterRoute.controls)) {
                                 const safeVelocity = projectedNote.velocity;
                                 toasterRoute.controls.noteOn(pad, safeVelocity, TOASTER_NEUTRAL_MIDI_NOTE, sampleFrame);
                                 voicesNote = true;
@@ -1379,10 +1445,10 @@ export async function scheduleMidiNotes(
                                 );
                             }
                             voicesNote = true;
-                        } else if (faustDevice && faustCanVoiceNote) {
+                        } else if (faustVoicingDevice) {
                             scheduleFaustNote(
                                 track.id,
-                                faustDevice.id,
+                                faustVoicingDevice.id,
                                 pitch,
                                 time,
                                 duration,
@@ -1390,7 +1456,7 @@ export async function scheduleMidiNotes(
                                 noteGain
                             );
                             voicesNote = true;
-                        } else if (!faustDevice && !withheldNoteVoicingDevice) {
+                        } else if (shouldUseBuiltinSynthFallback(faustDevice, withheldNoteVoicingDevice)) {
                             // The built-in synth holds no range of its own; it
                             // bends by the depth the note was recorded at
                             // (audit MD-8).
@@ -1427,18 +1493,7 @@ export async function scheduleMidiNotes(
             restoreStoredControllersOnTrack(track, storedControllerTarget, posts);
         }
         posts.flush(isCurrent);
-        if (isCurrent() && yeastNotes?.preparedStartup) {
-            const voicedEvents = new Set<LiveMidiProcessorEvent>();
-            for (const noteId of voicedPreparedYeastNoteIds) {
-                for (const event of yeastNotes.processedEventsByNoteId.get(noteId) ?? []) {
-                    voicedEvents.add(event);
-                }
-            }
-            const acceptedEvents = yeastNotes.processedEvents.filter((event) => voicedEvents.has(event));
-            liveMidiProcessor
-                .read('scheduleMidiNotes')
-                .acceptPreparedOutputNotes(acceptedEvents, track.id, yeastNotes.preparedStartup);
-        }
+        acceptVoicedPreparedYeastNoteEvents(yeastNotes, voicedPreparedYeastNoteIds, track.id, isCurrent);
         completeTrack();
     }
     if (opensAtRelocation && isCurrent()) {

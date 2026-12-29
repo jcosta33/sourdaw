@@ -306,6 +306,15 @@ function processLiveBlock(
     return processor.processBlock(input);
 }
 
+/** Appends a processed event to its note's ledger, when the note has an entry. */
+function appendProcessedNoteEvent(
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>,
+    noteId: string,
+    event: LiveMidiProcessorEvent
+): void {
+    processedEventsByNoteId.get(noteId)?.push(event);
+}
+
 export async function processLiveYeastTrackBlock({
     context,
     rackId,
@@ -635,7 +644,7 @@ export async function processLiveYeastTrackBlock({
             noteIndex = pending.indices[pending.cursor++]!;
         }
         const note = noteTarget[noteIndex]!;
-        processedEventsByNoteId.get(note.id)?.push(event);
+        appendProcessedNoteEvent(processedEventsByNoteId, note.id, event);
         const eventPpq = event.timePpq ?? samplesToBeat(changes, event.timeSamples, transport.tempo, sampleRate);
         noteTarget[noteIndex] = {
             ...note,
