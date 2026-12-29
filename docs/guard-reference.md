@@ -4,6 +4,9 @@ Maintainer reference for the resource guard's storage, ownership, process and fi
 reclamation and explicit recovery proof, and for CI and nightly test infrastructure. Contributor-facing
 testing instructions live in [docs/06-testing.md](06-testing.md).
 
+Agents do not run local checks. The guard remains available for optional maintainer diagnostics and
+for the CI infrastructure it supports.
+
 ## Resource guard
 
 ### Storage
@@ -324,7 +327,8 @@ cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resource
 on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
 configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
 script suite excludes the three files: guard sources are not review tooling, so a head that changes
-them takes the broad profile; Nightly then runs its isolated unit shards and `guard-storage-macos`.
+them takes the broad profile; required validation keeps `guard-storage-macos` for that closure and
+Nightly runs its isolated unit shards.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -372,7 +376,7 @@ keeps the portion of its range that fits its estimated capacity, and the excess 
 shards. Every collected project occurrence keeps its own specification. Vitest still orders the
 selected files for dispatch. Nightly coverage shards reuse this measured balanced 8-shard sequencer,
 the measured PR 8-shard layout, selected by the shard env `SOURDAW_PR_UNIT_COVERAGE_SHARD`; 22–31
-minutes per shard were observed. Local runs use Vitest's default ordering.
+minutes per shard were observed.
 
 ### Coverage-shard delta proof
 
