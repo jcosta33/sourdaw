@@ -555,7 +555,7 @@ describe('playAuditionNote', () => {
 });
 
 describe('playAuditionNote of a kit pad under solo', () => {
-    const noteOn = vi.fn<(pad: number, velocity: number, pitch: number) => void>();
+    const noteOn = vi.fn<(pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void>();
     const noteOff = vi.fn<(pad: number) => void>();
 
     /** The solo is planned from the project store itself, past the spec's track store double. */
@@ -594,7 +594,7 @@ describe('playAuditionNote of a kit pad under solo', () => {
         mocks.previewReady.current = undefined;
         mocks.trackStrips.clear();
         mocks.trackStrips.set('kit', {
-            gainNode: {} as AudioNode,
+            gainNode: createTestGainNode(),
             deviceNodes: [
                 { deviceId: 'toaster-dev', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } },
             ],
