@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync } from 'node:fs';
+import { accessSync, constants, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -120,6 +120,7 @@ function assertNativeEvidence(git: Git): void {
                 continue;
             }
             if (name === 'attributes' && metadata.isFile() && metadata.size === 0) {
+                accessSync(join(directory, 'info', name), constants.R_OK);
                 continue;
             }
             throw new Error(`unsupported native info/${name} overlay`);
@@ -234,6 +235,8 @@ function baselineGenerated(entries: readonly TreeEntry[], git: Git): Map<string,
     return result;
 }
 
+// Callers verify baseline authority. measure uses its merge base for comparison,
+// trusted attributes and generated proof.
 export function readSizeTrees(trustedBaseId: string, candidateId: string, cwd = process.cwd()) {
     const git = reader(cwd);
     assertNativeEvidence(git);

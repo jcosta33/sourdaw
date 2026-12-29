@@ -1,6 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    accessSync,
+    chmodSync,
+    constants,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -380,6 +390,19 @@ describe('immutable PR size evidence', () => {
             expect(() => measure(base, base, root)).toThrow();
         } finally {
             chmodSync(info, 0o755);
+        }
+    });
+
+    it('refuses an empty native attributes file without read access', () => {
+        const { root, base } = fixture();
+        const attributes = join(root, '.git/info/attributes');
+        write(root, '.git/info/attributes', '');
+        chmodSync(attributes, 0o000);
+        try {
+            expect(() => accessSync(attributes, constants.R_OK)).toThrow(/EACCES/u);
+            expect(() => measure(base, base, root)).toThrow(/EACCES/u);
+        } finally {
+            chmodSync(attributes, 0o644);
         }
     });
 
