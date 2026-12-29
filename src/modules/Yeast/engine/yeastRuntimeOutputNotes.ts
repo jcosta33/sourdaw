@@ -103,43 +103,53 @@ function settleRuntimeOutputNotes(generation: number): void {
     }
 }
 
+function startActiveOutputNote(input: { generation: number; trackId: string; channel: number; note: number }): void {
+    const { generation, trackId, channel, note } = input;
+    const key = activeOutputNoteKey(trackId, channel, note);
+    if (session.activeOutputVoiceCount >= MAX_ACTIVE_OUTPUT_VOICES) {
+        throw new Error(`Yeast active output voice capacity exceeded (${MAX_ACTIVE_OUTPUT_VOICES})`);
+    }
+    const activeNote = session.activeOutputNotes.get(key);
+    if (activeNote?.generation === generation) {
+        activeNote.voiceCount += 1;
+    } else {
+        session.activeOutputNotes.set(key, { generation, trackId, channel, note, voiceCount: 1 });
+    }
+    session.activeOutputVoiceCount += 1;
+}
+
+function releaseActiveOutputNote(key: string, generation: number): void {
+    const activeNote = session.activeOutputNotes.get(key);
+    if (activeNote?.generation !== generation) {
+        return;
+    }
+    activeNote.voiceCount -= 1;
+    session.activeOutputVoiceCount = Math.max(0, session.activeOutputVoiceCount - 1);
+    if (activeNote.voiceCount === 0) {
+        session.activeOutputNotes.delete(key);
+    }
+}
+
+function recordAcceptedOutputNote(event: MidiEvent, generation: number, fallbackTrackId: string): void {
+    const kind = event.kind;
+    if (kind.type !== 'noteOn' && kind.type !== 'noteOff') {
+        return;
+    }
+    const trackId = event.trackId ?? fallbackTrackId;
+    const key = activeOutputNoteKey(trackId, kind.channel, kind.note);
+    if (kind.type === 'noteOn' && kind.velocity > 0) {
+        startActiveOutputNote({ generation, trackId, channel: kind.channel, note: kind.note });
+        return;
+    }
+    releaseActiveOutputNote(key, generation);
+}
+
 function recordAcceptedOutputNotes(events: readonly MidiEvent[], generation: number, fallbackTrackId: string): void {
     if (session.generation !== generation) {
         return;
     }
     for (const event of events) {
-        if (event.kind.type !== 'noteOn' && event.kind.type !== 'noteOff') {
-            continue;
-        }
-        const trackId = event.trackId ?? fallbackTrackId;
-        const key = activeOutputNoteKey(trackId, event.kind.channel, event.kind.note);
-        if (event.kind.type === 'noteOn' && event.kind.velocity > 0) {
-            if (session.activeOutputVoiceCount >= MAX_ACTIVE_OUTPUT_VOICES) {
-                throw new Error(`Yeast active output voice capacity exceeded (${MAX_ACTIVE_OUTPUT_VOICES})`);
-            }
-            const activeNote = session.activeOutputNotes.get(key);
-            if (activeNote?.generation === generation) {
-                activeNote.voiceCount += 1;
-            } else {
-                session.activeOutputNotes.set(key, {
-                    generation,
-                    trackId,
-                    channel: event.kind.channel,
-                    note: event.kind.note,
-                    voiceCount: 1,
-                });
-            }
-            session.activeOutputVoiceCount += 1;
-        } else {
-            const activeNote = session.activeOutputNotes.get(key);
-            if (activeNote?.generation === generation) {
-                activeNote.voiceCount -= 1;
-                session.activeOutputVoiceCount = Math.max(0, session.activeOutputVoiceCount - 1);
-                if (activeNote.voiceCount === 0) {
-                    session.activeOutputNotes.delete(key);
-                }
-            }
-        }
+        recordAcceptedOutputNote(event, generation, fallbackTrackId);
     }
 }
 
