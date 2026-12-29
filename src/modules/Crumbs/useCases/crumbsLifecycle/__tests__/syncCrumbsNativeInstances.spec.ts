@@ -855,7 +855,10 @@ describe('syncCrumbsNativeInstances', () => {
 
             emptyProject();
             await vi.waitFor(() => expect(detach).toHaveBeenCalledWith(DEVICE, 'detach'));
-            projectWithCrumbs();
+            projectWithCrumbs({ saved: true });
+            ensureCrumbsInstanceFromProject(DEVICE);
+            const restored = crumbsStore.value?.[DEVICE];
+            expect(restored?.activeSample).toEqual(savedChunk.data.activeSample);
             const successor = acquireCrumbsTelemetry(DEVICE);
             expect(successor.promote()).toBe(true);
             successor.publish({ activeVoices: 2 });
