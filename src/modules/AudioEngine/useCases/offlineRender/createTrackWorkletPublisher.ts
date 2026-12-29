@@ -110,11 +110,7 @@ function flushWorkletControls({
     }
 }
 
-function flushWorkletNotes({
-    target,
-    pendingWorkletEvents,
-    noteEvents,
-}: FlushWorkletNotesInput): void {
+function flushWorkletNotes({ target, pendingWorkletEvents, noteEvents }: FlushWorkletNotesInput): void {
     const route = target.route;
     if (route.kind !== 'instrument' || noteEvents.length === 0) {
         return;

@@ -128,8 +128,7 @@ function resolveLiveYeastTemplate(
     // once at ownership above and must not be subtracted again here. A note
     // Yeast generates has no recorded curve of its own; it borrows the first
     // source note's scalars above, but never that note's curves.
-    const template: LiveYeastNote =
-        identifiedTemplate ??
+    const template: LiveYeastNote = identifiedTemplate ??
         iteration?.sourceNotes[0] ?? {
             id: iteration?.clipId ?? state.trackId,
             pitch: 60,

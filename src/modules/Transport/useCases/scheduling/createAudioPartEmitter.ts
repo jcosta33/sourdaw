@@ -344,16 +344,7 @@ function prepareAudioPassSchedule(
 }
 
 function startAudioSources(context: AudioPassContext, schedule: AudioPassSchedule): void {
-    const {
-        state,
-        trackPlan,
-        info,
-        buffer,
-        playback,
-        fadeGain,
-        outputNode,
-        partTag,
-    } = context;
+    const { state, trackPlan, info, buffer, playback, fadeGain, outputNode, partTag } = context;
     const startedSources: AudioBufferSourceNode[] = [];
     for (const plan of schedule.plans) {
         let source: AudioBufferSourceNode | undefined;

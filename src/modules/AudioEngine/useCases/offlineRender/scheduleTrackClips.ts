@@ -581,11 +581,11 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
     });
 
     if (target.isToaster && input.allTracks) {
-        const children = input.allTracks
-            .filter((time) => time.parentId === input.track.id)
+        const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
+        const playableChildren = children
             .map((childTrack, index) => ({ childTrack, index }))
             .filter(({ childTrack }) => !(childTrack.disabled || (input.honorMuted !== false && childTrack.muted)));
-        for (const { childTrack, index } of children) {
+        for (const { childTrack, index } of playableChildren) {
             const childClips = resolveTrackClipsWithComping(
                 childTrack.id,
                 childTrack.clips,

@@ -94,11 +94,7 @@ function passesClipLoopAdmission(data: ClipPlanData, note: PlannerNote): boolean
 // lands, the same post-admission treatment swing gets. Every other path's
 // selector only pre-selects groove-slack candidates; the projected-start test is
 // their real ownership and keeps the exact window semantics.
-function isAdmittedOnOwnedBeat({
-    input,
-    notesAreAbsolute,
-    isTrackScopedYeastNote,
-}: AdmittedOnOwnedBeatInput): boolean {
+function isAdmittedOnOwnedBeat({ input, notesAreAbsolute, isTrackScopedYeastNote }: AdmittedOnOwnedBeatInput): boolean {
     return input.hasYeastTransform && notesAreAbsolute && !isTrackScopedYeastNote;
 }
 
