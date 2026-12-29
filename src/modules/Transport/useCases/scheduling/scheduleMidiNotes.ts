@@ -194,7 +194,7 @@ function resolveWithheldPadIndexes(toasterTarget: ReturnType<typeof resolveToast
     return readSoloWithheldPadIndexes(toasterTarget.device.id);
 }
 
-function canPlayToasterPad(pad: number | null, withheldPadIndexes: ReadonlySet<number>): boolean {
+function canPlayToasterPad(pad: number | null, withheldPadIndexes: ReadonlySet<number>): pad is number {
     return pad !== null && !withheldPadIndexes.has(pad);
 }
 
