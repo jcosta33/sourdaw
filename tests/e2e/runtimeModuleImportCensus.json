@@ -245,6 +245,14 @@
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
         },
         {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "/src/modules/AudioEngine/models/RecordingRingProtocol.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
             "file": "tests/e2e/metricGoalAdmission.spec.ts",
             "specifier": "/src/modules/AiRuntime/stores/chatStore.ts"
         },
@@ -552,6 +560,14 @@
         },
         {
             "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "../../src/modules/AudioEngine/models/RecordingRingProtocol"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
             "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
         },
         {
