@@ -12,12 +12,13 @@ import { normalizeGrandBoulePersistedParamValue } from '../normalizeGrandBoulePe
  *
  * Each name is simultaneously the `GRAND_BOULE_DESCRIPTOR` parameter id, the
  * `GrandBouleConfig` field, and the key `PARAM_MAP` translates to the engine's
- * snake_case. That alignment is deliberate: a parameter registry test derives
- * the population from the descriptor and holds all five alignments, so a rename
- * on any side fails.
+ * snake_case. The alignment is deliberate and checked from several sides rather
+ * than by a single test: the descriptor's parameter ids must be in this list
+ * and round-trip through persistence, the translated name must reach an engine
+ * parameter, and the types tie the list to the config fields.
  *
- * The remaining knobs on the panel — Stretch, Bite, Velocity Curve, Morph — declare
- * no descriptor parameter and so have nowhere to be stored.
+ * Panel knobs without a descriptor parameter — such as Stretch, Bite, Velocity
+ * Curve and Morph — do not ride `Device.parameterValues`.
  */
 export const GRAND_BOULE_PERSISTED_PARAM_IDS = [
     'masterGain',

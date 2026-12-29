@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -26,7 +26,7 @@ async function openMixer(page: Page, width: number, height: number, uiScale: num
     const addAudio = app.getByRole('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record' });
     await addAudio.click();
     await expect(addAudio).toBeHidden();
-    await app.getByRole('button', { name: 'Toggle bottom dock', exact: true }).click();
+    await app.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true }).click();
     await expect(app.getByRole('region', { name: 'Mixer panel' })).toBeVisible();
     const separator = app.getByRole('separator', { name: 'Resize mixer panel', exact: true });
     await expect(separator).toBeVisible();
@@ -154,7 +154,7 @@ test('Mixer preserves both panel floors when the virtual keyboard is open', asyn
     const app = page.frameLocator('iframe[title="Sourdaw"]');
     const keyboard = app.getByTestId('virtual-keyboard-dock');
     const keyboardSeparator = app.getByRole('separator', { name: 'Resize virtual keyboard', exact: true });
-    await app.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+    await choose_view_entry(app, 'toggle-virtual-keyboard');
     await expect(keyboard).toBeVisible();
     await expectDock(separator, 208);
     const keyboardHeight = await keyboard.evaluate((element) => element.getBoundingClientRect().height);
