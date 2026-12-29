@@ -12,7 +12,8 @@
  */
 
 import { type AutomationPoint } from '../../models/Automation';
-// Automation-local enum (AGENTS.md §95 — model isolation). Mirrors Arrangement's AutomationMode.
+// Automation-local enum (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Mirrors Arrangement's AutomationMode.
 type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 
 export type GesturePointProvenance =

@@ -32,6 +32,7 @@ import {
     assertLedgerMeasurementWorkflow,
     assertSetupPnpmActionCacheFree,
 } from '../ledgerMeasurementWorkflowContract.ts';
+import { AFFECTED_UNIT_RUNNER_TIMEOUT_MS } from '../prAffectedUnitExecute.ts';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract.ts';
 import {
     assertCredentiallessCheckouts,
@@ -230,21 +231,6 @@ function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): v
     }
 }
 
-type ValidationShadowJob = { id: string; name: string };
-
-/**
- * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
- * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
- * gate's jq key list never mentions it. Every other validation job must stay in needs.
- */
-const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
-    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
-];
-
-function isAllowedContinueOnErrorJob(file: string, jobId: string): boolean {
-    return file === 'validation.yml' && VALIDATION_SHADOW_JOBS.some((shadow) => shadow.id === jobId);
-}
-
 function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
     if (step.name === 'Set up Node') {
         return true;
@@ -262,9 +248,7 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
         for (const [jobId, rawJob] of Object.entries(jobs)) {
             const job = toObject(rawJob, `${file} job ${jobId}`);
             if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) {
-                if (!(job['continue-on-error'] === true && isAllowedContinueOnErrorJob(file, jobId))) {
-                    throw new Error(`${file} job ${jobId} must not set continue-on-error`);
-                }
+                throw new Error(`${file} job ${jobId} must not set continue-on-error`);
             }
             const steps = Array.isArray(job.steps) ? job.steps : [];
             for (const [index, rawStep] of steps.entries()) {
@@ -290,10 +274,7 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
     }
 }
 
-function assertValidationGateSummary(
-    validationWorkflow: unknown,
-    shadowJobs: readonly ValidationShadowJob[] = VALIDATION_SHADOW_JOBS
-): string {
+function assertValidationGateSummary(validationWorkflow: unknown): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
     const gate = toObject(jobs['validation-gate'], 'validation.yml validation-gate');
@@ -301,34 +282,8 @@ function assertValidationGateSummary(
         throw new Error('validation.yml validation-gate must run with if: ${{ !cancelled() }}');
     }
     const needs = toArray(gate.needs, 'validation.yml validation-gate needs');
-    const shadowById = new Map(shadowJobs.map((shadow) => [shadow.id, shadow]));
-    for (const shadow of shadowJobs) {
-        if (jobs[shadow.id] === undefined) {
-            throw new Error(`validation.yml shadow job ${shadow.id} is missing from the workflow`);
-        }
-    }
-    for (const [jobId, rawJob] of Object.entries(jobs)) {
+    for (const jobId of Object.keys(jobs)) {
         if (jobId === 'validation-gate') {
-            continue;
-        }
-        const shadow = shadowById.get(jobId);
-        if (shadow !== undefined) {
-            const job = toObject(rawJob, `validation.yml shadow job ${jobId}`);
-            if (job.name !== shadow.name) {
-                throw new Error(
-                    `validation.yml shadow job ${jobId} must keep its named check ${JSON.stringify(shadow.name)}`
-                );
-            }
-            if (needs.includes(jobId)) {
-                throw new Error(
-                    `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
-                );
-            }
-            if (job['continue-on-error'] !== true) {
-                throw new Error(
-                    `validation.yml shadow job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
-                );
-            }
             continue;
         }
         if (!needs.includes(jobId)) {
@@ -616,7 +571,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 e2e: 'false',
                 web: 'true',
                 code: 'true',
-                tooling: 'true',
+                tooling: 'false',
                 guard: 'false',
                 wasm: 'false',
             },
@@ -624,7 +579,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         static: { result: 'success' },
         lint: { result: 'success' },
         boundaries: { result: 'success' },
-        'tooling-unit': { result: 'success' },
+        'affected-unit': { result: 'success' },
         build: { result: 'success' },
         rust: { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
@@ -1804,51 +1759,136 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
         });
 
-        it('allows only the named shadow job outside validation-gate needs and fails when the exemption is removed', () => {
-            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
-            expect(validationGateRun).not.toContain('affected-unit');
+        it('requires the promoted affected-unit execution and rejects a failed or skipped selected run', () => {
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
-            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
-            const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(shadow.name).toBe('Affected unit selection (shadow)');
-            expect(shadow['continue-on-error']).toBe(true);
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests');
+            expect(job['continue-on-error']).toBeUndefined();
 
-            const unsoftened = cloneWorkflows(workflows);
-            const unsoftenedShadow = getJob(unsoftened, 'validation.yml', 'affected-unit');
-            delete unsoftenedShadow['continue-on-error'];
-            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedShadow);
-            expect(() => assertValidationGateSummary(unsoftened['validation.yml'])).toThrow(
-                'must declare job-level continue-on-error: true'
-            );
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.["affected-unit"].result == selected(.decide.outputs.web)');
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            expect(runGate(JSON.stringify(base))).toBe(0);
 
-            const promoted = cloneWorkflows(workflows);
-            const promotedGate = getJob(promoted, 'validation.yml', 'validation-gate');
-            promotedGate.needs = [...toArray(promotedGate.needs, 'validation-gate needs'), 'affected-unit'];
-            setJob(promoted, 'validation.yml', 'validation-gate', promotedGate);
-            expect(() => assertValidationGateSummary(promoted['validation.yml'])).toThrow(
-                'must NOT require shadow job affected-unit'
-            );
+            const failed = structuredClone(base);
+            failed['affected-unit'] = { result: 'failure' };
+            expect(runGate(JSON.stringify(failed))).not.toBe(0);
 
-            const renamed = cloneWorkflows(workflows);
-            const renamedShadow = getJob(renamed, 'validation.yml', 'affected-unit');
-            renamedShadow.name = 'Affected unit selection';
-            setJob(renamed, 'validation.yml', 'affected-unit', renamedShadow);
-            expect(() => assertValidationGateSummary(renamed['validation.yml'])).toThrow('named check');
+            const skipped = structuredClone(base);
+            skipped['affected-unit'] = { result: 'skipped' };
+            expect(runGate(JSON.stringify(skipped))).not.toBe(0);
 
             const unregistered = cloneWorkflows(workflows);
-            setJob(unregistered, 'validation.yml', 'another-shadow', {
-                name: 'Another shadow',
+            setJob(unregistered, 'validation.yml', 'another-job', {
+                name: 'Another job',
                 needs: 'decide',
                 'runs-on': 'ubuntu-latest',
                 steps: [],
             });
             expect(() => assertValidationGateSummary(unregistered['validation.yml'])).toThrow(
-                'must require another-shadow'
+                'must require another-job'
             );
+        });
 
-            expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
-                'must require affected-unit'
+        it('pins the required affected-unit job wiring, identity, artifact upload, and timeout budgets', () => {
+            const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
+            const workflowEnvironment =
+                validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
+            expect(workflowEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests');
+            expect(job['continue-on-error']).toBeUndefined();
+            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
+            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const checkoutStep = steps.find(
+                (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
             );
+            if (checkoutStep === undefined) {
+                throw new Error('missing affected-unit Checkout step');
+            }
+            const checkoutInput =
+                checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
+            expect(checkoutInput.ref === undefined || checkoutInput.ref === '${{ github.sha }}').toBe(true);
+
+            const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
+            const uploadIndex = steps.findIndex((step) => {
+                if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
+                    return false;
+                }
+                const uploadWith = toObject(step.with, 'affected-unit upload input');
+                return uploadWith.name === 'pr-affected-unit-scope';
+            });
+            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
+            expect(planIndex).toBeGreaterThanOrEqual(0);
+            expect(uploadIndex).toBeGreaterThan(planIndex);
+            expect(executeIndex).toBeGreaterThan(uploadIndex);
+
+            const planStep = steps[planIndex];
+            if (planStep === undefined) {
+                throw new Error('missing affected-unit plan step');
+            }
+            expect(planStep.id).toBe('plan');
+            expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
+            expect(planStep['continue-on-error']).toBeUndefined();
+            const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
+            expect(planEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(planEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const uploadStep = steps[uploadIndex];
+            if (uploadStep === undefined) {
+                throw new Error('missing affected-unit upload step');
+            }
+            expect(uploadStep.if).toBe('${{ always() }}');
+            expect(uploadStep['continue-on-error']).toBeUndefined();
+            expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
+                name: 'pr-affected-unit-scope',
+                path: 'pr-affected-unit-scope.json',
+                'if-no-files-found': 'error',
+                'retention-days': 7,
+            });
+
+            const executeStep = steps[executeIndex];
+            if (executeStep === undefined) {
+                throw new Error('missing affected-unit execute step');
+            }
+            expect(executeStep.name).toBe('Run selected affected unit specs or record Nightly coverage');
+            expect(executeStep.if).toBeUndefined();
+            expect(executeStep['continue-on-error']).toBeUndefined();
+            const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
+            expect(executeEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const executeTimeout = executeStep['timeout-minutes'];
+            if (typeof executeTimeout !== 'number') {
+                throw new TypeError('affected-unit execute step must declare a numeric timeout-minutes');
+            }
+            expect(executeTimeout).toBe(16);
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number') {
+                throw new TypeError('affected-unit job must declare a numeric timeout-minutes');
+            }
+            const executeTimeoutMs = executeTimeout * 60_000;
+            const jobTimeoutMs = jobTimeout * 60_000;
+            expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
+            expect(jobTimeoutMs).toBeGreaterThan(executeTimeoutMs);
+            const minimumTimeoutHeadroomMs = 60_000;
+            expect(executeTimeoutMs - AFFECTED_UNIT_RUNNER_TIMEOUT_MS).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
+            expect(jobTimeoutMs - executeTimeoutMs).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
         });
     });
 
@@ -2149,6 +2189,129 @@ print('fixture passed')
         const SECRET_SCAN_FETCH_RETRY_STEP_NAME = 'Retry stalled immutable base fetch';
         const SECRET_SCAN_FETCH_RETRY_CONDITION = `steps.${SECRET_SCAN_FETCH_ID}.outcome == 'failure'`;
         const SECRET_SCAN_INSTALL_STEP_NAME = 'Install trusted Gitleaks';
+        const SECRET_SCAN_FETCH_TIMEOUT_MINUTES = 4;
+        const SECRET_SCAN_FETCH_TIMEOUT_SECONDS = 220;
+        const SECRET_SCAN_FETCH_KILL_AFTER_SECONDS = 10;
+        const SECRET_SCAN_FETCH_LOCK_CLEANUP = "find .git -name '*.lock' -type f -delete";
+        const SECRET_SCAN_FETCH_VERIFICATION_ERROR =
+            'Fetch immutable base SHA run must keep complete-history, pinned-commit and common-ancestor verification';
+
+        const assertSecretScanFetchScript = (script: string): void => {
+            const lines = script
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '' && !line.startsWith('#'));
+            if (lines[0] !== 'set -euo pipefail') {
+                throw new Error('Fetch immutable base SHA run must start with set -euo pipefail');
+            }
+            const fetchLines = lines.filter((line) => line.includes('fetch "${fetch_args[@]}"'));
+            if (fetchLines.length !== 1) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchLine = fetchLines[0];
+            if (fetchLine === undefined) {
+                throw new Error('Fetch immutable base SHA run must define exactly one pinned fetch');
+            }
+            const fetchIndex = lines.indexOf(fetchLine);
+            if (!lines.slice(0, fetchIndex).includes(SECRET_SCAN_FETCH_LOCK_CLEANUP)) {
+                throw new Error('Fetch immutable base SHA run must clear stale git lock files before fetching');
+            }
+            if (!fetchLine.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch')) {
+                throw new Error('Fetch immutable base SHA run must keep the low-speed fetch settings');
+            }
+            const timeoutMatch =
+                /^if timeout --kill-after=(\d+)s (\d+)s git -c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch "\$\{fetch_args\[@\]\}"; then$/.exec(
+                    fetchLine
+                );
+            if (timeoutMatch === null) {
+                throw new Error('Fetch immutable base SHA run must wrap each fetch in timeout');
+            }
+            const killAfterSeconds = Number(timeoutMatch[1]);
+            const timeoutSeconds = Number(timeoutMatch[2]);
+            if (timeoutSeconds + killAfterSeconds >= SECRET_SCAN_FETCH_TIMEOUT_MINUTES * 60) {
+                throw new Error(
+                    `Fetch immutable base SHA run fetch timeout (${String(timeoutSeconds)}s + ${String(killAfterSeconds)}s kill-after) must stay below the ${String(SECRET_SCAN_FETCH_TIMEOUT_MINUTES)}-minute step cap`
+                );
+            }
+            if (
+                timeoutSeconds !== SECRET_SCAN_FETCH_TIMEOUT_SECONDS ||
+                killAfterSeconds !== SECRET_SCAN_FETCH_KILL_AFTER_SECONDS
+            ) {
+                throw new Error(
+                    `Fetch immutable base SHA run must keep timeout --kill-after=${String(SECRET_SCAN_FETCH_KILL_AFTER_SECONDS)}s ${String(SECRET_SCAN_FETCH_TIMEOUT_SECONDS)}s`
+                );
+            }
+            const afterFetch = lines.slice(fetchIndex + 1);
+            const failureElse = afterFetch.indexOf('else');
+            const capturedStatus = afterFetch.indexOf('status=$?');
+            const failureCleanup = afterFetch.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP);
+            const propagatedStatus = afterFetch.indexOf('exit "$status"');
+            const failureBranchOrdered =
+                failureElse >= 0 &&
+                capturedStatus > failureElse &&
+                failureCleanup > capturedStatus &&
+                propagatedStatus > failureCleanup;
+            if (!failureBranchOrdered) {
+                throw new Error(
+                    'Fetch immutable base SHA run must clear stale git lock files and exit with the failed fetch status after a failed fetch'
+                );
+            }
+            const findContiguousLines = (block: readonly string[], start: number): number => {
+                for (let index = start; index + block.length <= lines.length; index += 1) {
+                    if (block.every((line, offset) => lines[index + offset] === line)) {
+                        return index;
+                    }
+                }
+                return -1;
+            };
+
+            const linesBeforeFetch = lines.slice(0, fetchIndex);
+            const shallowProbe = 'is_shallow=$(git rev-parse --is-shallow-repository)';
+            const earlyFetchCondition =
+                'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then';
+            if (!linesBeforeFetch.includes(shallowProbe) || !linesBeforeFetch.includes(earlyFetchCondition)) {
+                throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+            }
+            let preFetchCursor = 0;
+            for (const line of [
+                'fetch_args=(--no-tags --no-recurse-submodules)',
+                'if [ "$is_shallow" = true ]; then',
+                'fetch_args+=(--unshallow)',
+                'fi',
+                'fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")',
+            ]) {
+                const lineIndex = linesBeforeFetch.indexOf(line, preFetchCursor);
+                if (lineIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                preFetchCursor = lineIndex + 1;
+            }
+
+            const verificationBlocks = [
+                [
+                    'if [ "$(git rev-parse --is-shallow-repository)" != false ]; then',
+                    "printf 'PR secret scan requires complete pinned histories\\n' >&2",
+                    'exit 1',
+                    'fi',
+                ],
+                ['git cat-file -e "$BASE_SHA^{commit}"'],
+                ['git cat-file -e "$HEAD_SHA^{commit}"'],
+                [
+                    'if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then',
+                    'printf \'PR secret scan requires a common ancestor between %s and %s\\n\' "$BASE_SHA" "$HEAD_SHA" >&2',
+                    'exit 1',
+                    'fi',
+                ],
+            ];
+            let afterFetchCursor = fetchIndex + 1;
+            for (const block of verificationBlocks) {
+                const blockIndex = findContiguousLines(block, afterFetchCursor);
+                if (blockIndex < 0) {
+                    throw new Error(SECRET_SCAN_FETCH_VERIFICATION_ERROR);
+                }
+                afterFetchCursor = blockIndex + block.length;
+            }
+        };
 
         const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
             assertSecretScanCheckoutBounds(targetWorkflows);
@@ -2266,6 +2429,7 @@ print('fixture passed')
             if (typeof fetch.run !== 'string' || fetch.run.trim() === '') {
                 throw new Error('Fetch immutable base SHA must define a non-empty run script');
             }
+            const fetchScript = fetch.run;
 
             const fetchRetry = steps[fetchRetryIndex];
             if (fetchRetry === undefined) {
@@ -2292,6 +2456,7 @@ print('fixture passed')
             if (fetchRetry['continue-on-error'] !== undefined) {
                 throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must not set continue-on-error`);
             }
+            assertSecretScanFetchScript(fetchScript);
 
             const softStepNames = steps
                 .filter((step) => step['continue-on-error'] === true)
@@ -2369,6 +2534,63 @@ print('fixture passed')
             mutateSecretScanSteps((steps) => {
                 mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_RETRY_STEP_NAME));
             });
+
+        const mutateSecretScanFetchScripts = (mutate: (script: string) => string): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                for (const name of [SECRET_SCAN_FETCH_STEP_NAME, SECRET_SCAN_FETCH_RETRY_STEP_NAME]) {
+                    const step = secretScanStepNamed(steps, name);
+                    if (typeof step.run !== 'string') {
+                        throw new TypeError(`missing ${name} run`);
+                    }
+                    step.run = mutate(step.run);
+                }
+            });
+
+        const removeSecretScanFetchCleanup = (script: string, occurrence: 'before' | 'after'): string => {
+            const fetchIndex = script.indexOf('fetch "${fetch_args[@]}"');
+            let cleanupIndex: number;
+            if (occurrence === 'before') {
+                cleanupIndex = script.lastIndexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            } else {
+                cleanupIndex = script.indexOf(SECRET_SCAN_FETCH_LOCK_CLEANUP, fetchIndex);
+            }
+            if (fetchIndex < 0 || cleanupIndex < 0) {
+                throw new Error(`missing ${occurrence} fetch cleanup`);
+            }
+            return `${script.slice(0, cleanupIndex)}${script.slice(cleanupIndex + SECRET_SCAN_FETCH_LOCK_CLEANUP.length)}`;
+        };
+
+        const removeSecretScanShallowFailureExit = (script: string): string => {
+            const lines = script.split('\n');
+            const messageIndex = lines.findIndex(
+                (line) => line.trim() === "printf 'PR secret scan requires complete pinned histories\\n' >&2"
+            );
+            if (messageIndex < 0) {
+                throw new Error('missing shallow-history failure message');
+            }
+            const exitIndex = lines.findIndex((line, index) => index > messageIndex && line.trim() === 'exit 1');
+            if (exitIndex < 0) {
+                throw new Error('missing shallow-history failure exit');
+            }
+            lines.splice(exitIndex, 1);
+            return lines.join('\n');
+        };
+
+        const weakenSecretScanPinnedCommitChecks = (script: string): string => {
+            const standaloneChecks = ['git cat-file -e "$BASE_SHA^{commit}"', 'git cat-file -e "$HEAD_SHA^{commit}"'];
+            let weakened = 0;
+            const lines = script.split('\n').map((line) => {
+                if (!standaloneChecks.includes(line.trim())) {
+                    return line;
+                }
+                weakened += 1;
+                return `${line} || true`;
+            });
+            if (weakened !== standaloneChecks.length) {
+                throw new Error('missing standalone pinned-commit checks');
+            }
+            return lines.join('\n');
+        };
 
         const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
@@ -2676,6 +2898,73 @@ print('fixture passed')
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
             });
             expect(() => assertSecretScanCheckoutRetry(oversizedStep)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a base fetch not internally bounded below its 4-minute step cap', () => {
+            const unbounded = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(unbounded)).toThrow('wrap each fetch in timeout');
+
+            const widened = mutateSecretScanFetchScripts((script) =>
+                script.replace('timeout --kill-after=10s 220s ', 'timeout --kill-after=10s 300s ')
+            );
+            expect(() => assertSecretScanCheckoutRetry(widened)).toThrow('below the 4-minute step cap');
+
+            const delayedKill = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s', '--kill-after=30s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(delayedKill)).toThrow('below the 4-minute step cap');
+
+            const shortened = mutateSecretScanFetchScripts((script) =>
+                script.replaceAll('--kill-after=10s 220s', '--kill-after=10s 219s')
+            );
+            expect(() => assertSecretScanCheckoutRetry(shortened)).toThrow('must keep timeout --kill-after=10s 220s');
+        });
+
+        it('rejects a base fetch that drops stale-lock cleanup or the low-speed settings', () => {
+            const missingInitialCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'before')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingInitialCleanup)).toThrow(
+                'clear stale git lock files before fetching'
+            );
+
+            const missingFailureCleanup = mutateSecretScanFetchScripts((script) =>
+                removeSecretScanFetchCleanup(script, 'after')
+            );
+            expect(() => assertSecretScanCheckoutRetry(missingFailureCleanup)).toThrow('after a failed fetch');
+
+            const changedLowSpeed = mutateSecretScanFetchScripts((script) =>
+                script.replace('http.lowSpeedLimit=1000', 'http.lowSpeedLimit=0')
+            );
+            expect(() => assertSecretScanCheckoutRetry(changedLowSpeed)).toThrow('low-speed fetch settings');
+        });
+
+        it('rejects a base fetch that drops complete-history or pinned-commit verification', () => {
+            const droppedUnshallow = mutateSecretScanFetchScripts((script) =>
+                script.replace('fetch_args+=(--unshallow)', '')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedUnshallow)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const droppedMergeBase = mutateSecretScanFetchScripts((script) =>
+                script.replace('git merge-base "$BASE_SHA" "$HEAD_SHA"', 'git rev-parse "$BASE_SHA"')
+            );
+            expect(() => assertSecretScanCheckoutRetry(droppedMergeBase)).toThrow(
+                'complete-history, pinned-commit and common-ancestor verification'
+            );
+
+            const removedShallowExit = mutateSecretScanFetchScripts(removeSecretScanShallowFailureExit);
+            expect(() => assertSecretScanCheckoutRetry(removedShallowExit)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
+
+            const weakenedPinnedCommits = mutateSecretScanFetchScripts(weakenSecretScanPinnedCommitChecks);
+            expect(() => assertSecretScanCheckoutRetry(weakenedPinnedCommits)).toThrow(
+                SECRET_SCAN_FETCH_VERIFICATION_ERROR
+            );
         });
     });
 

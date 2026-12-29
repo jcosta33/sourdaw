@@ -396,7 +396,35 @@ describe('DeviceControlReason', () => {
 
     // A browser scrolls a control into view as it focuses it, and sends the scroll event with the next frame.
     describe('around the scroll that focusing causes', () => {
-        const nextFrame = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        const frames = new Map<number, FrameRequestCallback>();
+        let nextFrameId = 0;
+
+        beforeEach(() => {
+            frames.clear();
+            nextFrameId = 0;
+            vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+                const id = ++nextFrameId;
+                frames.set(id, callback);
+                return id;
+            });
+            vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+                frames.delete(id);
+            });
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        async function nextFrame(): Promise<void> {
+            await act(async () => {
+                const scheduled = [...frames.values()];
+                frames.clear();
+                for (const callback of scheduled) {
+                    callback(performance.now());
+                }
+            });
+        }
 
         function focusKnobInPanel({ isRefused = true } = {}) {
             render(

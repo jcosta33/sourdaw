@@ -23,6 +23,7 @@ import {
     withRackDevice,
 } from './rackState';
 import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
+import { isAddYeastProcessorSessionEntry } from './yeastSessionEntryValidators';
 
 type AddAction = Extract<AppAction, { type: 'addYeastProcessor' }>;
 type RemoveAction = Extract<AppAction, { type: 'removeYeastProcessor' }>;
@@ -307,5 +308,6 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isAddYeastProcessorSessionEntry,
     undoable: true,
 });

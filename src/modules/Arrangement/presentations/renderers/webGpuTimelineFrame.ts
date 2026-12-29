@@ -232,8 +232,8 @@ function recordTimelineFrame(surface: WebGpuTimelineFrameSurface, frame: Timelin
             {
                 view: textureView,
                 clearValue: { r: red, g: green, b: blue, a: alpha },
-                loadOp: 'clear' as GPULoadOp,
-                storeOp: 'store' as GPUStoreOp,
+                loadOp: 'clear',
+                storeOp: 'store',
             },
         ],
     });

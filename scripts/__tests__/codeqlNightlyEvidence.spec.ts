@@ -142,9 +142,9 @@ describe('trusted nightly evidence consumer', () => {
             "${{ needs.validate.outputs.supported == 'true' && needs.validate.outputs.failed_legs != '' }}"
         );
         expect(workflow.jobs.validate.steps.at(-1).env).toEqual({ GH_TOKEN: '${{ github.token }}' });
-        for (const job of Object.values(workflow.jobs) as Array<{
+        for (const job of Object.values<{
             steps: Array<{ uses?: string; with?: { ref?: string; 'persist-credentials'?: boolean } }>;
-        }>) {
+        }>(workflow.jobs)) {
             const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
             expect(checkout?.with?.ref).toBe('${{ github.sha }}');
             expect(checkout?.with?.['persist-credentials']).toBe(false);
