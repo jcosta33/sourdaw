@@ -37,6 +37,10 @@ import { assertOwnedPathCleanup, removeOwnedPath } from './publication-safety.ts
 import { zipEntries } from './zip-directory.ts';
 import { materializeZipLinks, streamZipArchive, validateZipLinks } from './zip-stream.ts';
 
+function hasNoErrors(errors: readonly string[]): boolean {
+    return errors.length === 0;
+}
+
 function validateExtractedPackage(root: string, errors: string[]): void {
     listFiles(root, 'desktop extracted package', errors, true);
 }
@@ -253,7 +257,7 @@ export function desktopSnapshot(archive: string, root: string, contract: Electro
     const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-desktop-proof-'));
     const temporaryIdentity = directoryIdentity(temporary);
     try {
-        if (errors.length === 0) {
+        if (hasNoErrors(errors)) {
             try {
                 const extracted = streamZipArchive(archive, entries, {
                     destination: temporary,

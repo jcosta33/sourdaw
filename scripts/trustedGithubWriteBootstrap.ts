@@ -71,6 +71,13 @@ type PinnedWriteInput = {
 };
 type PinnedRuntimeModule = { runTrustedWriteAtPinnedCommit?: (input: PinnedWriteInput) => Promise<number> };
 
+function isPinnedRuntimeModule(value: unknown): value is PinnedRuntimeModule {
+    if (typeof value !== 'object' || value === null || !('runTrustedWriteAtPinnedCommit' in value)) {
+        return false;
+    }
+    return typeof value.runTrustedWriteAtPinnedCommit === 'function';
+}
+
 /** Commands that fence their lock owner must put the whole command tree in one process group. */
 function commandFencesItsLockOwner(command: TrustedGithubWriteCommand | undefined): boolean {
     return (
@@ -194,10 +201,10 @@ async function main(): Promise<number> {
             writeSnapshotFile(snapshotRoot, path, readOriginSource(commit, path));
         }
 
-        const loaded: PinnedRuntimeModule = createRequire(pathToFileURL(join(snapshotRoot, BOOTSTRAP_PATH)))(
+        const loaded: unknown = createRequire(pathToFileURL(join(snapshotRoot, BOOTSTRAP_PATH)))(
             './trusted-github/runtime.ts'
         );
-        const run = loaded.runTrustedWriteAtPinnedCommit;
+        const run = isPinnedRuntimeModule(loaded) ? loaded.runTrustedWriteAtPinnedCommit : undefined;
         if (typeof run !== 'function') {
             throw new TypeError('trusted runtime does not export runTrustedWriteAtPinnedCommit');
         }

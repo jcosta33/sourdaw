@@ -26,7 +26,7 @@ export type TrustedGateWorkflow =
     | { jobs: Record<string, TrustedWorkflowJob>; called: Record<string, TrustedCalledWorkflow> }
     | { unreadable: string };
 
-export type GateWorkflowYamlParser = (source: string) => unknown | Promise<unknown>;
+export type GateWorkflowYamlParser = (source: string) => unknown;
 
 function errorDetail(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
