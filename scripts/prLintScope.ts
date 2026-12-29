@@ -16,6 +16,57 @@ const LINT_IGNORE_CONFIGS = ['.oxlintrc.json', '.oxlint-plugins.json', '.oxlint-
 const CHANGE_STATUS = /^(?:[AMDUT]|[RC]\d+)$/u;
 const CHECKOUT_SHA = /^[a-f0-9]{40}$/u;
 const UNSAFE_LINT_TARGET_CHARACTERS = '*?[]{}!\\:';
+const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+    '.oxlint-preflight-native.json',
+    '.oxlint-preflight-quality.json',
+    'eslint.config.mjs',
+    'eslint-suppressions.json',
+    'oxlint-suppressions.json',
+    'oxlint-quality-baseline.json',
+    'eslint.size-baseline.mjs',
+    'eslint.size-baseline.d.mts',
+    'oxlint.craft-baseline.mjs',
+    'oxlint.craft-baseline.d.mts',
+    'tsconfig.eslint.json',
+    'tsconfig.eslint-config.json',
+    'scripts/lintTargets.ts',
+    'scripts/lintQualityBudget.ts',
+]);
+const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
+const LINT_CONFIG_BASENAMES = new Set([
+    'tsconfig.json',
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+    '.prettierrc',
+]);
+const LINT_CONFIG_BASENAME_PATTERNS = [
+    /^tsconfig\..+\.json$/u,
+    /^\.oxlint-preflight-.*\.json$/u,
+    /^eslint\.config\..+$/u,
+    /^\.prettierrc\..+$/u,
+    /^prettier\.config\..+$/u,
+];
+
+function isLintConfigBasename(path: string): boolean {
+    const basename = path.slice(path.lastIndexOf('/') + 1);
+    return (
+        LINT_CONFIG_BASENAMES.has(basename) || LINT_CONFIG_BASENAME_PATTERNS.some((pattern) => pattern.test(basename))
+    );
+}
+
+export function isLintRuleConfigBaselineChange(path: string): boolean {
+    if (LINT_RULE_CONFIG_BASELINE_PATHS.has(path) || isLintConfigBasename(path)) {
+        return true;
+    }
+    if (!path.startsWith('scripts/lint/') && !path.startsWith('scripts/oxlintCraft/')) {
+        return false;
+    }
+    return !path.includes('/__tests__/') && LINT_RULE_EXTENSION.test(path);
+}
 
 export type LintChange = { path: string; status: string };
 export type LintSkipReason = 'deleted' | 'not-a-lint-target';
@@ -139,6 +190,9 @@ function compareText(left: string, right: string): number {
 type ExpectedLint = { files: string[]; skipped: LintSkip[] };
 
 function expectedLintPlan(root: string, changes: readonly LintChange[]): ExpectedLint | undefined {
+    if (changes.some(({ path }) => isLintRuleConfigBaselineChange(path))) {
+        return undefined;
+    }
     const files: string[] = [];
     const skipped: LintSkip[] = [];
     for (const { path, status } of changes) {

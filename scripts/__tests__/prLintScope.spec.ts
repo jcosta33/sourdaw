@@ -17,15 +17,30 @@ const RUST = 'crates/daw-engine/src/lib.rs';
 const PACKAGE = 'package.json';
 const ROUTE_TREE = 'src/routeTree.gen.ts';
 const SCRIPT_MJS = 'scripts/tools/tool.mjs';
+const KEPT_BY_RC = 'src/helpers/kept-by-rc.ts';
+const KEPT_BY_PLUGINS = 'src/helpers/kept-by-plugins.ts';
+const KEPT_BY_QUALITY = 'src/helpers/kept-by-quality.ts';
 const BEFORE = 'export function score(value: number): number { return value + 1; }\n';
 const AFTER = BEFORE.replace('+ 1', '+ 2');
 const SPEC_BEFORE = "import { expect, it } from 'vitest';\nit('score', () => { expect(1).toBe(1); });\n";
 const SPEC_AFTER = SPEC_BEFORE.replace('expect(1).toBe(1)', 'expect(2).toBe(2)');
 const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONFIGS = {
-    '.oxlintrc.json': `${JSON.stringify({ ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs'] }, null, 4)}\n`,
-    '.oxlint-plugins.json': `${JSON.stringify({ ignorePatterns: [ROUTE_TREE] }, null, 4)}\n`,
-    '.oxlint-quality.json': `${JSON.stringify({ ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs'] }, null, 4)}\n`,
+    '.oxlintrc.json': `${JSON.stringify(
+        { ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY] },
+        null,
+        4
+    )}\n`,
+    '.oxlint-plugins.json': `${JSON.stringify(
+        { ignorePatterns: [ROUTE_TREE, KEPT_BY_RC, KEPT_BY_QUALITY] },
+        null,
+        4
+    )}\n`,
+    '.oxlint-quality.json': `${JSON.stringify(
+        { ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS] },
+        null,
+        4
+    )}\n`,
 };
 
 const roots: string[] = [];
@@ -271,6 +286,23 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         });
     });
 
+    it.each([
+        ['the native oxlint config', KEPT_BY_RC],
+        ['the public plugins config', KEPT_BY_PLUGINS],
+        ['the oxlint quality config', KEPT_BY_QUALITY],
+    ])('lints a changed source file kept as a target only by %s', (_label, path) => {
+        const fixture = integrationFixture({ [path]: BEFORE }, { [path]: AFTER });
+
+        expect(fixture.plan()).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path, status: 'M' }],
+            files: [path],
+            skipped: [],
+        });
+    });
+
     it('skips a deleted lint target and still plans the changed target in the same fixture', () => {
         const removed = 'src/helpers/removed.ts';
         const fixture = integrationFixture(
@@ -396,6 +428,29 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             files: [added],
             skipped: [],
         });
+    });
+
+    it('invokes pnpm lint with every changed and added target in planner order', () => {
+        const added = 'src/helpers/added.ts';
+        const fixture = integrationFixture({ [PRODUCT]: BEFORE }, { [PRODUCT]: AFTER, [added]: AFTER });
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: sortByPath([
+                { path: added, status: 'A' },
+                { path: PRODUCT, status: 'M' },
+            ]),
+            files: [added, PRODUCT],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${added}\n${PRODUCT}\n`);
     });
 
     it('selects every changed target without a file-count cap', () => {
@@ -554,6 +609,39 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
     });
 
+    it('runs full lint when a focused plan hides an oxlint config change as a skipped target', () => {
+        const changed = `${JSON.stringify(
+            {
+                ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY, 'src/extra.ts'],
+            },
+            null,
+            4
+        )}\n`;
+        const fixture = integrationFixture({ [PRODUCT]: BEFORE }, { [PRODUCT]: AFTER, '.oxlintrc.json': changed });
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
+
+        const run = pnpmRunner(fixture);
+        const result = run(
+            {
+                mode: 'files',
+                checkout: fixture.checkout,
+                diff: fixture.integration().diff,
+                changes: sortByPath([
+                    { path: '.oxlintrc.json', status: 'M' },
+                    { path: PRODUCT, status: 'M' },
+                ]),
+                files: [PRODUCT],
+                skipped: [{ path: '.oxlintrc.json', reason: 'not-a-lint-target' }],
+            },
+            fixture.checkout
+        );
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint\n--\n');
+    });
+
     it('requires the explicit full-lint exception when the oxlint suppression file is added alone', () => {
         const fixture = integrationFixture({}, { 'oxlint-suppressions.json': '{}\n' });
         const plan = fixture.plan();
@@ -708,6 +796,43 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(removed.status, removed.stderr).toBe(7);
         expect(removed.invoked).toBe('lint:full\n');
         expect(removed.stdout).not.toContain('lint\n--\n');
+    });
+
+    it('falls back to full lint when a skipped plan contains a changed lint target', () => {
+        const fixture = integrationFixture({ [PRODUCT]: BEFORE }, { [PRODUCT]: AFTER });
+
+        const run = pnpmRunner(fixture);
+        const result = run(
+            {
+                mode: 'skipped',
+                checkout: fixture.checkout,
+                diff: `M\0${PRODUCT}\0`,
+                changes: [{ path: PRODUCT, status: 'M' }],
+                skipped: [],
+            },
+            fixture.checkout
+        );
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint: skip');
+        expect(result.stdout).not.toContain('lint: no changed or added lint targets');
+    });
+
+    it('falls back to full lint when changes omit a target but files still match the diff', () => {
+        const fixture = integrationFixture(
+            { [PRODUCT]: BEFORE, [OTHER]: BEFORE },
+            { [PRODUCT]: AFTER, [OTHER]: AFTER }
+        );
+        const plan = fixture.plan();
+        if (plan.mode !== 'files') {
+            throw new Error('expected a focused lint plan');
+        }
+
+        const run = pnpmRunner(fixture);
+        const result = run({ ...plan, changes: [{ path: PRODUCT, status: 'M' }] }, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint\n--\n');
     });
 
     it('focuses on changed lint targets when the checkout is the candidate head', () => {

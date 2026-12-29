@@ -1,5 +1,6 @@
 import {
     FULL,
+    isLintRuleConfigBaselineChange,
     isLintTargetPath,
     isRegularFile,
     isUnsafeLintTargetPath,
@@ -9,58 +10,6 @@ import {
     type LintSkip,
 } from './prLintScope.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-
-const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
-    '.oxlintrc.json',
-    '.oxlint-plugins.json',
-    '.oxlint-quality.json',
-    '.oxlint-preflight-native.json',
-    '.oxlint-preflight-quality.json',
-    'eslint.config.mjs',
-    'eslint-suppressions.json',
-    'oxlint-suppressions.json',
-    'oxlint-quality-baseline.json',
-    'eslint.size-baseline.mjs',
-    'eslint.size-baseline.d.mts',
-    'oxlint.craft-baseline.mjs',
-    'oxlint.craft-baseline.d.mts',
-    'tsconfig.eslint.json',
-    'tsconfig.eslint-config.json',
-    'scripts/lintTargets.ts',
-    'scripts/lintQualityBudget.ts',
-]);
-const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
-const LINT_CONFIG_BASENAMES = new Set([
-    'tsconfig.json',
-    '.oxlintrc.json',
-    '.oxlint-plugins.json',
-    '.oxlint-quality.json',
-    '.prettierrc',
-]);
-const LINT_CONFIG_BASENAME_PATTERNS = [
-    /^tsconfig\..+\.json$/u,
-    /^\.oxlint-preflight-.*\.json$/u,
-    /^eslint\.config\..+$/u,
-    /^\.prettierrc\..+$/u,
-    /^prettier\.config\..+$/u,
-];
-
-function isLintConfigBasename(path: string): boolean {
-    const basename = path.slice(path.lastIndexOf('/') + 1);
-    return (
-        LINT_CONFIG_BASENAMES.has(basename) || LINT_CONFIG_BASENAME_PATTERNS.some((pattern) => pattern.test(basename))
-    );
-}
-
-function isRuleConfigBaselineChange(path: string): boolean {
-    if (LINT_RULE_CONFIG_BASELINE_PATHS.has(path) || isLintConfigBasename(path)) {
-        return true;
-    }
-    if (!path.startsWith('scripts/lint/') && !path.startsWith('scripts/oxlintCraft/')) {
-        return false;
-    }
-    return !path.includes('/__tests__/') && LINT_RULE_EXTENSION.test(path);
-}
 
 function compareText(left: string, right: string): number {
     if (left < right) {
@@ -76,7 +25,7 @@ export function planPrLint(
 ): LintPlan {
     try {
         const changes = canonicalChangedRecords(parseChangedRecords(diff));
-        if (changes.some(({ path }) => isRuleConfigBaselineChange(path))) {
+        if (changes.some(({ path }) => isLintRuleConfigBaselineChange(path))) {
             return { mode: 'full', reason: LINT_FULL_REASON };
         }
         const files: string[] = [];
