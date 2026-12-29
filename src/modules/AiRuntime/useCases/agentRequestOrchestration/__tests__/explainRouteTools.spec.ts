@@ -7,7 +7,12 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getPluginById,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifacts } from '#/modules/AudioRendering/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -325,6 +330,67 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it.each(['explain', 'plan'] as const)('grounds built-in Crust usage through %s', async (mode) => {
+        await selectHostedFixture();
+        const reply = 'Crust is available as built-in processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What built-in processing is available?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        if (typeof userContext !== 'string') {
+            throw new TypeError('Expected provider user context');
+        }
+
+        const crust = getPluginById('crust');
+        expect(crust?.name).toBe('Crust');
+        expect(crust?.guidance?.usage).toBe(
+            'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.'
+        );
+        const lines = userContext.split('\n');
+        expect(lines.filter((line) => line === 'built_in_device_usage:')).toHaveLength(1);
+        expect(JSON.parse(lines[lines.indexOf('built_in_device_usage:') + 1] ?? 'null')).toEqual({
+            name: crust?.name,
+            usage: crust?.guidance?.usage,
+        });
+    });
+
+    it('omits Crust usage when the platform does not advertise Crust and completes Explain without writes', async () => {
+        const arrangement = await import('#/modules/Arrangement/useCases');
+        const advertised = arrangement.getPlatformPlugins();
+        expect(advertised.some((plugin) => plugin.id === 'crust')).toBe(true);
+        vi.spyOn(arrangement, 'getPlatformPlugins').mockReturnValue(
+            advertised.filter((plugin) => plugin.id !== 'crust')
+        );
+        await selectHostedFixture();
+        const reply = 'I can explain the available processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What built-in processing is available?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        expect(userContext).not.toContain('built_in_device_usage:');
+        const usage = getPluginById('crust')?.guidance?.usage;
+        expect(usage).toEqual(expect.any(String));
+        expect(userContext).not.toContain(usage);
+    });
+
     it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
