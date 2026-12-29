@@ -98,6 +98,22 @@ export function assertNativeSourceBinding(input: {
     return { head: input.head, base: input.base };
 }
 
+export function assertNightlyNativeSourceBinding(input: {
+    commit: string | undefined;
+    checkout: string;
+    status: string;
+}): { commit: string } {
+    if (
+        input.commit === undefined ||
+        !/^[a-f0-9]{40}$/u.test(input.commit) ||
+        input.checkout !== input.commit ||
+        input.status !== ''
+    ) {
+        throw new Error('Expected clean native-macos nightly checkout and immutable commit SHA');
+    }
+    return { commit: input.commit };
+}
+
 export function assertNativeWarmGraph(candidate: string, warm: string): void {
     if (candidate !== warm) {
         throw new Error('Candidate graph differs from the already-warm native integration graph');
@@ -454,9 +470,11 @@ export async function hostedProbe(
     const { root, environment, platform } = context;
     const evidencePath = join(root, '.agents/artifacts/native-transport-mutations');
     mkdirSync(evidencePath, { recursive: true });
+    const nightly = environment.SOURDAW_NATIVE_TRANSPORT_NIGHTLY === '1';
     const record: Record<string, unknown> = {
         format: 'native-transport-mutations-v1',
-        headSha: environment.HEAD_SHA,
+        mode: nightly ? 'nightly' : 'pull-request',
+        headSha: nightly ? environment.GITHUB_SHA : environment.HEAD_SHA,
         integrationSha: environment.GITHUB_SHA,
         runId: environment.GITHUB_RUN_ID,
         runAttempt: environment.GITHUB_RUN_ATTEMPT,
@@ -496,29 +514,45 @@ export async function hostedProbe(
             environment.GITHUB_WORKSPACE === undefined ||
             realpathSync(environment.GITHUB_WORKSPACE) !== realpathSync(root)
         ) {
-            throw new Error('Expected clean native-macos integration checkout and immutable event SHAs');
+            throw new Error(
+                nightly
+                    ? 'Expected clean native-macos nightly checkout and immutable commit SHA'
+                    : 'Expected clean native-macos integration checkout and immutable event SHAs'
+            );
         }
-        const { head, base } = assertNativeSourceBinding({
-            head: environment.HEAD_SHA,
-            base: environment.BASE_SHA,
-            integration: environment.GITHUB_SHA,
-            checkout: await git('rev-parse', 'HEAD'),
-            status: await git('status', '--porcelain'),
-        });
-        if (
-            (await git('rev-parse', `${head}^{commit}`)) !== head ||
-            (await git('rev-parse', `${base}^{commit}`)) !== base
-        ) {
-            throw new Error('Event commits were not fetched by the isolated checkout');
-        }
-        if (!(await hasFeatureTransportChanges(git, base, head))) {
-            record.result = 'not-scheduled';
-            record.reason = 'owning source unchanged';
-            record.restored = true;
-            save();
-            output('restored=true');
-            console.log('native-transport-mutations: not-scheduled; owning source unchanged');
-            return;
+        const checkout = await git('rev-parse', 'HEAD');
+        const status = await git('status', '--porcelain');
+        let head: string;
+        if (nightly) {
+            head = assertNightlyNativeSourceBinding({
+                commit: environment.GITHUB_SHA,
+                checkout,
+                status,
+            }).commit;
+        } else {
+            const binding = assertNativeSourceBinding({
+                head: environment.HEAD_SHA,
+                base: environment.BASE_SHA,
+                integration: environment.GITHUB_SHA,
+                checkout,
+                status,
+            });
+            if (
+                (await git('rev-parse', `${binding.head}^{commit}`)) !== binding.head ||
+                (await git('rev-parse', `${binding.base}^{commit}`)) !== binding.base
+            ) {
+                throw new Error('Event commits were not fetched by the isolated checkout');
+            }
+            if (!(await hasFeatureTransportChanges(git, binding.base, binding.head))) {
+                record.result = 'not-scheduled';
+                record.reason = 'owning source unchanged';
+                record.restored = true;
+                save();
+                output('restored=true');
+                console.log('native-transport-mutations: not-scheduled; owning source unchanged');
+                return;
+            }
+            head = binding.head;
         }
         const graphDigest = await nativeGraphDigest(git, head);
         record.graphDigest = graphDigest;
