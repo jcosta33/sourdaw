@@ -1,11 +1,5 @@
 import { AUTHOR_BOT_NODE_ID, REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
-import {
-    fail,
-    isLaneBranch,
-    PR_STATE,
-    type LaneAdoption,
-    type LaneAdoptionIntent,
-} from './prContract.ts';
+import { fail, isLaneBranch, PR_STATE, type LaneAdoption, type LaneAdoptionIntent } from './prContract.ts';
 
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
