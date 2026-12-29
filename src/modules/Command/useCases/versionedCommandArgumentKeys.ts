@@ -6432,7 +6432,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            midiOutputTrackId: 147,
+            midiOutputTrackId: 151,
             outputId: 1,
             sends: 791,
         },
