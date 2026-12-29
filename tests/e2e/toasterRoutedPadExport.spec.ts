@@ -193,6 +193,7 @@ test('direct and routed Toaster pad mixdowns preserve dry level and child attenu
     );
     const attenuatedLevel = await exportWav(page, testInfo.outputPath('routed-attenuated.wav'));
     expect(directLevel).toBeGreaterThan(0.0001);
+    expect(unityLevel).toBeGreaterThan(0.0001);
     expect(unityLevel / directLevel).toBeCloseTo(1, 2);
     expect(attenuatedLevel / unityLevel).toBeCloseTo(attenuation, 2);
 });
