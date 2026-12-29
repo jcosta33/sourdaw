@@ -64,6 +64,12 @@ Stage only your changes. Use the [checkpoint commands](.agents/skills/delivery-o
 Reserve the protected primary for trusted operations, their credentials and ignored review
 files, and safe fast-forward synchronization with `origin/main`. Keep loose files out.
 
+Plan reviewable changes by responsibility, keeping behavior and its tests together. Check the
+complete merge-base-to-head diff, counting production additions and deletions and reviewing
+tests separately. Inspect resulting file sizes and direct source-file counts in affected
+folders. Keep stricter existing limits and avoid artificial splits that harm cohesion.
+Comply with existing gates without undertaking unrelated remediation solely for size.
+
 ## Architecture
 
 - Route mutations through `executeAppAction`. Register handlers in `src/app/bootstrap.ts`.
