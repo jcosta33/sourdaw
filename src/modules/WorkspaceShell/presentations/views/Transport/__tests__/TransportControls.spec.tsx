@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -17,12 +17,13 @@ const mocks = vi.hoisted(() => ({
     toggleRecording: vi.fn(),
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: mocks.executeUserAppAction,
 }));
 
-vi.mock('#/modules/Transport/useCases', () => ({
-    preferencesSeededTransportState: vi.fn(),
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     togglePlayback: mocks.togglePlayback,
     stopPlayback: mocks.stopPlayback,
     toggleOverdub: mocks.toggleOverdub,
@@ -31,17 +32,12 @@ vi.mock('#/modules/Transport/useCases', () => ({
     toggleRecording: mocks.toggleRecording,
 }));
 
-const countInBarsAction = (bars: number): { type: 'setCountInBars'; payload: { bars: number } } => ({
-    type: 'setCountInBars',
-    payload: { bars },
-});
-
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
 };
 
-const openTransportSettings = (): void => {
-    fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+const openPlaybackOptions = (): void => {
+    fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
 };
 
 describe('TransportControls', () => {
@@ -156,13 +152,21 @@ describe('TransportControls', () => {
         expect(toggle).toHaveClass('daw-lamp-over', 'h-9', 'w-8');
     });
 
-    it.each([false, true])('draws the Overdub setting as a lit latch with its lamp (on: %s)', (on) => {
+    it.each([false, true])('marks the Overdub option with a tick only while it is on (on: %s)', (on) => {
         renderWithTooltip(<TransportControls {...defaultProps} showOverdub overdubEnabled={on} />);
-        openTransportSettings();
+        openPlaybackOptions();
         const overdub = screen.getByRole('button', { name: 'Overdub', pressed: on });
 
-        expect(latchKeyPaint(overdub)).toEqual({ ...expectedLatchKey({ light: 'lit', on }), line: false });
-        expect(overdub).toHaveClass('daw-lamp');
+        expect(overdub.querySelectorAll('svg')).toHaveLength(on ? 1 : 0);
+    });
+
+    it('offers a stored count-in no preset names as a checked choice in numeric order', () => {
+        renderWithTooltip(<TransportControls {...defaultProps} countInBars={3} />);
+        openPlaybackOptions();
+        const choices = within(screen.getByRole('radiogroup', { name: 'Count-in bars' })).getAllByRole('radio');
+
+        expect(choices.map((choice) => choice.textContent)).toEqual(['1 bar', '2', '3', '4']);
+        expect(screen.getByRole('radio', { name: '3' })).toBeChecked();
     });
 
     it('orders the transport keys Stop, Play, Record', () => {
@@ -385,19 +389,17 @@ describe('TransportControls', () => {
             expect(screen.queryByTestId('transport-metronome')).not.toBeInTheDocument();
             expect(screen.queryByTestId('transport-punch')).not.toBeInTheDocument();
             expect(screen.queryByTestId('transport-countin')).not.toBeInTheDocument();
-            openTransportSettings();
-            const settings = within(screen.getByRole('dialog', { name: 'Transport settings' }));
+            openPlaybackOptions();
+            const options = within(screen.getByRole('dialog', { name: 'Playback options' }));
 
-            fireEvent.click(settings.getByRole('button', { name: 'Overdub' }));
-            fireEvent.click(settings.getByRole('button', { name: 'Metronome' }));
-            fireEvent.click(settings.getByRole('button', { name: 'Punch in/out' }));
-            fireEvent.click(settings.getByRole('button', { name: 'Count-in' }));
-            const volume = settings.getByLabelText('Metronome volume: 80%');
+            fireEvent.click(options.getByRole('button', { name: 'Overdub' }));
+            fireEvent.click(options.getByRole('button', { name: 'Metronome' }));
+            fireEvent.click(options.getByRole('button', { name: 'Punch' }));
+            fireEvent.click(options.getByRole('button', { name: 'Count-in' }));
+            const volume = options.getByLabelText('Metronome volume: 80%');
             expect(volume).toBeInTheDocument();
             fireEvent.keyDown(volume, { key: 'ArrowRight' });
-            const countInBars = settings.getByRole('button', { name: 'Count-in bars: 2. Click to cycle.' });
-            expect(countInBars).toBeInTheDocument();
-            fireEvent.click(countInBars);
+            fireEvent.click(options.getByRole('radio', { name: '4' }));
 
             expect(mocks.toggleOverdub).toHaveBeenCalledTimes(1);
             expect(mocks.toggleMetronome).toHaveBeenCalledTimes(1);
@@ -416,88 +418,64 @@ describe('TransportControls', () => {
             });
         });
 
-        it('does not render the overdub button when showOverdub is false', () => {
+        it('keeps Overdub focusable but unavailable, with its reason, while no MIDI track is armed', () => {
             renderWithTooltip(<TransportControls {...defaultProps} showOverdub={false} />);
-            openTransportSettings();
-            expect(screen.queryByLabelText('Overdub')).not.toBeInTheDocument();
+            openPlaybackOptions();
+            const overdub = screen.getByRole('button', { name: 'Overdub' });
+
+            expect(overdub).toHaveAttribute('aria-disabled', 'true');
+            expect(overdub).toHaveAccessibleDescription('Arm a MIDI track first');
+            act(() => overdub.focus());
+            expect(overdub).toHaveFocus();
+            fireEvent.click(overdub);
+            expect(mocks.toggleOverdub).not.toHaveBeenCalled();
         });
 
-        it('renders the overdub button and routes to toggleOverdub when showOverdub is true', () => {
+        it('routes the Overdub option to toggleOverdub while a MIDI track is armed', () => {
             renderWithTooltip(<TransportControls {...defaultProps} showOverdub={true} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Overdub'));
+            openPlaybackOptions();
+            fireEvent.click(screen.getByRole('button', { name: 'Overdub' }));
             expect(mocks.toggleOverdub).toHaveBeenCalledTimes(1);
         });
     });
 
-    describe('metronome volume slider (conditional on metronomeEnabled)', () => {
-        it('does not render the volume slider when metronome is disabled', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={false} />);
-            openTransportSettings();
-            expect(screen.queryByLabelText(/Metronome volume/)).not.toBeInTheDocument();
-        });
-
-        it('renders the volume slider with the percentage when metronome is enabled', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={true} metronomeVolume={0.75} />);
-            openTransportSettings();
+    describe('metronome volume slider', () => {
+        it('shows the volume and its percentage while the metronome is off', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={false} metronomeVolume={0.75} />);
+            openPlaybackOptions();
             expect(screen.getByLabelText('Metronome volume: 75%')).toBeInTheDocument();
+            expect(screen.getByText('75%')).toBeInTheDocument();
         });
 
         it('routes volume changes to setMetronomeVolume', () => {
             renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={true} metronomeVolume={0.5} />);
-            openTransportSettings();
+            openPlaybackOptions();
             const slider = screen.getByLabelText('Metronome volume: 50%');
             fireEvent.keyDown(slider, { key: 'ArrowRight' });
             expect(mocks.setMetronomeVolume).toHaveBeenCalled();
         });
     });
 
-    describe('count-in bars setting (conditional on countInEnabled)', () => {
-        it('does not render the count-in bars setting when count-in is disabled', () => {
+    describe('count-in length choice', () => {
+        it.each([
+            { name: '1 bar', bars: 1 },
+            { name: '2', bars: 2 },
+            { name: '4', bars: 4 },
+        ])('sets $bars count-in bars from the $name choice, with count-in off', ({ name, bars }) => {
             renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={false} />);
-            openTransportSettings();
-            expect(screen.queryByLabelText(/Count-in bars/)).not.toBeInTheDocument();
+            openPlaybackOptions();
+            fireEvent.click(screen.getByRole('radio', { name }));
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setCountInBars',
+                payload: { bars },
+            });
         });
 
-        it('renders the setting showing the bar count when enabled', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={2} />);
-            openTransportSettings();
-            expect(screen.getByLabelText('Count-in bars: 2. Click to cycle.')).toBeInTheDocument();
-        });
-
-        it('cycles 1 -> 2 when countInBars is 1', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={1} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Count-in bars: 1. Click to cycle.'));
-            expect(mocks.executeUserAppAction).toHaveBeenCalledWith(countInBarsAction(2));
-        });
-
-        it('cycles 2 -> 4 when countInBars is 2', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={2} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Count-in bars: 2. Click to cycle.'));
-            expect(mocks.executeUserAppAction).toHaveBeenCalledWith(countInBarsAction(4));
-        });
-
-        it('cycles 4 -> 1 when countInBars is 4', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={4} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Count-in bars: 4. Click to cycle.'));
-            expect(mocks.executeUserAppAction).toHaveBeenCalledWith(countInBarsAction(1));
-        });
-
-        it('cycles 0 -> 1 (default branch) when countInBars is 0', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={0} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Count-in bars: 0. Click to cycle.'));
-            expect(mocks.executeUserAppAction).toHaveBeenCalledWith(countInBarsAction(1));
-        });
-
-        it('cycles 3 -> 4 (>= 2 but < 4 branch) when countInBars is 3', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} countInEnabled={true} countInBars={3} />);
-            openTransportSettings();
-            fireEvent.click(screen.getByLabelText('Count-in bars: 3. Click to cycle.'));
-            expect(mocks.executeUserAppAction).toHaveBeenCalledWith(countInBarsAction(4));
+        it('checks the stored count-in length', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} countInBars={2} />);
+            openPlaybackOptions();
+            const group = within(screen.getByRole('radiogroup', { name: 'Count-in bars' }));
+            expect(group.getByRole('radio', { checked: true })).toHaveTextContent('2');
         });
     });
 });

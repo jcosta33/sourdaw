@@ -9,7 +9,6 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-/** Create a MIDI clip and open the piano-roll editor (proven pattern). */
 async function open_midi_editor(page: import('@playwright/test').Page): Promise<void> {
     await add_track(page, 'MIDI');
     const timeline = page.getByLabel('Timeline editor surface');
@@ -19,10 +18,6 @@ async function open_midi_editor(page: import('@playwright/test').Page): Promise<
     await timeline.dblclick({ position: { x: 300, y: 30 } });
     await page.getByLabel('Piano roll editor').waitFor({ state: 'visible', timeout: 10000 });
 }
-
-// ---------------------------------------------------------------------------
-// Piano-roll toolbar toggles — each flips aria-pressed when clicked.
-// ---------------------------------------------------------------------------
 
 test.describe('Piano-roll toolbar — toggle state', () => {
     test.beforeEach(async ({ page }) => {
@@ -92,10 +87,6 @@ test.describe('Piano-roll toolbar — toggle state', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// Piano-roll scale selectors — changing root/type updates the combobox value.
-// ---------------------------------------------------------------------------
-
 test.describe('Piano-roll — scale selectors', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -109,7 +100,6 @@ test.describe('Piano-roll — scale selectors', () => {
         await expect(root).toBeVisible();
         await expect(type).toBeVisible();
 
-        // Both expose at least one option.
         expect(await root.locator('option').count()).toBeGreaterThan(0);
         expect(await type.locator('option').count()).toBeGreaterThan(0);
     });
@@ -118,19 +108,13 @@ test.describe('Piano-roll — scale selectors', () => {
         const root = page.getByRole('combobox', { name: /Scale root note/i });
         const before = await root.inputValue();
 
-        // Pick a different root by selecting the last option label.
         const options = await root.locator('option').allInnerTexts();
         const target = options[options.length - 1];
         await root.selectOption({ label: target });
 
-        // The selected value must have changed (option values are numeric ids).
         expect(await root.inputValue()).not.toBe(before);
     });
 });
-
-// ---------------------------------------------------------------------------
-// Piano-roll zoom slider — holds a numeric aria-valuenow.
-// ---------------------------------------------------------------------------
 
 test.describe('Piano-roll — zoom', () => {
     test.beforeEach(async ({ page }) => {
@@ -142,8 +126,7 @@ test.describe('Piano-roll — zoom', () => {
     test('Zoom slider exposes a numeric value', async ({ page }) => {
         const zoom = page.getByRole('slider', { name: /Horizontal zoom/i });
         await expect(zoom).toBeVisible();
-        // PianoRoll.tsx defaults `zoom` to 1 (`useState(1)`), rendered by
-        // PianoRollToolbar.tsx as `zoom * 100`.
+        // The default zoom of 1 renders as 100 percent.
         await expect(zoom).toHaveAttribute('aria-valuenow', '100');
     });
 });

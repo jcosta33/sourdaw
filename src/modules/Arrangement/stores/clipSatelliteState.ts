@@ -14,13 +14,13 @@ import { getStoredWarpState, isDefaultWarpState, removeWarpState, setWarpState }
 
 /**
  * Read/write surface for the per-clip satellite records a clip carries besides
- * its rectangle: the gain envelope and the warp state. Lives in `stores/` (not
- * `useCases/`) so the transactional owner and the imperative cleanup path share
- * one definition of what a clip's satellites are, without either pulling the
- * other's graph.
+ * its rectangle: the gain envelope and the warp state. Kept in the store layer
+ * rather than with the use cases so the transactional owner and the imperative
+ * cleanup path share one definition of what a clip's satellites are, without
+ * either pulling the other's graph.
  *
- * Clip-scoped automation lanes are Automation's, not Arrangement's, and are not
- * part of this shape.
+ * Clip-scoped automation lanes have their own owner and are not part of this
+ * shape.
  */
 export type ClipSatelliteEntry = {
     clipId: string;
@@ -85,10 +85,10 @@ export function normalizeWarpState(state: ClipSatelliteWarpStateSnapshot): WarpS
     return {
         enabled: state.enabled,
         markers: state.markers.map(normalizeWarpMarker),
-        // The wire union carries the pre-ADR legacy ids recorded envelopes
-        // still hold; decode onto the canonical set at the write boundary —
-        // the same mapping the warp store's sanitize boundary applies — so
-        // in-memory state never carries a legacy id.
+        // The wire union carries the legacy ids recorded envelopes still hold;
+        // decode onto the canonical set at the write boundary — the same
+        // mapping the warp store's sanitize boundary applies — so in-memory
+        // state never carries a legacy id.
         stretchMode: decodePersistedStretchMode(state.stretchMode),
         originalTempo: state.originalTempo,
     };
@@ -138,9 +138,9 @@ export function serializeClipSatelliteEntries(clipIds: readonly string[]): strin
 
 /**
  * `serializeClipSatelliteEntries` built from snapshot entries instead of the
- * live stores — the projected form a batch-aware guard compares against
- * (#3814). Entries are normalized exactly as `writeClipSatelliteEntry` writes
- * them, and a clip id the snapshot does not carry reads as no satellite, so the
+ * live stores — the projected form a batch-aware guard compares against.
+ * Entries are normalized exactly as `writeClipSatelliteEntry` writes them, and
+ * a clip id the snapshot does not carry reads as no satellite, so the
  * serialization equals what the stores hold after the sibling's `restoreTrack`
  * has written its entries.
  */

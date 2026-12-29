@@ -1019,6 +1019,7 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
                         yeastDevice: { id: 'yeast-1', type: 'yeast', parameterValues: {} },
                         liveYeastNotesByRoute: new Map([['live-yeast:track-1:clip-1:0', [note('late', 0.1, 1)]]]),
                         trackScopedYeastNoteIds: new Set<string>(),
+                        processedEventsByNoteId: new Map(),
                     },
                 ],
             ]),

@@ -42,10 +42,9 @@ import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 
 /**
- * Port message discriminant, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminant restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, and parity tests pin it equal to the
+ * main-thread value.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 
@@ -71,10 +70,10 @@ const AUTOMATION_PARAM_COUNT = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).lengt
 // AudioWorklet heap forever. Overflow is a runtime fault, never a silent drop.
 const MAX_PENDING_SCHEDULED_EVENTS = 32_768;
 
-// Fermenter telemetry SAB layout. Duplicated (not imported) from
-// engine/telemetryAllocator.ts on purpose — worklet code stays isolated from app
-// modules, so both sides pin the same literals and the processor specs assert
-// against them. Must match FERMENTER_IDX / FERMENTER_SLOT_FLOATS there.
+// Fermenter telemetry SAB layout. Duplicated (not imported) on purpose —
+// worklet code stays isolated from app modules, so both sides pin the same
+// literals and the processor specs assert against them. Must match the
+// main-thread Fermenter slot layout.
 const TELEMETRY_SLOT_FLOATS = 160;
 const TELEMETRY_PEAK_L_IDX = 0;
 const TELEMETRY_PEAK_R_IDX = 1;

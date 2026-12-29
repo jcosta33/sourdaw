@@ -1,8 +1,8 @@
 /**
- * The required `Gate` boundary, shared by both health-gate harnesses. `health-gates.yml` mints
- * `Gate` from pull-request events that open, update, reopen, or change draft state. The selected
- * checks run only for a non-draft pull request. `Gate` always runs and fails for a draft, a cancellation,
- * or a failed selected check, because GitHub treats a skipped required check as passing.
+ * The required `Gate` boundary. `Gate` exists only for pull-request events that open, update,
+ * reopen, or change draft state; selected checks run only for a non-draft pull request.
+ * `Gate` always runs and fails for a draft, a cancellation, or a failed selected check,
+ * because GitHub treats a skipped required check as passing.
  */
 
 export const REQUIRED_CHECK_NAME = 'Gate';
@@ -38,8 +38,7 @@ function sameValue(actual: unknown, expected: unknown): boolean {
     return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
-/** GitHub names an unnamed job's check run after its job id. */
-// GitHub names a job's check run after its key when `name` is absent or empty.
+/** GitHub names a job's check run after its key when `name` is absent or empty. */
 export function workflowJobCheckName(jobId: string, job: unknown): string {
     const name = asWorkflowRecord(job, jobId).name;
     return typeof name === 'string' && name !== '' ? name : jobId;
@@ -89,9 +88,9 @@ function assertJobsWaitForNonDraftScope(jobs: WorkflowRecord): void {
 
 /**
  * The required-check boundary. GitHub counts a `skipped` conclusion as satisfying a required check
- * and prefers the newest run of its name, so: only a pull_request run of `health-gates.yml` may
- * mint `Gate`; `Gate` always runs and fails for a draft; every job waits for the non-draft
- * scope; and no other workflow mints `Gate`.
+ * and prefers the newest run of its name, so only a pull_request run may mint `Gate`; `Gate` always
+ * runs and fails for a draft; every job waits for the non-draft scope; and no other workflow mints
+ * `Gate`.
  */
 export function assertPullRequestGateWorkflows(workflows: Readonly<Record<string, unknown>>): void {
     if (workflows['pr-checks.yml'] !== undefined) {

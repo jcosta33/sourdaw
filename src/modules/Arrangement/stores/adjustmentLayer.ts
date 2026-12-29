@@ -1,7 +1,5 @@
 /**
  * Adjustment layer store — non-destructive, stackable effect layers.
- *
- * Extracted from adjustmentLayerUseCases.ts.
  */
 
 import { createStore } from '#/infra/store/createStore';
@@ -34,17 +32,13 @@ export type AdjustmentRegion = {
 export type AdjustmentLayer = {
     id: string;
     name: string;
-    /** Effect type */
     effectType: AdjustmentEffectType;
-    /** Effect parameters */
     parameters: AdjustmentParameter[];
     /** Which tracks this layer affects (empty = all tracks below) */
     affectedTrackIds: string[];
-    /** Track index where this layer sits */
     insertionIndex: number;
     /** Active regions — empty means the effect is always on */
     regions: AdjustmentRegion[];
-    /** Is the layer enabled? */
     enabled: boolean;
     /** Mix/dry-wet (0 = dry, 1 = fully wet) */
     mix: number;
@@ -234,8 +228,8 @@ export const adjustmentLayerStore = createStore<AdjustmentLayerState>({
     sanitize: sanitizeAdjustmentLayerState,
 });
 
-// §122.1 — UUID instead of module-level counters that reset on HMR
-// and collide across sequential creates after a reload.
+// UUID instead of module-level counters that reset on HMR and collide across
+// sequential creates after a reload.
 export function getNextLayerId(): string {
     return `adj-${crypto.randomUUID()}`;
 }

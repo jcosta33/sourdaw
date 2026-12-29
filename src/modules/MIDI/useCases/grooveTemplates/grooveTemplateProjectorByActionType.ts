@@ -286,6 +286,7 @@ export const grooveTemplateProjectorByActionType: {
     removeShortMidiOverlaps: leaveGrooveTemplateStateUnchanged,
     createDrumPreviewBranches: leaveGrooveTemplateStateUnchanged,
     deleteDrumPreviewBranches: leaveGrooveTemplateStateUnchanged,
+    pruneUnreachableYeastRacks: leaveGrooveTemplateStateUnchanged,
     copyMidiArticulations: leaveGrooveTemplateStateUnchanged,
     restoreMidiClipNotes: leaveGrooveTemplateStateUnchanged,
     quantizeNoteLengths: leaveGrooveTemplateStateUnchanged,

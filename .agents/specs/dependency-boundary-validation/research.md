@@ -13,17 +13,16 @@ sources:
     - ../../../scripts/boundaries/dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
     - ../../../.dependency-cruiser-known-violations-contract-reexports.json
+    - ../../../.dependency-cruiser-warning-census.json
     - ../../../scripts/boundaries/dependency-cruiser.module-tiers.cjs
     - ../../../scripts/boundaries/dependency-cruiser.types.cjs
     - ../../../scripts/boundaries/dependency-cruiser.tests.cjs
+    - ../../../scripts/boundaries/dependency-warning-census.mjs
     - ../../../package.json
-    - ../../../src/modules/MIDI/workers/controllerScriptingWorker.ts
-    - ../../../src/modules/AudioEngine/stores/rave.ts
-    - ../../../src/modules/AudioEngine/useCases/rave/loadModel.ts
-    - ../../../src/modules/AudioEngine/useCases/rave/encodeAudio.ts
-    - ../../../src/modules/AudioEngine/useCases/rave/decodeLatent.ts
-    - ../../../src/modules/AudioEngine/useCases/rave/timbreTransfer.ts
-    - ../../../src/modules/AudioEngine/useCases/rave/interpolateLatent.ts
+    - ../../../src/modules/BrowserAi/useCases/rave/encodeAudio.ts
+    - ../../../src/modules/BrowserAi/useCases/rave/decodeLatent.ts
+    - ../../../src/modules/BrowserAi/useCases/rave/timbreTransfer.ts
+    - ../../../src/modules/BrowserAi/useCases/rave/interpolateLatent.ts
 ---
 
 # Research: dependency boundary validation
@@ -39,36 +38,31 @@ claims not reproducible from those checked-in sources are outside this research'
 | Rule behavior and graph options         | `.dependency-cruiser.cjs`, `scripts/boundaries/dependency-cruiser.reachability.cjs`, `scripts/boundaries/dependency-cruiser.types.cjs`, `scripts/boundaries/dependency-cruiser.tests.cjs` |
 | Gate orchestration and exact error rows | `scripts/check-dependency-boundaries.mjs`, the contract re-export ledger, and the module-tier manifest                                                                                    |
 | Public commands                         | `package.json`                                                                                                                                                                            |
-| Current warning behavior                | The five warning source paths listed in frontmatter and their owning durable specs                                                                                                        |
+| Current warning behavior                | `.dependency-cruiser-warning-census.json`, `scripts/boundaries/dependency-warning-census.mjs`, and the warning rows printed by `pnpm deps:validate`                                    |
 
 Reproduce the current evidence from the repository root:
 
 ```sh
 pnpm deps:validate
-rg -n "controllerScriptingWorker" src --glob "!src/modules/MIDI/workers/controllerScriptingWorker.ts"
-rg -n "from ['\"][^'\"]*(encodeAudio|decodeLatent|timbreTransfer|interpolateLatent)['\"]" src --glob "!**/*.spec.ts" --glob "!**/*.spec.tsx"
-pnpm test:run src/modules/AudioEngine/useCases/rave/__tests__/encodeAudio.spec.ts src/modules/AudioEngine/useCases/rave/__tests__/decodeLatent.spec.ts src/modules/AudioEngine/useCases/rave/__tests__/timbreTransfer.spec.ts src/modules/AudioEngine/useCases/rave/__tests__/interpolateLatent.spec.ts
 ```
 
-The two focused `rg` commands intentionally return no matches and exit `1` in the current
-checkout: the first excludes the worker's own definition; the second excludes test imports.
+`pnpm deps:validate` prints the current main-cruise warning rows with their classification
+and evidence, then requires the checked-in `.dependency-cruiser-warning-census.json` to match
+exactly. The checked-in census is the recorded result of that type-aware probe; novel, stale,
+or changed rows fail the command. The generator
+`node scripts/check-dependency-boundaries.mjs --write-warning-census` writes the same exact
+text when a warning change is intentional.
 
 ## Reproducible current evidence
 
 `pnpm deps:validate` requires zero error rows for the four cruises and the
-worker-spawn guard. Warnings remain visible.
-
-The five visible `no-orphans` warnings are:
-
-- `src/modules/MIDI/workers/controllerScriptingWorker.ts`
-- `src/modules/AudioEngine/useCases/rave/timbreTransfer.ts`
-- `src/modules/AudioEngine/useCases/rave/interpolateLatent.ts`
-- `src/modules/AudioEngine/useCases/rave/encodeAudio.ts`
-- `src/modules/AudioEngine/useCases/rave/decodeLatent.ts`
+worker-spawn guard. Warning rows remain visible at their configured severity.
 
 `scripts/check-dependency-boundaries.mjs` runs four no-cache cruises and requires
 zero error rows. The contract re-export ledger and module-tier manifest allowances
-are compared exactly; warning rows remain visible in the cruise summary.
+are compared exactly; the warning census is compared exactly too, and every current
+warning row is printed with its classification and evidence. The checked-in
+`.dependency-cruiser-warning-census.json` is the current warning inventory.
 
 ## Current validator behavior
 
@@ -76,18 +70,22 @@ The main `.dependency-cruiser.cjs` rule is `no-orphans` at `warn` severity over
 `from.orphan: true`. Its comment describes the signal as likely dead code pending
 a cleanup pass. The main graph currently:
 
-- excludes declaration files, module-root `index.ts`, `/models/`, `/events/`,
-  `/types.ts`, test-support paths, app entrypoints, and routes from orphan reporting;
-- keeps four proven dynamic workers, four shared test fixtures, and seven reachable
-  type/helper files out through exact path matches;
+- excludes declaration files, module-root `index.ts`, `/testing/` and `/__tests__/`
+  paths, `src/main`, `src/setupTests`, `vite-env`, and `src/routes/` from orphan reporting;
+- keeps four proven dynamic workers and five reachable type/helper files out through
+  exact path matches; test-support paths are excluded by shape;
 - excludes `*.spec.*` and `*.test.*` files from traversal and does not follow
   `node_modules`.
 
-The main config does not set `tsPreCompilationDeps`, so its orphan graph does not
-count incoming type-only references. The separate type cruise uses
-`tsPreCompilationDeps: 'specify'`, and the test cruise enables it for the
-test-inclusive graph. Those gates improve type-edge visibility but do not make the
-main `no-orphans` graph type-aware.
+The main config sets `tsPreCompilationDeps: 'specify'`, so its graph includes
+type-only edges. The separate type cruise uses the same mode, and the test cruise
+enables it for the test-inclusive graph. The warning census reads direct references
+from checked-in source instead of treating the graph as complete: dependency-cruiser's
+violation rows do not carry reference origin or form, and its graph may not see
+handwritten launchers, module globs, or Vite query imports. The classifier implements
+the five classes and precedence documented in
+`scripts/boundaries/dependency-warning-census.mjs`; `no-orphans` and `peer-deps-used`
+remain the only main warn rules.
 
 The blanket shape exclusions are pre-existing classification debt, not evidence-backed
 per-file exceptions. They remain unchanged until the runtime/type-only/test-only triage
@@ -101,22 +99,26 @@ These are the current path-specific exceptions, retained only with their evidenc
   `src/modules/MIDI/workers/midiImportWorker.ts`,
   `src/modules/BrowserAi/workers/tfjsInferenceWorker.ts`, and
   `src/modules/AudioEngine/workers/recordingWorker.ts`.
-- Shared test fixtures: `src/modules/SoundLibrary/__tests__/createTestSample.ts`,
-  `src/modules/Arrangement/__tests__/TrackDummy.ts`,
-  `src/modules/Arrangement/__tests__/PluginDummy.ts`, and
-  `src/modules/Arrangement/__tests__/ClipDummy.ts`.
-- Runtime-used type/helpers: `src/utils/DOM/GestureEvent.ts`,
-  `src/modules/Workspace/presentations/views/Sidebar/SidebarTypes.ts`,
-  `src/modules/Project/useCases/dawProject/dawProjectTypes.ts`,
+- Runtime-used type/helpers: `src/modules/Project/useCases/dawProject/dawProjectTypes.ts`,
   `src/modules/MIDI/useCases/grooveExtraction/helpers.ts`,
   `src/modules/Collaboration/useCases/collaborationQueries.ts`,
   `src/modules/AudioEngine/repositories/audioDecoding/wasmDecoding/helpers.ts`,
   and `src/infra/store/storage/LocalStorageKeys.ts`.
 
-No exception is justified for the current MIDI worker or the four current RAVE
-helpers: they have no direct runtime entrypoint or production consumer.
+The pre-census MIDI controller-worker path and the four AudioEngine RAVE helper paths
+are not present in the current tree; the four RAVE helpers now exist under
+`src/modules/BrowserAi/useCases/rave/`. The historical five-path dispositions and
+their linked hardware-controller, Push, and RAVE obligations are preserved in the
+spec's pre-census map. Whether those obligations apply to the relocated live paths is
+pending wave-2 reconciliation; no owner or disposition is invented here.
 
-## Current warning evidence
+## Historical pre-census five-warning evidence (pending wave 2)
+
+This section records the pre-census analysis, not current census rows. Current
+classifications and evidence are in `.dependency-cruiser-warning-census.json` and are
+printed by `pnpm deps:validate`. The former MIDI worker is no longer in the tree, and
+the four RAVE helpers now live under `src/modules/BrowserAi/useCases/rave/`; the old
+five-path map remains a historical obligation pending wave-2 reconciliation.
 
 The MIDI worker contains a `self.onmessage` handler and executes supplied code with
 `new Function`, but source search found no launcher, static import, string/path
@@ -145,6 +147,12 @@ command is green, but those missing direct contracts remain unproved and all hel
 non-retiring.
 
 ## Roadmap invariants
+
+The two path-specific invariants below for the controller worker and four RAVE helpers
+are historical pre-census obligations pending wave-2 reconciliation; the MIDI worker is
+no longer in the current tree and the RAVE helpers now live under
+`src/modules/BrowserAi/useCases/rave/`. Current census rows are governed by the spec's
+current state and AC-002/AC-007.
 
 - Type-aware orphan analysis MUST separate runtime, type-only, and test-only incoming
   references before any exclusion is narrowed.

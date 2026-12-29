@@ -99,6 +99,6 @@ const LEVAIN_DESCRIPTOR_DATA: PluginDescriptor = {
 
 export const LEVAIN_DESCRIPTOR = applySingleDescriptorGuidance(
     LEVAIN_DESCRIPTOR_DATA,
-    // No fallback: every parameter is authored in LevainDescriptorGuidance.ts.
+    // No fallback: every parameter has authored guidance.
     descriptorGuidance('levain', LEVAIN_GUIDANCE, undefined, LEVAIN_PARAMETER_GUIDANCE)
 );
