@@ -80,7 +80,11 @@ const ProjectEntries = ({ shortcuts, onChooseTemplate, onChooseRename }: Project
 
         <DropdownMenuSeparator />
 
-        <DropdownMenuItem onSelect={() => void saveProject({ requestFolderSelection: true })}>
+        <DropdownMenuItem
+            onSelect={() => {
+                void saveProject({ requestFolderSelection: true });
+            }}
+        >
             Save
             <DropdownMenuShortcut>{shortcuts.save}</DropdownMenuShortcut>
         </DropdownMenuItem>
@@ -94,10 +98,26 @@ const ProjectEntries = ({ shortcuts, onChooseTemplate, onChooseRename }: Project
             Export Audio…
             <DropdownMenuShortcut>{shortcuts.exportAudio}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void exportProjectFile()}>Export Project File…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void pickAndImportProjectFile()}>Import Project File…</DropdownMenuItem>
+        <DropdownMenuItem
+            onSelect={() => {
+                void exportProjectFile();
+            }}
+        >
+            Export Project File…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+            onSelect={() => {
+                void pickAndImportProjectFile();
+            }}
+        >
+            Import Project File…
+        </DropdownMenuItem>
         {!isDesktopRuntime() && typeof window.showDirectoryPicker === 'function' ? (
-            <DropdownMenuItem onSelect={() => void openProjectDirectoryFromPicker()}>
+            <DropdownMenuItem
+                onSelect={() => {
+                    void openProjectDirectoryFromPicker();
+                }}
+            >
                 Open Project Folder…
             </DropdownMenuItem>
         ) : null}
