@@ -14,7 +14,7 @@ import {
     settleRuntimeOutputNotes,
 } from './yeastRuntimeOutputNotes';
 import { clearAppliedProjection, markProjectionApplied, type ProjectionRecord } from './yeastRuntimeProjection';
-import { isLiveRuntime, yeastRuntimeSession as session } from './yeastRuntimeSession';
+import { isLiveRuntime, type PendingAllNotesOff, yeastRuntimeSession as session } from './yeastRuntimeSession';
 import { createYeastWorker, type YeastWorkerResult } from './YeastWorkerClient';
 
 import type { MidiEvent, TransportInfo } from '../models/MidiEvent';
@@ -177,6 +177,30 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
     });
 }
 
+function takePendingAllNotesOff(
+    input: YeastRuntimeNodeInput,
+    generation: number
+): PendingAllNotesOff | null {
+    const pendingAllNotesOff = session.pendingAllNotesOff;
+    session.pendingAllNotesOff = null;
+    if (
+        !pendingAllNotesOff ||
+        pendingAllNotesOff.context !== input.context ||
+        pendingAllNotesOff.generation !== generation
+    ) {
+        return null;
+    }
+    return pendingAllNotesOff;
+}
+
+function markRuntimeReady(nodePromise: Promise<YeastWorkerResult | null>): void {
+    session.status = 'ready';
+    session.error = undefined;
+    if (session.nodePromise === nodePromise) {
+        session.nodePromise = null;
+    }
+}
+
 async function initializeRuntimeNode(
     node: YeastWorkerResult,
     initialization: RuntimeProjectionInitialization
@@ -206,22 +230,13 @@ async function initializeRuntimeNode(
     if (!isInitializationCurrent(input, generation) || session.node !== node) {
         return destroyStaleNode(node);
     }
-    const pendingAllNotesOff = session.pendingAllNotesOff;
-    session.pendingAllNotesOff = null;
-    if (
-        pendingAllNotesOff &&
-        pendingAllNotesOff.context === input.context &&
-        pendingAllNotesOff.generation === generation
-    ) {
+    const pendingAllNotesOff = takePendingAllNotesOff(input, generation);
+    if (pendingAllNotesOff) {
         if (!(await trySendAllNotesOff(node, pendingAllNotesOff.nowSamples, generation))) {
             return null;
         }
     }
-    session.status = 'ready';
-    session.error = undefined;
-    if (session.nodePromise === nodePromise) {
-        session.nodePromise = null;
-    }
+    markRuntimeReady(nodePromise);
     return node;
 }
 
