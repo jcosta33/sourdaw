@@ -8,6 +8,7 @@
  * both directions.
  */
 export const devServerOnlySpecs: readonly string[] = [
+    'tests/e2e/agentMixingAuditionWorklet.spec.ts',
     'tests/e2e/agentMixingRequest.spec.ts',
     'tests/e2e/agentVibeRun.spec.ts',
     'tests/e2e/agentWorkspace.spec.ts',

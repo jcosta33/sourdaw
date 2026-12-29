@@ -932,6 +932,22 @@ describe('interrupted review bundle preparation', () => {
     }, 30_000);
 });
 
+function liveDeliveryTargetResponse() {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: 'a'.repeat(40),
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: 'b'.repeat(40) } },
+                },
+            },
+        },
+    });
+}
+
 describe('package scripts and gitignore', () => {
     it.each([
         {
@@ -1038,14 +1054,20 @@ describe('package scripts and gitignore', () => {
         const retargets: Array<{ number: number; base: string }> = [];
         const trackerCompletions: number[] = [];
         const logs: string[] = [];
+        const observedPairs: Array<{ head: string; main: string }> = [];
         const tracker: TrackerCompletionPort = {
             complete: (issueNumber) => {
                 trackerCompletions.push(issueNumber);
             },
         };
         const port: DeliveryPort = {
+            liveDeliveryTarget: () => {
+                const pair = { head: initial.headRefOid, main: 'a'.repeat(40) };
+                observedPairs.push(pair);
+                return pair;
+            },
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1111,6 +1133,10 @@ describe('package scripts and gitignore', () => {
 
         deliverPullRequest(2495, port, tracker);
 
+        expect(observedPairs).toEqual([
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+        ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
@@ -3502,7 +3528,7 @@ describe('package scripts and gitignore', () => {
         [
             'squash merge',
             (port) => {
-                port.merge(2495, 'head', false);
+                port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
             },
             (command, args) =>
                 command === 'gh' && args.includes('PUT') && args.includes('repos/jcosta33/sourdaw/pulls/2495/merge'),
@@ -3533,6 +3559,9 @@ describe('package scripts and gitignore', () => {
                         'jcosta33/sourdaw',
                         {
                             capture: (command, args) => {
+                                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                                    return liveDeliveryTargetResponse();
+                                }
                                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                                     return JSON.stringify({
                                         allow_merge_commit: false,
@@ -3586,6 +3615,7 @@ describe('package scripts and gitignore', () => {
                     session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
                 };
                 const unusedPort: DeliveryPort = {
+                    liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
@@ -3659,6 +3689,7 @@ describe('package scripts and gitignore', () => {
             session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
         };
         const unusedPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
@@ -4251,6 +4282,9 @@ try {
             {
                 capture: (_command, args) => {
                     calls.push({ actor: 'author', args });
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveDeliveryTargetResponse();
+                    }
                     if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                         return JSON.stringify({
                             allow_merge_commit: false,
@@ -4287,7 +4321,7 @@ try {
                         'PUT',
                         'repos/jcosta33/sourdaw/pulls/2495/merge',
                         '-f',
-                        'sha=head',
+                        `sha=${'a'.repeat(40)}`,
                         '-f',
                         'merge_method=squash',
                     ]);
@@ -4296,8 +4330,8 @@ try {
             }
         );
         expect(port.addDeliveryReceipt(2495, 'receipt').authorNodeId).toBe(AUTHOR_BOT_NODE_ID);
-        port.merge(2495, 'head', false);
-        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author-merge']);
+        port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
+        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author', 'author-merge']);
     });
 
     it('wires PR operations and the regular-issue adapter to distinct least-privilege sessions', async () => {
@@ -4316,6 +4350,7 @@ try {
         const author = authentication('ghs_author', { contents: 'write', pull_requests: 'write' });
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),

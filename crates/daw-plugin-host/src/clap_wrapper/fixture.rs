@@ -339,6 +339,7 @@ impl ClapWrapper {
             _host: Box::new(create_host_descriptor()),
             activated: true,
             name: name.to_string(),
+            descriptor_id: None,
             sample_rate: Self::ENGINE_OWNED_COMMAND_FIXTURE_SAMPLE_RATE,
             params_ext: ptr::null(),
             state_ext: ptr::null(),
