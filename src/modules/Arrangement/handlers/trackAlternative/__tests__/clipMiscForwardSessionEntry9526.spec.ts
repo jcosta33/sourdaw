@@ -212,7 +212,7 @@ describe('toggleClipGainEnvelope validateSessionEntry (#9526)', () => {
         const forgeries: HandlerSessionActionEntry[] = [
             sessionEntry(forward, null, branchA.redoAction),
             sessionEntry(branchA.action, branchA.inverseAction),
-            sessionEntry(branchA.action, branchA.inverseAction, branchA.inverseAction),
+            sessionEntry(branchA.action, branchA.inverseAction, branchA.inverseAction ?? undefined),
             sessionEntry(
                 branchA.action,
                 { type: 'setClipGainEnvelope', payload: { clipId: CLIP_ID, envelope: null } },
