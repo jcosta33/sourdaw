@@ -438,6 +438,23 @@ describe('TransportBar', () => {
             }
         );
 
+        it('selects the active clip on Enter and keeps the clip browser open and focused', async () => {
+            renderTransportBar();
+            openClips();
+
+            const listbox = screen.getByRole('listbox', { name: 'Timeline clips' });
+            await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search clips' })).toHaveFocus());
+            act(() => listbox.focus());
+            fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+            fireEvent.keyDown(listbox, { key: 'Enter' });
+
+            expect(trackStore.value?.selectedTrackId).toBe('drums');
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['fill']);
+            expect(screen.getByRole('listbox', { name: 'Timeline clips' })).toBe(listbox);
+            expect(listbox).toHaveFocus();
+            expect(screen.getByRole('dialog', { name: 'Playback options' })).toBeInTheDocument();
+        });
+
         it('leaves the browser through its Back row', async () => {
             renderTransportBar();
             openClips();
