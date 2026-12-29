@@ -22,10 +22,13 @@ the original unpublished directory disappeared. Operator authorization establish
 incumbent is: the shared operator credential, claim token, author lock and model do not identify
 an internal author. This command grants no authority over another owner's work.
 
-Preserve the original branch, registration, administration directory and retained index. Open
-one ordinary fresh native lane for the same issue with a new slug. For this recovery only, leave
-the opener's ordinary `issue:claim` suggestion unused: the existing claim stays active. From the
-protected primary, after this command lands, run:
+Both the original source and the fresh successor must use the default branch-derived path
+`.agents/worktrees/<type>-<issue>-<slug>` created by ordinary `lane:open` without `--path` or custom
+checkout placement. External checkouts and custom-named managed paths are outside this route.
+Preserve the existing claim and the original branch, registration, administration directory and
+retained index. Open one ordinary fresh native lane for the same issue with a new slug and default
+placement. For this recovery only, leave the opener's ordinary `issue:claim` suggestion unused:
+the existing claim stays active. From the protected primary, after this command lands, run:
 
 ```bash
 pnpm lane:resume <issue> --claim <uuid> --from <absent-source-path> --expected-head <full-sha> --lane <exact-fresh-path>

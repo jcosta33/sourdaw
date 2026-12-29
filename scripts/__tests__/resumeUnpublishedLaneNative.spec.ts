@@ -18,6 +18,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { claimCommentBody, releasedClaimBody } from '../claimTrackerIssue.ts';
+import { registerCustomLane } from '../customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -46,16 +47,20 @@ const comment = {
     updated_at: '2026-12-01T00:00:00Z',
 };
 
-function fixture(run: (fixture: ReturnType<typeof setup>) => void) {
-    const root = mkdtempSync(join(tmpdir(), 'sourdaw-resume-native-'));
+type FixturePlacement = { subject: 'source' | 'destination'; kind: 'external' | 'custom managed' };
+
+function fixture(run: (fixture: ReturnType<typeof setup>) => void, placement?: FixturePlacement) {
+    const container = mkdtempSync(join(tmpdir(), 'sourdaw-resume-native-'));
+    const root = placement === undefined ? container : join(container, 'primary');
+    mkdirSync(root, { recursive: true });
     try {
-        run(setup(root));
+        run(setup(root, placement));
     } finally {
-        rmSync(root, { recursive: true, force: true });
+        rmSync(container, { recursive: true, force: true });
     }
 }
 
-function setup(root: string) {
+function setup(root: string, placement?: FixturePlacement) {
     const gitPath = resolveTrustedExecutable('git');
     const bin = join(root, '.git', 'fixture-bin');
     const env: NodeJS.ProcessEnv = {
@@ -168,14 +173,25 @@ throw Error('unexpected GitHub request '+JSON.stringify(args));
     const base = git(['rev-parse', 'HEAD']);
     const parent = join(root, '.agents', 'worktrees');
     mkdirSync(parent, { recursive: true });
-    const source = join(parent, 'fix-7-original');
-    const destination = join(parent, 'fix-7-successor');
+    const lanePath = (subject: FixturePlacement['subject']) => {
+        const slug = subject === 'source' ? 'original' : 'successor';
+        if (placement?.subject === subject) {
+            if (placement.kind === 'external') {
+                return join(dirname(root), `${subject}-lane`);
+            }
+            return join(parent, `${subject}-custom`);
+        }
+        return join(parent, `fix-7-${slug}`);
+    };
+    const source = lanePath('source');
+    const destination = lanePath('destination');
     const open = (path: string, branch: string) => {
         git(['worktree', 'add', '--no-track', '-b', branch, path, 'origin/main']);
         git(['config', '--worktree', 'user.name', AUTHOR_BOT_COMMIT_NAME], path);
         git(['config', '--worktree', 'user.email', AUTHOR_BOT_COMMIT_EMAIL], path);
         git(['config', '--worktree', 'commit.gpgsign', 'false'], path);
         git(['config', `branch.${branch}.sourdaw-author-model`, 'gpt-6.1-sol']);
+        registerCustomLane(root, path);
         git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path]);
     };
     open(source, 'fix/7/original');
@@ -326,6 +342,42 @@ describe('native missing unpublished lane admission', () => {
                 expect(existsSync(f.receipts)).toBe(false);
                 expect(f.preserved()).toEqual(before);
             });
+        }
+    );
+
+    it.each<FixturePlacement>([
+        { subject: 'source', kind: 'external' },
+        { subject: 'source', kind: 'custom managed' },
+        { subject: 'destination', kind: 'external' },
+        { subject: 'destination', kind: 'custom managed' },
+    ])(
+        'refuses $kind $subject placement and preserves custody',
+        { timeout: caseTimeout(1) },
+        (placement) => {
+            fixture(
+                (f) => {
+                    expect(existsSync(f.source)).toBe(false);
+                    expect(existsSync(f.destination)).toBe(true);
+                    expect(f.git(['status', '--porcelain=v1'], f.destination)).toBe('');
+                    mkdirSync(f.receipts, { mode: 0o700 });
+                    writeFileSync(join(f.receipts, '8-77.json'), '{"retained":true}\n', { mode: 0o600 });
+                    const receiptSnapshot = () =>
+                        readdirSync(f.receipts)
+                            .sort()
+                            .map((name) => [name, readFileSync(join(f.receipts, name), 'utf8')]);
+                    const refs = f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)']);
+                    const before = f.preserved();
+                    const receipts = receiptSnapshot();
+                    const result = f.invoke();
+                    expect(result.status).toBe(1);
+                    expect(result.stderr).toContain('default branch-derived managed path');
+                    expect(f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)'])).toBe(refs);
+                    expect(f.preserved()).toEqual(before);
+                    expect(receiptSnapshot()).toEqual(receipts);
+                    expect(existsSync(join(f.receipts, '7-50.json'))).toBe(false);
+                },
+                placement
+            );
         }
     );
 

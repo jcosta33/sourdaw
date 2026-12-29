@@ -162,7 +162,9 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
     const parent = join(runtime.primaryRoot, '.agents', 'worktrees');
     identity(parent);
     if (dirname(path) !== parent || resolve(path) !== path) {
-        fail('lane:resume accepts only exact canonical managed lane paths');
+        fail(
+            'lane:resume supports only default branch-derived managed paths under .agents/worktrees (<type>-<issue>-<slug>)'
+        );
     }
     const admin = administration(path, runtime, git);
     const head = text(join(admin, 'HEAD'));
@@ -170,7 +172,9 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
     const branch = head.startsWith(prefix) ? head.slice(prefix.length) : '';
     const parsed = parseLaneBranch(branch);
     if (parsed?.issue !== issue || parsed.prefix === 'agent' || basename(path) !== branch.replaceAll('/', '-')) {
-        fail('lane:resume requires a native issue-bound branch and its canonical lane path');
+        fail(
+            'lane:resume requires an issue-bound branch at its default branch-derived managed path (<type>-<issue>-<slug>)'
+        );
     }
     const model = git(['config', '--get', '--default', '', `branch.${branch}.sourdaw-author-model`]);
     if (!/^[a-z0-9][a-z0-9.+-]{0,39}$/.test(model)) {
