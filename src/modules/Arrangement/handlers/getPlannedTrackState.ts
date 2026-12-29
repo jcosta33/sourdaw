@@ -566,10 +566,6 @@ function lookup<Type extends AppActionType>(
     return plannedTrackByActionType[action.type](action, context, actionIndex, trackId);
 }
 
-/**
- * The track as the earlier actions of the batch leave it. The earlier actions are read in order: a
- * removal makes the track no track, and a later creator or restore plans it again.
- */
 function removesPlannedTrack(action: AppAction, trackId: string, track: Track | null | undefined): boolean {
     switch (action.type) {
         case 'removeTrack':
@@ -586,6 +582,10 @@ function removesPlannedTrack(action: AppAction, trackId: string, track: Track | 
     }
 }
 
+/**
+ * The track as the earlier actions of the batch leave it. The earlier actions are read in order: a
+ * removal makes the track no track, and a later creator or restore plans it again.
+ */
 export function getPlannedTrackState(context: HandlerValidationContext, trackId: string): Track | null {
     let present = getTrackStoreState()?.tracks.some((track) => track.id === trackId) ?? false;
     let planned: Track | null = null;
