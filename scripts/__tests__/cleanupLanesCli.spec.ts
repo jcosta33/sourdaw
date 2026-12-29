@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -83,4 +83,28 @@ describe('lane:cleanup import-closure verification', () => {
             f.dispose();
         }
     }, 60_000);
+});
+
+describe('lane:cleanup status', () => {
+    it('reports an empty queue without creating state or modifying Git exclusions', () => {
+        const f = closureFixture();
+        try {
+            const exclude = join(f.root, '.git', 'info', 'exclude');
+            const before = readFileSync(exclude);
+            const result = spawnSync(process.execPath, [cli, '--status'], {
+                cwd: f.root,
+                encoding: 'utf8',
+                timeout: 10_000,
+                env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+            });
+
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(0);
+            expect(result.stdout.trim()).toBe('');
+            expect(existsSync(join(f.root, '.agents', 'lane-cleanup'))).toBe(false);
+            expect(readFileSync(exclude)).toEqual(before);
+        } finally {
+            f.dispose();
+        }
+    }, 30_000);
 });
