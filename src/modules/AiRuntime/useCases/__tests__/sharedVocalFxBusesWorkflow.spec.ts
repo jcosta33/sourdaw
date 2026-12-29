@@ -213,15 +213,13 @@ const runtimeMocks = vi.hoisted(() => {
 });
 
 /**
- * `src/setupTests.ts`'s global `AudioContext` stub omits `createStereoPanner`
- * (and `currentTime`) because no other suite constructs a real `TrackNode`.
- * This one does, as soon as `ensureTrackStrip` is real, and the engine binds to
- * whatever `AudioContext` is global the moment this file's
- * `#/modules/AudioEngine/useCases` import first resolves. `vi.hoisted` runs
- * before that import, so augmenting the global here (never touching
- * `src/setupTests.ts`) is the only place this file can still reach: build on
- * the existing stub's object rather than replace it, so every other stubbed
- * method keeps its already-correct behaviour.
+ * The global `AudioContext` stub omits `createStereoPanner` (and `currentTime`).
+ * This test constructs a real `TrackNode` as soon as `ensureTrackStrip` is real, and
+ * the engine binds to whatever `AudioContext` is global the moment the AudioEngine
+ * use-case import first resolves. `vi.hoisted` runs before it, so augmenting the
+ * global here is the only place this file can still reach: build on the existing
+ * stub's object rather than replace it, so every other stubbed method keeps its
+ * already-correct behaviour.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;
@@ -282,13 +280,12 @@ vi.hoisted(() => {
 });
 
 /**
- * `src/setupTests.ts`'s `AudioWorkletNode` stub gives the meter worklet a port
- * with `postMessage` but no `close`, and `TrackNode.dispose()` calls
- * `port.close()` — so every strip rebuild this suite triggers dies inside its
- * own teardown with `meterNode.port.close is not a function` and the engine
- * reports the initialization rejected. `AudioEngine/engine/__tests__/TrackNode.spec.ts`
- * re-stubs the class for the same reason; this extends the existing stub
- * instead of replacing it, so the rest of its behaviour is untouched.
+ * The global `AudioWorkletNode` stub gives the meter worklet a port with `postMessage`
+ * but no `close`, and `TrackNode.dispose()` calls `port.close()` — so every strip
+ * rebuild this suite triggers dies inside its own teardown with
+ * `meterNode.port.close is not a function` and the engine reports the initialization
+ * rejected. This extends the existing stub instead of replacing it, so the rest of its
+ * behaviour is untouched.
  */
 vi.hoisted(() => {
     const OriginalAudioWorkletNode = globalThis.AudioWorkletNode;
@@ -780,13 +777,11 @@ function addConfiguredDevice({
 
 /**
  * The engine rejects a device-chain delta whose live source strip does not
- * already carry `before`'s exact chain — see `matchesRuntimeDeviceChain` in
- * `AudioEngine/repositories/createWebAudioEngine.ts`. Production builds those
- * strips from project truth on project open and on transport start
- * (`Transport/useCases/ensureTrackStrips`). This fixture installs its project
- * by writing `trackStore` directly, so it has to project the same strips
- * itself, or every device action it commits reports a post-commit runtime
- * failure the workflow never actually had.
+ * already carry `before`'s exact chain (`matchesRuntimeDeviceChainTopology`). Production
+ * builds those strips from project truth on project open and on transport start
+ * (`ensureTrackStrips`). This fixture installs its project by writing `trackStore`
+ * directly, so it has to project the same strips itself, or every device action it
+ * commits reports a post-commit runtime failure the workflow never actually had.
  */
 function ensureRealTrackStrips(trackIds: readonly string[]): void {
     for (const trackId of trackIds) {
@@ -965,11 +960,10 @@ describe('shared vocal FX buses workflow', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
@@ -1314,11 +1308,10 @@ describe('shared vocal FX buses workflow', () => {
         // The serial reverb must be written as a fresh immutable store state.
         // Mutating the committed fixture track in place makes the follow-up
         // `trackStore.set` carry a desired value identical to its base, and the
-        // CRDT reconciler's ownership law (#4858) then treats the write as
-        // carrying no delta of this writer's own: the document never receives
-        // the device, the document projection erases the alias-made local edit,
-        // and the workflow plans against a project without the serial chain —
-        // confirming instead of rejecting.
+        // CRDT reconciler treats the write as carrying no delta of this writer's own:
+        // the document never receives the device, the document projection erases the
+        // alias-made local edit, and the workflow plans against a project without the
+        // serial chain — confirming instead of rejecting.
         const tracks = structuredClone(trackStore.value?.tracks ?? []);
         const lead = tracks.find((track) => track.id === 'track-lead-vocal');
         if (!lead) {

@@ -3,9 +3,7 @@ import { audioBufferToWav as encode } from '../repositories/audioEncoders/wavEnc
 
 /**
  * Encode an `AudioBuffer` to a WAV byte stream.
- *
- * Public boundary over the WAV encoder repository — consumers depend on this
- * use case rather than reaching into `repositories/audioEncoders/`.
+ * This is the public boundary over the WAV encoder repository.
  */
 export function audioBufferToWav(
     buffer: AudioBuffer,
