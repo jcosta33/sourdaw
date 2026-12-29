@@ -17,7 +17,7 @@
  *
  * - **One scan at a time.** A second request while one is running is refused
  *   rather than racing it: two concurrent scans would multiply the plugin
- *   processes and fight over the same policy roots.
+ *   processes and fight over the same scan roots.
  * - **A crash is a failed scan, not a broken app.** A killed or exiting worker
  *   resolves the request as a failure.
  * - **The next scan works.** The worker reference is dropped on every ending,

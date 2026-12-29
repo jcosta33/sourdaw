@@ -50,7 +50,7 @@ export type NativeHost = {
     /**
      * Grant one folder the user picked as an additional plugin scan root,
      * resolving its canonical path or rejecting with the user-readable reason
-     * the native policy refused it.
+     * native scanning refused it.
      *
      * Main-process-only for the reason `grantPath` is: it widens what
      * `scan_plugins` will load code from, so it is withheld from

@@ -2,8 +2,8 @@
  * The scan worker's contract with native scanning.
  *
  * Everything here is a name or a shape that exists twice — once in TypeScript,
- * once in native scanning — and that fails silently when the two drift: the
- * policy would fall back to re-executing the Electron binary, every plugin on
+ * once in native scanning — and that fails silently when the two drift: native
+ * scanning would fall back to re-executing the Electron binary, every plugin on
  * the machine would fail to scan, and the user would be shown an empty plugin
  * list rather than an error. So the Rust source is read at test time and the two
  * sides are pinned against each other.
@@ -100,7 +100,7 @@ describe('the launch contract with the Rust policy', () => {
     });
 
     it('leaves the worker arguments to the policy', () => {
-        // The policy appends the marker, the format, and the two paths at
+        // Native scanning appends the marker, the format, and the two paths at
         // launch time; naming the marker here would be a second definition of
         // it, and the argument-parsing tests already live beside it in Rust.
         expect(scanWorkerCommand('/resources/sourdaw-plugin-scan-helper').args).not.toContain(

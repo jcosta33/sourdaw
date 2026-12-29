@@ -81,7 +81,7 @@ export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCA
  * Native scanning (`ScanWorkerCommand::resolve`) reads
  * `SCAN_WORKER_COMMAND_ENV` from whichever OS process environment the caller
  * making the native call actually runs under. The main process's own
- * `nativeHost` reaches that policy directly through `load_plugin`'s targeted
+ * `nativeHost` reaches native scanning directly through `load_plugin`'s targeted
  * rescan, not only through the forked supervisor's batch scan, so the key has to
  * be in this process's own environment too. The main process calls this
  * once, before `nativeHost` is built.
