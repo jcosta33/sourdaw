@@ -66,8 +66,8 @@ async function exportWav(page: Page, path: string): Promise<Float32Array[]> {
             expect(start + size).toBeLessThanOrEqual(bytes.length);
             const samples = [new Float32Array(size / 8), new Float32Array(size / 8)];
             for (let frame = 0; frame < size / 8; frame++) {
-                samples[0]![frame] = bytes.readFloatLE(start + frame * 8);
-                samples[1]![frame] = bytes.readFloatLE(start + frame * 8 + 4);
+                samples[0][frame] = bytes.readFloatLE(start + frame * 8);
+                samples[1][frame] = bytes.readFloatLE(start + frame * 8 + 4);
             }
             return samples;
         }
@@ -360,10 +360,10 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     let liveHighCross = 0;
     let liveHighInput = 0;
     for (let frame = delayFrames; frame < liveDry.input.length; frame++) {
-        const input = liveDry.input[frame - delayFrames]!;
-        const drySample = liveDry.output[frame]!;
-        const mixedSample = liveMixed.output[frame]!;
-        const wetSample = liveWet.output[frame]!;
+        const input = liveDry.input[frame - delayFrames];
+        const drySample = liveDry.output[frame];
+        const mixedSample = liveMixed.output[frame];
+        const wetSample = liveWet.output[frame];
         liveEnergy += input * input;
         dryError += (drySample - input) ** 2;
         mixError += (mixedSample - (drySample + wetSample) * 0.5) ** 2;
@@ -384,9 +384,9 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     expect(liveHighCross / Math.sqrt(liveHighInput * liveHighWet)).toBeGreaterThan(0.98);
     const liveGain = Math.sqrt(liveHighWet / liveHighDry);
 
-    expect(dry[0]!.length).toBe(baseline[0]!.length);
-    expect(dry[0]!.length).toBe(wet[0]!.length);
-    expect(mixed[0]!.length).toBe(wet[0]!.length);
+    expect(dry[0].length).toBe(baseline[0].length);
+    expect(dry[0].length).toBe(wet[0].length);
+    expect(mixed[0].length).toBe(wet[0].length);
     const energies: number[] = [];
     for (let channel = 0; channel < 2; channel++) {
         let dryEnergy = 0;
@@ -399,10 +399,10 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         let highCross = 0;
         let lowCross = 0;
         let timelineError = 0;
-        for (let frame = 0; frame < dry[channel]!.length; frame++) {
-            const d = dry[channel]![frame]!;
-            const w = wet[channel]![frame]!;
-            const m = mixed[channel]![frame]!;
+        for (let frame = 0; frame < dry[channel].length; frame++) {
+            const d = dry[channel][frame];
+            const w = wet[channel][frame];
+            const m = mixed[channel][frame];
             dryEnergy += d * d;
             wetEnergy += w * w;
             mixedError += (m - (d + w) * 0.5) ** 2;
@@ -417,7 +417,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                 lowDryEnergy += d * d;
                 lowWetEnergy += w * w;
             }
-            timelineError += (d - baseline[channel]![frame]!) ** 2;
+            timelineError += (d - baseline[channel][frame]) ** 2;
         }
         expect(dryEnergy).toBeGreaterThan(1);
         expect(wetEnergy).toBeGreaterThan(0.1);
@@ -433,5 +433,5 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         expect(Math.sqrt(mixedError / wetEnergy)).toBeLessThan(0.02);
         energies.push(dryEnergy);
     }
-    expect(Math.abs(energies[0]! - energies[1]!)).toBeGreaterThan(0.1);
+    expect(Math.abs(energies[0] - energies[1])).toBeGreaterThan(0.1);
 });
