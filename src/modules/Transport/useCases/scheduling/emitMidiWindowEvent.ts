@@ -17,11 +17,7 @@ import {
     type PlannedToasterNote,
     type PlannedWorkletSynthNote,
 } from './midiWindowTrackPlanTypes';
-import {
-    type SchedulerTrack,
-    type SchedulerTrackStrip,
-    type ToasterControls,
-} from './resolveMidiTrackPlayback';
+import { type SchedulerTrack, type SchedulerTrackStrip, type ToasterControls } from './resolveMidiTrackPlayback';
 import { type SameFramePostQueue } from './sameFramePostQueue';
 
 type BuiltinSynthVoicePort = ReturnType<typeof builtinSynthVoice.read>;

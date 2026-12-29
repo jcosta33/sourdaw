@@ -490,8 +490,7 @@ async function runTrackMidiPipeline(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
     target: ReturnType<typeof resolveOfflineTrackNoteTargets>,
-    clipsToProcess: readonly OfflineTrackClipPass[],
-    withheldPadIndexes: ReadonlySet<number>
+    clipsToProcess: readonly OfflineTrackClipPass[]
 ): Promise<void> {
     const publisher = createTrackWorkletPublisher({
         target,
@@ -502,6 +501,7 @@ async function runTrackMidiPipeline(
     function checkAbort(): void {
         checkCallerAbort(input.abortSignal);
     }
+    const withheldPadIndexes = resolveToasterPadWithholding(input.track, target.isToaster, input).withheldPadIndexes;
     const scheduler = createOfflineTrackMidiScheduler({
         clock,
         target,
@@ -615,5 +615,5 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
             clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
         }
     }
-    await runTrackMidiPipeline(input, clock, target, clipsToProcess, withholding.withheldPadIndexes);
+    await runTrackMidiPipeline(input, clock, target, clipsToProcess);
 }

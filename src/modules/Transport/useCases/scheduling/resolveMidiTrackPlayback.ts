@@ -20,6 +20,7 @@ import { getAutomationValueAtBeat, isRecordingAutomation } from '#/modules/Autom
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
 
 import { findWithheldNoteVoicingDevice } from './findWithheldNoteVoicingDevice';
+import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { kitSwing } from './kitSwing';
 import { resolveDrumKit } from './resolveDrumKit';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
@@ -155,11 +156,6 @@ function resolvePlaybackReceiverId(devices: SchedulerTrack['devices']): string |
         return undefined;
     }
     return receiver?.device.id;
-}
-
-/** The buffer a frozen track plays in place of its instrument, undefined when the instrument plays. */
-export function frozenBufferIdOf(track: SchedulerTrack): string | undefined {
-    return track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
 }
 
 /**
