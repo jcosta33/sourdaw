@@ -144,7 +144,7 @@ pub(in crate::commands::graph) fn remove_device(
         // succeed, or an ordinary plugin delete refuses a whole batch.
         return Ok(());
     };
-    if device.strip_id() != track_id.as_str() {
+    if device.strip_id() != track_id {
         // A wrong-strip command, not an already-satisfied one: the
         // device exists and this batch is addressing it on a chain it
         // is not on.
@@ -300,7 +300,7 @@ pub(in crate::commands::graph) fn set_grinder_model(
     let device = registry
         .device(device_id)
         .ok_or(GraphRefusal::GrinderModelUnknownDevice)?;
-    if device.strip_id() != track_id.as_str()
+    if device.strip_id() != track_id
         || device.builtin() != Some(BuiltinEffectType::Grinder)
     {
         return Err(GraphRefusal::GrinderModelTargetMismatch);
@@ -352,7 +352,7 @@ pub(in crate::commands::graph) fn set_device_parameters(
             command: "set-device-parameters",
             device_id: device_id.to_owned(),
         })?;
-    if device.strip_id() != track_id.as_str() {
+    if device.strip_id() != track_id {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-parameters",
             device_id: device_id.to_owned(),
@@ -400,7 +400,7 @@ pub(in crate::commands::graph) fn set_device_bypass(
             command: "set-device-bypass",
             device_id: device_id.to_owned(),
         })?;
-    if device.strip_id() != track_id.as_str() {
+    if device.strip_id() != track_id {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-bypass",
             device_id: device_id.to_owned(),
@@ -445,7 +445,7 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
             command: "set-device-mod-assignments",
             device_id: device_id.to_owned(),
         })?;
-    if device.strip_id() != track_id.as_str() {
+    if device.strip_id() != track_id {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-mod-assignments",
             device_id: device_id.to_owned(),
