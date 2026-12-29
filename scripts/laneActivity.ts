@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import { canonicalPath, containsPath } from './prContract.ts';
 
-import type { ShellRunner } from './removeLane.ts';
+import type { ShellRunner } from './lane-removal/contracts.ts';
 
 /**
  * On a busy host a single census is often inconclusive: a descriptor closes mid-listing or a process

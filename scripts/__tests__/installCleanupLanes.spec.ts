@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -927,19 +927,29 @@ describe('cleanup installation', () => {
 
     /**
      * The installer builds the scheduled runtime from the worker's local import closure and refuses
-     * any source naming a module other than a Node builtin or a verified sibling. The launcher takes
-     * a `yaml` dependency, so the worker must never reach it.
+     * any source naming a module other than a Node builtin or a verified closure member. The launcher
+     * takes a `yaml` dependency, so the worker must never reach it.
      */
-    it('keeps the real worker closure installable: Node builtins and sibling sources only', () => {
+    it('keeps the real worker closure installable: Node builtins and verified relative sources only', () => {
         const repositoryRoot = join(import.meta.dirname, '..', '..');
         const readSource = (path: string) => readFileSync(join(repositoryRoot, path), 'utf8');
         const closure = [...trustedLocalImportClosure('scripts/cleanupLanes.ts', readSource)];
+        const verified = new Set(closure);
 
         expect(closure).toContain('scripts/removeLane.ts');
+        expect(closure).toContain('scripts/lane-removal/ownership.ts');
         expect(closure).not.toContain('scripts/trustedGithubWriteBootstrap.ts');
         const foreign = closure.flatMap((path) =>
             snapshotImportSpecifiers(readSource(path))
-                .filter((specifier) => !specifier.startsWith('node:') && !specifier.startsWith('./'))
+                .filter((specifier) => {
+                    if (specifier.startsWith('node:')) {
+                        return false;
+                    }
+                    if (!specifier.startsWith('.')) {
+                        return true;
+                    }
+                    return !verified.has(posix.normalize(posix.join(posix.dirname(path), specifier)));
+                })
                 .map((specifier) => `${path}: ${specifier}`)
         );
         expect(foreign).toEqual([]);

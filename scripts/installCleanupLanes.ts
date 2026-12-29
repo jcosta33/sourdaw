@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { readCleanupFile } from './cleanupLaneBookkeeping.ts';
@@ -412,15 +412,22 @@ export function installCleanupLanes(port: CleanupInstallationPort): { plist: str
     }
     const source = (path: string) => port.capture(port.git, ['show', `${commit}:${path}`]);
     const paths = [...trustedLocalImportClosure(WORKER, source)].sort();
+    const verifiedPaths = new Set(paths);
     const sources = paths.map((path) => {
         sourcePath(path);
         const contents = source(path);
         if (
-            snapshotImportSpecifiers(contents).some(
-                (specifier) => !specifier.startsWith('node:') && !specifier.startsWith('./')
-            )
+            snapshotImportSpecifiers(contents).some((specifier) => {
+                if (specifier.startsWith('node:')) {
+                    return false;
+                }
+                if (!specifier.startsWith('.')) {
+                    return true;
+                }
+                return !verifiedPaths.has(posix.normalize(posix.join(posix.dirname(path), specifier)));
+            })
         ) {
-            throw new Error('cleanup runtime may use only verified sibling sources and Node builtins');
+            throw new Error('cleanup runtime may use only verified relative sources and Node builtins');
         }
         return { path, hash: hash(contents) };
     });

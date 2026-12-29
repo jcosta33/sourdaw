@@ -330,7 +330,6 @@
                 "scripts/publishLane.ts",
                 "scripts/pullRequestMutationLock.ts",
                 "scripts/releaseProof.ts",
-                "scripts/removeLane.ts",
                 "scripts/resourceGuard.ts",
                 "src/app/captureCommandBatchPreflightState.ts",
                 "src/components/daw/Fader.tsx",

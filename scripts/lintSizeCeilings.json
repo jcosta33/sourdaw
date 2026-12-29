@@ -21,7 +21,6 @@
     "scripts/publishLane.ts": 3076,
     "scripts/pullRequestMutationLock.ts": 1175,
     "scripts/releaseProof.ts": 4492,
-    "scripts/removeLane.ts": 1336,
     "scripts/resourceGuard.ts": 2510,
     "src/app/captureCommandBatchPreflightState.ts": 734,
     "src/components/daw/Fader.tsx": 600,
