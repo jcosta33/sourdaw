@@ -504,7 +504,6 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
                     web: true,
                     unclassified: false,
                     rust: false,
-                    server: false,
                 });
             }
         }
@@ -513,7 +512,7 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
             copy.label,
             scopes,
             [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
-            { web: true, unclassified: false, rust: false, server: false }
+            { web: true, unclassified: false, rust: false }
         );
 
         assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
@@ -566,7 +565,6 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
             result: 'success',
             outputs: {
                 rust: 'false',
-                server: 'false',
                 e2e: 'false',
                 web: 'true',
                 code: 'true',
@@ -1651,7 +1649,6 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'broad',
                         RUST: 'false',
-                        SERVER: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -1671,7 +1668,6 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'docs',
                         RUST: 'false',
-                        SERVER: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -2150,7 +2146,6 @@ print('fixture passed')
 
         const allFalseFilters: Readonly<Record<string, string>> = {
             RUST: 'false',
-            SERVER: 'false',
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
@@ -2160,7 +2155,6 @@ print('fixture passed')
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
             rust: 'false',
-            server: 'false',
             e2e: 'false',
             web: 'false',
             code: 'false',
@@ -2219,7 +2213,6 @@ print('fixture passed')
                 expectedOutputs: {
                     heavy: 'false',
                     rust: 'true',
-                    server: 'true',
                     e2e: 'true',
                     web: 'true',
                     code: 'true',
@@ -2381,7 +2374,6 @@ print('fixture passed')
                 ]) {
                     expect(classifyChangedPaths(scopes, [changedPath]), `${copy.label} ${changedPath}`).toMatchObject({
                         rust: false,
-                        server: false,
                         e2e: false,
                         web: false,
                         wasm: false,

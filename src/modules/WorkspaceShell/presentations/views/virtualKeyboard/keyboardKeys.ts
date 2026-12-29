@@ -230,9 +230,14 @@ const isNativeKeyOfFocusedControl = (event: KeyboardEvent): boolean => {
 const isAltGraphKey = (event: KeyboardEvent): boolean =>
     event.getModifierState('AltGraph') || (event.ctrlKey && event.altKey);
 
+/** A panel that is no dialog or menu marks itself while it takes Escape for the focus inside it. */
+const ESCAPE_OWNER_SELECTOR = '[data-owns-escape]';
+
 /** Escape belongs to whatever transient surface is on top; the keyboard is the lowest owner. */
-const escapeBelongsToAnotherSurface = (panel: Element | null): boolean =>
-    hasOpenModalSurface(panel) || isDragGestureActive();
+const escapeBelongsToAnotherSurface = (target: EventTarget | null, panel: Element | null): boolean =>
+    hasOpenModalSurface(panel) ||
+    isDragGestureActive() ||
+    (target instanceof Element && target.closest(ESCAPE_OWNER_SELECTOR) !== null);
 
 /**
  * What an open virtual keyboard does with a keydown:
@@ -251,7 +256,7 @@ export type KeydownRule = 'passthrough' | 'close' | 'octave' | 'note' | 'control
  */
 const classifyEscape = (event: KeyboardEvent, panel: Element | null): KeydownRule => {
     const isModified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
-    if (escapeBelongsToAnotherSurface(panel) || isModified) {
+    if (escapeBelongsToAnotherSurface(event.target, panel) || isModified) {
         return 'passthrough';
     }
     return isPlainEscapePress(event) ? 'close' : 'swallow';

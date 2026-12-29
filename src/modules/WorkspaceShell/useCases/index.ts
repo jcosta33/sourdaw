@@ -29,6 +29,9 @@ export { setWorkspaceMode } from './setWorkspaceMode';
 export { closeCollaborationPanel } from './togglePanel/panelToggles/closeCollaborationPanel';
 export { closeCommandPalette } from './togglePanel/panelToggles/closeCommandPalette';
 export { closeUndoHistory } from './togglePanel/panelToggles/closeUndoHistory';
+export { clearUndoHistoryFocusRequest } from './togglePanel/panelToggles/clearUndoHistoryFocusRequest';
+export { focusUndoHistoryOpener } from './togglePanel/panelToggles/focusUndoHistoryOpener';
+export { openBrowserProjectTab } from './togglePanel/panelToggles/openBrowserProjectTab';
 export { setVirtualKeyboardOctave } from './togglePanel/panelToggles/setVirtualKeyboardOctave';
 export { setVirtualKeyboardVelocity } from './togglePanel/panelToggles/setVirtualKeyboardVelocity';
 export { toggleAutomationPanel } from './togglePanel/panelToggles/toggleAutomationPanel';
@@ -45,6 +48,7 @@ export { toggleVirtualKeyboard } from './togglePanel/panelToggles/toggleVirtualK
 export { toggleWorkspaceMode } from './togglePanel/panelToggles/toggleWorkspaceMode';
 export { openInspector } from './togglePanel/panelToggles/openInspector';
 export { cycleChannelStripWidth } from './togglePanel/panelToggles/cycleChannelStripWidth';
+export { toggleMixerSection } from './togglePanel/panelToggles/toggleMixerSection';
 export { closeScratchPad } from './togglePanel/panelToggles/closeScratchPad';
 export { setSessionViewWidth } from './togglePanel/panelToggles/setSessionViewWidth';
 export { setTrackListWidth } from './togglePanel/panelToggles/setTrackListWidth';

@@ -1,8 +1,8 @@
 /**
- * The wire shapes `crates/sourdaw-native/src/commands/agent_asset_saga.rs` sends and receives.
+ * The wire shapes exchanged with the native agent asset saga.
  *
- * Hand-written on both sides — no binding generator runs — so a change to a body's serde types is
- * only complete once these mirror it. Field names are the serde `camelCase` spellings, and the
+ * Hand-written on both sides — no binding generator runs — so a change to the native serde types
+ * is only complete once these mirror it. Field names are the serde `camelCase` spellings, and the
  * string unions are the serde `kebab-case` variant names; anything else deserializes into a shape
  * the guard below rejects rather than into a silently wrong value.
  */
@@ -18,7 +18,6 @@ export type AgentWorkOwner = {
 /** What a handle permits. A read handle can never back a write. */
 export type AssetHandleMode = 'read' | 'read-write';
 
-/** Which command produced a receipt. */
 export type AgentAssetSagaOperation = 'register-handle' | 'import' | 'stage-export' | 'finalize-export' | 'cleanup';
 
 /**

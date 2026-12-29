@@ -28,10 +28,16 @@ vi.mock('#/infra/store/useStoreSelector', async () => {
 
 vi.mock('#/modules/WorkspaceShell/stores', () => ({
     workspaceStore: { name: 'workspaceStore' },
+    undoHistoryFocusRequestStore: {
+        name: 'undoHistoryFocusRequestStore',
+        getSnapshot: () => ({ openedFrom: null }),
+    },
 }));
 
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     closeUndoHistory: vi.fn(),
+    clearUndoHistoryFocusRequest: vi.fn(),
+    focusUndoHistoryOpener: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases/moveHistoryToStep', () => ({
@@ -96,8 +102,7 @@ describe('UndoHistoryPanel', () => {
 
         const { container } = render(<UndoHistoryPanel />);
         expect(screen.getByText(/Undo History/i)).toBeInTheDocument();
-        expect(container.firstElementChild).toHaveClass('top-2');
-        expect(container.firstElementChild).not.toHaveClass('top-10');
+        expect(container.firstElementChild).toHaveClass('top-full', 'left-0', 'mt-[6px]');
     });
 
     it('should render empty state when no history', () => {
