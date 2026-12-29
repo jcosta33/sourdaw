@@ -4074,11 +4074,8 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
-        },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
