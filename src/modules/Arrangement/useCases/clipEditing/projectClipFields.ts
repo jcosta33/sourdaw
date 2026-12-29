@@ -11,6 +11,7 @@ import { planEndTrim } from './planEndTrim';
 import { planMidiSlip } from './planMidiSlip';
 import { planStartTrim } from './planStartTrim';
 import { readEndTrimLoopWrite } from './readEndTrimLoopWrite';
+import { readStartTrimAnchorWrite } from './readStartTrimAnchorWrite';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -162,19 +163,19 @@ function projectClipSlip(action: ActionOf<'slipClipContent'>, projected: Track):
     }
 }
 
-function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Track): void {
+function projectMidiClipStart(
+    action: ActionOf<'trimClipStart'>,
+    projected: Track,
+    replayContext: ClipFieldReplayContext | undefined
+): void {
     const index = projected.clips.findIndex((candidate) => candidate.id === action.payload.clipId);
     const clip = projected.clips[index];
     // An audio trim re-derives its source window through captured state, so a plan that reads it is unknown.
     if (!clip || clip.type === 'audio' || !Number.isFinite(action.payload.newStartBeat)) {
         return;
     }
-    const loopOriginBeat =
-        action.payload.appliedLoopOriginBeat === undefined
-            ? action.payload.loopOriginBeat
-            : action.payload.appliedLoopOriginBeat;
     const plan = planStartTrim(clip, action.payload.newStartBeat, {
-        anchorBeat: loopOriginBeat,
+        anchorBeat: readStartTrimAnchorWrite(action.payload, clip, replayContext?.replaysRecordedHistory === true),
         audioOffsetBeats: action.payload.audioOffsetBeats,
         midiOffsetBeats: action.payload.midiOffsetBeats,
     });
@@ -215,7 +216,7 @@ export function projectClipFields(
             projectClipNudge(action, projected);
             break;
         case 'trimClipStart':
-            projectMidiClipStart(action, projected);
+            projectMidiClipStart(action, projected, replayContext);
             break;
         case 'slipClipContent':
             projectClipSlip(action, projected);

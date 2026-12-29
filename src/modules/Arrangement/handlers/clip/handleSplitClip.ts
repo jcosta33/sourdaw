@@ -120,14 +120,14 @@ function capturePreparedSplitSource(
         preparedSourceRoots.get(action) === captureProjectRootIdentity() &&
         pending?.splitSourceProof
     ) {
-        source = captureClipSplitSource(
+        source = captureClipSplitSource({
             plan,
             clock,
-            context?.undoEntryId,
-            pending.splitSourceProof,
-            context?.actions.slice(0, context.actionIndex) ?? [],
-            context
-        );
+            undoEntryId: context?.undoEntryId,
+            reference: pending.splitSourceProof,
+            priorActions: context?.actions.slice(0, context.actionIndex) ?? [],
+            replayContext: context,
+        });
     }
     return source;
 }

@@ -141,18 +141,21 @@ function prefixClipMatchesPlan(
     );
 }
 
-function matchesAuthoritativeSplitPrefix(
-    root: Root,
-    plan: PreparedClipSplit,
-    clock: TempoSourceClock,
-    priorActions: readonly AppAction[],
-    replayContext: ClipFieldReplayContext | undefined
-): boolean {
-    const prefix = readAuthoritativeSplitPrefix(root, priorActions, replayContext);
+function matchesAuthoritativeSplitPrefix(input: {
+    root: Root;
+    plan: PreparedClipSplit;
+    clock: TempoSourceClock;
+    priorActions: readonly AppAction[];
+    replayContext: ClipFieldReplayContext | undefined;
+}): boolean {
+    const prefix = readAuthoritativeSplitPrefix(input.root, input.priorActions, input.replayContext);
     if (!prefix) {
         return false;
     }
-    return prefixClipMatchesPlan(prefix, plan, clock) && prefixTakeLanesMatchPlan(prefix.takeLanes, plan);
+    return (
+        prefixClipMatchesPlan(prefix, input.plan, input.clock) &&
+        prefixTakeLanesMatchPlan(prefix.takeLanes, input.plan)
+    );
 }
 
 function matchesWrittenSplitSource(
@@ -190,14 +193,21 @@ function matchesWrittenSplitSource(
 }
 
 /** Only the retained forward plan in its entered command owner can attest this event. */
-export function captureClipSplitSource(
-    plan: PreparedClipSplit,
-    clock: TempoSourceClock,
-    undoEntryId: string | undefined,
-    reference: CommandSourceProof,
-    priorActions: readonly AppAction[],
-    replayContext?: ClipFieldReplayContext
-): { validation: HandlerCommitValidation; captureWrittenState: () => boolean } | null {
+export function captureClipSplitSource({
+    plan,
+    clock,
+    undoEntryId,
+    reference,
+    priorActions,
+    replayContext,
+}: {
+    plan: PreparedClipSplit;
+    clock: TempoSourceClock;
+    undoEntryId: string | undefined;
+    reference: CommandSourceProof;
+    priorActions: readonly AppAction[];
+    replayContext?: ClipFieldReplayContext;
+}): { validation: HandlerCommitValidation; captureWrittenState: () => boolean } | null {
     const owner = getCurrentAutomergeStorageMutationOwner();
     const root = getCrdtDoc<Root>('root');
     if (
@@ -206,7 +216,7 @@ export function captureClipSplitSource(
         !undoEntryId ||
         hasForeignPendingProjectWrites() ||
         !valuesEqual(audioClipStartTrimState.captureClock(), clock) ||
-        !matchesAuthoritativeSplitPrefix(root, plan, clock, priorActions, replayContext)
+        !matchesAuthoritativeSplitPrefix({ root, plan, clock, priorActions, replayContext })
     ) {
         return null;
     }

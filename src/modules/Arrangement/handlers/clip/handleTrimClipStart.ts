@@ -15,6 +15,7 @@ import { clipHasNotesBeforeOffset } from '../../useCases/clipEditing/clipHasNote
 import { planStartTrim } from '../../useCases/clipEditing/planStartTrim';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { prepareLegacyAudioClipStartTrim } from '../../useCases/clipEditing/prepareLegacyAudioClipStartTrim';
+import { readStartTrimAnchorWrite } from '../../useCases/clipEditing/readStartTrimAnchorWrite';
 import { trimClipStart } from '../../useCases/clipEditing/trimClipStart';
 import { trimmedStartBeat } from '../../useCases/clipEditing/trimmedStartBeat';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -117,20 +118,11 @@ function executeCapturedAudioTrim(alpha: TrimClipStartAction, audio: AudioTrimCa
     return { status: 'written', commitValidation: proof };
 }
 
-/** A recorded pre-anchor leftward trim that the fresh left-reveal mint would otherwise capture. */
-function isLegacyLeftwardAnchorlessTrim(alpha: TrimClipStartAction, clip: Clip): boolean {
-    return (
-        clip.type === 'midi' &&
-        clip.loopEnabled === true &&
-        clip.loopOriginBeat === undefined &&
-        alpha.payload.newStartBeat < clip.startBeat
-    );
-}
-
 /** The anchor the trim writes: the exact one a recorded leg carries, else the request's own. */
 function writtenAnchor(
     alpha: TrimClipStartAction,
-    context: HandlerValidationContext | undefined
+    context: HandlerValidationContext | undefined,
+    projectedClip?: Clip
 ): number | null | undefined {
     const { payload } = alpha;
     const anchor = payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
@@ -138,21 +130,17 @@ function writtenAnchor(
     if (anchor !== undefined || !recorded) {
         return anchor;
     }
-    let clip: Clip | undefined;
-    try {
-        clip = getTrackStoreState()
-            ?.tracks.flatMap((track) => track.clips)
-            .find((candidate) => candidate.id === payload.clipId);
-    } catch {
-        return anchor;
+    let clip = projectedClip;
+    if (clip === undefined) {
+        try {
+            clip = getTrackStoreState()
+                ?.tracks.flatMap((track) => track.clips)
+                .find((candidate) => candidate.id === payload.clipId);
+        } catch {
+            return anchor;
+        }
     }
-    if (!clip || !isLegacyLeftwardAnchorlessTrim(alpha, clip)) {
-        return anchor;
-    }
-    // Redo does not pass through the undo seam's legacy-anchor normalization:
-    // keep an old leftward replay on the pre-change anchorless law instead of
-    // the fresh left-reveal mint (#8996).
-    return null;
+    return readStartTrimAnchorWrite(payload, clip, recorded);
 }
 
 function executeFreshTrim(
@@ -212,7 +200,7 @@ function resolveMidiTrimPlan(
     clip: Clip,
     context: HandlerValidationContext | undefined
 ): ResolvedMidiTrimPlan {
-    const anchor = writtenAnchor(alpha, context);
+    const anchor = writtenAnchor(alpha, context, clip);
     const plan = planStartTrim(clip, alpha.payload.newStartBeat, {
         anchorBeat: anchor,
         audioOffsetBeats: alpha.payload.audioOffsetBeats,

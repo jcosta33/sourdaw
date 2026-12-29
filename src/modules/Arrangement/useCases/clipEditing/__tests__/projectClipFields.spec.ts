@@ -95,6 +95,37 @@ describe('projectClipFields', () => {
         expect(clip).toStrictEqual({ ...saved, endBeat: 16 });
     });
 
+    it('keeps a recorded keyless leftward MIDI start trim anchorless but still mints a fresh one', () => {
+        const recorded = ClipDummy.create({
+            id: 'recorded',
+            type: 'midi',
+            startBeat: 6,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        const fresh = ClipDummy.create({
+            id: 'fresh',
+            type: 'midi',
+            startBeat: 6,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        const projected = trackWith(recorded, fresh);
+
+        projectClipFields(
+            { type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } },
+            projected,
+            { replaysRecordedHistory: true }
+        );
+        expect(recorded).toMatchObject({ startBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(recorded, 'loopOriginBeat')).toBe(false);
+
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'fresh', newStartBeat: 4 } }, projected);
+        expect(fresh.loopOriginBeat).toBe(6);
+    });
+
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {
         const anchored = ClipDummy.create({
             id: 'c1',

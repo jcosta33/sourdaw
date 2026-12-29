@@ -240,13 +240,13 @@ function restoreStateMatches(
         !restoredTargetExistsAndPlacementMatches(action, projected, tracks, projectedPriorActions) ||
         !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix, context) ||
         !retiredTakeLaneOwnersMatchStore(action.payload.retiredTakeLanes ?? [], projectedPriorActions) ||
-        !rippleDeleteShiftStateMatchesStore(
-            action.payload.trackId,
-            action.payload.ripplePlan?.shiftedClips ?? [],
-            action.payload.ripplePlan?.clipAutomationLanes ?? [],
-            projectedPriorActions,
-            context
-        )
+        !rippleDeleteShiftStateMatchesStore({
+            trackId: action.payload.trackId,
+            shiftedClips: action.payload.ripplePlan?.shiftedClips ?? [],
+            restoredLanes: action.payload.ripplePlan?.clipAutomationLanes ?? [],
+            priorActions: projectedPriorActions,
+            replayContext: context,
+        })
     ) {
         return false;
     }
