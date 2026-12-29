@@ -40,12 +40,16 @@ source is shipped as `public/legal/faustwasm-0.20.2-corresponding-source.tar.gz`
    `faust-libraries`). The wrapper capsule also includes all 55 exact bundled library source files and maps
    their original paths to installed paths.
 
-    Extract the two archives so the `faust` commit tree sits at `<work>/faust` and the `faustlibraries`
-    commit tree sits at `<work>/libraries`, a sibling directory named `libraries` (each archive wraps its
-    files in `<prefix>-<commit>/`, so extract with `tar -xzf <archive> -C <dir> --strip-components=1`). The
-    `wasmlib` target in `build/Makefile` copies the `*.lib` library files from that sibling `libraries` tree
-    (root and its subdirectories) plus `../architecture/webaudio/mixer32.wasm` and `mixer64.wasm` from the
-    `faust` tree.
+    Extract `source/faust-21884a6d63713ff99dca2fef95c33aecaedfe643.tar.gz` into `<work>/faust` and
+    `source/faustlibraries-42fab480c778df7bad5c6b620ca4fd005b2bfe9b.tar.gz` into `<work>/faust/libraries`
+    (`mkdir -p <work>/faust/libraries` first; each archive wraps its files in `<prefix>-<commit>/`, so pass
+    `--strip-components=1` to `tar -xzf <archive> -C <dir>`). The `libraries` path in the `faust` commit is a
+    Git submodule (gitlink) placeholder; extracting the libraries tree there puts the library sources at the
+    exact `../libraries` path that `build/Makefile` resolves from `<work>/faust/build` (the working directory
+    of `make -C <work>/faust/build wasmlib`), so `../libraries` is `<work>/faust/libraries`, not
+    `<work>/libraries`. The `wasmlib` target copies the `*.lib` files from that `libraries` root and its
+    Makefile-listed `.lib` subdirectories (see `wasmlib` in `build/Makefile` for the authoritative list) plus
+    `../architecture/webaudio/mixer32.wasm` and `mixer64.wasm` from the `faust` tree.
 
     Install and activate an Emscripten SDK so `emcc` and `em++` are on `PATH`, and install CMake and GNU
     make. Upstream `build/Makefile` (`VERSION := 2.90.19`) and `build/emcc/CMakeLists.txt` (`CMAKE_CXX_COMPILER`
@@ -80,8 +84,11 @@ it as `LGPL-3.0-only` in [SOURCES.json](./SOURCES.json)). Its source commit
 2. Use pnpm 8 (`pnpm-lock.yaml` declares `lockfileVersion: '6.0'`) and run `pnpm install --frozen-lockfile`,
    then `pnpm build`. The package `build` script runs `vite build`; `vite.config.ts` builds ES and IIFE
    bundles from `./src/js/index.js` into `dist/` (`dist/lamejs.js` and `dist/lamejs.iife.js`, the package's
-   `module` and `main` entries) and copies `src/type.d.ts` into `dist/`. Sourdaw imports `{ Mp3Encoder }`
-   from `@breezystack/lamejs`. Byte-identical reproduction of the published package's prebuilt
+   `module` and `main` entries). Upstream `vite.config.ts` also declares a copy from `./src/type.d.ts`,
+   which is absent at this commit, while `package.json` `types`/`exports` and `files` reference the root
+   `type.d.ts` — keep root `type.d.ts` at the package root when packaging (or point the local copy source
+   at `./type.d.ts` if you want it copied into `dist/`). Sourdaw imports `{ Mp3Encoder }` from
+   `@breezystack/lamejs`. Byte-identical reproduction of the published package's prebuilt
    `dist/lamejs.js` is not established here; rebuilding modified source is what this recipe enables.
    Retain the LAME license notices when distributing packages: `public/legal/LGPL-3.0-and-GPL-3.0.txt`
    (the `LGPL-3.0` text) and `public/legal/lamejs-NOTICE.txt` already ship under `public/legal/` and must

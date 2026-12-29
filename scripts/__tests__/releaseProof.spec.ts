@@ -815,6 +815,15 @@ async function createCorrespondingSourceFixture() {
         'build/Makefile': 'VERSION := 2.90.19\nwasmlib:\n',
         'build/emcc/CMakeLists.txt': 'set(CMAKE_CXX_COMPILER em++)\n',
     });
+    const initialFaustCommit = git(faustSource, ['rev-parse', 'HEAD']);
+    execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${initialFaustCommit},libraries`], {
+        cwd: faustSource,
+    });
+    execFileSync(
+        'git',
+        ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Add submodule gitlink'],
+        { cwd: faustSource }
+    );
     const faustlibrariesSource = createRepository(base, 'faustlibraries', faustlibrariesRepository, {
         'README.md': 'fixture Faust libraries\n',
         Makefile: 'all:\n',
@@ -906,7 +915,14 @@ type SourceProofFixtureManifest = {
     chromium: ElectronRuntimeContract['chromium'];
     sources: Record<
         'sourdaw' | 'electron' | 'ffmpeg' | 'faust' | 'faustlibraries' | 'lamejs',
-        { archivePath: string; commitPath: string; archiveSha256: string; treeSha1: string; revision: string }
+        {
+            archivePath: string;
+            commitPath: string;
+            treeObjectsPath: string;
+            archiveSha256: string;
+            treeSha1: string;
+            revision: string;
+        }
     >;
     buildInputs: Record<string, string>;
     ffmpegPatches: string[];
@@ -1087,15 +1103,35 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
             expect(source.revision).toBe(revision);
             expect(source.archivePath).toBe(`source/${prefix}-${revision}.tar.gz`);
             expect(source.commitPath).toBe(`source/${prefix}-${revision}.commit`);
+            expect(source.treeObjectsPath).toBe(`source/${prefix}-${revision}.trees`);
             expect(source.treeSha1).toBe(git(checkout, ['rev-parse', 'HEAD^{tree}']));
             expect(existsSync(join(fixture.candidate, source.archivePath))).toBe(true);
             expect(existsSync(join(fixture.candidate, source.commitPath))).toBe(true);
+            expect(existsSync(join(fixture.candidate, source.treeObjectsPath))).toBe(true);
         }
+        expect(git(fixture.faustSource, ['ls-tree', 'HEAD', 'libraries'])).toMatch(
+            /^160000 commit [0-9a-f]{40}\tlibraries$/u
+        );
         expect(claim.lgplRecipes).toMatchObject({
-            faust: { configureAndBuild: 'make -C <work>/faust/build wasmlib' },
+            faust: {
+                layout: 'Extract or check out the faust source as <work>/faust and the faustlibraries source into its libraries submodule directory <work>/faust/libraries.',
+                configureAndBuild: 'make -C <work>/faust/build wasmlib',
+            },
             lamejs: { build: 'pnpm build', buildEntry: './src/js/index.js' },
         });
         expect(await validateCorrespondingSourceProof(fixture)).toEqual([]);
+    });
+
+    it('rejects a tampered tree-objects pack or a missing tree-objects pack', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const packPath = join(fixture.candidate, claim.sources.faust.treeObjectsPath);
+        truncateSync(packPath, 10);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Faust compiler source archive contents do not match the pinned commit tree'
+        );
+        rmSync(packPath);
+        expect(await validateCorrespondingSourceProof(fixture)).not.toEqual([]);
     });
 
     it('rejects a Faust source archive swapped to another commit tree even when manifest digests are refreshed', async () => {

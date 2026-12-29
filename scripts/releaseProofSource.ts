@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
-import { type ArchiveEntry, gitObjectHasher, hashSourceArchiveTree } from './releaseProofGitTree.ts';
+import {
+    type ArchiveEntry,
+    gitObjectHasher,
+    readGitTreeObjectsPack,
+    TREE_OBJECTS_PACK_MAX_BYTES,
+    verifySourceArchiveAgainstTrees,
+} from './releaseProofGitTree.ts';
 import {
     LGPL_SOURCE_RECIPES,
     type LgplSourceCheckouts,
@@ -274,6 +280,7 @@ function sourceProofArchivePaths({ prefix, revision }: SourceProofArchive) {
     return {
         archivePath: `source/${prefix}-${revision}.tar.gz`,
         commitPath: `source/${prefix}-${revision}.commit`,
+        treeObjectsPath: `source/${prefix}-${revision}.trees`,
     };
 }
 
@@ -373,7 +380,14 @@ async function inspectSourceProofArchive(
     if (treeSha1 === undefined || errors.length > 0) {
         throw new Error(errors.join('\n'));
     }
-    if (hashSourceArchiveTree(entries, capture.blobs, prefix) !== treeSha1) {
+    const treesMatch = verifySourceArchiveAgainstTrees({
+        rootTreeSha1: treeSha1,
+        pack: read.readFile(paths.treeObjectsPath, TREE_OBJECTS_PACK_MAX_BYTES, `${source.label} tree objects pack`),
+        entries,
+        blobs: capture.blobs,
+        prefix,
+    });
+    if (!treesMatch) {
         throw new Error(`${source.label} archive contents do not match the pinned commit tree`);
     }
     return {
@@ -455,7 +469,11 @@ async function verifySourceCandidate(
     if (!isDeepStrictEqual(proof, expected)) {
         errors.push('corresponding source manifest does not match the verified source and build inputs');
     }
-    const archiveFiles = Object.values(sources).flatMap(({ archivePath, commitPath }) => [archivePath, commitPath]);
+    const archiveFiles = Object.values(sources).flatMap((source) => [
+        source.archivePath,
+        source.commitPath,
+        source.treeObjectsPath,
+    ]);
     const expectedFiles = [SOURCE_PROOF_FILE, ...archiveFiles];
     for (const [path, bytes] of inputs.files) {
         const relativePath = `${SOURCE_PROOF_BUILD_INPUTS_DIR}/${path}`;
@@ -536,6 +554,7 @@ function writeSourceArchive(
     const archive = join(candidate, paths.archivePath);
     io.createGitArchive(checkout, source.revision, source.prefix, archive);
     writeFileSync(join(candidate, paths.commitPath), commitObject);
+    writeFileSync(join(candidate, paths.treeObjectsPath), readGitTreeObjectsPack(checkout, source.revision));
     return {
         ...paths,
         revision: source.revision,

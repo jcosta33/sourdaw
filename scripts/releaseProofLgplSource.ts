@@ -15,7 +15,7 @@ export type LgplSourcePins = { faust: LgplSourcePin; faustlibraries: LgplSourceP
 export const LGPL_SOURCE_RECIPES = {
     faust: {
         sourceIds: [FAUST_CORE_SOURCE_ID, FAUST_LIBRARIES_SOURCE_ID],
-        layout: 'Extract or check out the faust source as <work>/faust and faustlibraries as <work>/libraries (sibling directory named libraries).',
+        layout: 'Extract or check out the faust source as <work>/faust and the faustlibraries source into its libraries submodule directory <work>/faust/libraries.',
         prerequisites: 'Emscripten SDK (emcc and em++ on PATH), CMake and GNU make.',
         configureAndBuild: 'make -C <work>/faust/build wasmlib',
         outputs: [

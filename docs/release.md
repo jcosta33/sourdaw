@@ -160,12 +160,16 @@ pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
 ```
 
 Although named for the Windows and Linux FFmpeg proof, the candidate carries
-six revision-rooted source archives and commit objects (Sourdaw, Electron,
-FFmpeg, Faust, Faust libraries and lamejs) plus the Electron build inputs. Pins
-are read from `public/legal/SOURCES.json` in the exact committed Sourdaw tree,
-never from working-tree edits. The verifier reconstructs each archived Git tree,
-checks the pinned commit objects, and compares the adjacent Electron build inputs
-and ordered FFmpeg patches to the verified Electron tree. It checks both platform
+six revision-rooted source archives, commit objects, and `.trees` Git tree-object
+packs (Sourdaw, Electron, FFmpeg, Faust, Faust libraries and lamejs) plus the
+Electron build inputs. Pins are read from `public/legal/SOURCES.json` in the exact
+committed Sourdaw tree, never from working-tree edits. The verifier checks each
+commit object against its pinned revision, decodes the hash-framed raw Git tree
+objects starting at the commit's tree SHA-1, and compares every archive blob,
+symlink, mode, and directory entry against those verified trees (gitlink submodule
+placeholders included without needing submodule contents). It compares the
+adjacent Electron build inputs and ordered FFmpeg patches to the verified Electron
+tree. It checks both platform
 recipes and `lgplRecipes` in `corresponding-source-proof.json` against the verified
 build recipes. Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
 to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux, and
