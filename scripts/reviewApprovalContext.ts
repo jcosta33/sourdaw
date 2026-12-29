@@ -333,6 +333,7 @@ export function readPublicationPullRequest(
     const pullRequest = parseJson<{
         state?: unknown;
         headRefOid?: unknown;
+        mergeable?: unknown;
         labels?: unknown;
         createdAt?: unknown;
     }>(
@@ -343,7 +344,7 @@ export function readPublicationPullRequest(
             '--repo',
             REQUIRED_REPOSITORY,
             '--json',
-            'state,headRefOid,labels,createdAt',
+            'state,headRefOid,mergeable,labels,createdAt',
         ]),
         'review publication pull request'
     );
@@ -353,6 +354,7 @@ export function readPublicationPullRequest(
     return {
         state: pullRequest.state,
         head: pullRequest.headRefOid,
+        mergeable: typeof pullRequest.mergeable === 'string' ? pullRequest.mergeable : undefined,
         labels: readAuthorshipLabels(pullRequest.labels),
         createdAt: typeof pullRequest.createdAt === 'string' ? pullRequest.createdAt : undefined,
     };

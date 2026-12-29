@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 
+import { assertApprovalHealth } from './reviewAfterApproval.ts';
 import { fail } from './prContract.ts';
 import { reviewBundlePath } from './prepareReview.ts';
 import { recoverReviewDossier } from './reviewDossierPublication.ts';
-import { acceptedFindings } from './reviewDossierViews.ts';
+import { acceptedFindings, publishedReviewId } from './reviewDossierViews.ts';
 import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import {
     assertGeneralDossierContext,
@@ -64,13 +65,27 @@ function recordPlanlessRecovery(
         ) {
             fail('general recovery dossier does not match the journal-bound document');
         }
+        let authorizeDelivery = publication.state === 'OPEN' && publication.liveHead === head;
+        if (authorizeDelivery && publication.roundBundle !== undefined && document.event === 'APPROVE') {
+            if (port.liveReviewMergeBase === undefined || port.liveReviewBaseRefName === undefined) {
+                fail('supplemental approval recovery requires live base context');
+            }
+            authorizeDelivery =
+                port.liveReviewBaseRefName(number, head) === 'main' &&
+                port.liveReviewMergeBase(number, head) === dossier.baseSha;
+            if (authorizeDelivery) {
+                const root = parseNativeReviewDossier(port.readReviewJson(join(bundle, REVIEW_DOSSIER_NAME)));
+                const priorId = publishedReviewId(root) ?? fail('supplemental recovery requires its exact root approval');
+                assertApprovalHealth(number, head, port, priorId);
+            }
+        }
         recordPublicationBindings(
             number,
             head,
             document,
             reviewId,
             port,
-            publication.state === 'OPEN' && publication.liveHead === head,
+            authorizeDelivery,
             publication.roundBundle,
             publication.expectedGeneral === true
         );

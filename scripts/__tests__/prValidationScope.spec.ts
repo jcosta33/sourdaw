@@ -45,6 +45,8 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierViews',
     'reviewPublicationBinding',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationRecoveryDocument',
     'reviewPublicationEscalation',

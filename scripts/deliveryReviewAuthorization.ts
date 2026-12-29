@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { parseJson, REQUIRED_BASE_BRANCH } from './githubAppIdentity.ts';
 import { fail, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
-import { reviewBundlePath } from './reviewBundleLocator.ts';
-import { deliveryAuthorization } from './reviewDossierViews.ts';
+import { afterApprovalRoundPath, reviewBundlePath } from './reviewBundleLocator.ts';
+import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
 import { nativeAuthorizedEvidenceDigest, parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 
@@ -110,9 +111,74 @@ function readGeneralAuthorization(
     ) {
         fail(`PR #${number} general review dossier does not bind the approved head and base`);
     }
+    const approvalId = publishedReviewId(dossier);
+    const originalAuthorization = deliveryAuthorization(dossier);
+    if (approvalId === undefined) {
+        return {
+            kind: 'required',
+            authorization: originalAuthorization,
+            dossierDigest: nativeAuthorizedEvidenceDigest(dossier),
+        };
+    }
+    const round = afterApprovalRoundPath(bundle, approvalId);
+    const documentPath = join(round, 'review.json');
+    const supplementalPath = join(round, 'dossier.json');
+    if (existsSync(documentPath) || existsSync(supplementalPath)) {
+        const document = parseJson<unknown>(readFileSync(documentPath, 'utf8'), 'supplemental review');
+        if (!isRecord(document) || (document.event !== 'APPROVE' && document.event !== 'REQUEST_CHANGES')) {
+            fail(`PR #${number} supplemental review event is unreadable`);
+        }
+        if (document.event === 'REQUEST_CHANGES' && existsSync(supplementalPath)) {
+            const supplemental = parseNativeReviewDossier(
+                parseJson(readFileSync(supplementalPath, 'utf8'), 'supplemental finding dossier')
+            );
+            if (supplemental.recommendation !== 'request-changes') {
+                fail(`PR #${number} supplemental event does not match its canonical dossier`);
+            }
+        }
+        if (document.event === 'APPROVE') {
+            if (
+                originalAuthorization?.reviewId !== approvalId ||
+                originalAuthorization.approvalReviewId !== approvalId ||
+                originalAuthorization.evidenceManifestDigest !== nativeAuthorizedEvidenceDigest(dossier)
+            ) {
+                fail(`PR #${number} reapproval requires its exact root approval authorization`);
+            }
+            const supplemental = parseNativeReviewDossier(
+                parseJson(readFileSync(supplementalPath, 'utf8'), 'supplemental review dossier')
+            );
+            if (
+                supplemental.format !== 'dossier-v2' ||
+                supplemental.pr !== number ||
+                supplemental.headSha !== head ||
+                supplemental.baseSha !== base ||
+                supplemental.recommendation !== 'approve'
+            ) {
+                fail(`PR #${number} supplemental approval does not bind the approved head and base`);
+            }
+            const supplementalId = publishedReviewId(supplemental);
+            const authorization = deliveryAuthorization(supplemental);
+            if (
+                supplementalId === undefined ||
+                supplementalId <= approvalId ||
+                authorization?.reviewId !== supplementalId ||
+                authorization.approvalReviewId !== supplementalId ||
+                !isRecord(document.evidence) ||
+                document.evidence.headSha !== head ||
+                !isDeepStrictEqual(document.evidence.claims, supplemental.evidence)
+            ) {
+                fail(`PR #${number} supplemental approval does not bind fresh authorized evidence`);
+            }
+            return {
+                kind: 'required',
+                authorization,
+                dossierDigest: nativeAuthorizedEvidenceDigest(supplemental),
+            };
+        }
+    }
     return {
         kind: 'required',
-        authorization: deliveryAuthorization(dossier),
+        authorization: originalAuthorization,
         dossierDigest: nativeAuthorizedEvidenceDigest(dossier),
     };
 }

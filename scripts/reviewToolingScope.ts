@@ -35,6 +35,8 @@ export const REVIEW_TOOLING = new Set([
     'reviewPublicationBinding',
     'reviewFreshAdmission',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationEscalation',
     'reviewPublicationRecoveryDocument',

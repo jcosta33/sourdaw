@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 
+import { requiredHostedInstant, successfulHealthCompletedAt } from './healthGateProvenance.ts';
 import { REVIEWER_BOT_NODE_ID, type GhSession } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
-import { reviewBundlePath } from './prepareReview.ts';
+import { afterApprovalRoundPath, reviewBundlePath } from './reviewBundleLocator.ts';
 import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publishReview.ts';
 import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
@@ -18,12 +19,7 @@ import type {
     PublishReviewPort,
 } from './publishReview.ts';
 
-export function afterApprovalRoundPath(bundle: string, approvalId: number): string {
-    if (!Number.isSafeInteger(approvalId) || approvalId <= 0) {
-        fail('after-approval requires a positive exact review id');
-    }
-    return join(bundle, 'after-approval', String(approvalId));
-}
+export { afterApprovalRoundPath } from './reviewBundleLocator.ts';
 
 /** Authenticate the original approval and its authorization before admitting a new finding. */
 export function assertPriorApproval(
@@ -111,15 +107,44 @@ export function excludePriorApproval(
     return { ...inspection, reviews: inspection.reviews.filter((review) => review.id !== approvalId) };
 }
 
-export function afterApprovalDocument(document: ReviewDocument, approvalId: number): ReviewDocument {
-    assertAfterApprovalDocument(document);
-    return { ...document, body: `${document.body} Prior reviewer approval: ${approvalId}.` };
+export function afterApprovalDocument(
+    document: ReviewDocument,
+    approvalId: number,
+    event: ReviewDocument['event'] = 'REQUEST_CHANGES'
+): ReviewDocument {
+    if (event === 'REQUEST_CHANGES') {
+        assertAfterApprovalDocument(document);
+        return { ...document, body: `${document.body} Prior reviewer approval: ${approvalId}.` };
+    }
+    if (document.event !== 'APPROVE') {
+        fail('reapprove requires a fresh APPROVE document');
+    }
+    return { ...document, body: `${document.body} Reapproves prior early reviewer approval: ${approvalId}.` };
+}
+
+export function assertApprovalHealth(
+    number: number,
+    head: string,
+    port: PublishReviewPort,
+    priorApprovalId?: number
+): void {
+    if (port.approvalHealth === undefined) {
+        fail('fresh APPROVE requires complete hosted Health gates evidence');
+    }
+    const completedAt = successfulHealthCompletedAt(number, head, port.approvalHealth(number, head));
+    if (priorApprovalId !== undefined) {
+        const prior = port.remoteReview?.(number, priorApprovalId);
+        const submittedAt = requiredHostedInstant(prior?.submittedAt, 'prior approval submission');
+        if (submittedAt >= completedAt) {
+            fail('reapprove requires the original approval to strictly precede successful Health gates completion');
+        }
+    }
 }
 
 export function parsePublishReviewArgs(
     args: string[],
     command: 'review:publish' | 'review:accept' = 'review:publish'
-): { number?: number; help: boolean; afterApprovalId?: number } {
+): { number?: number; help: boolean; afterApprovalId?: number; reapproveId?: number } {
     if (args[0] === '--help') {
         if (args.length !== 1) {
             fail('--help takes no other arguments');
@@ -127,7 +152,11 @@ export function parsePublishReviewArgs(
         return { help: true };
     }
     const value = Number(args[0]);
-    const afterApprovalId = args.length === 3 && args[1] === '--after-approval' ? Number(args[2]) : undefined;
+    const flag = args[1];
+    let afterApprovalId: number | undefined;
+    if (args.length === 3 && (flag === '--after-approval' || flag === '--reapprove')) {
+        afterApprovalId = Number(args[2]);
+    }
     if (
         !Number.isSafeInteger(value) ||
         value <= 0 ||
@@ -141,6 +170,9 @@ export function parsePublishReviewArgs(
     }
     if (afterApprovalId === undefined) {
         return { number: value, help: false };
+    }
+    if (flag === '--reapprove') {
+        return { number: value, help: false, reapproveId: afterApprovalId };
     }
     return { number: value, help: false, afterApprovalId };
 }
@@ -174,10 +206,16 @@ export function afterApprovalRoundFor(
     return afterApprovalRoundPath(reviewBundlePath(primaryRoot, number, head), approvalId);
 }
 
-function readAfterApprovalDigest(number: number, head: string, approvalId: number, port: PublishReviewPort): string {
+function readAfterApprovalDigest(
+    number: number,
+    head: string,
+    approvalId: number,
+    port: PublishReviewPort,
+    event: ReviewDocument['event']
+): string {
     const round = afterApprovalRoundPath(reviewBundlePath(port.primaryRoot(), number, head), approvalId);
     const document = parseReviewDocument(port.readReviewJson(join(round, 'review.json')));
-    const body = renderReviewDocumentBody(afterApprovalDocument(document, approvalId));
+    const body = renderReviewDocumentBody(afterApprovalDocument(document, approvalId, event));
     let base: string | undefined;
     if (port.generalReviewPolicy !== undefined) {
         base = port.liveReviewMergeBase?.(number, head) ?? fail('general review policy requires a live merge base');
@@ -192,6 +230,7 @@ function readAfterApprovalDigest(number: number, head: string, approvalId: numbe
 export async function coordinateAfterApproval(input: {
     number: number;
     approvalId: number;
+    event?: ReviewDocument['event'];
     primaryRoot: string;
     session: GhSession;
     port: PublishReviewPort;
@@ -200,22 +239,24 @@ export async function coordinateAfterApproval(input: {
         number: number,
         port: PublishReviewPort,
         actorNodeId: string,
-        afterApprovalId: number
+        afterApprovalId: number,
+        event?: ReviewDocument['event']
     ) => PreparedReviewPublication;
 }): Promise<void> {
     const { number, approvalId, primaryRoot, session, port, dependencies, prepare } = input;
+    const event = input.event ?? 'REQUEST_CHANGES';
     const head = port.pullRequest(number).head;
-    const digest = readAfterApprovalDigest(number, head, approvalId, port);
+    const digest = readAfterApprovalDigest(number, head, approvalId, port, event);
     await dependencies.serializeMutation(
         primaryRoot,
         number,
         (boundary) => {
             const lockedPort = dependencies.reviewPort(session, primaryRoot, boundary.markRemoteMutationAttempt);
-            const lockedDigest = readAfterApprovalDigest(number, head, approvalId, lockedPort);
+            const lockedDigest = readAfterApprovalDigest(number, head, approvalId, lockedPort, event);
             if (lockedPort.pullRequest(number).head !== head || lockedDigest !== digest) {
                 fail('after-approval input changed before acquiring the publication fence');
             }
-            const prepared = prepare(number, lockedPort, REVIEWER_BOT_NODE_ID, approvalId);
+            const prepared = prepare(number, lockedPort, REVIEWER_BOT_NODE_ID, approvalId, event);
             if (prepared.head !== head || prepared.payloadDigest !== digest) {
                 fail('after-approval input changed before acquiring the publication fence');
             }
