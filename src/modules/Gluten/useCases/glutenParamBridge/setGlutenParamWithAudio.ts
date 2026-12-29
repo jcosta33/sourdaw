@@ -76,11 +76,16 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
-    // Amount sets Threshold and Ratio along with it, so the panel moves them too.
-    // Back at the saved Amount they show, and play, the saved ones.
+    // Amount sets Threshold and Ratio along with it, and VCA type sets Color,
+    // so the panel moves them too. Back at the saved source they show, and
+    // play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     for (const { paramId, engine } of linked.writes) {
-        if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
+        if (
+            paramId === GLUTEN_PARAM_IDS.threshold ||
+            paramId === GLUTEN_PARAM_IDS.ratio ||
+            paramId === GLUTEN_PARAM_IDS.vcaCharacter
+        ) {
             setGlutenParam(deviceId, paramId, engine);
         }
     }

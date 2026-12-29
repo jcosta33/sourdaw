@@ -1,6 +1,11 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
-import { applySoloLogic as calculateSoloLogic, type ApplySoloLogicOutput } from '../../services/applySoloLogic';
+import { type Track } from '../../models/Track';
+import {
+    applySoloLogic as calculateSoloLogic,
+    type ApplySoloLogicOutput,
+    type SoloLogicAction,
+} from '../../services/applySoloLogic';
 import { soloModeStore } from '../../stores/soloModeStore';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
@@ -11,12 +16,28 @@ type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
     resetSavedGains?: boolean;
     trackId?: string;
+    refreshSavedGainsFor?: ReadonlySet<string>;
 };
+
+function applyPlannedSoloGain(
+    action: Extract<SoloLogicAction, { type: 'setGain' }>,
+    nextSavedGains: ApplySoloLogicOutput['savedGains'],
+    projectRestoredGains: boolean
+): void {
+    // The solo plan keeps the saved base only while its unity override is active.
+    const isRestoringGain = !nextSavedGains.has(action.trackId);
+    if (projectRestoredGains && isRestoringGain) {
+        setTrackGain(action.trackId, action.gain, 'with-adjustment-layers');
+        return;
+    }
+    setTrackGain(action.trackId, action.gain);
+}
 
 function applySoloEffects(
     result: ApplySoloLogicOutput,
     liveStripTrackIds: ReadonlySet<string>,
-    trackId: string | undefined
+    trackId: string | undefined,
+    projectRestoredGains: boolean
 ): void {
     const { ungatedFeederTrackIds, feederMutedByTrackId, directOutputMutedTrackIds, allowedSendBusIdsByTrackId } =
         result.sendAudition;
@@ -26,7 +47,7 @@ function applySoloEffects(
             continue;
         }
         if (action.type === 'setGain') {
-            setTrackGain(action.trackId, action.gain);
+            applyPlannedSoloGain(action, result.savedGains, projectRestoredGains);
             continue;
         }
         let muted = action.muted;
@@ -61,10 +82,23 @@ function applySoloEffects(
     }
 }
 
+function refreshSavedGains(tracks: readonly Track[], trackIds: ReadonlySet<string> | undefined): void {
+    if (!trackIds) {
+        return;
+    }
+    // A static recall replaces the baseline that a PFL override will restore.
+    for (const track of tracks) {
+        if (trackIds.has(track.id) && savedGains.has(track.id)) {
+            savedGains.set(track.id, track.gain);
+        }
+    }
+}
+
 export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
     trackId,
+    refreshSavedGainsFor,
 }: ApplySoloLogicUseCaseInput = {}): void {
     if (resetSavedGains) {
         savedGains = new Map();
@@ -73,6 +107,8 @@ export function applySoloLogic({
     if (!state) {
         return;
     }
+
+    refreshSavedGains(state.tracks, refreshSavedGainsFor);
 
     const liveStripTrackIds = new Set(
         state.tracks
@@ -91,7 +127,7 @@ export function applySoloLogic({
     });
 
     if (applyActions) {
-        applySoloEffects(result, liveStripTrackIds, trackId);
+        applySoloEffects(result, liveStripTrackIds, trackId, refreshSavedGainsFor !== undefined);
     }
 
     savedGains = new Map(result.savedGains);

@@ -140,6 +140,24 @@ export function captureGestureClock(): GestureClockCapture {
     }
 
     const audioTime = source.getAudioTimeSeconds();
+    return projectBrowserClock(transport, audioTime);
+}
+
+/** A browser-only snapshot which reaches an explicitly observed audio instant. */
+export function captureBrowserClockAt(observedAudioTimeSeconds: number): GestureClockCapture | null {
+    const transport = transportStore.value;
+    if (!transport?.isPlaying || playheadClockRef.hold !== null || !Number.isFinite(observedAudioTimeSeconds)) {
+        return null;
+    }
+    const source = getGestureClockSource();
+    if (source.readNativeCursorBeats() !== null) {
+        return null;
+    }
+    const audioTime = Math.max(source.getAudioTimeSeconds(), observedAudioTimeSeconds);
+    return projectBrowserClock(transport, audioTime);
+}
+
+function projectBrowserClock(transport: TransportState, audioTime: number): GestureClockCapture {
     const elapsedSeconds = Math.max(0, audioTime - playheadClockRef.audioTimeSeconds);
     const changes = tempoMapStore.value?.changes ?? [];
     const pending = playheadClockRef.pendingLoopSeam;

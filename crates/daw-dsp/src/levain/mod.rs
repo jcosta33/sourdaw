@@ -382,6 +382,7 @@ impl LevainInstance {
         dynamic: u8,
         sample_id: u32,
         crossfade_out_ms: f32,
+        mic: Option<u8>,
     ) {
         use self::types::{Dynamic, LegatoTransition, TransitionType};
         let transition_type = match transition_type {
@@ -396,6 +397,7 @@ impl LevainInstance {
             transition_type,
             dynamic: Dynamic::from_index(dynamic),
             sample_id,
+            mic,
             crossfade_out_ms,
         });
     }

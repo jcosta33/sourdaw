@@ -287,7 +287,7 @@ class ManifestBankLoad {
                     `Decoded Levain bank ${this.bank.instrumentId}@${this.bank.version} has no id for ${transition.file}`
                 );
             }
-            nodePort.postMessage({
+            const message = {
                 type: 'addLegatoTransition',
                 loadToken: started.loadToken,
                 sampleId,
@@ -295,7 +295,12 @@ class ManifestBankLoad {
                 transitionType: transition.transitionType,
                 dynamic: transition.dynamic,
                 crossfadeOutMs: transition.crossfadeOutMs,
-            });
+            };
+            if (transition.micId === undefined) {
+                nodePort.postMessage(message);
+            } else {
+                nodePort.postMessage({ ...message, micId: transition.micId });
+            }
         }
     }
 

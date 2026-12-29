@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { hover_track_row, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { hover_track_row, open_tempo_popover, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Transport with Pop Song template — deep integration', () => {
     test.beforeEach(async ({ page }) => {
@@ -72,6 +72,7 @@ test.describe('Transport with Pop Song template — deep integration', () => {
     });
 
     test('BPM spinbutton shows the template tempo', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpmWrapper = page.getByTestId('transport-tempo-bpm');
         await expect(bpmWrapper).toBeVisible({ timeout: 15_000 });
 

@@ -391,6 +391,68 @@ echo "other-pass=$*"
         }
     }
 
+    function runTargets(targets: string[]) {
+        const directory = mkdtempSync(join(tmpdir(), 'run-lint-targets-'));
+        try {
+            writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
+            writeFileSync(
+                join(directory, 'report.json'),
+                JSON.stringify({ number_of_files: targets.length, diagnostics: [] })
+            );
+            const shim = join(directory, 'pnpm');
+            writeFileSync(
+                shim,
+                `#!/bin/sh
+if [ "$3" = "--config=.oxlint-quality.json" ]; then
+    echo "quality-args=$*" >&2
+    /bin/cat report.json
+    exit 0
+fi
+echo "other-pass=$*"
+`
+            );
+            chmodSync(shim, 0o755);
+            return spawnSync(process.execPath, [resolve('scripts/runLint.ts'), ...targets], {
+                cwd: directory,
+                encoding: 'utf8',
+                env: { ...process.env, PATH: directory },
+            });
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }
+
+    it('routes focused files only to the engines whose full pass covers them', () => {
+        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const result = runTargets(targets);
+
+        expect(result.status, result.stderr).toBe(0);
+        const lines = result.stdout.split('\n');
+        const eslint = lines.find((line) => line.startsWith('other-pass=exec eslint ')) ?? '';
+        const plugins = lines.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const oxlint =
+            lines.find((line) => line.startsWith('other-pass=exec oxlint --no-error-on-unmatched-pattern')) ?? '';
+        const quality = result.stderr.split('\n').find((line) => line.startsWith('quality-args=')) ?? '';
+
+        expect(eslint).toContain('src/a.ts');
+        expect(eslint).not.toContain('App.js');
+        expect(eslint).not.toContain('tool.mjs');
+        for (const target of targets) {
+            expect(oxlint).toContain(target);
+            expect(plugins).toContain(target);
+            expect(quality).toContain(target);
+        }
+    });
+
+    it('skips ESLint for a focused run whose files only Oxlint covers', () => {
+        const targets = ['tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const result = runTargets(targets);
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).not.toContain('other-pass=exec eslint ');
+        expect(result.stdout).toContain('lint: oxlint-quality passed');
+    });
+
     it.each([false, true])('enforces identical counts with an unmodified ledger (fix=%s)', (fix) => {
         const equal = run(fix, JSON.stringify({ number_of_files: 1, diagnostics: [violation] }), 'exit 1', budget);
         expect(equal.status, equal.stderr).toBe(0);

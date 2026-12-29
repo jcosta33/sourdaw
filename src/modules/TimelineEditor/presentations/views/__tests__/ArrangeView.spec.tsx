@@ -488,6 +488,17 @@ describe('ArrangeView', () => {
         expect(screen.getByText('Add your first track')).toBeInTheDocument();
     });
 
+    it('shows the empty arrangement when the only track is a VCA, which has no row', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [{ ...makeTrack({ clipEndBeat: 0 }), id: 'vca-1', name: 'VCA 1', kind: 'vca', clips: [] }],
+            selectedTrackId: null,
+        });
+
+        render(<ArrangeView />);
+
+        expect(screen.getByText('Add your first track')).toBeInTheDocument();
+    });
+
     it('should render add audio track button', () => {
         render(<ArrangeView />);
         expect(screen.getByText('Audio')).toBeInTheDocument();

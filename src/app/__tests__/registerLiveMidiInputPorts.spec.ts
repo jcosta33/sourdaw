@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const audioContext = vi.hoisted(() => ({ currentTime: 0 }));
 const nativeCursor = vi.hoisted(() => ({ beats: null as number | null }));
 const admissionPortFills = vi.hoisted(() => [] as unknown[]);
+const prepareMonitored = vi.hoisted(() => vi.fn());
+const monitoredFills = vi.hoisted(() => [] as unknown[]);
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -17,9 +19,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     readNativeEngineCursorBeats: () => nativeCursor.beats,
+    prepareMonitoredSynthVoice: prepareMonitored,
 }));
 vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
+    setMonitoredSynthVoicePort: (port: unknown) => {
+        monitoredFills.push(port);
+    },
     setRecordingMidiAdmissionPort: (port: unknown) => {
         admissionPortFills.push(port);
     },
@@ -57,6 +63,7 @@ describe('registerLiveMidiInputPorts', () => {
         audioContext.currentTime = 0;
         nativeCursor.beats = null;
         admissionPortFills.length = 0;
+        monitoredFills.length = 0;
         modules = await loadFreshModules();
     });
 
@@ -79,6 +86,12 @@ describe('registerLiveMidiInputPorts', () => {
         nativeCursor.beats = 12.25;
 
         expect(modules.transportStores.captureGestureClock().beat).toBe(12.25);
+    });
+
+    it('binds the Transport monitored synth preparation', () => {
+        modules.registrar.registerLiveMidiInputPorts();
+
+        expect(monitoredFills).toEqual([prepareMonitored]);
     });
 
     it('fills the recording admission port with the Arrangement admission functions', () => {

@@ -97,6 +97,15 @@ movement alone requires no merge or new review. Take `main` only for a real conf
 requirement or a verified causal fix under [Gate recovery](../SKILL.md#recovering-a-blocked-gate).
 The new head requires fresh `Gate` and review.
 
+Independently of the ruleset, `pnpm deliver` re-validates a head whose merge base predates current
+`origin/main`. In an isolated temporary worktree it merges the head with current `origin/main` and
+runs the pull request's changed unit specs, every repository typecheck script, and lint on changed
+files within each engine's full-pass targets. Delivery's initial validation point runs the guard before the receipt, and its final
+validation point runs it again before the squash merge. A merge conflict, offline install failure,
+or failing check refuses delivery, and the pull request is not merged; the lane merges current
+`origin/main`, repairs the reported check, and publishes a fresh head for a fresh `Gate` and review.
+When the merge base already equals current `origin/main`, the guard does no work.
+
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
 ruleset command, `pnpm ruleset:harden`, may change them. It is a dry run that prints the planned

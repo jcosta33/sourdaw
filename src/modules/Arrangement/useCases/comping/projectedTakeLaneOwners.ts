@@ -368,6 +368,8 @@ const projectTakeLaneOwnersByActionType: {
     restoreClipLoopLength: keepOwners,
     createGrooveTemplate: keepOwners,
     renameGrooveTemplate: keepOwners,
+    editMixerSnapshot: keepOwners,
+    applyMixerSnapshot: keepOwners,
     restoreGrooveTemplateName: keepOwners,
     deleteGrooveTemplate: keepOwners,
     restoreDeletedGrooveTemplate: keepOwners,

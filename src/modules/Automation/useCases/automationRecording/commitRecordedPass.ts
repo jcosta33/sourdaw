@@ -28,6 +28,17 @@ function appendHeldPoint(
     pendingOwners.get(key)?.push(owner);
 }
 
+function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
+    // A loop wrap passes the pass's last raw beat; the gesture continues on
+    // the next lap. Only the transport stop passes null for Touch, and that
+    // gesture end is when the lane returns to the curve it started from.
+    if (mode === 'touch' && boundaryRawBeat === null) {
+        flushPendingPoints(key, true);
+        return;
+    }
+    flushPendingPoints(key);
+}
+
 /**
  * Land one recorded pass into its lane and empty the buffer behind it.
  *
@@ -114,5 +125,5 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         clearPointsInRange(laneId, heldFromBeat, endBeat);
     }
 
-    flushPendingPoints(key);
+    flushRecordedPass(key, mode, boundaryRawBeat);
 }
