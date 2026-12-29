@@ -263,7 +263,7 @@ function resolveEffectiveTakeSpans(
         return regions;
     }
     const selectedTakes = takes.filter(
-        (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } => {
+        (take): take is Record<string, unknown> & { id: string; startBeat: number; endBeat: number } => {
             if (
                 !isRecord(take) ||
                 take.selected !== true ||
