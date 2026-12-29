@@ -108,6 +108,16 @@ describe('Bacteria factory publication version race', () => {
         Reflect.set(action.payload.state.data, 'invalid', Number.NaN);
         expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
+        Reflect.deleteProperty(action.payload.state.data, 'invalid');
+        const precondition = { trackId: 'owner', version: 1, before };
+        Reflect.set(action.payload, 'precondition', precondition);
+        for (const target of [action.payload, action.payload.state, precondition, before]) {
+            for (const key of [Symbol('extra'), 'hidden']) {
+                Object.defineProperty(target, key, { value: true, configurable: true });
+                expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
+                Reflect.deleteProperty(target, key);
+            }
+        }
     });
 
     it.each(['unsupported', 'sibling', 'creation', 'chain', 'chain-exhaustion', 'unrelated', 'snapshot-unsupported', 'snapshot-sibling'] as const)(

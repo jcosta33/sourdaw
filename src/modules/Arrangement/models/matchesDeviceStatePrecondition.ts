@@ -5,6 +5,11 @@ import { type Device } from './Track';
 
 type Action = Extract<AppAction, { type: 'setDeviceState' }>;
 
+function hasExactKeys(value: object, keys: readonly string[]): boolean {
+    const ownKeys = Reflect.ownKeys(value);
+    return ownKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
 function isJsonValue(value: unknown, ancestors = new Set<object>()): boolean {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') {
         return true;
@@ -35,8 +40,8 @@ function isJsonValue(value: unknown, ancestors = new Set<object>()): boolean {
 
 function isChunk(value: unknown): value is { version: number; data: Record<string, unknown> } {
     return (
-        isRecord(value) && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).length === 2 &&
-        Object.hasOwn(value, 'version') && Number.isInteger(value.version) &&
+        isRecord(value) && Object.getPrototypeOf(value) === Object.prototype && hasExactKeys(value, ['version', 'data']) &&
+        typeof value.version === 'number' && Number.isFinite(value.version) &&
         Object.hasOwn(value, 'data') && isRecord(value.data) && isJsonValue(value.data)
     );
 }
@@ -47,10 +52,11 @@ export function matchesDeviceStatePrecondition(device: Device | undefined, actio
         return true;
     }
     if (
-        !device || !isRecord(precondition) || Object.getPrototypeOf(precondition) !== Object.prototype ||
-        Object.keys(precondition).length !== 3 || !Object.hasOwn(precondition, 'trackId') ||
+        !device || !hasExactKeys(action.payload, ['deviceId', 'state', 'precondition']) ||
+        !isRecord(precondition) || Object.getPrototypeOf(precondition) !== Object.prototype ||
+        !hasExactKeys(precondition, ['trackId', 'version', 'before']) ||
         typeof precondition.trackId !== 'string' || !precondition.trackId ||
-        !Object.hasOwn(precondition, 'version') || !Number.isInteger(precondition.version) || !isChunk(state) ||
+        typeof precondition.version !== 'number' || !Number.isFinite(precondition.version) || !isChunk(state) ||
         state.version !== precondition.version || !Object.hasOwn(precondition, 'before')
     ) {
         return false;
