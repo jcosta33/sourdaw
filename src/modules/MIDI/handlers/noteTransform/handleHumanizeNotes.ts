@@ -50,7 +50,11 @@ function prepareHumanizeNotes(action: HumanizeNotesAction, context?: HandlerVali
         label: 'Humanize notes',
         transform: (notes) => {
             const velocityAmount = action.payload.velocityAmount ?? action.payload.amount;
-            return humanizeMidiNotes(notes, action.payload.amount, velocityAmount, seed, {
+            return humanizeMidiNotes({
+                notes,
+                timingAmount: action.payload.amount,
+                velocityAmount,
+                seed,
                 noteIds: action.payload.noteIds,
             });
         },
@@ -76,8 +80,9 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
             action.payload.clipId,
             action.payload.amount,
             action.payload.velocityAmount,
-            action.payload.seed,
-            action.payload.noteIds
+            action.payload.noteIds === undefined
+                ? action.payload.seed
+                : { seed: action.payload.seed, noteIds: action.payload.noteIds }
         );
         action.payload.seed = usedSeed;
         return { status: 'written' };
@@ -96,7 +101,7 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
         return isMidiNoteTransformSessionEntry({
             entry,
             clipId,
-            transform: (notes) => humanizeMidiNotes(notes, amount, velocityAmount, seed, { noteIds }),
+            transform: (notes) => humanizeMidiNotes({ notes, timingAmount: amount, velocityAmount, seed, noteIds }),
         });
     },
     canReportConflict: true,

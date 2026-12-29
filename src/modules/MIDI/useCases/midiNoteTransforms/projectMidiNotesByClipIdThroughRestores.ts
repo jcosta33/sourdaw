@@ -75,7 +75,13 @@ function projectHumanizeNotes(action: ActionOf<'humanizeNotes'>, notesByClipId: 
     if (!notes || seed === undefined) {
         return;
     }
-    notesByClipId[action.payload.clipId] = humanizeMidiNotes(notes, amount, velocityAmount, seed, { noteIds });
+    notesByClipId[action.payload.clipId] = humanizeMidiNotes({
+        notes,
+        timingAmount: amount,
+        velocityAmount,
+        seed,
+        noteIds,
+    });
 }
 
 function projectTransposeNotes(action: ActionOf<'transposeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {

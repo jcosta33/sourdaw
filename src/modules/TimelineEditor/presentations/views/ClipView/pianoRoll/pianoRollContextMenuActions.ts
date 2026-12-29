@@ -317,10 +317,11 @@ function humanizeSelection(
         );
         return;
     }
-    const payload = withSelectionPayload(
-        { clipId: model.clipId, amount, ...(selected ? { velocityAmount } : {}) },
-        model.selectedNoteIds
-    );
+    let payload: { clipId: string; amount: number; velocityAmount?: number; noteIds?: string[] } =
+        withSelectionPayload({ clipId: model.clipId, amount }, model.selectedNoteIds);
+    if (selected) {
+        payload = { ...payload, velocityAmount };
+    }
     void executeUserAppAction({ type: 'humanizeNotes', payload }).catch(() => logger.warn('Could not humanize notes'));
 }
 

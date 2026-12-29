@@ -12,13 +12,16 @@ export function humanizeNotes(
     clipId: string,
     timingAmount: number,
     velocityAmount?: number,
-    seed?: number,
-    noteIds?: string[]
+    seedOrSelection?: number | { seed?: number; noteIds: string[] }
 ): number {
     const vAmount = velocityAmount ?? timingAmount;
+    const seed = typeof seedOrSelection === 'number' ? seedOrSelection : seedOrSelection?.seed;
+    const noteIds = typeof seedOrSelection === 'object' ? seedOrSelection.noteIds : undefined;
     const usedSeed = seed ?? generateSeed();
 
-    updateNotesForClip(clipId, (notes) => humanizeMidiNotes(notes, timingAmount, vAmount, usedSeed, { noteIds }));
+    updateNotesForClip(clipId, (notes) =>
+        humanizeMidiNotes({ notes, timingAmount, velocityAmount: vAmount, seed: usedSeed, noteIds })
+    );
 
     return usedSeed;
 }

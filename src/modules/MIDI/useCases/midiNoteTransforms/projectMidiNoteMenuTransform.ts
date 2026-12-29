@@ -24,6 +24,20 @@ export type MidiNoteMenuTransform =
     | { kind: 'humanize'; timingAmount: number; seed: number; velocityAmount?: number; selected?: boolean }
     | { kind: 'strum'; direction: 'up' | 'down'; amount: number; soundingEndBeats: readonly number[] };
 
+function projectHumanizeMenuNotes(
+    notes: readonly MidiNote[],
+    transform: Extract<MidiNoteMenuTransform, { kind: 'humanize' }>
+): MidiNote[] {
+    return humanizeMidiNotes({
+        notes,
+        timingAmount: transform.timingAmount,
+        velocityAmount: transform.velocityAmount ?? transform.timingAmount,
+        seed: transform.seed,
+        noteIds: transform.selected ? notes.map((note) => note.id) : undefined,
+        clampStart: false,
+    });
+}
+
 /** Project the menu's existing note algorithms without writing the base clip store. */
 export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transform: MidiNoteMenuTransform): MidiNote[] {
     switch (transform.kind) {
@@ -52,13 +66,7 @@ export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transfo
             }));
         }
         case 'humanize':
-            return humanizeMidiNotes(
-                notes,
-                transform.timingAmount,
-                transform.velocityAmount ?? transform.timingAmount,
-                transform.seed,
-                { noteIds: transform.selected ? notes.map((note) => note.id) : undefined, clampStart: false }
-            );
+            return projectHumanizeMenuNotes(notes, transform);
         case 'strum': {
             const delays = strumMidiNotes({
                 notes,

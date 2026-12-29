@@ -1567,18 +1567,17 @@ describe('selected piano roll Command callbacks', () => {
 
     it('humanizes a mixed phrase by displayed onset in one undo group', async () => {
         mixedGapProjection();
-        setSourceNotes('second-source', [
-            { id: 'later-take', pitch: 62, startBeat: 9.4, duration: 0.5, velocity: 87 },
-        ]);
+        const laterTake = { id: 'later-take', pitch: 62, startBeat: 9.4, duration: 0.5, velocity: 87 };
+        setSourceNotes('second-source', [laterTake]);
         const projection = projectPianoRollTakeNotes(
             { id: 'clip', startBeat: 0, endBeat: 12 },
             'track',
             takeLaneStore.value,
             midiStore.value?.notesByClipId.clip
         );
-        const takeView = projection.notes.find(
-            (note) => projection.ownersByViewId.get(note.id)?.row.id === 'later-take'
-        );
+        const takeView = projection.notes.find((note) => {
+            return projection.ownersByViewId.get(note.id)?.row.id === laterTake.id;
+        });
         const baseView = projection.baseNotes.find(
             (note) => projection.baseOwnersByViewId.get(note.id)?.row.id === baseGapRow.id
         );

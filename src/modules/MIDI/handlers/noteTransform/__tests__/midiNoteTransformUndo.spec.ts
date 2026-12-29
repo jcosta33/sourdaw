@@ -979,7 +979,12 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'transpose-humanize', groupLabel: 'Transpose and humanize' }
         );
         expect(forwardResult, JSON.stringify(forwardResult)).toMatchObject({ status: 'committed' });
-        const expectedForward = humanizeMidiNotes(transposeMidiNotes({ notes: before, semitones: 7 }), 0.4, 0.4, 19);
+        const expectedForward = humanizeMidiNotes({
+            notes: transposeMidiNotes({ notes: before, semitones: 7 }),
+            timingAmount: 0.4,
+            velocityAmount: 0.4,
+            seed: 19,
+        });
         expectBatchRoundTrip(before, expectedForward, 'Transpose and humanize');
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
@@ -998,7 +1003,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         );
         expect(reverseResult).toMatchObject({ status: 'committed' });
         const expectedReverse = transposeMidiNotes({
-            notes: humanizeMidiNotes(before, 0.4, 0.4, 23),
+            notes: humanizeMidiNotes({ notes: before, timingAmount: 0.4, velocityAmount: 0.4, seed: 23 }),
             semitones: -3,
         });
         expectBatchRoundTrip(before, expectedReverse, 'Humanize and transpose');
@@ -1628,7 +1633,13 @@ describe('grouped MIDI note-edit batch CRDT authority (#7475)', () => {
         seedNotes(before);
         flushAutomergeStorageWrites();
 
-        const humanized = humanizeMidiNotes([...before, added], 1, 1, 17, { noteIds: ['a', 'added'] });
+        const humanized = humanizeMidiNotes({
+            notes: [...before, added],
+            timingAmount: 1,
+            velocityAmount: 1,
+            seed: 17,
+            noteIds: ['a', 'added'],
+        });
         const expectedAfter = transposeMidiNotes({ notes: humanized, semitones: 2, noteIds: ['added'] });
         const readDocNotes = () => {
             const doc = getCrdtDoc('root') as { midi?: { notesByClipId?: Record<string, MidiNote[]> } } | null;

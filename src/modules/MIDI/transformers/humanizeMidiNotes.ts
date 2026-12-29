@@ -4,23 +4,32 @@ import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 import { type MidiNote } from '../models/MidiNote';
 
 /** Applies seeded timing and either legacy velocity jitter or a selected phrase contour. */
-export function humanizeMidiNotes(
-    notes: readonly MidiNote[],
-    timingAmount: number,
-    velocityAmount: number,
-    seed: number,
-    options: { noteIds?: readonly string[]; clampStart?: boolean } = {}
-): MidiNote[] {
+export function humanizeMidiNotes({
+    notes,
+    timingAmount,
+    velocityAmount,
+    seed,
+    noteIds,
+    clampStart,
+}: {
+    notes: readonly MidiNote[];
+    timingAmount: number;
+    velocityAmount: number;
+    seed: number;
+    noteIds?: readonly string[];
+    clampStart?: boolean;
+}): MidiNote[] {
     const rng = createSeededRandom(seed);
-    if (options.noteIds !== undefined) {
-        const ids = new Set(options.noteIds);
+    if (noteIds !== undefined) {
+        const ids = new Set(noteIds);
         const selected = notes.filter((note) => ids.has(note.id));
-        if (selected.length === 0) {
+        const first = selected[0];
+        if (!first) {
             return [...notes];
         }
-        let minPitch = selected[0]!.pitch;
+        let minPitch = first.pitch;
         let maxPitch = minPitch;
-        let minStart = selected[0]!.startBeat;
+        let minStart = first.startBeat;
         let maxStart = minStart;
         for (const note of selected) {
             minPitch = Math.min(minPitch, note.pitch);
@@ -43,7 +52,7 @@ export function humanizeMidiNotes(
             }
             return {
                 ...note,
-                startBeat: options.clampStart === false ? startBeat : Math.max(Math.min(0, note.startBeat), startBeat),
+                startBeat: clampStart === false ? startBeat : Math.max(Math.min(0, note.startBeat), startBeat),
                 velocity: clampVelocity(note.velocity + Math.round(contour * velocityAmount * 12)),
             };
         });
@@ -52,7 +61,7 @@ export function humanizeMidiNotes(
         const startBeat = note.startBeat + (rng() - 0.5) * timingAmount * 0.25;
         return {
             ...note,
-            startBeat: options.clampStart === false ? startBeat : Math.max(0, startBeat),
+            startBeat: clampStart === false ? startBeat : Math.max(0, startBeat),
             velocity: clampVelocity(note.velocity + Math.round((rng() - 0.5) * velocityAmount * 10)),
         };
     });

@@ -185,7 +185,7 @@ function humanizeSelectedTakeNotes(
     clipId: string,
     selectedNoteIds: ReadonlySet<string>,
     transform: Extract<MenuTransform, { kind: 'humanize' }>
-): (RowAction | BaseRowAction)[] {
+): (RowAction | BaseRowAction)[] | null {
     const takeOwners = uniqueOccurrences(projection, selectedNoteIds).map(({ owner }) => owner);
     const baseOwners = uniqueBaseOwners(projection, selectedNoteIds);
     const views = [
@@ -200,11 +200,16 @@ function humanizeSelectedTakeNotes(
     ];
     const displayed = views.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
     const transformed = projectMidiNoteMenuTransform(displayed, transform);
-    return views.map(({ owner, action }, index) => {
-        const output = transformed[index]!;
+    const actions: (RowAction | BaseRowAction)[] = [];
+    for (const [index, { owner, action }] of views.entries()) {
+        const output = transformed[index];
+        if (!output) {
+            return null;
+        }
         const delta = output.startBeat - owner.displayedStartBeat;
-        return action({ ...owner.row, startBeat: owner.row.startBeat + delta, velocity: output.velocity });
-    });
+        actions.push(action({ ...owner.row, startBeat: owner.row.startBeat + delta, velocity: output.velocity }));
+    }
+    return actions;
 }
 
 function executeChangedRows(actions: readonly (RowAction | BaseRowAction)[], label: string): Promise<boolean> {
@@ -229,7 +234,11 @@ export async function transformPianoRollTakeNotes(
         return executeChangedRows(strumTakeNotes(projection, clipId, selectedNoteIds, transform), label);
     }
     if (transform.kind === 'humanize' && transform.selected) {
-        return executeChangedRows(humanizeSelectedTakeNotes(projection, clipId, selectedNoteIds, transform), label);
+        const actions = humanizeSelectedTakeNotes(projection, clipId, selectedNoteIds, transform);
+        if (!actions) {
+            return false;
+        }
+        return executeChangedRows(actions, label);
     }
     const selected = uniqueOccurrences(projection, selectedNoteIds);
     const localNotes = selected.map(({ owner }) => ({
