@@ -147,10 +147,14 @@ function readScoringEngineArmsFromRust(): readonly string[] {
  * here.
  */
 function readScoringNativeRefusedFromRust(): readonly string[] {
-    const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler.rs'), 'utf8'));
+    const source = stripComments(
+        readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler/devices/scoring.rs'), 'utf8')
+    );
     const declaration = /\bconst\s+SCORING_NATIVE_REFUSED\s*:[^=]*=\s*&\[([^\]]*)]/.exec(source);
     if (declaration === null) {
-        throw new Error("could not find 'const SCORING_NATIVE_REFUSED' in crates/daw-engine/src/scheduler.rs");
+        throw new Error(
+            "could not find 'const SCORING_NATIVE_REFUSED' in crates/daw-engine/src/scheduler/devices/scoring.rs"
+        );
     }
     return [...declaration[1]!.matchAll(/"([\w-]+)"/g)].map((match) => match[1]!);
 }
@@ -1419,7 +1423,12 @@ describe('the Transient Shaper native body', () => {
             takesClipNoteReleases: true,
             latencyCompensatedByEngine: false,
         });
-        const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler.rs'), 'utf8'));
+        const source = stripComments(
+            readFileSync(
+                resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler/devices/effects/transient_shaper.rs'),
+                'utf8'
+            )
+        );
         const start = source.indexOf('impl TransientShaperBody');
         expect(start).toBeGreaterThan(-1);
         const block = readBalancedBlock(source, source.indexOf('{', start));
