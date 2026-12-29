@@ -5,8 +5,7 @@ import { defaultPreferences } from '../../models/Preferences';
 import { preferencesStore } from '../preferencesStore';
 
 describe('preferencesStore', () => {
-    beforeEach(() => {
-    });
+    beforeEach(() => {});
 
     it('should have initial preferences', () => {
         expect(preferencesStore.value).toBeDefined();

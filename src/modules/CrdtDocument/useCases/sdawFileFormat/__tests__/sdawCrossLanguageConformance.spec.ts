@@ -15,8 +15,8 @@ import type { DocumentBundle } from '../../../models/CrdtDocumentTypes';
  * `decode_sdaw`. Each language decodes bytes the *other* language produced, so
  * neither side can drift without the other going red.
  *
- * The canonical bundles below are mirrored exactly by the Rust codec. Change one
- * and you must change both.
+ * The canonical bundles below are mirrored exactly in the Rust conformance tests.
+ * Change one and you must change both.
  */
 
 /**
