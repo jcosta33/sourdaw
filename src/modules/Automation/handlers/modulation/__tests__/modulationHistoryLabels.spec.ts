@@ -127,7 +127,10 @@ describe('modulation mapping history labels', () => {
                 'Map Filter wobble to Bass · Warm filter · Cutoff'
             );
         }
-        const affectedPlugin = { ...otherPlugin, payload: { ...otherPlugin.payload, trackId: 'track-1' } } as const;
+        const affectedPlugin = {
+            ...otherPlugin,
+            payload: { ...otherPlugin.payload, trackId: 'track-1' },
+        } as const;
         expect(handleAddMapping.describe(action, { actions: [affectedPlugin, action], actionIndex: 1 }).label).toBe(
             'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
         );
