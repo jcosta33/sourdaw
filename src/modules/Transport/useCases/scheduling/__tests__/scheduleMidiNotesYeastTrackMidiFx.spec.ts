@@ -548,7 +548,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             probabilitySeed: 0xdecafbad,
             notesByClipId: { 'clip-1': CHORD },
         };
-        let current = true;
+        const current = true;
         const ticket = {
             isCurrent: () => current,
             claimColdStart: () => true,
@@ -602,7 +602,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             probabilitySeed: 0xdecafbad,
             notesByClipId: { 'clip-1': CHORD },
         };
-        let current = true;
+        const current = true;
         const ticket = {
             isCurrent: () => current,
             claimColdStart: () => true,
@@ -684,7 +684,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
                 })
             );
         });
-        let current = true;
+        const current = true;
         const ticket = {
             isCurrent: () => current,
             claimColdStart: () => true,

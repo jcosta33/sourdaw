@@ -444,7 +444,7 @@ export async function prepareYeastTrackNotes(
     const liveYeastNotesByRoute = new Map<string, LiveYeastNote[]>();
     const trackScopedYeastNoteIds = new Set<string>();
     if (yeastDevice && activeYeastCarrierRouteId !== undefined) {
-        const startup = prepareTrackStartup({ ticket: browserPlayStartup, bypassed: yeastDevice.bypassed });
+        preparedStartup = prepareTrackStartup({ ticket: browserPlayStartup, bypassed: yeastDevice.bypassed });
         const yeastResult = await processLiveYeastTrackBlock({
             context: getAudioContext(),
             rackId: yeastDevice.id,
@@ -458,25 +458,21 @@ export async function prepareYeastTrackNotes(
             discontinuityEpoch: cancellation?.discontinuityEpoch,
             isCurrent,
             routeLineage: cancellation?.yeastRouteLineage,
-            browserPlayStartup: startup,
+            browserPlayStartup: preparedStartup,
         });
         if (!yeastResult) {
             return null;
         }
-        processedEvents = yeastResult.processedEvents;
-        processedEventsByNoteId = yeastResult.processedEventsByNoteId;
-        preparedStartup = startup;
+        ({ processedEvents, processedEventsByNoteId } = yeastResult);
         for (const [routeId, routeNotes] of yeastResult.notesByRoute) {
             liveYeastNotesByRoute.set(routeId, routeNotes);
         }
-        if (yeastResult.generatedNotes.length > 0) {
-            appendGeneratedYeastNotes(
-                yeastResult.generatedNotes,
-                liveYeastIterations,
-                liveYeastNotesByRoute,
-                trackScopedYeastNoteIds
-            );
-        }
+        appendGeneratedYeastNotes(
+            yeastResult.generatedNotes,
+            liveYeastIterations,
+            liveYeastNotesByRoute,
+            trackScopedYeastNoteIds
+        );
     }
     return {
         yeastDevice,

@@ -3,12 +3,6 @@ import { findPadOutputHost } from '#/modules/AudioEngine/useCases';
 
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
 
-// A Toaster child's notes go to its parent's kit, whatever else the parent's
-// chain holds; only this parent arm looks for a toaster outside the receiver.
-export function findToasterDevice<TDevice extends { type: string }>(devices: readonly TDevice[]): TDevice | undefined {
-    return findPadOutputHost(devices);
-}
-
 /**
  * The node-backed device on this rack that would voice the track's notes.
  *
@@ -108,7 +102,7 @@ export function findWithheldNoteVoicingDevice(
     // Mirrors the note loop's own parent resolution: a parent counts as the
     // owner only when it actually carries a toaster device.
     const parentTrack = tracks.find((candidate) => candidate.id === track.parentId);
-    const parentToaster = parentTrack ? findToasterDevice(parentTrack.devices) : undefined;
+    const parentToaster = parentTrack ? findPadOutputHost(parentTrack.devices) : undefined;
     if (!parentToaster || isDeviceReleaseAdmitted(parentToaster.type)) {
         return undefined;
     }
