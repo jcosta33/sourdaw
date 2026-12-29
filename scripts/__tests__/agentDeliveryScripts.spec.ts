@@ -1478,6 +1478,49 @@ describe('interrupted review bundle preparation', () => {
         30_000
     );
 
+    it('retains an eligible prior and linked inactive staging evidence without restoring either', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-stage-'));
+        const port = recoveryPort(root);
+        try {
+            const destination = prepareReview(42, port);
+            writeFileSync(join(destination, 'review.json'), 'Original prior caller evidence\n');
+            const paths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+            ];
+            const priorFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+            const staging = `${destination}.staging-99997-3000`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'review.json'), 'Original staged caller evidence\n');
+            const foreign = join(root, 'foreign-stage.bin');
+            const foreignBytes = Buffer.from([0xff, 0x00, 0x53, 0x0a]);
+            writeFileSync(foreign, foreignBytes);
+            const linkedEntry = join(staging, 'caller.bin');
+            symlinkSync(foreign, linkedEntry, 'file');
+            const originalLink = readlinkSync(linkedEntry);
+
+            expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+            expect(existsSync(destination)).toBe(false);
+            expect(lstatSync(linkedEntry).isSymbolicLink()).toBe(true);
+            expect(readlinkSync(linkedEntry)).toBe(originalLink);
+            expect(readFileSync(foreign)).toEqual(foreignBytes);
+            expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Original staged caller evidence\n');
+            for (const { path, bytes } of priorFiles) {
+                expect(readFileSync(join(previous, path))).toEqual(bytes);
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
     it('repeatedly retains an inactive stage as the sole remaining bundle evidence', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-only-stage-'));
         const port = recoveryPort(root);

@@ -46,28 +46,30 @@ type RecoveryReaders = {
 
 type BundleFiles = Record<string, string | Buffer>;
 
+type RecoverySelection = { previous: string; stages: string[] };
+
 function selectPrevious(
     destination: string,
     checkProcessAlive: (pid: number) => boolean,
     message: string
-): string | undefined {
+): RecoverySelection | undefined {
     const siblings = readdirSync(dirname(destination), { withFileTypes: true });
     const stagingPrefix = `${basename(destination)}.staging-`;
-    let hasStaging = false;
+    const stages: string[] = [];
     for (const entry of siblings) {
         if (!entry.name.startsWith(stagingPrefix)) {
             continue;
         }
-        hasStaging = true;
         const pid = bundleSiblingPid(entry.name, stagingPrefix);
         if (!entry.isDirectory() || pid === undefined || checkProcessAlive(pid)) {
             fail(message);
         }
+        stages.push(join(dirname(destination), entry.name));
     }
     const prefix = `${basename(destination)}.previous-`;
     const candidates = siblings.filter((entry) => entry.name.startsWith(prefix));
     if (candidates.length === 0) {
-        if (hasStaging) {
+        if (stages.length > 0) {
             fail(message);
         }
         return undefined;
@@ -80,7 +82,7 @@ function selectPrevious(
     if (pid === undefined || checkProcessAlive(pid)) {
         fail(message);
     }
-    return join(dirname(destination), candidate.name);
+    return { previous: join(dirname(destination), candidate.name), stages };
 }
 
 function assertComparison(
@@ -185,13 +187,17 @@ export function recoverInterruptedBundle(
         return false;
     }
     const message = `review bundle recovery uncertain: ${destination}; inspect preserved siblings before retrying`;
-    const previous = selectPrevious(destination, checkProcessAlive, message);
-    if (previous === undefined) {
+    const selection = selectPrevious(destination, checkProcessAlive, message);
+    if (selection === undefined) {
         return false;
     }
+    const { previous, stages } = selection;
     assertComparison(previous, destination, files, readers, message);
     assertGeneratedMaterial(previous, files, readers, message);
     assertRecoverableTree(previous, message);
+    for (const staging of stages) {
+        assertRecoverableTree(staging, message);
+    }
     renameSync(previous, destination);
     return true;
 }
