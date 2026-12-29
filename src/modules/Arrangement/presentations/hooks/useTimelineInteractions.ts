@@ -8,7 +8,6 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { type EditingTool, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode, showBottomDockEditor } from '#/modules/WorkspaceShell/useCases';
-import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -52,6 +51,7 @@ import { snapToGrid } from '../../useCases/timelineInteractions/snapToGrid';
 import { snapToGridOrClips } from '../../useCases/timelineInteractions/snapToGridOrClips';
 import { snapToZeroCrossing } from '../../useCases/timelineInteractions/snapToZeroCrossingBeat';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
+import { previewClipMovePosition } from '../helpers/clipMovePreview';
 import { canvasXToBeat, getContentY } from '../helpers/timelineMouse';
 import {
     handleCutTool,
@@ -799,13 +799,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                         rejectReason = rejectReason ?? clipDropRejectionReason(destination.kind);
                         return;
                     }
-                    const duration = orig.endBeat - orig.startBeat;
-                    preview.positions.set(id, {
-                        trackId: destination.id,
-                        startBeat,
-                        endBeat: startBeat + duration,
-                        ...shiftLoopOriginEntry(orig, startBeat - orig.startBeat),
-                    });
+                    preview.positions.set(id, previewClipMovePosition(orig, destination, startBeat));
                 };
 
                 if (selectedIds.length > 1 && selectedIds.includes(dragState.clipId) && primaryOrig) {
