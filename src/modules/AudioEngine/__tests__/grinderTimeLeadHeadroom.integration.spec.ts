@@ -71,6 +71,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
             throw new Error('Non-finite Grinder sample');
         }
 
+        expect(preset.patch.limiterEnabled).toBe(true);
         const control = {
             ...preset,
             patch: {
@@ -88,6 +89,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
             reference = configure(control);
             let startupPeak = 0;
             let drivenPeak = 0;
+            let steadyPeak = 0;
             let tailPeak = 0;
             let differenceEnergy = 0;
             for (let block = 0; block < STARTUP_BLOCKS + SIGNAL_BLOCKS + TAIL_BLOCKS; block++) {
@@ -101,6 +103,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
                 } else if (signal) {
                     drivenPeak = Math.max(drivenPeak, blockPeak);
                     if (block >= STARTUP_BLOCKS + SETTLE_BLOCKS) {
+                        steadyPeak = Math.max(steadyPeak, blockPeak);
                         for (let frame = 0; frame < output.length; frame++) {
                             differenceEnergy += ((output[frame] ?? 0) - (comparison[frame] ?? 0)) ** 2;
                         }
@@ -111,10 +114,12 @@ describe('Grinder Time Lead shipped circuit output', () => {
             }
 
             expect(startupPeak).toBeLessThanOrEqual(1e-7);
-            expect(drivenPeak).toBeGreaterThan(0);
+            expect(steadyPeak).toBeGreaterThan(0);
+            expect(steadyPeak).toBeLessThanOrEqual(1);
             // The output limiter saturates at full scale, including its soft knee above the preset threshold.
             expect(drivenPeak).toBeLessThanOrEqual(1);
             expect(tailPeak).toBeLessThanOrEqual(1);
+            // A residual above numerical noise distinguishes the enabled distortion from its bypassed control.
             expect(differenceEnergy).toBeGreaterThan(1e-8);
         } finally {
             instance?.free();
