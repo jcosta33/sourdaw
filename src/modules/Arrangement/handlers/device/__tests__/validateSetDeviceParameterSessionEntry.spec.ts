@@ -720,3 +720,138 @@ describe('validateSessionEntry with values set along', () => {
         });
     });
 });
+
+describe('skipLinkedParameters replay policy', () => {
+    const skipForward = action({ skipLinkedParameters: true });
+    const skipInverse = guardedInverse({ skipLinkedParameters: true });
+    const skipRedo = guardedRedo({ skipLinkedParameters: true });
+
+    it('accepts matching skip forward, inverse, and redo', () => {
+        expect(validate({ action: skipForward, inverseAction: skipInverse, redoAction: skipRedo })).toBe(true);
+    });
+
+    it('accepts a skip forward write with no inverse and no redo', () => {
+        expect(validate({ action: skipForward, inverseAction: null })).toBe(true);
+    });
+
+    it.each([
+        { name: 'inverse only', forward: action(), inverse: skipInverse, redoAction: guardedRedo() },
+        { name: 'redo only', forward: action(), inverse: guardedInverse(), redoAction: skipRedo },
+        {
+            name: 'forward and redo without inverse',
+            forward: skipForward,
+            inverse: guardedInverse(),
+            redoAction: skipRedo,
+        },
+        {
+            name: 'forward and inverse without redo',
+            forward: skipForward,
+            inverse: skipInverse,
+            redoAction: guardedRedo(),
+        },
+    ])('rejects a skip mismatch on $name', ({ forward, inverse, redoAction }) => {
+        expect(validate({ action: forward, inverseAction: inverse, redoAction })).toBe(false);
+    });
+
+    it('rejects skip together with linkedValues on any leg', () => {
+        const linkedValues = { threshold: { value: -12, expectedValue: -18 } };
+
+        expect(
+            validate({
+                action: action({ expectedDeviceType: DEVICE_TYPE, skipLinkedParameters: true, linkedValues }),
+                inverseAction: skipInverse,
+                redoAction: skipRedo,
+            })
+        ).toBe(false);
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: guardedInverse({ skipLinkedParameters: true, linkedValues }),
+                redoAction: skipRedo,
+            })
+        ).toBe(false);
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: skipInverse,
+                redoAction: guardedRedo({ skipLinkedParameters: true, linkedValues }),
+            })
+        ).toBe(false);
+    });
+
+    it('rejects a skip forward downgraded to an unguarded replay', () => {
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: action({ value: -20 }),
+                redoAction: action({ value: -45 }),
+            })
+        ).toBe(false);
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: action({ value: -20, skipLinkedParameters: true }),
+                redoAction: action({ value: -45, skipLinkedParameters: true }),
+            })
+        ).toBe(false);
+    });
+
+    it('accepts an inverse that deletes the absent source with skip and a matching redo', () => {
+        const forward = action({
+            paramId: 'comp-auto-makeup',
+            value: 1,
+            expectedTrackId: TRACK_ID,
+            expectedDeviceType: DEVICE_TYPE,
+            expectedDeviceIds: [...DEVICE_IDS],
+            expectedValuePresent: false,
+            expectedTrackFrozen: false,
+            skipLinkedParameters: true,
+        });
+
+        expect(
+            validate({
+                action: forward,
+                inverseAction: guardedInverse({
+                    paramId: 'comp-auto-makeup',
+                    value: 0,
+                    expectedValue: 1,
+                    deleteParameter: true,
+                    skipLinkedParameters: true,
+                }),
+                redoAction: guardedRedo({
+                    paramId: 'comp-auto-makeup',
+                    value: 1,
+                    expectedValuePresent: false,
+                    expectedValue: undefined,
+                    skipLinkedParameters: true,
+                }),
+            })
+        ).toBe(true);
+    });
+
+    it.each(['"true"', '1', 'null'])('rejects a nonboolean skip flag %s on any leg', (json) => {
+        const malformed: SetParamPayload['skipLinkedParameters'] = JSON.parse(json);
+
+        expect(
+            validate({
+                action: action({ skipLinkedParameters: malformed }),
+                inverseAction: skipInverse,
+                redoAction: skipRedo,
+            })
+        ).toBe(false);
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: guardedInverse({ skipLinkedParameters: malformed }),
+                redoAction: skipRedo,
+            })
+        ).toBe(false);
+        expect(
+            validate({
+                action: skipForward,
+                inverseAction: skipInverse,
+                redoAction: guardedRedo({ skipLinkedParameters: malformed }),
+            })
+        ).toBe(false);
+    });
+});

@@ -103,6 +103,11 @@ export type ArrangementDeviceAppAction =
                * `null` is an absent property.
                */
               linkedValues?: Readonly<Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>>;
+              /**
+               * Internal write mode: true writes only `paramId` and leaves parameters it sets
+               * along untouched; absent or false keeps the existing linked behavior.
+               */
+              skipLinkedParameters?: boolean;
               automationRecordingPolicy?: AutomationRecordingPolicy;
           };
       }

@@ -158,6 +158,7 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[], startEpoch: 
     if (!entries.every(isActionEntry)) {
         return { status: 'not-applied' };
     }
+
     const actions = entries.map((entry) => entry.redoAction ?? entry.action);
     const options: NonNullable<Parameters<typeof executeAppActionBatch>[1]> = {
         undoEntryIds: entries.map((entry) => entry.id),

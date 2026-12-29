@@ -7,6 +7,7 @@ import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../m
 import { derivedDeviceParameterValue } from '../../../models/LinkedParametersByDeviceType';
 import {
     applyLinkedParameterWrites,
+    hasContradictoryLinkedWritePolicy,
     type LinkedParameterPlan,
     type LinkedParameterReplay,
     planLinkedParameterWrites,
@@ -26,6 +27,8 @@ type SetDeviceParameterOptions = {
     deleteParameter?: boolean;
     /** A recorded undo or redo's values for the parameters set along with this one. */
     linkedValues?: LinkedParameterReplay;
+    /** True writes only the source parameter and leaves the parameters it sets along untouched. */
+    skipLinkedParameters?: boolean;
     projectOnly?: boolean;
     /**
      * Independent of `projectOnly`: a suppressed write still reaches the audio
@@ -103,12 +106,33 @@ function writeToEngine({
     }
 }
 
+function planLinkedParametersForWrite(
+    device: Track['devices'][number],
+    paramId: string,
+    value: number,
+    options: SetDeviceParameterOptions
+): LinkedParameterPlan {
+    return planLinkedParameterWrites({
+        device,
+        paramId,
+        value,
+        deleteParameter: options.deleteParameter,
+        replay: options.linkedValues,
+        transient: options.transient,
+        siblingPreviews: options.siblingPreviews,
+        skipLinkedParameters: options.skipLinkedParameters,
+    });
+}
+
 export function setDeviceParameter(
     deviceId: string,
     paramId: string,
     value: number,
     options: SetDeviceParameterOptions = {}
 ): boolean {
+    if (hasContradictoryLinkedWritePolicy(options)) {
+        throw new Error('setDeviceParameter cannot skip linked parameters while carrying linkedValues');
+    }
     if (options.transient && (options.projectOnly || options.deleteParameter)) {
         return false;
     }
@@ -149,15 +173,7 @@ export function setDeviceParameter(
     // what that meant.
     const clamped = clampDeviceParameterValue({ deviceType: targetDevice.type, paramId, value });
 
-    const linked = planLinkedParameterWrites({
-        device: targetDevice,
-        paramId,
-        value: clamped,
-        deleteParameter: options.deleteParameter,
-        replay: options.linkedValues,
-        transient: options.transient,
-        siblingPreviews: options.siblingPreviews,
-    });
+    const linked = planLinkedParametersForWrite(targetDevice, paramId, clamped, options);
 
     if (!options.projectOnly) {
         writeToEngine({ device: targetDevice, linked, options, paramId, target, value: clamped });

@@ -2,7 +2,11 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import { linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
-import { isLinkedParameterReplayFor, pinsTypeOfLinkedValues } from '../../models/LinkedParameterWrites';
+import {
+    hasContradictoryLinkedWritePolicy,
+    isLinkedParameterReplayFor,
+    pinsTypeOfLinkedValues,
+} from '../../models/LinkedParameterWrites';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 
 type SetDeviceParameterAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
@@ -10,6 +14,10 @@ type SetDeviceParameterPayload = SetDeviceParameterAction['payload'];
 
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
+}
+
+function hasValidSkipLinkedParameters(payload: Readonly<{ skipLinkedParameters?: unknown }>): boolean {
+    return payload.skipLinkedParameters === undefined || typeof payload.skipLinkedParameters === 'boolean';
 }
 
 function hasExecutionGuards(payload: SetDeviceParameterPayload): boolean {
@@ -25,11 +33,16 @@ function hasExecutionGuards(payload: SetDeviceParameterPayload): boolean {
 }
 
 function hasGuardMetadata(payload: SetDeviceParameterPayload): boolean {
-    return hasExecutionGuards(payload) || payload.deleteParameter !== undefined;
+    return (
+        hasExecutionGuards(payload) || payload.deleteParameter !== undefined || payload.skipLinkedParameters === true
+    );
 }
 
 function isSelfConsistentPayload(payload: SetDeviceParameterPayload): boolean {
     if (!isNonEmptyString(payload.deviceId) || !isNonEmptyString(payload.paramId)) {
+        return false;
+    }
+    if (!hasValidSkipLinkedParameters(payload) || hasContradictoryLinkedWritePolicy(payload)) {
         return false;
     }
     if (!Number.isFinite(payload.value)) {
@@ -56,6 +69,18 @@ function sameDeviceIds(left: readonly string[] | undefined, right: readonly stri
 
 function agreesOnOptionalGuard<Value>(forwardValue: Value | undefined, inverseValue: Value): boolean {
     return forwardValue === undefined || forwardValue === inverseValue;
+}
+
+function skipLinkedParametersAgrees(
+    forward: SetDeviceParameterPayload,
+    inverse: SetDeviceParameterPayload,
+    redo: SetDeviceParameterPayload | undefined
+): boolean {
+    const skip = forward.skipLinkedParameters === true;
+    return (
+        (inverse.skipLinkedParameters === true) === skip &&
+        (redo === undefined || (redo.skipLinkedParameters === true) === skip)
+    );
 }
 
 function hasSameTarget(forward: SetDeviceParameterPayload, replay: SetDeviceParameterPayload): boolean {
@@ -254,7 +279,7 @@ function linkedReplaysAgree({
 }
 
 function validateLegacyEntry(forward: SetDeviceParameterPayload, redo: SetDeviceParameterPayload | undefined): boolean {
-    if (hasExecutionGuards(forward)) {
+    if (hasExecutionGuards(forward) || forward.skipLinkedParameters === true) {
         return false;
     }
     if (redo === undefined) {
@@ -284,6 +309,9 @@ function validateGuardedEntry(
         value: forward.value,
     });
     if (inverse.expectedValue !== committedValue) {
+        return false;
+    }
+    if (!skipLinkedParametersAgrees(forward, inverse, redo)) {
         return false;
     }
     if (forward.linkedValues && !isForwardLinkedValues(deviceType, forward.paramId, forward.linkedValues)) {

@@ -86,6 +86,7 @@ async function replayActionGroupUndo(
     if (!entries.every(isActionEntry) || entries.some((entry) => entry.inverseAction === null)) {
         return { status: 'inert' };
     }
+
     // Keyless legacy trim/loop/slip inverses normalize to the explicit
     // anchorless restoration before dispatch (#5198): their pre-action clips
     // were anchorless by construction, and replaying them through the

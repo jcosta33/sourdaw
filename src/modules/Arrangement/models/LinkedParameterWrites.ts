@@ -40,6 +40,7 @@ type Input = Readonly<{
     /** A preview rests at the default when nothing is saved, so that moves nothing. */
     transient?: boolean;
     siblingPreviews?: ReadonlyMap<string, number>;
+    skipLinkedParameters?: boolean;
 }>;
 
 function restsAtSavedValue({ device, paramId, value, transient }: Input): boolean {
@@ -89,6 +90,9 @@ function replayedValue(
  * can hold values its parameter would not derive, and it must keep them.
  */
 export function planLinkedParameterWrites(input: Input): LinkedParameterPlan {
+    if (input.skipLinkedParameters === true) {
+        return { writes: [], changesProject: false };
+    }
     const { device, paramId, value, replay } = input;
     const derived = Object.entries(linkedDeviceParameterValues(device.type, paramId, value));
     const keepsSaved = input.deleteParameter === true || restsAtSavedValue(input);
@@ -189,9 +193,21 @@ export function pinsTypeOfLinkedValues(
     return payload.linkedValues === undefined || payload.expectedDeviceType !== undefined;
 }
 
+/** A write cannot both skip what follows it and say what it writes. */
+export function hasContradictoryLinkedWritePolicy(
+    payload: Readonly<{ skipLinkedParameters?: boolean; linkedValues?: unknown }>
+): boolean {
+    return payload.skipLinkedParameters === true && payload.linkedValues !== undefined;
+}
+
 /** A prior sibling of a replayed group, projected as its replay will write it. */
 export function asRecordedReplay(action: AppAction, replaysRecordedHistory: boolean | undefined): AppAction {
-    if (!replaysRecordedHistory || action.type !== 'setDeviceParameter' || action.payload.linkedValues !== undefined) {
+    if (
+        !replaysRecordedHistory ||
+        action.type !== 'setDeviceParameter' ||
+        action.payload.linkedValues !== undefined ||
+        action.payload.skipLinkedParameters === true
+    ) {
         return action;
     }
     return { ...action, payload: { ...action.payload, linkedValues: {} } };

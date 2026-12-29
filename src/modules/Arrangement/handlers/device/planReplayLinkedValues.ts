@@ -29,6 +29,7 @@ export function planReplayLinkedValues(
         value: committedValue,
         deleteParameter: payload.deleteParameter,
         replay: payload.linkedValues,
+        skipLinkedParameters: payload.skipLinkedParameters,
     });
     if (!plan.changesProject) {
         return undefined;

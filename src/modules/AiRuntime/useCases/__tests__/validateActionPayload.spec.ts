@@ -675,6 +675,7 @@ const guardedPayloadContractCases = [
             { deviceId: 'device-1', paramId: 'gain', value: Number.NaN },
             { deviceId: 'device-1', paramId: 'gain', value: Number.POSITIVE_INFINITY },
             { deviceId: 'device-1', paramId: 'gain', value: 0.75, expectedTrackFrozen: 'false' },
+            { deviceId: 'device-1', paramId: 'gain', value: 0.75, skipLinkedParameters: true },
             { deviceId: 'device-1', paramId: 'gain', value: 0.75, providerOwnedGuard: 0.5 },
         ],
     }),

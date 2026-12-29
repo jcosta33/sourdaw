@@ -177,7 +177,7 @@ export function projectDeviceWrite(
         device.deviceState = structuredClone(action.payload.state);
         return;
     }
-    const { paramId, value, deleteParameter, linkedValues } = action.payload;
+    const { paramId, value, deleteParameter, linkedValues, skipLinkedParameters } = action.payload;
     const clamped = clampDeviceParameterValue({ deviceType: device.type, paramId, value });
     const linked = planLinkedParameterWrites({
         device,
@@ -185,6 +185,7 @@ export function projectDeviceWrite(
         value: clamped,
         deleteParameter,
         replay: linkedValues,
+        skipLinkedParameters,
     });
     if (deleteParameter) {
         delete device.parameterValues[paramId];

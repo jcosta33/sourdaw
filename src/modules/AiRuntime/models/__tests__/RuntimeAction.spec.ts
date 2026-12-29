@@ -534,6 +534,7 @@ describe('RuntimeAction', () => {
         expectTypeOf<PayloadHasKey<'setTrackGain', 'expectedGain'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'setTrackPan', 'expectedPan'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'bypassDevice', 'expectedBypassed'>>().toEqualTypeOf<false>();
+        expectTypeOf<PayloadHasKey<'setDeviceParameter', 'skipLinkedParameters'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'automateTrackGainRange', 'sectionId'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'automateTrackGainRange', 'expectedTracks'>>().toEqualTypeOf<false>();
     });

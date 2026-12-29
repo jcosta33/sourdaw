@@ -1,5 +1,6 @@
 import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
 import { undoNavigationStore } from '#/modules/Command/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -74,6 +75,21 @@ function glutenLinkedWrites(writes: LinkedWrites): GlutenLinkedWrite[] {
         }
         return [{ paramId, engine }];
     });
+}
+
+type SourceCommitPayload = Extract<AppAction, { type: 'setDeviceParameter' }>['payload'];
+
+function sourceCommitPayload(
+    deviceId: string,
+    paramId: keyof GlutenPatch,
+    value: number,
+    restsAtProjectValue: boolean
+): SourceCommitPayload {
+    const payload: SourceCommitPayload = { deviceId, paramId, value };
+    if (restsAtProjectValue) {
+        payload.skipLinkedParameters = true;
+    }
+    return payload;
 }
 
 function rememberParameterPreview(deviceId: string, paramId: keyof GlutenPatch, preview?: number): void {
@@ -411,7 +427,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     const moves = movesForCommit(deviceId, key, linkedWritesForCommit);
     const commit = bridgeDeps.executeUserAppAction({
         type: 'setDeviceParameter',
-        payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
+        payload: sourceCommitPayload(target.deviceId, key, encodedValue, restsAtProjectValue),
     });
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);

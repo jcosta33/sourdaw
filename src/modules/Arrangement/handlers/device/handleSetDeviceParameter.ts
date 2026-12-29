@@ -10,6 +10,7 @@ import { getPluginById } from '../../models/DeviceParameter';
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
 import {
+    hasContradictoryLinkedWritePolicy,
     isLinkedParameterReplayFor,
     type LinkedParameterReplay,
     pinsTypeOfLinkedValues,
@@ -146,6 +147,7 @@ type ExecutionGuardPayload = {
     expectedValuePresent?: boolean;
     expectedTrackFrozen?: boolean;
     linkedValues?: LinkedParameterReplay;
+    skipLinkedParameters?: boolean;
 };
 
 type ResolvedDeviceTarget = ReturnType<typeof resolveDeviceTarget>;
@@ -258,12 +260,20 @@ function valueForParameterWrite(action: {
  */
 function recordedLinkedValues(
     linkedValues: LinkedParameterReplay | undefined,
-    context: HandlerValidationContext | undefined
+    context: HandlerValidationContext | undefined,
+    skipLinkedParameters: boolean
 ): LinkedParameterReplay | undefined {
+    if (skipLinkedParameters) {
+        return undefined;
+    }
     if (linkedValues === undefined && context?.replaysRecordedHistory) {
         return {};
     }
     return linkedValues;
+}
+
+function skipLinkedReplayOption(payload: { skipLinkedParameters?: boolean }): { skipLinkedParameters?: boolean } {
+    return payload.skipLinkedParameters === true ? { skipLinkedParameters: true } : {};
 }
 
 function handleGuardedSetDeviceParameter(
@@ -275,14 +285,20 @@ function handleGuardedSetDeviceParameter(
             valueUnit?: DeviceParameterValueUnit;
             deleteParameter?: boolean;
             linkedValues?: LinkedParameterReplay;
+            skipLinkedParameters?: boolean;
             automationRecordingPolicy?: AutomationRecordingPolicy;
         };
     },
     context?: HandlerValidationContext
 ) {
+    if (hasContradictoryLinkedWritePolicy(action.payload)) {
+        return { status: 'conflict' as const };
+    }
     if (!executionGuardsMatch(action) || !nativeUnitMatches(action)) {
         return { status: 'conflict' as const };
     }
+    const skipLinkedParameters = action.payload.skipLinkedParameters === true;
+    const skipLinkedOption = skipLinkedReplayOption(action.payload);
     const runtimeAuthority = runtimeAuthorityForParameter(action, context);
     const didWrite = setDeviceParameter(
         action.payload.deviceId,
@@ -290,7 +306,8 @@ function handleGuardedSetDeviceParameter(
         valueForParameterWrite(action),
         {
             ...(action.payload.deleteParameter ? { deleteParameter: true } : {}),
-            linkedValues: recordedLinkedValues(action.payload.linkedValues, context),
+            linkedValues: recordedLinkedValues(action.payload.linkedValues, context, skipLinkedParameters),
+            ...skipLinkedOption,
             ...(context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent())
                 ? { projectOnly: true }
                 : {}),
@@ -321,7 +338,8 @@ function createRuntimeParameterRollbackFailure(input: {
 function engineRestoreWrites(
     device: Device | undefined,
     paramId: string,
-    value: number
+    value: number,
+    skipLinkedParameters: boolean
 ): readonly Readonly<{ paramId: string; engine: number }>[] {
     if (!device) {
         return [];
@@ -341,6 +359,7 @@ function engineRestoreWrites(
         value: previousValue ?? value,
         deleteParameter: previousValue === undefined,
         replay: {},
+        skipLinkedParameters,
     }).writes;
     return [{ paramId, engine: restoredValue }, ...savedLinked];
 }
@@ -427,11 +446,13 @@ type ReplayActionPayload = {
     expectedTrackFrozen?: boolean;
     deleteParameter?: boolean;
     linkedValues?: LinkedParameterReplay;
+    skipLinkedParameters?: boolean;
     automationRecordingPolicy?: AutomationRecordingPolicy;
     valueUnit?: DeviceParameterValueUnit;
 };
 
 function buildParameterReplayActions(payload: DescribePayload, snapshot: DescribeSnapshot) {
+    const skipLinkedOption = skipLinkedReplayOption(payload);
     const {
         expectedTrackId,
         expectedDeviceType,
@@ -460,6 +481,7 @@ function buildParameterReplayActions(payload: DescribePayload, snapshot: Describ
         expectedDeviceIds: [...expectedDeviceIds],
         expectedValue: committedValue,
         expectedValuePresent: true,
+        ...skipLinkedOption,
     };
     const redoPayload: ReplayActionPayload = {
         deviceId: payload.deviceId,
@@ -470,6 +492,7 @@ function buildParameterReplayActions(payload: DescribePayload, snapshot: Describ
         expectedDeviceIds: [...expectedDeviceIds],
         expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
         expectedValuePresent: expectedPreviousValuePresent,
+        ...skipLinkedOption,
     };
     if (expectedTrackFrozen !== undefined) {
         inversePayload.expectedTrackFrozen = expectedTrackFrozen;
@@ -515,7 +538,10 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
         action.payload.expectedDeviceType !== undefined &&
         action.payload.expectedDeviceIds !== undefined &&
         action.payload.expectedValuePresent !== undefined,
-    validate: (action, context) => executionGuardsMatch(action, context) && nativeUnitMatches(action, context),
+    validate: (action, context) =>
+        !hasContradictoryLinkedWritePolicy(action.payload) &&
+        executionGuardsMatch(action, context) &&
+        nativeUnitMatches(action, context),
     prepareAbort: (action, context) => {
         const runtimeAuthority = runtimeAuthorityForParameter(action, context);
         // A suppressed edit cannot reach the recording maps, so snapshotting and
@@ -528,7 +554,12 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
             track.devices.some((device) => device.id === action.payload.deviceId)
         );
         const device = owner?.devices.find((candidate) => candidate.id === action.payload.deviceId);
-        const restoreWrites = engineRestoreWrites(device, action.payload.paramId, action.payload.value);
+        const restoreWrites = engineRestoreWrites(
+            device,
+            action.payload.paramId,
+            action.payload.value,
+            action.payload.skipLinkedParameters === true
+        );
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];
             if (owner && restoreWrites.length > 0 && (!runtimeAuthority || runtimeAuthority.isCurrent())) {

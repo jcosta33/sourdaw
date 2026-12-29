@@ -16,6 +16,7 @@ import {
 } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -1068,5 +1069,135 @@ describe('Gluten parameter changes are undoable', () => {
             expect(lastEngineWrite('threshold')).toBe(-24);
         });
         expect(storedThreshold()).toBe(-24);
+    });
+
+    it.each([
+        { label: 'saved Amount', saved: { amount: 80, threshold: -12, ratio: 3 }, resting: 80 },
+        { label: 'unsaved Amount', saved: { threshold: -12, ratio: 3 }, resting: 50 },
+    ])(
+        'does not re-derive linked targets when a $label source releases during a pending target commit',
+        async ({ saved, resting }) => {
+            trackStore.set({
+                tracks: [glutenBus(saved)],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            const handlers = getArrangementHandlers();
+            const realHandler = handlers.setDeviceParameter;
+            const sourceStarted = Promise.withResolvers<void>();
+            const sourceGate = Promise.withResolvers<void>();
+            const targetStarted = Promise.withResolvers<void>();
+            const targetGate = Promise.withResolvers<void>();
+            const restingStarted = Promise.withResolvers<void>();
+            const restingGate = Promise.withResolvers<void>();
+            clearHandlerRegistry();
+            registerHandlerMap({
+                ...handlers,
+                setDeviceParameter: {
+                    ...realHandler,
+                    execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                        const transactionScope = captureAutomergeStorageTransactionScope();
+                        const [action] = args;
+                        if (action.payload.paramId === 'amount' && action.payload.value === resting) {
+                            restingStarted.resolve();
+                            await restingGate.promise;
+                        } else if (action.payload.paramId === 'amount') {
+                            sourceStarted.resolve();
+                            await sourceGate.promise;
+                        } else if (action.payload.paramId === 'threshold') {
+                            targetStarted.resolve();
+                            await targetGate.promise;
+                        }
+                        return transactionScope(() => realHandler.execute(...args));
+                    },
+                },
+            });
+
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+            await sourceStarted.promise;
+            const sourceSettlement = commandDispatch.settlementChains.at(-1);
+            expect(sourceSettlement).toBeDefined();
+
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+            await targetStarted.promise;
+            const targetSettlement = commandDispatch.settlementChains.at(-1);
+            expect(targetSettlement).toBeDefined();
+
+            sourceGate.resolve();
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', resting);
+            await restingStarted.promise;
+            const restingSettlement = commandDispatch.settlementChains.at(-1);
+            expect(restingSettlement).toBeDefined();
+
+            await sourceSettlement;
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            const thresholdWrites = engineWrites.filter((write) => write.paramId === 'threshold').length;
+
+            restingGate.resolve();
+            await restingSettlement;
+
+            expect(storedParam('amount')).toBe(resting);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(engineWrites.filter((write) => write.paramId === 'threshold')).toHaveLength(thresholdWrites);
+
+            targetGate.resolve();
+            await targetSettlement;
+
+            expect(storedParam('amount')).toBe(resting);
+            expect(storedParam('threshold')).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(resting);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(lastEngineWrite('amount')).toBe(resting);
+            expect(lastEngineWrite('threshold')).toBe(-9);
+        }
+    );
+
+    it('keeps linked values untouched when a deleted-source skip write is undone and redone', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 50, skipLinkedParameters: true },
+        });
+
+        expect(storedParam('amount')).toBe(50);
+        expect(storedParam('threshold')).toBe(-12);
+        expect(storedParam('ratio')).toBe(3);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([['amount', 50]]);
+
+        const entry = undoStore.value?.past.at(-1);
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected an action undo entry');
+        }
+        const inverse = entry.inverseAction;
+        const redoAction = entry.redoAction;
+        if (inverse?.type !== 'setDeviceParameter' || redoAction?.type !== 'setDeviceParameter') {
+            throw new Error('Expected setDeviceParameter replay actions');
+        }
+        expect(inverse.payload.deleteParameter).toBe(true);
+        expect(inverse.payload.skipLinkedParameters).toBe(true);
+        expect(inverse.payload.linkedValues).toBeUndefined();
+        expect(redoAction.payload.skipLinkedParameters).toBe(true);
+        expect(redoAction.payload.linkedValues).toBeUndefined();
+
+        engineWrites.length = 0;
+        await undo();
+
+        expect(storedParam('amount')).toBeUndefined();
+        expect(storedParam('threshold')).toBe(-12);
+        expect(storedParam('ratio')).toBe(3);
+        expect(engineWrites.map(({ paramId }) => paramId)).toEqual(['amount']);
+
+        engineWrites.length = 0;
+        await redo();
+
+        expect(storedParam('amount')).toBe(50);
+        expect(storedParam('threshold')).toBe(-12);
+        expect(storedParam('ratio')).toBe(3);
+        expect(engineWrites.map(({ paramId }) => paramId)).toEqual(['amount']);
     });
 });

@@ -5,7 +5,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { handleSetDeviceParameter } from '../../../../handlers/device/handleSetDeviceParameter';
 import { projectTrackThroughPriorBatchActions } from '../../../../handlers/projectTrackThroughPriorBatchActions';
-import { planLinkedParameterWrites } from '../../../../models/LinkedParameterWrites';
+import { asRecordedReplay, planLinkedParameterWrites } from '../../../../models/LinkedParameterWrites';
 import { createTrack } from '../../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../../stores/trackStore';
 import { setDeviceParameter } from '../setDeviceParameter';
@@ -290,5 +290,76 @@ describe('a parameter that sets others along with it', () => {
 
         expect(plan.changesProject).toBe(false);
         expect(plan.writes[0]).toEqual({ paramId: 'threshold', saved: -18, engine: -18 });
+    });
+
+    it('refuses a write that both skips linked values and carries them', () => {
+        expect(() =>
+            setDeviceParameter('gluten-1', 'amount', 50, {
+                skipLinkedParameters: true,
+                linkedValues: { threshold: { value: -12, expectedValue: -18 } },
+            })
+        ).toThrow('setDeviceParameter cannot skip linked parameters while carrying linkedValues');
+
+        expect(stored()).toEqual(SAVED);
+        expect(engineWrites()).toEqual([]);
+    });
+
+    it('writes only the source when linked values are skipped', () => {
+        setDeviceParameter('gluten-1', 'amount', 50, { skipLinkedParameters: true });
+
+        expect(stored()).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+        expect(engineWrites()).toEqual([['amount', 50]]);
+    });
+
+    it('restores only the source engine value after an aborted skipped write', () => {
+        const abort = handleSetDeviceParameter.prepareAbort?.({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'gluten-1', paramId: 'amount', value: 50, skipLinkedParameters: true },
+        });
+        setDeviceParameter('gluten-1', 'amount', 50, { skipLinkedParameters: true });
+        mocks.updateDeviceParam.mockClear();
+
+        void abort?.();
+
+        expect(engineWrites()).toEqual([['amount', 90]]);
+    });
+
+    it('projects a prior skip action without touching linked values and keeps non-skip behavior', () => {
+        const track = trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Expected the placed track');
+        }
+        const skipped = setAmount(50);
+        skipped.payload.skipLinkedParameters = true;
+
+        const skippedProjection = projectTrackThroughPriorBatchActions(track, {
+            actions: [skipped],
+            actionIndex: 1,
+        });
+        const linkedProjection = projectTrackThroughPriorBatchActions(track, {
+            actions: [setAmount(50)],
+            actionIndex: 1,
+        });
+
+        expect(skippedProjection.devices[0]?.parameterValues).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+        expect(linkedProjection.devices[0]?.parameterValues).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
+    });
+
+    it('does not add linked values to a recorded skip replay', () => {
+        const skipped = setAmount(50);
+        skipped.payload.skipLinkedParameters = true;
+
+        expect(asRecordedReplay(skipped, true)).toEqual(skipped);
+    });
+
+    it('returns conflict without writing when a handler action both skips and carries linked values', () => {
+        const action = setAmount(50);
+        action.payload.skipLinkedParameters = true;
+        action.payload.linkedValues = { threshold: { value: -12, expectedValue: -18 } };
+
+        expect(handleSetDeviceParameter.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleSetDeviceParameter.execute(action)).toEqual({ status: 'conflict' });
+        expect(stored()).toEqual(SAVED);
+        expect(engineWrites()).toEqual([]);
     });
 });
