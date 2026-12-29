@@ -165,7 +165,13 @@ class RecordingOfflineAudioContext {
             connect: vi.fn(),
             disconnect: vi.fn(),
             start: (when: number, offset = 0, duration = Infinity) => {
-                startedSources.push({ buffer: source.buffer, when, offset, duration, playbackRate: playbackRate.value });
+                startedSources.push({
+                    buffer: source.buffer,
+                    when,
+                    offset,
+                    duration,
+                    playbackRate: playbackRate.value,
+                });
             },
         };
         return source;
