@@ -84,28 +84,28 @@ function get_current_track_transient_state(): TrackTransientState {
 }
 
 function resolve_requested_selection(input: {
-    authorityValue: TrackStoreState;
+    authorityTransient: TrackTransientState;
     localValue: TrackStoreState;
     previous: TrackStoreState | undefined;
-    transient: TrackTransientState;
+    localTransient: TrackTransientState;
 }): string | null {
     const selection_intent = readTrackSelectionIntent(input.localValue);
     const preserves_previous =
         input.previous !== undefined &&
         (selection_intent?.owner !== undefined ||
             (selection_intent === undefined && input.localValue.selectedTrackId === input.previous.selectedTrackId));
-    return preserves_previous ? input.authorityValue.selectedTrackId : input.transient.selectedTrackId;
+    return preserves_previous ? input.authorityTransient.selectedTrackId : input.localTransient.selectedTrackId;
 }
 
 function resolve_projected_ghost_clips(input: {
-    authorityValue: TrackStoreState;
+    authorityTransient: TrackTransientState;
     localValue: TrackStoreState;
     previous: TrackStoreState | undefined;
-    transient: TrackTransientState;
+    localTransient: TrackTransientState;
 }): TrackStoreState['ghostClips'] {
     const unchanged_previous_ghosts =
         input.previous !== undefined && input.localValue.ghostClips === input.previous.ghostClips;
-    return unchanged_previous_ghosts ? input.authorityValue.ghostClips : input.transient.ghostClips;
+    return unchanged_previous_ghosts ? input.authorityTransient.ghostClips : input.localTransient.ghostClips;
 }
 
 function project_track_local_state(input: {
@@ -116,20 +116,21 @@ function project_track_local_state(input: {
     const local_state = get_valid_transient_state(input.localValue);
     const transient_state = local_state ?? defaultTrackTransientState;
     const previous = local_state ? input.previousLocalValue : undefined;
+    const authority_transient = get_valid_transient_state(input.authorityValue) ?? defaultTrackTransientState;
     const requested_selection = resolve_requested_selection({
-        authorityValue: input.authorityValue,
+        authorityTransient: authority_transient,
         localValue: input.localValue,
         previous,
-        transient: transient_state,
+        localTransient: transient_state,
     });
     const selected_track_id = input.authorityValue.tracks.some((track) => track.id === requested_selection)
         ? requested_selection
         : null;
     const ghost_clips = resolve_projected_ghost_clips({
-        authorityValue: input.authorityValue,
+        authorityTransient: authority_transient,
         localValue: input.localValue,
         previous,
-        transient: transient_state,
+        localTransient: transient_state,
     });
     if (
         input.authorityValue.selectedTrackId === selected_track_id &&
