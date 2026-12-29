@@ -797,7 +797,8 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(historical.events.filter((event) => event.kind === 'review-published')).toHaveLength(1);
                 expect(JSON.stringify(f.remote[0])).toBe(originalReview);
                 expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(root);
-            }));
+            })
+        );
 
         it.each(['fresh', 'interrupted'])(
             'retains a stale original approval observation on the %s path until the replacement is visible',
