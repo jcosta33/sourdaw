@@ -389,29 +389,30 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // While an earlier commit is still saving, where the project rests is about to move.
     const restsAtProjectValue =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
-    if (restsAtProjectValue && !parameterMoveHolders.has(compositeKey)) {
-        // This gesture writes nothing. Its transient linked previews must not outrank a pending
+    let linkedWritesForCommit = linkedWrites;
+    if (restsAtProjectValue) {
+        // A resting source writes nothing. Its transient linked previews must not outrank a pending
         // direct commit on one of those targets; that commit restores the target from post-commit truth.
         withdrawGestureLinkedMoves(gestureId);
-        const unheldLinkedWrites = linkedWrites.filter(
+        linkedWritesForCommit = linkedWrites.filter(
             ({ paramId }) => !parameterMoveHolders.has(parameterKey(deviceId, paramId))
         );
-        applyLinkedPanelValues(deviceId, unheldLinkedWrites, gestureId);
+        applyLinkedPanelValues(deviceId, linkedWritesForCommit, gestureId);
         closeGesture(compositeKey);
-        previewParam(compositeKey, { ...entry, linked: unheldLinkedWrites });
-        return;
+        if (!parameterMoveHolders.has(compositeKey)) {
+            previewParam(compositeKey, { ...entry, linked: linkedWritesForCommit });
+            return;
+        }
+    } else {
+        applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
+        closeGesture(compositeKey);
     }
 
-    applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
-    closeGesture(compositeKey);
-
-    const moves = movesForCommit(deviceId, key, linkedWrites);
-    const commit = bridgeDeps.executeUserAppAction(
-        {
-            type: 'setDeviceParameter',
-            payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
-        }
-    );
+    const moves = movesForCommit(deviceId, key, linkedWritesForCommit);
+    const commit = bridgeDeps.executeUserAppAction({
+        type: 'setDeviceParameter',
+        payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
+    });
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
     }

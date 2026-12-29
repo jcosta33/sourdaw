@@ -791,6 +791,79 @@ describe('Gluten parameter changes are undoable', () => {
         });
     });
 
+    it('does not settle a held linked target when a held source rests at project truth', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const sourceHold = Promise.withResolvers<void>();
+        commandDispatch.holdNextCommit = sourceHold.promise;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await vi.waitFor(() => {
+            expect(commandDispatch.settlementHeld).toBe(true);
+            expect(storedParam('amount')).toBe(90);
+        });
+        const sourceSettlement = commandDispatch.settlementChains.at(-1);
+        expect(sourceSettlement).toBeDefined();
+
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const handlerStarted = Promise.withResolvers<void>();
+        const handlerRelease = Promise.withResolvers<void>();
+        let delayNext = true;
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (delayNext) {
+                        delayNext = false;
+                        handlerStarted.resolve();
+                        await handlerRelease.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(...args));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await handlerStarted.promise;
+        const targetSettlement = commandDispatch.settlementChains.at(-1);
+        expect(targetSettlement).toBeDefined();
+        expect(storedThreshold()).toBe(-36.5);
+        const thresholdWrites = engineWrites.filter((write) => write.paramId === 'threshold').length;
+        const settlementsBeforeSource = commandDispatch.settlementChains.length;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await vi.waitFor(() => {
+            expect(commandDispatch.settlementChains.length).toBeGreaterThan(settlementsBeforeSource);
+        });
+        const restingSettlement = commandDispatch.settlementChains.at(-1);
+        await restingSettlement;
+
+        expect(storedThreshold()).toBe(-36.5);
+        expect(engineWrites.filter((write) => write.paramId === 'threshold')).toHaveLength(thresholdWrites);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+
+        handlerRelease.resolve();
+        await targetSettlement;
+        expect(storedThreshold()).toBe(-9);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+        expect(lastEngineWrite('threshold')).toBe(-9);
+
+        sourceHold.resolve();
+        await sourceSettlement;
+        expect(storedThreshold()).toBe(-9);
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(90);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+        expect(lastEngineWrite('amount')).toBe(90);
+        expect(lastEngineWrite('threshold')).toBe(-9);
+    });
+
     it('keeps a newer Threshold preview when a pending Amount commit re-derives it', async () => {
         trackStore.set({
             tracks: [glutenBus({ amount: 80, threshold: -33, ratio: 6.8 })],
