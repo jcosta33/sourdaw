@@ -22,7 +22,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`. The module exports no ev
 - **Monitoring path isolation**: Control room gain, dim, speaker calibration offsets, and mono fold-down apply strictly to the control room listening feed; they must NEVER affect export mixdowns or offline rendering.
 - **Atomic volume calculation**: Effective volume calculation incorporates monitor volume, speaker calibration offset, and dim attenuation in a single atomic calculation.
 - **Single active monitor**: Exactly one speaker output profile is active at any given moment.
-
-## Verification
-
-- Nightly checks module boundaries; inspect that result after cross-module changes.
