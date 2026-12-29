@@ -705,8 +705,8 @@ mod tests {
 
             // Re-arm on the control side (may allocate) so the next write
             // drains an Arm and enters `retire` — a free there must fail this
-            // guard. Without that drain the previous write-only loop never
-            // retired anything and stayed green over a capture-callback free.
+            // guard. Without that drain the loop would retire nothing and the
+            // guard would stay green over a capture-callback free.
             control.arm(2, RATE, CHANNELS);
 
             assert_no_alloc(|| {
