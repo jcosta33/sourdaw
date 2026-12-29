@@ -312,17 +312,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/SessionLauncher/events/sessionLauncherAppActions.ts",
-    "to": "src/modules/SessionLauncher/events/sessionLauncherAppActions.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/Setlist/events/setlistAppActions.ts",
     "to": "src/modules/Setlist/events/setlistAppActions.ts",
     "rule": {
