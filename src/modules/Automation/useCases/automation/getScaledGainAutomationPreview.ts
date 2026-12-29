@@ -28,7 +28,7 @@ export function getScaledGainAutomationPreview(laneId: string, factor: number) {
         trackId: lane.trackId,
         points: proposedLane.points,
         valueAtBeat: (beat: number) =>
-            evaluateAutomationLaneAtBeat({
+            evaluateAutomationLaneAtBeat<typeof proposedLane>({
                 laneId,
                 beat,
                 getLane: (id) => (id === laneId ? proposedLane : undefined),
