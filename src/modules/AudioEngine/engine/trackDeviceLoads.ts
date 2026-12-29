@@ -434,11 +434,11 @@ export class TrackDeviceLoadsOwner {
         if (this._pendingDeviceLoads.get(readinessToken.deviceId) !== pendingLoad) {
             return false;
         }
-        const currentIndex = deviceNodes.findIndex((device) => device === failedDevice);
+        const currentIndex = this._host.deviceNodes().findIndex((device) => device === failedDevice);
         if (currentIndex === -1) {
             return false;
         }
-        deviceNodes[currentIndex] = placeholder;
+        this._host.deviceNodes()[currentIndex] = placeholder;
         pendingLoad.abortController.abort();
         try {
             this._host.onDeviceRemoved?.(this._host.trackId, failedDevice);
