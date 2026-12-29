@@ -205,7 +205,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
             );
         }
 
-        const saved = JSON.parse(JSON.stringify({ tracks: trackStore.value?.tracks, selectedTrackId: null }));
+        const saved = structuredClone({ tracks: trackStore.value?.tracks, selectedTrackId: null });
         panel.unmount();
         act(() => {
             chamberStore.set({ activeInstanceId: null, instances: {} });
