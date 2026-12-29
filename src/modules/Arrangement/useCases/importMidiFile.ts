@@ -205,6 +205,27 @@ function withClipRemovedFromTargetTrack(
     };
 }
 
+type TargetTrackAttemptInput = {
+    file: File;
+    parsedTracks: readonly ImportedMidiTrack[];
+    clipEnds: readonly (number | null)[];
+    targetTrackId: string | undefined;
+    shouldContinue: () => boolean;
+};
+
+function formatImportedTracksLabel(parsedTracks: readonly ImportedMidiTrack[]): string {
+    return parsedTracks.length === 1 ? (parsedTracks[0]?.name ?? 'MIDI file') : `${parsedTracks.length} MIDI tracks`;
+}
+
+async function tryImportTargetTrack(input: TargetTrackAttemptInput): Promise<ImportMidiFileOutput | null> {
+    const { file, parsedTracks, clipEnds, targetTrackId, shouldContinue } = input;
+    const candidate = getTargetTrackCandidate(parsedTracks, clipEnds, targetTrackId);
+    if (!candidate) {
+        return null;
+    }
+    return importSingleTrackToTarget({ file, ...candidate, shouldContinue });
+}
+
 function getTargetTrackCandidate(
     parsedTracks: readonly ImportedMidiTrack[],
     clipEnds: readonly (number | null)[],
@@ -414,12 +435,9 @@ export async function importMidiFile(
         return 'completed';
     }
 
-    const targetCandidate = getTargetTrackCandidate(parsedTracks, clipEnds, targetTrackId);
-    if (targetCandidate) {
-        const targetResult = await importSingleTrackToTarget({ file, ...targetCandidate, shouldContinue });
-        if (targetResult !== null) {
-            return targetResult;
-        }
+    const targetResult = await tryImportTargetTrack({ file, parsedTracks, clipEnds, targetTrackId, shouldContinue });
+    if (targetResult !== null) {
+        return targetResult;
     }
 
     const tracksWithClips = parsedTracks.map((parsedTrack, index) => {
@@ -488,8 +506,7 @@ export async function importMidiFile(
         return 'superseded';
     }
 
-    const importedName =
-        parsedTracks.length === 1 ? (parsedTracks[0]?.name ?? 'MIDI file') : `${parsedTracks.length} MIDI tracks`;
+    const importedName = formatImportedTracksLabel(parsedTracks);
 
     pushUndoEntry(
         `Import MIDI: ${importedName}`,
