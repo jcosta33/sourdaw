@@ -136,6 +136,9 @@ describe('ToasterPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
 
         const [hits, steps] = screen.getAllByRole('spinbutton');
+        if (!hits || !steps) {
+            throw new Error('Expected Euclidean hits and steps controls');
+        }
         fireEvent.focus(steps);
         fireEvent.change(steps, { target: { value: '' } });
         expect(steps).toHaveValue(null);
@@ -157,6 +160,9 @@ describe('ToasterPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
 
         const [hits, steps] = screen.getAllByRole('spinbutton');
+        if (!hits || !steps) {
+            throw new Error('Expected Euclidean hits and steps controls');
+        }
         fireEvent.change(steps, { target: { value: '100' } });
         fireEvent.keyDown(steps, { key: 'Enter' });
         expect(steps).toHaveValue(64);
