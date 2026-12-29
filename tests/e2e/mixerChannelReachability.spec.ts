@@ -92,7 +92,7 @@ async function expectMixerGridFitsViewport(viewport: Locator): Promise<void> {
         const viewportRect = element.getBoundingClientRect();
         const gridRect = grid.getBoundingClientRect();
         const names = Array.from(grid.querySelectorAll<HTMLElement>('.mixer-strip-name'));
-        const [firstName] = names;
+        const firstName = grid.querySelector<HTMLElement>('.mixer-strip-name');
         if (!firstName) {
             throw new Error('Mixer strip name geometry is unavailable');
         }
