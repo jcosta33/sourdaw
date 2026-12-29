@@ -253,8 +253,9 @@ const useMenuFocus = (
             focusTarget.focus({ preventScroll: true });
         }
 
+        const typeahead = typeaheadRef.current;
         return () => {
-            resetTypeahead(typeaheadRef.current);
+            resetTypeahead(typeahead);
             returnFocusRef.current?.focus({ preventScroll: true });
             returnFocusRef.current = null;
         };
