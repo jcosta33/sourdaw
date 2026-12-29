@@ -88,6 +88,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         sendNativeLiveMidiChannel: async () => true,

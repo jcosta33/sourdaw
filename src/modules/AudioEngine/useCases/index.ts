@@ -45,6 +45,7 @@ export { readDrumKitOutputGain } from './deviceCapabilities/readDrumKitOutputGai
 export { readStoredControllerDefault } from './deviceCapabilities/readStoredControllerDefault';
 export { resolveDrumKitBy } from './deviceCapabilities/resolveDrumKitBy';
 export { resolveDrumKitOutputGain } from './deviceCapabilities/resolveDrumKitOutputGain';
+export { resolveDrumKitVoice } from './resolveDrumKitVoice';
 export { resolveLiveNoteControls } from './deviceCapabilities/resolveLiveNoteControls';
 export { resolveStoredControllerHosting } from './deviceCapabilities/resolveStoredControllerHosting';
 export { resolveNoteReceivingInstrument } from './deviceCapabilities/resolveNoteReceivingInstrument';

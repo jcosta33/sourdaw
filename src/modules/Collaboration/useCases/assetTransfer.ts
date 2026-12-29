@@ -115,7 +115,7 @@ export class AssetTransfer {
         return this.localRegistry.promoteStagedAsset(leaseId);
     }
 
-    /** Stage a caller-keyed restartable original for future #2648 integration. */
+    /** Stage a caller-keyed restartable original. */
     stageDurableAsset(
         blob: Blob,
         name: string,
@@ -214,12 +214,10 @@ export class AssetTransfer {
         return this.ownerHandoff.resumeDurableOwnerRebindsAfterProjectLoad(authority);
     }
 
-    /** Check if an asset is available locally. */
     hasAsset(hash: string): boolean {
         return this.localRegistry.hasAsset(hash);
     }
 
-    /** Get a local asset by hash. */
     getAsset(hash: string): Blob | undefined {
         return this.localRegistry.getAsset(hash);
     }
@@ -246,7 +244,6 @@ export class AssetTransfer {
         this.receive.requestAsset(hash);
     }
 
-    /** Handle an incoming asset-related message. */
     handleMessage(peerId: PeerId, message: PeerMessage): Promise<void> {
         return this.incoming.handleMessage(peerId, message);
     }

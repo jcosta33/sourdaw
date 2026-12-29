@@ -118,6 +118,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },

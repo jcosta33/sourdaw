@@ -21,7 +21,11 @@ import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        ...actual,
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
         builtinSynthVoice: { read: vi.fn() },
         startFaustNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
@@ -39,6 +43,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
 });
 

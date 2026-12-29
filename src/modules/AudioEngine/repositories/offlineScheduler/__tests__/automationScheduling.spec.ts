@@ -138,9 +138,9 @@ function makeLane(overrides: Partial<AutomationLane>): AutomationLane {
     };
 }
 
-// Every offline device entry now carries a strategy that answers the single
+// Every offline device entry carries a strategy that answers the single
 // offline-automation capability; built-in Web Audio devices resolve through the
-// real WebAudioDeviceStrategy over their offline node (OE-3).
+// real WebAudioDeviceStrategy over their offline node.
 function webAudioEntry(deviceId: string, deviceType: string, node: OfflineDeviceNode) {
     return { deviceId, deviceType, contributesAudio: true, strategy: new WebAudioDeviceStrategy(node, deviceType) };
 }
@@ -243,7 +243,7 @@ describe('scheduleAutomationOnParam', () => {
         expect(param.linearRampToValueAtTime.mock.calls.at(-1)?.[1]).toBeCloseTo(5, 10);
     });
 
-    // #4654: two points on one beat are a hard jump, not a duplicate — the
+    // Two points on one beat are a hard jump, not a duplicate — the
     // ramp reaches the array-earlier value approaching the jump, and the
     // array-later value takes over at the tie as a set.
     it('plays the ramp into an equal-beat jump and takes the later value at the tie', () => {
@@ -365,7 +365,7 @@ describe('scheduleTrackAutomation', () => {
             });
 
             for (const [index, [, , scale, offset]] of targetSpecs.entries()) {
-                // AU-2: device params carry the control slew offline. The seed
+                // Device params carry the control slew offline. The seed
                 // still lands at the start value; the slew glides through
                 // intermediate values and settles exactly on the end value.
                 const startTarget = min * scale + offset;
@@ -415,7 +415,7 @@ describe('scheduleTrackAutomation', () => {
         scheduleTrackAutomationFixture({
             lanes: [
                 // Declared -1..1 — a real pan lane's range, so the lane bound
-                // (#2538) admits the -0.5 point this routing case observes.
+                // admits the -0.5 point this routing case observes.
                 makeLane({
                     parameterId: 'pan',
                     minValue: -1,
@@ -531,8 +531,8 @@ describe('scheduleTrackAutomation', () => {
             clipBoundsById: clipBounds,
         });
 
-        // Before AU-12 clip automation was dropped from the bounce; now it seeds
-        // at the clip-start value and ramps to the clip-end value.
+        // The clip lane seeds at the clip-start value and ramps to the clip-end
+        // value.
         expect(gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
         expect(gain.linearRampToValueAtTime.mock.calls.at(-1)?.[0]).toBeCloseTo(0.8, 10);
     });
@@ -589,7 +589,7 @@ describe('scheduleTrackAutomation', () => {
         scheduleTrackAutomationFixture({
             lanes: [
                 // Declared 0..1000 ms — the parameter's real range, which the
-                // lane's own bound (#2538) now holds this 500 ms point to.
+                // lane's own bound holds this 500 ms point to.
                 makeLane({
                     parameterId: 'device-1:delay-time',
                     minValue: 0,
@@ -617,7 +617,7 @@ describe('scheduleTrackAutomation', () => {
         scheduleTrackAutomationFixture({
             lanes: [
                 // Declared 20..20000 — filter-cutoff's real range, which the
-                // lane's own bound (#2538) now holds these points to.
+                // lane's own bound holds these points to.
                 makeLane({
                     parameterId: 'fermenter-1:filterCutoff',
                     minValue: 20,
@@ -657,7 +657,7 @@ describe('scheduleTrackAutomation', () => {
             sampleRate: 1_000,
         });
 
-        // AU-2: the native worklet lane is slewed offline too. The first segment
+        // The native worklet lane is slewed offline too. The first segment
         // starts at the seed value, intermediate segments glide, and the last
         // segment lands exactly on the target; frames stay within the render.
         type Segment = { startFrame: number; endFrame: number; startValue: number; endValue: number };
@@ -670,7 +670,7 @@ describe('scheduleTrackAutomation', () => {
         );
     });
 
-    // #4684: a segments-bound device lane must land on the same PDC-delayed
+    // A segments-bound device lane must land on the same PDC-delayed
     // clock as the clips it shapes. `slewTickSeconds: 0` disables the offline
     // device-param glide so the compiled segments show the raw, unslewed step.
     it('shifts a segments-bound device lane later by the track compensation delay', () => {
@@ -821,8 +821,8 @@ describe('scheduleTrackAutomation', () => {
             nodes: [],
         };
         // A stepped 0 -> 1 device lane on a linear parameter. Live low-passes the step through its
-        // exponential slew (alpha 0.4 at 100Hz); offline must reproduce the glide
-        // rather than the instantaneous step it emitted before AU-2.
+        // exponential slew (alpha 0.4 at 100Hz); offline must reproduce the
+        // glide.
         scheduleTrackAutomationFixture({
             lanes: [
                 makeLane({
@@ -869,9 +869,9 @@ describe('scheduleTrackAutomation', () => {
         // fed back into the recurrence. A clamp is not affine, so it does not
         // commute with the IIR — clamping the target instead renders a visibly
         // different, slower glide. This lane steps 0 → 2 against a [0, 1] range.
-        // The LANE declares [0, 2] so its own bound (#2538) leaves the target
-        // alone and the clamp under observation is unambiguously the device
-        // law's, inside the recurrence.
+        // The LANE declares [0, 2] so its own bound leaves the target alone and
+        // the clamp under observation is unambiguously the device law's, inside
+        // the recurrence.
         scheduleTrackAutomationFixture({
             lanes: [
                 makeLane({
@@ -916,10 +916,9 @@ describe('scheduleTrackAutomation', () => {
         expect(postStep[1]).toBeCloseTo(1, 10);
     });
 
-    // #4598: a one-point device lane above the declared range compiled to
-    // `slewEvents`' `events.length <= 1` early return, which skipped the
-    // clamp/quantise pair every other early return already carried — so a
-    // one-point lane exported the raw value while live played the clamped one.
+    // A one-point device lane above the declared range must export the clamped
+    // value: the `slewEvents` early return skips the IIR, never the
+    // clamp/quantise pair every write takes.
     it('clamps a single-point device lane to the declared max (#4598)', () => {
         const deviceParam = makeParam();
         const deviceNode = {
@@ -998,8 +997,7 @@ describe('scheduleTrackAutomation', () => {
             regionStartSeconds: 64,
         });
 
-        // Before AU-3 offline read the follower's empty points and rendered
-        // silent; now it renders the source curve inverted (linkScale -1).
+        // The follower renders the source curve inverted (linkScale -1).
         expect(pan.setValueAtTime).toHaveBeenCalledWith(-0.2, 0);
         expect(pan.linearRampToValueAtTime.mock.calls.at(-1)?.[0]).toBeCloseTo(-0.8, 10);
     });
@@ -1051,8 +1049,8 @@ describe('scheduleTrackAutomation', () => {
         const calls = pan.linearRampToValueAtTime.mock.calls as [number, number][];
         const nearest = calls.reduce((best, call) => (Math.abs(call[1] - 1) < Math.abs(best[1] - 1) ? call : best));
         expect(nearest[0]).toBeCloseTo(expected, 6);
-        // The scaled altitude clears 1.0 (endpoints scale to [0,2]); the pre-scale
-        // bug landed it well under, so this also fences the regression.
+        // The scaled altitude clears 1.0 (endpoints scale to [0,2]); a
+        // pre-scaled curve would land it well under.
         expect(expected).toBeGreaterThan(1.2);
     });
 
@@ -1128,16 +1126,15 @@ describe('scheduleTrackAutomation', () => {
 });
 
 /**
- * AU-2 / F1: a **stepped** device parameter has to leave the offline render as
- * the same integer the monitor delivers.
+ * A **stepped** device parameter has to leave the offline render as the same
+ * integer the monitor delivers.
  *
  * The live applier filters continuously and quantises once at the delivery
  * (`applyAutomation`: `slewStep` → clamp → `quantiseDeviceParameterValue` →
- * `updateDeviceParam`). Offline built its slew from `clampValue` alone and
- * emitted the smoothed number verbatim, so a lane on `bacteria/bitDepth`
- * (declared `int`, 1..24) had the monitor stepping down 14, 13, 12 while the
- * bounce handed the worklet 14.4, 13.44, 12.864, 12.5184 — the exact class of
- * monitor/bounce divergence AU-2 exists to close.
+ * `updateDeviceParam`). A lane on `bacteria/bitDepth` (declared `int`, 1..24)
+ * has the monitor stepping down 14, 13, 12; emitting the smoothed number
+ * verbatim would hand the worklet 14.4, 13.44, 12.864, 12.5184 — the exact
+ * class of monitor/bounce divergence this guards against.
  *
  * The sequence below is arithmetic on the shared kernel, not a transcript of
  * whatever the code currently emits. α = 0.4 from 16 toward 12:
@@ -1165,12 +1162,11 @@ function distinctRun(values: readonly number[]): number[] {
 }
 
 /**
- * Two lanes on one device parameter (#4600-ish — see `mergeAutomationSegmentStreams.ts`
- * for the law). Before this, `binding.apply(segments)` ran once per lane and
- * a `segments` consumer keeps only its last call, so the second lane silently
- * erased the first. These pin `scheduleTrackAutomation`'s own grouping: one
- * `apply` per (device, parameter), merged when the lanes are disjoint,
- * applied per-lane in lane-array order when they overlap.
+ * Two lanes on one device parameter must resolve through one `apply` per
+ * (device, parameter): a `segments` consumer keeps only its last call, so two
+ * per-lane applies would silently erase the first lane. These pin
+ * `scheduleTrackAutomation`'s grouping: one `apply` per (device, parameter),
+ * merged when the lanes are disjoint, resolved per span when they overlap.
  */
 describe('scheduleTrackAutomation — multiple lanes on one device parameter', () => {
     // Identity beat→seconds and a sample rate of 100 keep every frame number
@@ -1347,12 +1343,12 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
         expect(onWithheldDeviceLanes).not.toHaveBeenCalled();
     });
 
-    // #4736/#4749: two enabled lanes on one device parameter resolve by the
-    // scope law — the clip-scoped lane owns every span its clip window
-    // covers, the track-level lane owns the rest. A track lane's leading
-    // hold (before its first point) is a span like any other, so a clip
-    // playing earlier in time no longer withholds the whole track lane
-    // (case A) while the mirror order merges whole (case B).
+    // Two enabled lanes on one device parameter resolve by the scope law — the
+    // clip-scoped lane owns every span its clip window covers, the track-level
+    // lane owns the rest. A track lane's leading hold (before its first point)
+    // is a span like any other, so a clip playing earlier in time leaves the
+    // track lane its spans outside the clip window, and the reverse time order
+    // resolves the same way.
     it('resolves a track lane and an earlier clip lane by scope, per span (case A) (#4736, #4749)', () => {
         const scheduleParam = vi.fn();
         const onWithheldDeviceLanes = vi.fn();
@@ -1496,11 +1492,11 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
         scheduleTrackAutomationFixture({
             lanes: [
                 // clip-a's window closes exactly at the region start (beat 4):
-                // its compiled stream is the lone zero-length terminator
-                // `compileAutomationSegments`/`mergeAutomationSegmentStreams`
-                // document — before the fix, `compensationDelaySec > 0` turned
-                // it into a `[0, D]` hold that collides with clip-b opening at
-                // the same frame, and the merge withheld one of the two lanes.
+                // its compiled stream is the lone zero-length terminator, which
+                // owns nothing. A `[0, D]` hold there would overlap clip-b's
+                // opening stream and compete for the whole region. The content
+                // assertions below pin clip-b's 9 for the region and clip-a's 3
+                // owning no span.
                 makeLane({
                     id: 'lane-clip-a',
                     clipId: 'clip-a',
@@ -1537,7 +1533,7 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
         expect(onWithheldDeviceLanes).not.toHaveBeenCalled();
         expect(scheduleParam.mock.calls).toHaveLength(1);
         // clip-a's zero-width window still compiles to its unshifted lone
-        // terminator — the #4684 rule, and it owns nothing, so the splice
+        // terminator — the compensation rule, and it owns nothing, so the splice
         // drops it — while clip-b's window IS the whole region: its 9 holds
         // from frame 0 to the region end. Pinning the content, not just the
         // call count, is what actually catches a seed-opening hold
@@ -1549,14 +1545,15 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
         ]);
     });
 
-    // #4684: a multi-point clip lane whose visible window is zero-width at
-    // the region start compiles to SEVERAL events all sitting at time zero
-    // (the seed plus one or more events from the zero-width visible span in
-    // compileAutomationEvents) — the `events.length > 1` gate could not tell
-    // that apart from a real multi-event stream and opened a spurious
-    // `[0, D]` hold, inflating this stream's terminator frame past the
-    // neighboring clip's own opening frame. The merge then read that as a
-    // genuine overlap and withheld this lane entirely, losing its value.
+    // A multi-point clip lane whose visible window is zero-width at the region
+    // start compiles to SEVERAL events all sitting at time zero (the seed plus
+    // one or more events from the zero-width visible span in
+    // `compileAutomationEvents`) — an `events.length > 1` gate cannot tell that
+    // apart from a real multi-event stream and would open a spurious `[0, D]`
+    // hold, inflating this stream's terminator frame past the neighboring clip's
+    // own opening frame. That hold would compete with the neighbor for the whole
+    // region at equal clip scope, where lane precedence decides ownership; the
+    // assertion below pins the neighbor's 0.9 at the end of the merged stream.
     it('keeps both lanes when a multi-point clip lane compiles to several zero-time events at the region start (#4684)', () => {
         const scheduleParam = vi.fn();
         const onWithheldDeviceLanes = vi.fn();
@@ -1689,9 +1686,9 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
                     points: [{ beat: 0, value: 3, curve: 'step', tension: 0 }],
                 }),
                 // clip-b's single point sits at beat 2 — mid-render, not the
-                // render's own region start — so before the fix its lone
-                // compiled event was never shifted by the compensation at
-                // all, landing its handover one frame early (200, not 201).
+                // render's own region start — so its lone compiled event must
+                // be shifted by the compensation, landing its handover on the
+                // shifted frame (201, not 200).
                 makeLane({
                     id: 'lane-clip-b',
                     clipId: 'clip-b',
@@ -1800,8 +1797,8 @@ describe('scheduleTrackAutomation — stepped device parameters offline', () => 
                     // default would satisfy an integer assertion vacuously.
                     parameterId: 'bacteria-1:bitDepth',
                     // bitDepth's real declared range (1..24) — the lane's own
-                    // bound (#2538) must admit the 16/12 targets for this case
-                    // to keep observing the quantiser, not the range.
+                    // bound must admit the 16/12 targets for this case to keep
+                    // observing the quantiser, not the range.
                     minValue: 1,
                     maxValue: 24,
                     points: [
@@ -1908,7 +1905,7 @@ describe('scheduleTrackAutomation — stepped device parameters offline', () => 
  * The limiter ceiling is the one device parameter with no AudioParam: its cap is
  * the clipper's rebuilt WaveShaper curve, so `WebAudioDeviceStrategy` answers a
  * `curveWrite` binding and the scheduler writes the pair at each compiled point
- * through the render's frame scheduler (#4437).
+ * through the render's frame scheduler.
  */
 describe('scheduleTrackAutomation — a frame-addressed ceiling lane (#4437)', () => {
     /** Arrangement's shipped law for `builtin-limiter/lim-ceiling`. */
@@ -1978,8 +1975,7 @@ describe('scheduleTrackAutomation — a frame-addressed ceiling lane (#4437)', (
         // 120 bpm → 0.5 s/beat: a 2 s linear ramp from -0.3 dB to -5 dB. The
         // lane is device-slewed like every other device parameter (live runs
         // `slewStep` on all of them), so its compiled points ride the 10 ms
-        // slew grid rather than the two source-point times. The old two-point
-        // step held -0.3 dB for the whole ramp and then jumped.
+        // slew grid rather than the two source-point times.
         expect(calls[1]!.time).toBeCloseTo(SHIPPING_GRAIN_SLEW_TICK_SECONDS, 9);
         expect(calls[100]!.time).toBeCloseTo(1, 9);
         expect(calls.at(-1)!.time!).toBeGreaterThan(2);
@@ -2197,7 +2193,7 @@ describe('scheduleTrackAutomation — a frame-addressed ceiling lane (#4437)', (
         const ceiling = node.namedNodes!.ceiling as GainNode;
         const staticCeilingGain = ceiling.gain.value;
 
-        // #4376: a strip whose output cannot reach the print contributes
+        // A strip whose output cannot reach the print contributes
         // silence, so failing the export over its lane would fail it over audio
         // that was never going to be in the print.
         scheduleTrackAutomationFixture({

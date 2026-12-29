@@ -8,15 +8,13 @@
  * and `probability_offset` (a chance to drop a Note On — and its matching
  * Note Off — entirely).
  *
- * A `gate_mul` target existed here without ever being read: no other
- * processor consumed it, and applying it here would need the Mutation Engine
- * to own Note Off scheduling/suppression the way a generator does (see
- * Arpeggiator's `ScheduledEventQueue` use) — live playback trusts a Note On's
- * `durationSamples` metadata directly (`processLiveYeastTrackBlock.ts`), but
- * offline rendering derives note length from the actual On/Off pair and
- * ignores that field (`projectOfflineYeastNotes.ts`); scaling `durationSamples`
- * alone would make gate length live-only and silently no-op offline. Removed
- * rather than shipped as a scale that only half the render paths honor.
+ * `gate_mul` is deliberately absent: applying it would need the Mutation Engine
+ * to own Note Off scheduling/suppression the way a generator does, and the
+ * render paths disagree on note length — live playback trusts a Note On's
+ * `durationSamples` metadata directly, while offline rendering derives note
+ * length from the actual On/Off pair and ignores that field. Scaling
+ * `durationSamples` alone would make gate length live-only and silently no-op
+ * offline.
  */
 
 import { type MidiEvent, type TransportInfo, samplesPerBeat } from '../../models/MidiEvent';
@@ -66,11 +64,11 @@ export class MutationEngine extends BaseMidiProcessor {
     private mutationPhaseSamples = 0;
     // Correlates a Note On's applied pitch shift with its matching Note Off —
     // the shift used at On time must still be the one subtracted at Off time
-    // even though the walk has moved on by then. Mirrors Transposer.ts.
+    // even though the walk has moved on by then.
     private pitchVoices = new BoundedNoteVoiceQueue<number>();
     // Correlates the drop decision itself: a dropped Note On never reaches
     // downstream, so its matching Note Off must be dropped too, or a
-    // processor downstream sees an Off with no On. Mirrors NoteFilter.ts.
+    // processor downstream sees an Off with no On.
     private passDecisions = new BoundedNoteVoiceQueue<boolean>();
 
     constructor(id?: string) {
@@ -98,12 +96,12 @@ export class MutationEngine extends BaseMidiProcessor {
             if (event.kind.type === 'noteOn') {
                 // Keyed by the note's own instance id when the feed carries one
                 // (both live and offline feeds do), falling back to a pitch
-                // composite only when it does not — same convention as
-                // GrooveModule/ChordGenerator/Harmonizer/ChordMemory. A pitch
-                // composite alone cross-assigns decisions between two
-                // overlapping same-pitch voices released out of order (On1,
-                // On2, Off2, Off1): if On1 passed and On2 dropped, Off1 would
-                // be wrongly suppressed and instance1 would never close.
+                // composite only when it does not — the same convention as the
+                // other processors. A pitch composite alone cross-assigns
+                // decisions between two overlapping same-pitch voices released
+                // out of order (On1, On2, Off2, Off1): if On1 passed and On2
+                // dropped, Off1 would be wrongly suppressed and instance1 would
+                // never close.
                 const key = event.noteInstanceId ?? (event.kind.channel << 7) | event.kind.note;
                 if (dropChance > 0 && this.drawDropSample() < dropChance) {
                     this.passDecisions.push(event.trackId, key, false);
@@ -183,12 +181,9 @@ export class MutationEngine extends BaseMidiProcessor {
 
     private mutateStep(): void {
         for (const target of this.targets) {
-            // Gaussian random walk
             const noise = this.gaussian(0, target.sigma);
             target.value += noise;
-            // Clamp
             target.value = Math.max(target.min, Math.min(target.max, target.value));
-            // Damping: pull back toward base
             target.value += (target.baseValue - target.value) * target.damping;
         }
     }
@@ -208,7 +203,7 @@ export class MutationEngine extends BaseMidiProcessor {
         // Note Off after a reset (an arpeggiator's own reset dropping the note
         // it was tied to, an all-notes-off, a discontinuity) would otherwise
         // leave a stale queue entry: a later, unrelated Note On/Off pair on the
-        // same key would then read the wrong decision. Mirrors NoteFilter.reset().
+        // same key would then read the wrong decision.
         this.pitchVoices.clear();
         this.passDecisions.clear();
     }
@@ -232,9 +227,8 @@ export class MutationEngine extends BaseMidiProcessor {
     /**
      * Test-only: exposes each target's current depth-scaled value so specs
      * can assert on the random walk's internal state directly instead of
-     * reverse-engineering it from emitted MIDI. Not "for UI display" — there
-     * is no production consumer; that was the same dead-API claim this PR
-     * removes elsewhere (MidiRack.setProcessorParam, MidiRack.reorder).
+     * reverse-engineering it from emitted MIDI. There is no production
+     * consumer.
      */
     __getTargetValuesForTest(): Array<{ name: string; value: number }> {
         return this.targets.map((time) => ({ name: time.name, value: time.value * this.depth }));

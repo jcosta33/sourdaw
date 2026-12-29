@@ -13,8 +13,6 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'validation.yml',
     'nightly.yml',
     'nightly-evidence-report.yml',
-    'quantum-measurements.yml',
-    'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
     'guest-kernel-cache.yml',
     'ledger-measurement.yml',

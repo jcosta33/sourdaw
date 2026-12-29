@@ -1,6 +1,6 @@
 /**
- * Humanizer — per-note timing and velocity variation using Gaussian distribution.
- * Makes mechanical MIDI feel more like a live performance.
+ * Per-note timing and velocity variation using a Gaussian distribution, so
+ * mechanical MIDI feels more like a live performance.
  */
 
 import {

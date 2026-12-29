@@ -330,6 +330,82 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it('carries conditional fader undo guidance through read-only command search receipts', async () => {
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        script([
+            [
+                { id: 'gain', name: 'agent.command-index.search', arguments: { intent: 'set track fader undo' } },
+                {
+                    id: 'add',
+                    name: 'agent.command-index.search',
+                    arguments: { intent: 'add device to chain', page: { limit: 1 } },
+                },
+            ],
+            [
+                {
+                    ...answer,
+                    arguments: { answer: 'Fader undo depends on the recorded edit.', receiptIds: ['gain', 'add'] },
+                },
+            ],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Can I undo a track fader change?', { mode: 'explain' });
+        } finally {
+            clearHandlerRegistry();
+            verifyProject();
+        }
+
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode: 'explain', phase: 'completed' });
+        const receipts = run?.plan?.applicationToolReceipts ?? [];
+        expect(receipts.map(({ callId, status, error }) => ({ callId, status, error }))).toEqual([
+            { callId: 'gain', status: 'success', error: null },
+            { callId: 'add', status: 'success', error: null },
+        ]);
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([
+            expect.objectContaining({ callId: 'gain' }),
+            expect.objectContaining({ callId: 'add' }),
+        ]);
+        expect(provider).toHaveBeenCalledTimes(2);
+        const request = provider.mock.calls[1]?.[0];
+        if (request === undefined) {
+            throw new TypeError('Expected receipt provider request');
+        }
+        const text = localReceiptText(request);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+
+        const gainData = asRecord(receipts.find(({ callId }) => callId === 'gain')?.data);
+        const addData = asRecord(receipts.find(({ callId }) => callId === 'add')?.data);
+        if (!Array.isArray(gainData.items) || !Array.isArray(addData.items)) {
+            throw new TypeError('Expected command catalog items');
+        }
+        expect(gainData.page).toMatchObject({ limit: 8, offset: 0 });
+        expect(gainData.items.length).toBeLessThanOrEqual(8);
+        expect(addData.page).toMatchObject({ limit: 1, offset: 0 });
+        expect(addData.truncated).toBe(true);
+        expect(addData.nextCursor).toEqual(expect.any(String));
+        expect(addData.items).toHaveLength(1);
+        const addEntry = addData.items.map(asRecord).find(({ name }) => name === 'addDevice');
+        expect(addEntry).toMatchObject({
+            name: 'addDevice',
+            purpose: 'Insert a platform-available built-in device into a track device chain.',
+            semanticCategories: expect.any(Array),
+        });
+        expect(addEntry).not.toHaveProperty('undoGuidance');
+        const gainEntry = gainData.items.map(asRecord).find(({ name }) => name === 'setTrackGain');
+        expect(gainEntry).toMatchObject({
+            name: 'setTrackGain',
+            purpose:
+                'Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. -60 dB (floor) to 6 dB (ceiling); 0 dB is unity.',
+            semanticCategories: expect.any(Array),
+            undoGuidance:
+                'A committed fader change in Undo history can be undone while its entry is available and the track gain still matches the recorded edit.',
+        });
+    });
+
     const crustUsage = {
         name: 'Crust',
         usage: 'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.',
