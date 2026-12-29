@@ -15,8 +15,8 @@ describe('ACTION_LABELS', () => {
         expect(ACTION_LABELS.addTrack).toBe('Add track');
         expect(ACTION_LABELS.togglePlayback).toBe('Play/pause');
         expect(ACTION_LABELS.undo).toBe('Undo');
-        // cutClip refusals describe through this map; a missing entry surfaces
-        // the raw action token in the user-facing warning.
+        // cutClip refusals describe through this map; a missing entry falls back
+        // to a humanized action name in the user-facing warning.
         expect(ACTION_LABELS.cutClip).toBe('Cut clip');
         expect(ACTION_LABELS.copyClip).toBe('Copy clip');
         expect(ACTION_LABELS.pasteClip).toBe('Paste clip');
@@ -40,8 +40,8 @@ describe('ACTION_LABELS', () => {
 
         // Callback definitions whose handler settles into an executeUserAppAction
         // dispatch. Keyed by callback id; keep in sync with the callback shortcut
-        // tables. Every other callback calls a domain use case directly instead of
-        // the action seam, so admission can never refuse it and it needs no label.
+        // tables. A callback that dispatches through executeUserAppAction needs an
+        // entry here; callbacks that stay off the action seam need no label.
         const callbackAppActionTypes: Record<string, string[]> = {
             // `deleteSelection` deletes selected clips (`removeClip`) or a
             // marquee range (`deleteTime`).

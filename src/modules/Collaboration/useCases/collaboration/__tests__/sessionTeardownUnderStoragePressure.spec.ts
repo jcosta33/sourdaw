@@ -299,12 +299,11 @@ describe('collaboration teardown when branch storage refuses the write', () => {
 
     /**
      * Driven through `leaveSession`, which is what the Leave button binds to —
-     * not `cleanup()`, the internal step. All three callers of
-     * `cleanupSubsystems` overwrite the whole collaboration store with
-     * `error: null` immediately afterwards, so a message written to
-     * `collaborationStore.error` during teardown is erased synchronously before
-     * anything can render it. A spec that stops at `cleanup()` is green while
-     * the product is silent.
+     * not `cleanup()`, the internal step. On its normal path, `leaveSession`
+     * overwrites the whole collaboration store with `error: null` right after
+     * the cleanup, so a message written to `collaborationStore.error` during
+     * teardown is erased synchronously before anything can render it. A spec
+     * that stops at `cleanup()` is green while the product is silent.
      */
     describe('through the path the Leave button actually takes', () => {
         it('tells the user the branch list was not saved, and the message survives teardown', async () => {

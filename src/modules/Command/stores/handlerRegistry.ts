@@ -5,8 +5,8 @@ import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
  *
  * It lives in the store layer because it is shared mutable state — not a
  * business operation. Modules register their handler maps via
- * `registerHandlerMap` at app bootstrap. `executeAppAction` reads the merged
- * map via `getHandlerMap`.
+ * `registerHandlerMap` at app bootstrap. `executeAppAction` resolves handlers
+ * from the merged map through `getCommandHandler`.
  * Bootstrap wires each module's handler map in one place, so no module
  * statically imports another module's handler factory.
  */

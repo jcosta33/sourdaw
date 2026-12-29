@@ -71,13 +71,15 @@ export type ChannelStripActions = {
  * strip component thin (one import instead of ~14) and computes toggle targets from the
  * bound track so the view does not branch on current state.
  *
- * **The strip writes through `executeAppAction`, like every other surface.** It
- * must not call the bare Arrangement use cases: they write `trackStore` outside
- * an Automerge transaction and capture nothing, so deleting a track here would
- * be unrecoverable even though the handlers already snapshot clips, devices,
- * routing, automation, MIDI and takes for their `restoreTrack` inverse, and
- * mute, solo, solo-safe, rename and colour all have `undoable: true` handlers.
- * This is only a routing choice at the call sites.
+ * **Undoable strip edits write through `executeAppAction`, not the bare
+ * Arrangement use cases.** Those bare use cases write `trackStore` outside an
+ * Automerge transaction and capture nothing, so deleting a track through one
+ * would be unrecoverable; the remove-track handler already snapshots clips,
+ * devices, routing, automation, MIDI and takes for its `restoreTrack` inverse,
+ * and mute, solo, solo-safe, rename and colour all have `undoable: true`
+ * handlers. Selection, exclusive solo, input monitoring and transient gain/pan
+ * gestures still call their bare use cases. This is only a routing choice at
+ * the call sites.
  *
  * **Mute, solo and solo-safe from the buttons are not recorded, deliberately.**
  * Shipping DAWs disagree on whether these belong in undo history, so the
