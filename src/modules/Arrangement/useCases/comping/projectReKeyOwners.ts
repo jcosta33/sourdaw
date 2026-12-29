@@ -6,7 +6,8 @@ import { replaceBaseGapAudioSources } from '../../stores/takeLaneWriteJournal';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
-import { resolveModifiedTakeSelected, resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
+import { resolveModifiedTakeSelected } from './resolveModifiedTakeSelected';
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 
 function projectReKeyTakes(liveTakes: readonly Take[], from: readonly Take[], to: readonly Take[]): Take[] {
     const fromById = new Map(from.map((take) => [take.id, take]));

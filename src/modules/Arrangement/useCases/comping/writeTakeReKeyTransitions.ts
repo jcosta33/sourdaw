@@ -8,7 +8,8 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
-import { resolveModifiedTakeSelected, resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
+import { resolveModifiedTakeSelected } from './resolveModifiedTakeSelected';
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 import { type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 export type TakeReKeyWriteDirection = 'apply' | 'restore';
