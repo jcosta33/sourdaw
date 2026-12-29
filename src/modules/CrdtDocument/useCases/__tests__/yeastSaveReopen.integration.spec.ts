@@ -94,12 +94,24 @@ describe('Yeast non-active rack save and reopen', () => {
             throw pending.error;
         }
         await pending.value;
+
+        function expectUncommittedDepth(): void {
+            const root = automergeRepository.getDoc<RootWithYeast>('root');
+            const target = root?.yeast.racks[TARGET_DEVICE]?.processors.target;
+            if (!target) {
+                throw new Error('Expected the target processor in the project root');
+            }
+            expect(target.value.params?.depth).toBeUndefined();
+        }
+
+        expectUncommittedDepth();
         automergeRepository.mergeRemoteDoc('root', save(peer));
         projectCrdtToStores();
 
         const expectedTarget = [{ ...processor('target'), name: 'Peer name', params: { depth: 0.75 } }];
         expect(readYeastRack(TARGET_DEVICE).processors).toEqual(expectedTarget);
         expect(yeastStore.value?.processors).toEqual([processor('active')]);
+        expectUncommittedDepth();
         pending.commit();
         flushAutomergeStorageWrites();
 
