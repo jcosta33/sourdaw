@@ -1,14 +1,15 @@
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::live::*;
 use crate::commands::graph::registry::*;
-use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_state, track_strip,
+};
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::ClipPassScope;
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state, track_strip};
-
 
 fn clip_on(track_id: &str) -> Value {
     json!({ "kind": "schedule-clip", "playback": {
@@ -16,7 +17,6 @@ fn clip_on(track_id: &str) -> Value {
         "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
         "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } })
 }
-
 
 fn added_clip_ids(ops: &[GraphCommand]) -> Vec<usize> {
     ops.iter()
@@ -27,7 +27,6 @@ fn added_clip_ids(ops: &[GraphCommand]) -> Vec<usize> {
         .collect()
 }
 
-
 fn removed_clip_ids(ops: &[GraphCommand]) -> Vec<(usize, usize)> {
     ops.iter()
         .filter_map(|op| match op {
@@ -36,7 +35,6 @@ fn removed_clip_ids(ops: &[GraphCommand]) -> Vec<(usize, usize)> {
         })
         .collect()
 }
-
 
 /// A strip's programme can be re-placed under a running play: the clear
 /// removes exactly the clips earlier batches scheduled on that strip, and
@@ -108,7 +106,6 @@ fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
     .expect_err("clearing an unknown strip must refuse");
     assert!(refusal.contains("unknown strip 'missing'"));
 }
-
 
 #[tokio::test]
 async fn unchanged_dense_live_clip_replacement_sends_only_a_fence() {
@@ -223,7 +220,12 @@ async fn unchanged_dense_live_clip_replacement_sends_only_a_fence() {
             let strip = registry
                 .strip(id)
                 .expect("every listed strip is registered");
-            ids[id] == strip.clips().iter().map(|clip| clip.id()).collect::<Vec<_>>()
+            ids[id]
+                == strip
+                    .clips()
+                    .iter()
+                    .map(|clip| clip.id())
+                    .collect::<Vec<_>>()
         }));
         assert_eq!(
             body, 0,

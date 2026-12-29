@@ -191,11 +191,11 @@ mod wire;
 pub(crate) use device::hosted::{BoundHostedInstance, EngineOwnedDevice, HostedInstances};
 pub use live::apply::apply_graph_commands;
 pub use offline::render_graph_offline;
+#[cfg(test)]
+pub(crate) use offline::session::begin_graph_offline_with;
 pub use offline::session::{begin_graph_offline, next_graph_offline_section};
 #[cfg(test)]
 pub(crate) use offline::{render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest};
-#[cfg(test)]
-pub(crate) use offline::session::begin_graph_offline_with;
 pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
 pub use registry::state::GraphRegistry;

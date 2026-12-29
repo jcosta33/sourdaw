@@ -44,6 +44,7 @@ use crate::commands::graph::device::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
 use crate::commands::graph::wire::*;
 use crate::commands::levain::LevainBankStore;
 use crate::state::{TimelineSample, TimelineSamplePool};
@@ -52,8 +53,6 @@ use daw_engine::timeline::{DeviceKind, DeviceParam, DeviceParamTarget};
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
-
 
 /// Map a batch against a given Crumbs lookup — device id → the engine
 /// plugin id `commands::crumbs` registered for that device's instance —
@@ -77,7 +76,6 @@ fn map_crumbs_batch(
     .map_err(|refusal| refusal.to_string())
 }
 
-
 /// One `set-device-parameters` batch, deserialized from the wire spelling
 /// so each call draws a fresh `HashMap` for `values`.
 fn set_device_parameters_batch(
@@ -91,7 +89,6 @@ fn set_device_parameters_batch(
     ]))
 }
 
-
 /// Every immediate device-parameter write a mapping emitted, in order.
 fn immediate_writes(ops: &[GraphCommand]) -> Vec<(usize, DeviceParam, f32)> {
     ops.iter()
@@ -102,14 +99,12 @@ fn immediate_writes(ops: &[GraphCommand]) -> Vec<(usize, DeviceParam, f32)> {
         .collect()
 }
 
-
 fn map_immediate(
     batch: &GraphBatchPayload,
     registry: &mut GraphRegistry,
 ) -> Result<MappedBatch, String> {
     map_unbound_batch(batch, registry, &sample_pool(), 48_000.0)
 }
-
 
 // ── Device bypass ──────────────────────────────────────────────────────
 
@@ -121,7 +116,6 @@ fn set_device_bypass_batch(track_id: &str, device_id: &str, bypassed: bool) -> G
     ]))
 }
 
-
 /// Every bypass write a mapping emitted, in order.
 fn bypass_writes(ops: &[GraphCommand]) -> Vec<(usize, bool)> {
     ops.iter()
@@ -131,7 +125,6 @@ fn bypass_writes(ops: &[GraphCommand]) -> Vec<(usize, bool)> {
         })
         .collect()
 }
-
 
 fn inserted_chain_kinds(ops: &[GraphCommand]) -> Vec<DeviceKind> {
     ops.iter()
@@ -143,7 +136,6 @@ fn inserted_chain_kinds(ops: &[GraphCommand]) -> Vec<DeviceKind> {
         .collect()
 }
 
-
 // ── A Crumbs device splices its engine-owned instance ────────────────
 
 /// The engine plugin id the fixture's Crumbs instance was registered
@@ -151,7 +143,6 @@ fn inserted_chain_kinds(ops: &[GraphCommand]) -> Vec<DeviceKind> {
 /// splice borrows the engine's id, so the registry must never mint one
 /// beside it.
 const CRUMBS_PLUGIN_ID: usize = 41;
-
 
 /// One strip carrying one Crumbs device, parameterised on the two things
 /// the splice turns on and on the parameter names the panel writes.
@@ -174,14 +165,12 @@ fn crumbs_strip(contributes_audio: bool, bypassed: bool, parameter_values: Value
     }])
 }
 
-
 /// The lookup `apply_graph_commands` reads out of `CrumbsState`: the
 /// device's own id against the engine plugin id its instance holds. The
 /// instance id *is* the device id, so there is no second name to map.
 fn attached_crumbs_lookup() -> HashMap<String, usize> {
     HashMap::from([("d-crumbs".to_string(), CRUMBS_PLUGIN_ID)])
 }
-
 
 fn device_param_stamps(ops: &[GraphCommand]) -> Vec<(usize, DeviceParamTarget, f64, u64)> {
     ops.iter()
@@ -197,7 +186,6 @@ fn device_param_stamps(ops: &[GraphCommand]) -> Vec<(usize, DeviceParamTarget, f
         .collect()
 }
 
-
 fn builtin_param_writes(ops: &[GraphCommand]) -> Vec<(DeviceParam, f32)> {
     ops.iter()
         .filter_map(|op| match op {
@@ -206,7 +194,6 @@ fn builtin_param_writes(ops: &[GraphCommand]) -> Vec<(DeviceParam, f32)> {
         })
         .collect()
 }
-
 
 /// A contributing strip carrying one built-in device over `material`,
 /// rendered offline, built with `parameter_values` as its patch.
@@ -269,7 +256,6 @@ fn render_builtin_clip(
     .expect("a built-in body renders offline")
 }
 
-
 /// The loudest sample in the second half of a render.
 ///
 /// A compressor's or limiter's gain reduction is not instantaneous — it
@@ -283,7 +269,6 @@ fn settled_peak(rendered: &[f32]) -> f32 {
         .iter()
         .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
 }
-
 
 /// The largest absolute difference between two renders of the same length.
 fn max_abs_difference(left: &[f32], right: &[f32]) -> f32 {

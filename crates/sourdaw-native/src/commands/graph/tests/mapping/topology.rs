@@ -1,13 +1,12 @@
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
 use crate::commands::graph::wire::*;
 use crate::commands::levain::LevainBankStore;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::AutomationTarget;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
-
 
 /// Two buses, the first sending into the second — a reverb return feeding
 /// a parallel compressor — then whatever `tail` adds.
@@ -30,7 +29,6 @@ fn bus_into_bus_batch(tail: Value) -> GraphBatchPayload {
     commands_list.extend(tail.as_array().expect("a command list").iter().cloned());
     batch(commands)
 }
-
 
 /// Bus into bus is ordinary practice, and the engine's bus strip carries
 /// send taps, so the mapper admits a send whose source is a bus — and its
@@ -84,7 +82,6 @@ fn a_send_whose_source_is_a_bus_maps_onto_the_bus_send_commands() {
         "a bus id never travels on a track send command"
     );
 }
-
 
 /// A bus send that closes a loop refuses the batch here, on the walk the
 /// mapper runs for a track's — through the other bus's send, and through
@@ -141,7 +138,6 @@ fn a_bus_send_that_closes_a_cycle_refuses_the_batch() {
     .expect_err("a send into a bus that already feeds the source");
     assert!(refusal.contains("add-send: routing 'verb' there closes a cycle"));
 }
-
 
 /// The whole native path, mapper to rendered output: a track feeding bus A
 /// with A's fader down, so all the master can carry is what A's send

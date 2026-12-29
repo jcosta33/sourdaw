@@ -1,5 +1,9 @@
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, registry_with_hosted_device, sample_pool, send_mapped,
+    strip_state, MIDI_DEVICE_EFFECT_ID,
+};
 use crate::commands::graph::wire::*;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::{TimelineSample, TimelineSamplePool};
@@ -9,8 +13,6 @@ use daw_engine::timeline::{ClipPassScope, ClipPlacement, ClipWindow, TimelineCli
 use serde_json::json;
 use serde_json::Value;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{MIDI_DEVICE_EFFECT_ID, batch, map_unbound_batch, midi_batch, registry_with_hosted_device, sample_pool, send_mapped, strip_state};
-
 
 fn clip_with_pass_scope(scope: Option<&str>) -> Value {
     let mut playback = json!({
@@ -26,7 +28,6 @@ fn clip_with_pass_scope(scope: Option<&str>) -> Value {
         { "kind": "schedule-clip", "playback": playback }
     ] })
 }
-
 
 fn mapped_pass_scope(scope: Option<&str>) -> ClipPassScope {
     let payload = parse_batch(clip_with_pass_scope(scope))
@@ -48,7 +49,6 @@ fn mapped_pass_scope(scope: Option<&str>) -> ClipPassScope {
         .expect("the batch must add its clip")
 }
 
-
 #[test]
 fn a_clip_pass_scope_maps_each_value_and_defaults_to_every_pass() {
     let cases = [
@@ -61,7 +61,6 @@ fn a_clip_pass_scope_maps_each_value_and_defaults_to_every_pass() {
         assert_eq!(mapped_pass_scope(wire), expected, "passScope {wire:?}");
     }
 }
-
 
 #[test]
 fn a_null_or_wrong_typed_clip_pass_scope_refuses_the_batch() {
@@ -77,7 +76,6 @@ fn a_null_or_wrong_typed_clip_pass_scope_refuses_the_batch() {
         );
     }
 }
-
 
 /// A faded parent playback a second long from 1 s, entering its source
 /// half a second in, with `extra` merged into it.
@@ -98,7 +96,6 @@ fn windowed_clip_batch(extra: Value) -> Value {
     ] })
 }
 
-
 fn map_windowed_clip(extra: Value) -> Result<Box<TimelineClip>, String> {
     let payload = parse_batch(windowed_clip_batch(extra))
         .unwrap_or_else(|refusal| panic!("the windowed clip must decode: {refusal}"));
@@ -117,7 +114,6 @@ fn map_windowed_clip(extra: Value) -> Result<Box<TimelineClip>, String> {
         })
         .expect("the batch must add its clip"))
 }
-
 
 #[test]
 fn a_windowed_clip_sounds_its_stretch_of_the_parent_with_the_parents_fades() {
@@ -158,7 +154,6 @@ fn a_windowed_clip_sounds_its_stretch_of_the_parent_with_the_parents_fades() {
     );
 }
 
-
 #[test]
 fn a_window_that_states_a_closing_fade_carries_it_in_frames_beside_the_parents_playback() {
     let parent = map_windowed_clip(json!({})).expect("the parent maps");
@@ -171,7 +166,6 @@ fn a_window_that_states_a_closing_fade_carries_it_in_frames_beside_the_parents_p
     assert_eq!(cut.placement().length_frames, 18_000);
     assert_eq!(cut.playback(), parent.playback());
 }
-
 
 #[test]
 fn a_window_that_is_not_whole_frames_inside_its_parent_is_refused() {
@@ -224,7 +218,6 @@ fn a_window_that_is_not_whole_frames_inside_its_parent_is_refused() {
     }
 }
 
-
 #[test]
 fn a_window_frame_past_the_frame_range_is_refused() {
     // JSON numbers cannot carry a non-finite value, so the decoder's own
@@ -271,7 +264,6 @@ fn a_window_frame_past_the_frame_range_is_refused() {
     ));
 }
 
-
 #[test]
 fn a_windowed_clip_carrying_a_gain_envelope_is_refused() {
     let envelope = json!([{ "timeSec": 1, "gain": 1 }, { "timeSec": 1.5, "gain": 0 }]);
@@ -284,7 +276,6 @@ fn a_windowed_clip_carrying_a_gain_envelope_is_refused() {
     // Without a window the field is ignored, exactly as before windows.
     assert!(map_windowed_clip(json!({ "envelope": envelope })).is_ok());
 }
-
 
 #[test]
 fn split_windowed_clips_through_map_schedule_clip_render_the_unsplit_parent_across_a_loop_wrap() {
@@ -403,7 +394,6 @@ fn split_windowed_clips_through_map_schedule_clip_render_the_unsplit_parent_acro
     assert_eq!(wrapped_pass[2_400..], parent_audio[960..8_160]);
 }
 
-
 #[test]
 fn an_unknown_clip_pass_scope_refuses_the_batch() {
     for wire in ["entry", "afterWrap", ""] {
@@ -416,7 +406,6 @@ fn an_unknown_clip_pass_scope_refuses_the_batch() {
         );
     }
 }
-
 
 /// A clip whose start and length each round *down* by 0.4 of a frame, so
 /// the end stated as one quantity of seconds rounds one frame past the end
@@ -435,7 +424,6 @@ fn clip_with_fade_out_at(begins_at: f64) -> GraphBatchPayload {
     ]))
 }
 
-
 #[test]
 fn a_fade_out_on_the_clips_own_end_survives_the_rounding_split() {
     let mapped = map_unbound_batch(
@@ -452,7 +440,6 @@ fn a_fade_out_on_the_clips_own_end_survives_the_rounding_split() {
     )));
 }
 
-
 #[test]
 fn a_fade_out_two_frames_past_the_clip_end_still_refuses() {
     // 44_286 frames — one frame farther than any rounding split can reach.
@@ -466,7 +453,6 @@ fn a_fade_out_two_frames_past_the_clip_end_still_refuses() {
 
     assert!(refusal.contains("fadeOut begins after the clip ends"));
 }
-
 
 #[test]
 fn clear_midi_maps_a_half_open_window_and_an_open_end() {

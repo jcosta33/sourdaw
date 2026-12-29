@@ -3,14 +3,16 @@ mod channel_messages;
 mod live;
 
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, note_at, registry_with_hosted_device, sample_pool,
+    schedule_midi_batch, strip_state, MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED,
+};
 use crate::state::TimelineSamplePool;
 use daw_engine::midi::note_store::MIDI_NOTE_STORE_CAPACITY;
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, registry_with_hosted_device, sample_pool, schedule_midi_batch, strip_state};
-
 
 #[test]
 fn schedule_midi_maps_seconds_to_frames_on_the_devices_engine_plugin() {
@@ -61,7 +63,6 @@ fn schedule_midi_maps_seconds_to_frames_on_the_devices_engine_plugin() {
     }
 }
 
-
 /// A stated articulation reaches the note the store holds, and a note that
 /// states none carries none.
 ///
@@ -105,7 +106,6 @@ fn schedule_midi_carries_a_stated_articulation_and_nothing_for_an_unstated_one()
         "a note stating no articulation must carry none, not a default"
     );
 }
-
 
 /// The web carrier's twin is `matches the fixed cross-runtime tuple corpus`
 /// in `src/modules/MIDI/useCases/__tests__/shouldPlayMidiEvent.spec.ts`, and
@@ -170,7 +170,6 @@ fn a_scheduled_chance_note_is_decided_as_the_web_carrier_decides_it() {
     }
 }
 
-
 /// A stated chance is a `0..=1` fraction on the wire and a percentage to
 /// the shared converter, which is the only spelling a MIDI FX chain knows.
 #[test]
@@ -211,7 +210,6 @@ fn schedule_midi_maps_a_stated_probability_onto_the_shared_cutoff() {
         );
     }
 }
-
 
 /// A built-in device is registered the way the topology fixtures register a
 /// Knead — through the `create-track-strip` that carries it — which is what
@@ -274,7 +272,6 @@ fn schedule_midi_refuses_a_device_holding_no_note_store() {
     );
 }
 
-
 #[test]
 fn schedule_midi_refuses_a_note_the_store_cannot_address() {
     let samples = TimelineSamplePool::default();
@@ -301,7 +298,6 @@ fn schedule_midi_refuses_a_note_the_store_cannot_address() {
         );
     }
 }
-
 
 #[test]
 fn schedule_midi_refuses_more_notes_than_the_store_holds() {
@@ -331,7 +327,6 @@ fn schedule_midi_refuses_more_notes_than_the_store_holds() {
         "refusal must name the ceiling: {refusal}"
     );
 }
-
 
 #[test]
 fn schedule_midi_refuses_a_device_on_another_strip() {

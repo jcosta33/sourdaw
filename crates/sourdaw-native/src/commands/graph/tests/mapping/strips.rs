@@ -1,14 +1,15 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::registry::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::live::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_state, track_strip,
+};
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{AutomationTarget, AutomationWrite, RouteTarget};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state, track_strip};
-
 
 #[test]
 fn a_bus_routed_at_a_track_maps_onto_a_bus_to_track_edge() {
@@ -30,7 +31,6 @@ fn a_bus_routed_at_a_track_maps_onto_a_bus_to_track_edge() {
         .iter()
         .any(|op| matches!(op, GraphCommand::SetBusOutput(2, RouteTarget::Track(1)))));
 }
-
 
 #[test]
 fn a_bus_strip_maps_mute_pan_and_solo_gate() {
@@ -67,7 +67,6 @@ fn a_bus_strip_maps_mute_pan_and_solo_gate() {
         } if event.value == -0.5
     )));
 }
-
 
 #[test]
 fn a_bus_parameter_write_maps_mute_pan_and_solo_gate() {
@@ -111,7 +110,6 @@ fn a_bus_parameter_write_maps_mute_pan_and_solo_gate() {
         }
     )));
 }
-
 
 fn assert_monitored_graph_closes_capture(release: Value) {
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
@@ -173,14 +171,12 @@ fn assert_monitored_graph_closes_capture(release: Value) {
         .all(|sample| *sample == 0.0));
 }
 
-
 #[test]
 fn disabling_monitoring_closes_default_capture() {
     assert_monitored_graph_closes_capture(
         json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": false }),
     );
 }
-
 
 #[test]
 fn releasing_track_input_carrier_closes_default_capture() {

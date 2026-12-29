@@ -1,13 +1,15 @@
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device,
+    MIDI_PROBABILITY_SEED,
+};
 use crate::commands::levain::LevainBankStore;
 use daw_engine::scheduler::{GraphCommand, PluginCore};
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device};
-
 
 /// A toaster device is registered as a built-in instrument: it carries a
 /// note store of its own, and it splices onto the chain as a `Generator`.
@@ -41,7 +43,6 @@ fn a_toaster_device_registers_as_an_instrument_with_a_note_store() {
         "an instrument spliced as an effect processes the strip instead of feeding it"
     );
 }
-
 
 /// A toaster on a contributing strip, handed one hit at the top of the
 /// render, built with `parameter_values` as its patch.
@@ -82,7 +83,6 @@ fn render_patched_toaster(parameter_values: Value) -> Vec<f32> {
     .expect("a toaster renders offline")
 }
 
-
 /// A toaster's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
 ///
@@ -120,7 +120,6 @@ fn a_toaster_patch_is_applied_control_side_and_carries_no_set_param_op() {
         "the patch never reached the instance the mapper built"
     );
 }
-
 
 /// The device type a project spells as a display name resolves to the same
 /// body as the key.

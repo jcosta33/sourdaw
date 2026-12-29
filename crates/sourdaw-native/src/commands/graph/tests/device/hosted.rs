@@ -1,4 +1,14 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    device_param_stamps, inserted_chain_kinds, map_immediate, set_device_bypass_batch,
+    set_device_parameters_batch,
+};
+use crate::commands::graph::tests::support::{
+    attached, attached_as, batch, hosted_plugin_strip, inserted_effect_ids, map_bound_batch,
+    map_unbound_batch, only_control_op, only_note_op, registry_holding_a_bound_hosted_plugin,
+    registry_with_hosted_device, replacing_batch, sample_pool, send_midi_control_batch,
+    send_midi_note_batch, strip_state, track_strip, MIDI_DEVICE_EFFECT_ID,
+};
 use crate::commands::graph::wire::*;
 use crate::state::TimelineSamplePool;
 use daw_engine::midi_fx::PROBABILITY_CUTOFF_RANGE;
@@ -6,9 +16,6 @@ use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{DeviceKind, DeviceParamTarget};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{device_param_stamps, inserted_chain_kinds, map_immediate, set_device_bypass_batch, set_device_parameters_batch};
-use crate::commands::graph::tests::support::{MIDI_DEVICE_EFFECT_ID, attached, attached_as, batch, hosted_plugin_strip, inserted_effect_ids, map_bound_batch, map_unbound_batch, only_control_op, only_note_op, registry_holding_a_bound_hosted_plugin, registry_with_hosted_device, replacing_batch, sample_pool, send_midi_control_batch, send_midi_note_batch, strip_state, track_strip};
-
 
 /// An externally hosted plugin's parameters are the plugin's own, resolved
 /// by the plugin over the plugin host's control path. Mapping one through a
@@ -30,7 +37,6 @@ fn set_device_parameters_at_a_hosted_plugin_is_refused() {
     );
 }
 
-
 /// A hosted plugin's own bypass state is written by the plugin host's
 /// ordered control path; a second live writer on the graph ring would race
 /// that order, so the command is refused by device.
@@ -49,7 +55,6 @@ fn set_device_bypass_at_a_hosted_plugin_is_refused() {
         "the refusal must name the device and the path its bypass takes, got: {refusal}"
     );
 }
-
 
 /// A live note reaches the engine as an immediate note op at the device's
 /// own plugin id, carrying the values the live path has always written:
@@ -82,7 +87,6 @@ fn send_midi_note_at_a_hosted_instrument_emits_one_immediate_note_op() {
     assert_eq!(event.absolute_occurrence_index, 0);
 }
 
-
 /// A pedal reaches the engine as an immediate controller op at the device's
 /// own plugin id, carrying the raw 7-bit value the wire wrote: the
 /// instrument's own body divides a damper position by full scale, so a
@@ -107,7 +111,6 @@ fn send_midi_control_at_a_hosted_instrument_emits_one_immediate_control_op() {
     assert_eq!(event.channel, 5);
 }
 
-
 /// The bus-strip counterpart of `hosted_plugin_strip`: one bus carrying
 /// one hosted plugin device, so the create-bus-strip `ChainEntry` site
 /// gets the same coverage the create-track-strip site already has.
@@ -126,7 +129,6 @@ fn hosted_plugin_bus_strip(contributes_audio: bool) -> Value {
         "contributesAudio": contributes_audio
     }])
 }
-
 
 /// An attached instance whose registry entry carries `Generator` — an
 /// instrument, scanned as such — splices in as one: the pushed
@@ -149,7 +151,6 @@ fn an_engine_owned_instrument_inserts_as_a_generator() {
     );
 }
 
-
 /// The same binding with a registry entry carrying `Effect` must splice as
 /// `Effect`, the way it always has — the two categories share `map_device`
 /// and must not become indistinguishable from each other by way of a
@@ -167,7 +168,6 @@ fn an_engine_owned_effect_inserts_as_an_effect() {
 
     assert_eq!(inserted_chain_kinds(&mapped.ops), vec![DeviceKind::Effect]);
 }
-
 
 /// The create-bus-strip `ChainEntry` site (`map_command`'s `CreateBusStrip`
 /// arm) is a second, distinct call to `insert_device_op` from the
@@ -190,7 +190,6 @@ fn an_engine_owned_instrument_on_a_bus_inserts_as_a_generator() {
         vec![DeviceKind::Generator]
     );
 }
-
 
 /// The insert-device `ChainEntry` site (`map_command`'s `InsertDevice`
 /// arm) is the third, and the only one that splices onto a strip already
@@ -228,7 +227,6 @@ fn an_engine_owned_instrument_inserted_onto_a_built_strip_splices_as_a_generator
     );
 }
 
-
 /// An instance the engine does not hold cannot be spliced, so the device
 /// falls back on the degradation law: silent strips omit it, sounding ones
 /// refuse — there the missing device is a missing sound. The refusal names
@@ -260,7 +258,6 @@ fn a_hosted_plugin_the_engine_does_not_hold_degrades_silently_and_refuses_audibl
         "the refusal names the device, the instance, and why, got: {refusal}"
     );
 }
-
 
 /// The binding itself. The device takes the instance's own engine plugin id
 /// — nothing is allocated and nothing is registered — and the strip splice
@@ -298,7 +295,6 @@ fn a_hosted_plugin_the_engine_holds_is_spliced_onto_a_sounding_strip_by_its_own_
     assert_eq!(registry.allocator_state().1, FIRST_GRAPH_EFFECT_ID);
 }
 
-
 /// An external plugin's parameter names are its own vocabulary, so the
 /// mapper must not hold them against `DeviceParam::from_name` the way it
 /// holds a built-in's — which would refuse the whole batch for a plugin
@@ -332,7 +328,6 @@ fn an_engine_owned_devices_parameter_names_are_not_held_against_the_builtin_voca
         .iter()
         .any(|op| matches!(op, GraphCommand::SetParam(..))));
 }
-
 
 /// A hosted plugin leaves a chain by being released, never retired: the
 /// instance belongs to the load that created it, and `unload_plugin` is
@@ -384,7 +379,6 @@ fn removing_an_engine_owned_device_releases_the_effect_instead_of_retiring_it() 
     );
     assert_eq!(removed.reports[0].device_ids, Vec::<String>::new());
 }
-
 
 /// The same law on the teardown path: a replacing batch tears every strip
 /// down, and an engine-owned device on one of them is released rather than
@@ -442,7 +436,6 @@ fn a_replacing_batch_releases_engine_owned_devices_and_retires_the_rest() {
     );
 }
 
-
 fn hosted_parameter_write(parameter_id: &str) -> GraphBatchPayload {
     batch(json!([{
         "kind": "write-device-parameter",
@@ -451,7 +444,6 @@ fn hosted_parameter_write(parameter_id: &str) -> GraphBatchPayload {
         "write": { "shape": "step", "value": 0.5, "time": 1.0 }
     }]))
 }
-
 
 /// A hosted plugin's parameters are the plugin's own numeric ids, opaque to
 /// this module — so the mapper carries the id through rather than resolving
@@ -482,7 +474,6 @@ fn a_hosted_parameter_write_maps_to_a_hosted_stamp() {
     );
 }
 
-
 /// Nothing here can check that the plugin exposes a given id, but it can
 /// check that the string is an id at all. A built-in's name, or a number
 /// past `u32`, would otherwise reach the audio thread as a stamp no plugin
@@ -508,7 +499,6 @@ fn a_hosted_parameter_write_refuses_a_non_numeric_id() {
         );
     }
 }
-
 
 /// A hosted plugin returns before the builtin-only checks even run, so
 /// the refusal above has to sit ahead of that arm too, not only ahead of

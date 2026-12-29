@@ -1,14 +1,15 @@
+use crate::block_on_test;
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::probe::*;
-use crate::block_on_test;
+use crate::commands::graph::tests::support::{
+    knead_insert, midi_batch, note_at, sample_pool, strip_state, track_strip, MIDI_PROBABILITY_SEED,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::state::AppState;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, knead_insert, midi_batch, note_at, sample_pool, strip_state, track_strip};
-
 
 /// Debt 4's report wire: `map_graph_batch` answers the incoming batch's
 /// touched-strip reports against the graph the prior commands built —
@@ -51,7 +52,6 @@ fn map_graph_batch_reports_the_incoming_batches_touched_strips() {
     );
 }
 
-
 /// The two failure vocabularies of the mapping wire: an incoming batch
 /// that cannot map is the contract's `rejected` result naming its own
 /// command indices; a prior sequence that no longer replays is a
@@ -93,7 +93,6 @@ fn map_graph_batch_rejects_the_incoming_batch_and_faults_a_broken_prior() {
         "got: {fault}"
     );
 }
-
 
 /// The probe refuses what the render refuses: note events at one device
 /// across the replayed prior and the incoming batch share one render store,

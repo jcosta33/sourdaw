@@ -1,12 +1,11 @@
 use crate::commands::graph::offline::*;
+use crate::commands::graph::tests::device::render_builtin_clip;
+use crate::commands::graph::tests::support::{batch, strip_state};
 use crate::commands::levain::LevainBankStore;
 use crate::state::{TimelineSample, TimelineSamplePool};
 use daw_engine::scheduler::{GraphCommand, PluginCore};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::render_builtin_clip;
-use crate::commands::graph::tests::support::{batch, strip_state};
-
 
 /// [`render_builtin_clip`] for a bacteria over a 2 kHz tone.
 ///
@@ -28,7 +27,6 @@ pub(super) fn render_bacteria_clip(parameter_values: Value) -> Vec<f32> {
 
     render_builtin_clip("bacteria", "d-bac", parameter_values, material)
 }
-
 
 // ── Modulation-assignment table (#4685 slice 2) ─────────────────────────
 
@@ -91,7 +89,6 @@ pub(super) fn render_bacteria_clip_with_mod_assignments(
     )
     .expect("a bacteria body carrying mod assignments renders offline")
 }
-
 
 /// Where a batch registers its bacteria body, and under which id.
 pub(super) fn bacteria_registration(ops: &[GraphCommand]) -> (usize, usize) {

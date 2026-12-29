@@ -1,14 +1,12 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{admit_and_send, pan_step, sample_pool, track_strip};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
-use crate::commands::graph::tests::support::{admit_and_send, pan_step, sample_pool, track_strip};
-
 
 /// A loop region two render blocks long, so a pass is exactly two blocks
 /// and its seam falls on a block boundary.
 const LOOP_END_FRAME: u64 = 1_024;
-
 
 /// Install the region as a loose command, the way `engine_transport_set_maps`
 /// does: the loop is not part of a graph batch, so it must not advance the
@@ -24,7 +22,6 @@ fn install_loop(renderer: &mut OfflineRenderer) {
         ))
         .expect("the loose loop command fits");
 }
-
 
 /// The release proof's loop half. A stamp inside the loop region is
 /// consumed on every pass, but the echoed playhead is pinned below the

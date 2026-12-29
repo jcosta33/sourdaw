@@ -1,5 +1,14 @@
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, device_param_stamps, immediate_writes, inserted_chain_kinds,
+    map_immediate, set_device_parameters_batch,
+};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, note_at, only_note_op, registry_with_builtin_device,
+    sample_pool, schedule_midi_batch, send_midi_note_batch, strip_state, strip_with_device,
+    IMMEDIATE_PARAM_EFFECT_ID, MIDI_PROBABILITY_SEED,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::state::TimelineSamplePool;
 use daw_engine::midi_fx::PROBABILITY_CUTOFF_RANGE;
@@ -7,9 +16,6 @@ use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam, DeviceParamTarget};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, device_param_stamps, immediate_writes, inserted_chain_kinds, map_immediate, set_device_parameters_batch};
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, only_note_op, registry_with_builtin_device, sample_pool, schedule_midi_batch, send_midi_note_batch, strip_state, strip_with_device};
-
 
 fn fermenter_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
     let name = BuiltinParamName::parse(key).expect("the fixture keys are well-shaped names");
@@ -19,7 +25,6 @@ fn fermenter_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
         value,
     )
 }
-
 
 /// A patch load crosses as immediate writes: one `SetParam` per entry,
 /// applied on the next callback drain, and nothing parked in the device's
@@ -56,7 +61,6 @@ fn set_device_parameters_at_a_fermenter_emits_one_immediate_set_param_per_entry(
         "an immediate write must not be stamped into the device's parameter queue"
     );
 }
-
 
 /// `active_layer` selects the layer every write behind it lands on, so a
 /// batch carrying it emits it first whatever order the wire record draws,
@@ -114,7 +118,6 @@ fn set_device_parameters_routes_a_fermenter_batch_through_active_layer_first() {
     }
 }
 
-
 /// A built-in that sounds notes takes a live note on the same terms: the
 /// fermenter is registered holding a note store, which is what the mapping
 /// reads, and it is the one built-in a musician can play from a keyboard.
@@ -141,7 +144,6 @@ fn send_midi_note_at_a_fermenter_emits_one_immediate_note_op() {
     assert_eq!(event.probability_cutoff, PROBABILITY_CUTOFF_RANGE);
 }
 
-
 /// A built-in effect sounds no notes and is registered with no store, so a
 /// live note aimed at one names a device that could never voice it.
 #[test]
@@ -162,7 +164,6 @@ fn send_midi_note_at_a_knead_is_refused_holding_no_note_store() {
         "refusal must name the device holding no note store: {refusal}"
     );
 }
-
 
 /// The built-in keeps its closed vocabulary. A device-parameter write at a
 /// knead device still resolves through `DeviceParam::from_name`, so the
@@ -216,7 +217,6 @@ fn a_knead_parameter_write_still_maps_to_the_builtin() {
     );
 }
 
-
 /// A fermenter device is registered as a built-in instrument: it carries a
 /// note store of its own, and it splices onto the chain as a `Generator`.
 ///
@@ -247,7 +247,6 @@ fn a_fermenter_device_registers_holding_a_note_store_and_splices_as_a_generator(
         "an instrument spliced as an effect processes the strip instead of feeding it"
     );
 }
-
 
 /// A fermenter on a contributing strip, handed one note at the top of the
 /// render, built with `parameter_values` as its patch.
@@ -286,7 +285,6 @@ fn render_patched_fermenter(parameter_values: Value) -> Vec<f32> {
     .expect("a fermenter renders offline")
 }
 
-
 /// A fermenter's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
 ///
@@ -320,7 +318,6 @@ fn a_fermenter_patch_is_applied_control_side_and_carries_no_set_param_op() {
         "the patch never reached the instance the mapper built"
     );
 }
-
 
 /// A patch's per-layer writes reach the layer the patch selects, however
 /// the layer-management keys arrive in the record.
@@ -363,7 +360,6 @@ fn a_fermenter_patch_routes_its_writes_to_the_layer_it_selects() {
     }
 }
 
-
 /// A key shaped unlike one of the instrument's own parameter names refuses
 /// a contributing strip — the fixture's `contributesAudio` is `true` —
 /// naming the device and the key.
@@ -398,7 +394,6 @@ fn a_fermenter_parameter_key_shaped_unlike_a_name_refuses_naming_the_device_and_
         );
     }
 }
-
 
 /// `schedule-midi` reaches a fermenter, which holds a note store, and still
 /// refuses a knead, which holds none.
@@ -460,7 +455,6 @@ fn schedule_midi_maps_at_a_fermenter_and_still_refuses_a_knead() {
         "refusal must name the device holding no note store: {refusal}"
     );
 }
-
 
 /// An offline render of a fermenter sounds the note it was handed, on the
 /// frame that note was scheduled for.

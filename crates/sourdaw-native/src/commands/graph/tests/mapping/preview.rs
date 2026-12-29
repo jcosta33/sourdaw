@@ -1,16 +1,17 @@
+use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::live::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::probe::*;
-use crate::block_on_test;
-use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::tests::support::{
+    batch, registered_effect_ids, strip_with_device, track_strip,
+};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
 use crate::state::{AppState, TimelineSamplePool};
 use daw_engine::scheduler::{GrandBoulePreviewEvent, GraphCommand};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, registered_effect_ids, strip_with_device, track_strip};
-
 
 #[test]
 fn grand_boule_preview_targets_the_admitted_effect_across_same_id_replacement() {
@@ -141,7 +142,6 @@ fn grand_boule_preview_targets_the_admitted_effect_across_same_id_replacement() 
     ));
     assert!(command_rx.pop().is_err());
 }
-
 
 #[test]
 fn grand_boule_preview_refuses_wrong_addresses_invalid_strikes_and_offline_commands() {

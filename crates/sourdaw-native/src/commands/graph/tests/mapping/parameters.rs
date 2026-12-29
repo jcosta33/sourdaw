@@ -1,10 +1,13 @@
+use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::live::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::probe::*;
 use crate::commands::graph::registry::*;
-use crate::block_on_test;
-use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::tests::support::{
+    batch, drain_counting_fences, map_unbound_batch, sample_pool, strip_with_device, track_strip,
+};
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::{AppState, TimelineSample};
 use daw_engine::scheduler::GraphCommand;
@@ -12,8 +15,6 @@ use daw_engine::timeline::AutomationTarget;
 use serde_json::json;
 use serde_json::Value;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{batch, drain_counting_fences, map_unbound_batch, sample_pool, strip_with_device, track_strip};
-
 
 /// The fader ceiling is +6 dB of headroom above unity, not unity itself:
 /// a stored gain between 1.0 and the ceiling is real make-up gain and
@@ -40,7 +41,6 @@ fn fader_gain_passes_make_up_gain_through_and_clamps_only_past_the_ceiling() {
         "a gain past the ceiling must clamp to it, not to unity"
     );
 }
-
 
 /// The shadow monitor gate crosses the wire as itself: a session mode the
 /// engine reads at the device boundary, carrying no strip and no stamp. It
@@ -70,7 +70,6 @@ fn the_monitor_shadow_gate_maps_onto_the_engine_command_and_nothing_else() {
         )));
     }
 }
-
 
 /// The master fader crosses as a target and the coefficient to approach it
 /// by, with no frame anywhere in it. It names no strip, so it observes
@@ -113,7 +112,6 @@ fn set_master_gain_maps_onto_a_smoother_target_that_charges_no_queue() {
     );
 }
 
-
 /// The approach is stated per sample, so its coefficient has to be derived
 /// from the rate the session actually runs at: one rate's coefficient at
 /// another rate is a different time constant, and the two carriers would
@@ -136,7 +134,6 @@ fn set_master_gain_scales_its_smoothing_with_the_sample_rate() {
     )));
 }
 
-
 /// The master fader has the same +6 dB of headroom a strip fader has, and
 /// the same hard floor. A stored value past the ceiling clamps to it
 /// rather than reaching the engine as raw make-up gain.
@@ -157,14 +154,15 @@ fn set_master_gain_clamps_at_the_fader_ceiling() {
         .any(|op| matches!(op, GraphCommand::SetMasterGain { value, .. } if *value == ceiling)));
 }
 
-
 /// A negative amplitude is a phase inversion, never a level, so it refuses
 /// the batch by name instead of reaching the engine as a fader position.
 /// Zero is a level — the fader pulled all the way down — and must apply.
 #[test]
 fn set_master_gain_refuses_a_negative_gain_and_applies_a_zero_one() {
-    let fixture: Value =
-        serde_json::from_str(include_str!("../../../../../tests/fixtures/fader_parity.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/fader_parity.json"
+    ))
+    .unwrap();
     let negative = batch(json!([
         { "kind": "set-master-gain", "gain": fixture["illegal"] }
     ]));
@@ -185,7 +183,6 @@ fn set_master_gain_refuses_a_negative_gain_and_applies_a_zero_one() {
         .any(|op| matches!(op, GraphCommand::SetMasterGain { value, .. } if *value == 0.0)));
 }
 
-
 fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> Value {
     json!({
         "kind": "set-transport-maps",
@@ -200,7 +197,6 @@ fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> V
         }
     })
 }
-
 
 #[test]
 fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
@@ -411,7 +407,6 @@ fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
         batches_before_invalid
     );
 }
-
 
 #[test]
 fn set_transport_maps_is_refused_on_offline_paths() {

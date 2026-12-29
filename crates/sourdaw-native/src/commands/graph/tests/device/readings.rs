@@ -1,10 +1,11 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::inserted_chain_kinds;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_with_device,
+};
 use daw_engine::scheduler::{GraphCommand, PluginCore};
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
-use crate::commands::graph::tests::device::inserted_chain_kinds;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_with_device};
-
 
 /// A scoring device is registered as an insert too: no note store, and an
 /// `Effect` splice.
@@ -38,7 +39,6 @@ fn a_scoring_device_registers_as_an_effect_without_a_note_store() {
         "an insert spliced as a generator feeds the strip instead of processing it"
     );
 }
-
 
 /// The registry keeps a meter handle for every Fermenter device it maps,
 /// and for no other device.

@@ -1,5 +1,5 @@
-use super::super::values::finite;
 use super::super::registry::{DeviceOrigin, GraphRegistry};
+use super::super::values::finite;
 use super::super::wire::DevicePayload;
 use super::body::{build_builtin_core, builtin_device_type, native_body};
 use super::chain::{builtin_chain_kind, charge_chain_slot};

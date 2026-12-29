@@ -1,14 +1,16 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::registry::*;
-use crate::commands::graph::wire::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::live::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool};
+use crate::commands::graph::wire::*;
 use crate::state::AppState;
-use daw_engine::timeline::{AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS};
+use daw_engine::timeline::{
+    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES,
+    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool};
-
 
 /// A payload that does not deserialize resolves to the contract's
 /// `rejected` result — one failure vocabulary, not a thrown transport
@@ -40,7 +42,6 @@ fn a_batch_that_fails_to_parse_resolves_rejected_rather_than_throwing() {
     // not start an engine.
     assert!(state.engine.lock().expect("engine lock").is_none());
 }
-
 
 /// The wire result is a hand-maintained mirror of `AudioGraphApplyResult`;
 /// pin its spellings the way `engine_diagnostics` pins its own payload.
@@ -177,7 +178,6 @@ fn the_result_payload_serializes_with_the_contract_spellings() {
     );
 }
 
-
 /// The batch sizes rings that live as long as the process, so its length is
 /// bounded by what a project can hold rather than by what a caller sends.
 #[test]
@@ -199,7 +199,6 @@ fn a_batch_past_the_command_ceiling_refuses_whole() {
         "the refusal names the ceiling, got: {refusal}"
     );
 }
-
 
 /// The ceiling is a ceiling, not a limit one command below it. The refusal
 /// above holds identically whether the guard reads `>` or `>=`, so without
@@ -225,7 +224,6 @@ fn a_batch_exactly_at_the_command_ceiling_maps() {
         mapped.ops.len()
     );
 }
-
 
 /// A maximal honest batch also carries mixer and device automation — one
 /// queue fill of `write-parameter` / `write-device-parameter` per strip

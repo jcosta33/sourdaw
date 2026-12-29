@@ -1,11 +1,14 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, inserted_chain_kinds, max_abs_difference, render_builtin_clip,
+};
+use crate::commands::graph::tests::support::{
+    batch, latency_declarations, map_unbound_batch, sample_pool, strip_state, strip_with_device,
+};
 use daw_engine::scheduler::{GraphCommand, PluginCore};
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds, max_abs_difference, render_builtin_clip};
-use crate::commands::graph::tests::support::{batch, latency_declarations, map_unbound_batch, sample_pool, strip_state, strip_with_device};
-
 
 /// A dutch-oven device is registered as an insert: no note store, and an
 /// `Effect` splice.
@@ -39,7 +42,6 @@ fn a_dutch_oven_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-
 /// The device type a project spells as a display name resolves to the same
 /// body as the key.
 ///
@@ -67,7 +69,6 @@ fn a_display_cased_dutch_oven_device_type_still_resolves() {
     );
 }
 
-
 /// The figure the dutch-oven body the batch built reports, in frames.
 fn mapped_dutch_oven_latency(ops: &[GraphCommand]) -> u32 {
     ops.iter()
@@ -79,7 +80,6 @@ fn mapped_dutch_oven_latency(ops: &[GraphCommand]) -> u32 {
         })
         .expect("the batch registers a dutch-oven body")
 }
-
 
 /// Where a batch registers its dutch-oven body, and under which id.
 fn dutch_oven_registration(ops: &[GraphCommand]) -> (usize, usize) {
@@ -94,7 +94,6 @@ fn dutch_oven_registration(ops: &[GraphCommand]) -> (usize, usize) {
         .expect("the batch registers a dutch-oven body")
 }
 
-
 /// [`render_builtin_clip`] for a dutch-oven over a sustained tone — a
 /// reverb handed a step or a constant says little about its wet path, while
 /// a tone excites the tank for the whole clip.
@@ -104,7 +103,6 @@ fn render_dutch_oven_clip(parameter_values: Value) -> Vec<f32> {
         .collect();
     render_builtin_clip("dutch-oven", "d-oven", parameter_values, material)
 }
-
 
 /// A dutch-oven's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
@@ -163,7 +161,6 @@ fn a_dutch_oven_patch_is_applied_control_side_and_carries_no_set_param_op() {
         max_abs_difference(&wet, &dry)
     );
 }
-
 
 /// A dutch-oven declares the figure its instance reports, against the id the
 /// registration just gave the graph.
@@ -225,7 +222,6 @@ fn a_dutch_oven_record_declares_the_latency_its_engine_reports() {
         "the declaration ships a dry line no pass of this body ever reads"
     );
 }
-
 
 /// A bypassed record declares zero, and ships no line.
 ///

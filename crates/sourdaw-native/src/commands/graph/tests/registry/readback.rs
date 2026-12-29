@@ -1,7 +1,8 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_state, strip_with_device,
+};
 use serde_json::json;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state, strip_with_device};
-
 
 /// The strip-peak wiring keys off native track ids, so the map from a
 /// native id back to the strip id the app knows has to name every track
@@ -29,7 +30,6 @@ fn track_strip_ids_names_every_track_strip_and_no_bus() {
         "the bus's native id must not appear in a map keyed for track meters"
     );
 }
-
 
 /// The registry keeps a reading handle for every scoring device it maps,
 /// and for no other device.

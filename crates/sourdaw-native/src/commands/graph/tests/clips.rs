@@ -3,13 +3,12 @@ mod replace;
 mod windows;
 
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
 use crate::state::{TimelineSample, TimelineSamplePool};
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
 use serde_json::Value;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
-
 
 #[test]
 fn a_stretched_clip_maps_to_its_playback_rate() {
@@ -36,7 +35,6 @@ fn a_stretched_clip_maps_to_its_playback_rate() {
         GraphCommand::AddClip(_, clip) if clip.playback().playback_rate == 1.5
     )));
 }
-
 
 #[test]
 fn a_clip_rate_that_overflows_or_underflows_f32_refuses_as_unrenderable() {
@@ -92,7 +90,6 @@ fn a_clip_rate_that_overflows_or_underflows_f32_refuses_as_unrenderable() {
     }
 }
 
-
 #[test]
 fn an_unregistered_sample_refuses_by_name() {
     let unknown = batch(json!([
@@ -112,7 +109,6 @@ fn an_unregistered_sample_refuses_by_name() {
     .expect_err("an unregistered sample must refuse");
     assert!(refusal.contains("unknown sample 'nowhere'"));
 }
-
 
 #[test]
 fn a_non_positive_playback_rate_refuses_by_name() {
@@ -136,7 +132,6 @@ fn a_non_positive_playback_rate_refuses_by_name() {
         assert!(refusal.contains(&rate.to_string()));
     }
 }
-
 
 #[test]
 fn a_stretched_clips_length_frames_stays_timeline_measured() {
@@ -164,7 +159,6 @@ fn a_stretched_clips_length_frames_stays_timeline_measured() {
         GraphCommand::AddClip(_, clip) if clip.placement().length_frames == 48_000
     )));
 }
-
 
 #[test]
 fn scheduling_one_sample_many_times_shares_its_material_instead_of_copying_it() {
@@ -202,7 +196,6 @@ fn scheduling_one_sample_many_times_shares_its_material_instead_of_copying_it() 
     assert_eq!(Arc::strong_count(&material.right), 9);
 }
 
-
 #[test]
 fn material_at_another_rate_is_rate_converted_not_stretched() {
     let mut samples = TimelineSamplePool::default();
@@ -233,7 +226,6 @@ fn material_at_another_rate_is_rate_converted_not_stretched() {
         GraphCommand::AddClip(_, clip) if clip.playback().playback_rate == 0.5
     )));
 }
-
 
 #[test]
 fn a_user_rate_composes_with_the_materials_own_rate_conversion() {

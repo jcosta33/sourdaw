@@ -2,6 +2,15 @@ mod helpers;
 
 use crate::commands::graph::device::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::bacteria::helpers::{
+    bacteria_registration, render_bacteria_clip, render_bacteria_clip_with_mod_assignments,
+};
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, inserted_chain_kinds, max_abs_difference,
+};
+use crate::commands::graph::tests::support::{
+    batch, latency_declarations, map_unbound_batch, sample_pool, strip_state, strip_with_device,
+};
 use crate::commands::graph::wire::*;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
@@ -10,10 +19,6 @@ use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds, max_abs_difference};
-use crate::commands::graph::tests::device::bacteria::helpers::{bacteria_registration, render_bacteria_clip, render_bacteria_clip_with_mod_assignments};
-use crate::commands::graph::tests::support::{batch, latency_declarations, map_unbound_batch, sample_pool, strip_state, strip_with_device};
-
 
 /// A bacteria device is registered as an insert: no note store, and an
 /// `Effect` splice.
@@ -45,7 +50,6 @@ fn a_bacteria_device_registers_as_an_effect_without_a_note_store() {
         "an insert spliced as a generator feeds the strip instead of processing it"
     );
 }
-
 
 /// A bacteria's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
@@ -100,7 +104,6 @@ fn a_bacteria_patch_is_applied_control_side_and_carries_no_set_param_op() {
     );
 }
 
-
 #[test]
 fn bacteria_linear_revision_is_chosen_from_the_exact_raw_marker() {
     let patch = |revision: Option<f64>| {
@@ -125,7 +128,6 @@ fn bacteria_linear_revision_is_chosen_from_the_exact_raw_marker() {
     assert!(corrected.iter().any(|sample| sample.abs() > 0.01));
     assert!(max_abs_difference(&legacy, &corrected) > 0.01);
 }
-
 
 /// A bacteria device's `modAssignments` at construction reaches the same
 /// instance `PluginCore::bacteria_with_patch` builds, and the row it
@@ -178,7 +180,6 @@ fn a_bacteria_device_with_one_mod_assignment_row_maps_and_the_engine_plays_it() 
     );
 }
 
-
 /// A bacteria device naming more rows than the engine's table holds at
 /// construction refuses whole rather than silently truncating — the same
 /// law [`MAX_BACTERIA_MOD_ASSIGNMENTS`] enforces on the immediate door.
@@ -211,7 +212,6 @@ fn a_bacteria_device_naming_past_the_ceiling_of_mod_assignments_at_construction_
         "the refusal must name the device and the count, got: {refusal}"
     );
 }
-
 
 /// A bacteria device naming a mod-assignment row whose `source_id`
 /// addresses no engine modulation source refuses whole at construction —
@@ -249,7 +249,6 @@ fn a_bacteria_device_naming_a_mod_assignment_source_id_past_the_ceiling_at_const
     );
 }
 
-
 /// A bacteria device naming a mod-assignment row whose `target_param`
 /// addresses no engine modulation target refuses whole at construction,
 /// for the same reason the `source_id` case above does.
@@ -283,7 +282,6 @@ fn a_bacteria_device_naming_a_mod_assignment_target_param_past_the_ceiling_at_co
         "the refusal must name the device and the field, got: {refusal}"
     );
 }
-
 
 /// JSON syntax has no token for `NaN` or `Infinity` at all, so no wire
 /// batch can ever spell this field non-finite directly that way. A finite
@@ -342,7 +340,6 @@ fn a_non_finite_mod_assignment_amount_refuses_at_the_type_level() {
     );
 }
 
-
 /// A finite JSON double past `f32`'s range reaches this door on the wire:
 /// `1e39` decodes cleanly into [`ModAssignmentPayload::amount`]'s `f64`
 /// intermediate and only becomes `f32::INFINITY` once serde narrows the
@@ -379,7 +376,6 @@ fn a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_constructi
         "the refusal must name the device and the reason, got: {refusal}"
     );
 }
-
 
 /// A bacteria declares the figure its engine reports, against the id the
 /// registration just gave the graph.
@@ -440,7 +436,6 @@ fn a_bacteria_record_declares_the_latency_its_engine_reports() {
     );
 }
 
-
 /// A default record is declared too, at the figure its own engine reports
 /// for that record, and with no line.
 ///
@@ -469,7 +464,6 @@ fn a_default_bacteria_record_declares_its_default_figure_with_no_line() {
         "a default bacteria is not declared at its default figure without a line"
     );
 }
-
 
 /// A bypassed record declares zero, and ships no line.
 ///
@@ -521,7 +515,6 @@ fn a_bypassed_bacteria_record_declares_zero_and_ships_no_line() {
         declarations[0].0
     );
 }
-
 
 /// A band-prefixed key is a bacteria's own spelling, not an address the
 /// mapper has to decode — it is admitted exactly like any well-shaped

@@ -1,12 +1,13 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::registry::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::live::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    drain_counting_fences, strip_with_device, track_strip,
+};
 use crate::state::AppState;
 use serde_json::json;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{drain_counting_fences, strip_with_device, track_strip};
-
 
 struct NativePreparationPause {
     request_id: String,
@@ -14,14 +15,14 @@ struct NativePreparationPause {
     resume: std::sync::mpsc::Receiver<()>,
 }
 
-
 std::thread_local! {
     static NATIVE_PREPARATION_PAUSE: std::cell::RefCell<Option<NativePreparationPause>> =
         const { std::cell::RefCell::new(None) };
 }
 
-
-pub(in crate::commands::graph) fn pause_after_native_model_preparation(receipts: &[GrinderModelReceipt]) {
+pub(in crate::commands::graph) fn pause_after_native_model_preparation(
+    receipts: &[GrinderModelReceipt],
+) {
     NATIVE_PREPARATION_PAUSE.with(|slot| {
         let receipt = {
             let armed = slot.borrow();
@@ -51,9 +52,7 @@ pub(in crate::commands::graph) fn pause_after_native_model_preparation(receipts:
     });
 }
 
-
 struct ResumeNativePreparation(Option<std::sync::mpsc::SyncSender<()>>);
-
 
 impl ResumeNativePreparation {
     fn release(&mut self) {
@@ -65,7 +64,6 @@ impl ResumeNativePreparation {
     }
 }
 
-
 impl Drop for ResumeNativePreparation {
     fn drop(&mut self) {
         // An assertion must release the scoped worker before its join.
@@ -74,7 +72,6 @@ impl Drop for ResumeNativePreparation {
         }
     }
 }
-
 
 fn prepare_versioned_native_test_sample(state: &AppState, owner: &str, value: f32) -> String {
     use crate::commands::timeline_sample_lifecycle::{
@@ -104,7 +101,6 @@ fn prepare_versioned_native_test_sample(state: &AppState, owner: &str, value: f3
     .unwrap();
     lease
 }
-
 
 // Called by the existing NAM parity test so both use the process-wide
 // single-preparation permit sequentially, rather than racing two tests.

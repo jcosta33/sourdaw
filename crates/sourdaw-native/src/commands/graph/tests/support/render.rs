@@ -1,11 +1,10 @@
+use super::batches::sample_pool;
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::wire::*;
 use crate::commands::levain::LevainBankStore;
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
-use super::batches::sample_pool;
-
 
 pub(in crate::commands::graph::tests) fn map_offline_against(
     batch: &GraphBatchPayload,
@@ -23,12 +22,10 @@ pub(in crate::commands::graph::tests) fn map_offline_against(
     Ok((ops, hosted.bound()))
 }
 
-
 #[derive(Default)]
 pub(in crate::commands::graph::tests) struct RunningHostedEffect {
     processed_frames: usize,
 }
-
 
 impl daw_engine::plugin_slot::NativePlugin for RunningHostedEffect {
     fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
@@ -53,10 +50,11 @@ impl daw_engine::plugin_slot::NativePlugin for RunningHostedEffect {
     }
 }
 
-
 /// Every latency a batch declares, as `(position, effect id, figure, line
 /// present)`.
-pub(in crate::commands::graph::tests) fn latency_declarations(ops: &[GraphCommand]) -> Vec<(usize, usize, usize, bool)> {
+pub(in crate::commands::graph::tests) fn latency_declarations(
+    ops: &[GraphCommand],
+) -> Vec<(usize, usize, usize, bool)> {
     ops.iter()
         .enumerate()
         .filter_map(|(position, op)| match op {

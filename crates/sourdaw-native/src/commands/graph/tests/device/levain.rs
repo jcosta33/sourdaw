@@ -1,13 +1,15 @@
+use crate::block_on_test;
 use crate::commands::graph::device::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
-use crate::block_on_test;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device,
+    MIDI_PROBABILITY_SEED,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::state::AppState;
 use serde_json::json;
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device};
-
 
 /// A Levain naming no bank at all refuses a contributing strip, and the
 /// refusal names the device.
@@ -35,7 +37,6 @@ fn a_levain_device_without_a_bank_key_is_refused_naming_the_device() {
         "the refusal must name the device and the bank it is missing, got: {refusal}"
     );
 }
-
 
 /// A Levain naming a bank this process does not hold refuses, and the
 /// refusal names the bank.
@@ -67,7 +68,6 @@ fn a_levain_device_naming_an_unknown_bank_is_refused_naming_the_bank() {
         "the refusal must name the device and the bank it could not find, got: {refusal}"
     );
 }
-
 
 /// A Levain naming a committed bank builds, and the strip reports it.
 ///
@@ -142,7 +142,6 @@ fn a_levain_device_naming_a_committed_bank_builds_its_strip() {
     );
 }
 
-
 /// Interleaved f32 LE bytes of a mono 440 Hz tone, so a bank built from it
 /// is audible rather than a committed run of zeros.
 fn levain_tone_pcm(frames: usize, rate: f32) -> Vec<u8> {
@@ -153,7 +152,6 @@ fn levain_tone_pcm(frames: usize, rate: f32) -> Vec<u8> {
         })
         .collect()
 }
-
 
 /// A state holding one committed single-zone Levain bank under `bank_key`,
 /// staged through the three command bodies exactly as the renderer stages
@@ -194,7 +192,6 @@ fn state_holding_a_committed_levain_bank(bank_key: &str, rate: f32) -> AppState 
     .expect("the bank commits");
     state
 }
-
 
 /// An offline render maps a Levain against the bank store this process
 /// holds, not an empty one.
@@ -270,7 +267,6 @@ fn an_offline_levain_render_maps_against_the_process_bank_store() {
         "the render against the committed bank is silent, so the sampler sounded nothing"
     );
 }
-
 
 /// A Levain on a silent strip drops out of the chain instead of refusing
 /// the batch.

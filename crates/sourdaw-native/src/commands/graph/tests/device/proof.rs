@@ -1,11 +1,13 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
+use crate::commands::graph::tests::support::{
+    batch, device_hold, latency_declarations, map_unbound_batch, sample_pool, strip_state,
+    strip_with_device,
+};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{DeviceKind, DeviceParam, DeviceParamTarget};
 use serde_json::json;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
-use crate::commands::graph::tests::support::{batch, device_hold, latency_declarations, map_unbound_batch, sample_pool, strip_state, strip_with_device};
-
 
 #[test]
 fn proof_registry_refuses_unknown_initial_records_before_graph_publication() {
@@ -25,7 +27,6 @@ fn proof_registry_refuses_unknown_initial_records_before_graph_publication() {
         "unknown target was admitted as a native Proof patch"
     );
 }
-
 
 #[test]
 fn proof_registry_validates_actual_immediate_and_scheduled_command_routes() {
@@ -75,7 +76,6 @@ fn proof_registry_validates_actual_immediate_and_scheduled_command_routes() {
     )));
 }
 
-
 #[test]
 fn proof_registry_hold_ignores_metadata_and_graph_bypass_but_keeps_runtime_ab() {
     let samples = sample_pool();
@@ -124,7 +124,6 @@ fn proof_registry_hold_ignores_metadata_and_graph_bypass_but_keeps_runtime_ab() 
         );
     }
 }
-
 
 #[test]
 fn proof_product_wire_clamps_dither_bits_for_records_immediate_and_scheduled_writes() {
@@ -224,7 +223,6 @@ fn proof_product_wire_clamps_dither_bits_for_records_immediate_and_scheduled_wri
     }
 }
 
-
 #[test]
 fn proof_registry_distinguishes_admitted_metadata_from_applied_targets() {
     let values =
@@ -253,7 +251,6 @@ fn proof_registry_distinguishes_admitted_metadata_from_applied_targets() {
         vec![24.0, 500.0]
     );
 }
-
 
 /// A proof device is registered as an insert: no note store, and an
 /// `Effect` splice.
@@ -286,7 +283,6 @@ fn a_proof_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-
 /// The look-ahead the proof body the batch built reports, in frames.
 fn mapped_proof_latency(ops: &[GraphCommand]) -> u32 {
     ops.iter()
@@ -298,7 +294,6 @@ fn mapped_proof_latency(ops: &[GraphCommand]) -> u32 {
         })
         .expect("the batch registers a proof body")
 }
-
 
 /// Where a batch registers its proof body, and under which id.
 fn proof_registration(ops: &[GraphCommand]) -> (usize, usize) {
@@ -312,7 +307,6 @@ fn proof_registration(ops: &[GraphCommand]) -> (usize, usize) {
         })
         .expect("the batch registers a proof body")
 }
-
 
 /// A proof's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
@@ -368,7 +362,6 @@ fn a_proof_patch_is_applied_control_side_and_carries_no_set_param_op() {
         "the record's look-ahead never reached the instance the mapper built"
     );
 }
-
 
 /// A proof declares the figure its chain reports, against the id the
 /// registration just gave the graph.
@@ -428,7 +421,6 @@ fn a_proof_record_declares_the_latency_its_engine_reports() {
         "the declaration ships a dry line no pass of this body ever reads"
     );
 }
-
 
 /// A bypassed record declares zero, and ships no line.
 ///

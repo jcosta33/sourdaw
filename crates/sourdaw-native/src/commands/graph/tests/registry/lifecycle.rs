@@ -1,6 +1,9 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    admit_and_send, batch, map_bound_batch, pan_step, sample_pool, strip_state, track_strip,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::state::AppState;
 use daw_engine::offline::OfflineRenderer;
@@ -8,8 +11,6 @@ use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use std::collections::HashMap;
-use crate::commands::graph::tests::support::{admit_and_send, batch, map_bound_batch, pan_step, sample_pool, strip_state, track_strip};
-
 
 /// The release an unload owes before it retires an instance: every chain
 /// entry naming that engine plugin leaves the graph, on a track and on a
@@ -106,7 +107,6 @@ fn releasing_an_engine_plugin_unlinks_its_chain_entry_from_its_strip() {
     );
 }
 
-
 /// An engine restart replaces the ring the ledger is kept against, so the
 /// ledger and the fence count go with it — while the allocators and the
 /// revision, which are about this registry's own history rather than any
@@ -155,7 +155,8 @@ fn an_engine_restart_clears_the_ledger_and_keeps_the_allocators() {
     assert!(registry.automation_pending().is_empty());
     assert!(registry.device_param_pending().is_empty());
     assert_eq!(
-        registry.batches_sent(), 0,
+        registry.batches_sent(),
+        0,
         "the replacing engine drains its own fences from zero"
     );
     assert_eq!(
@@ -164,7 +165,6 @@ fn an_engine_restart_clears_the_ledger_and_keeps_the_allocators() {
         "the allocators and the revision are this registry's history, not the engine's"
     );
 }
-
 
 #[test]
 fn vca_registry_refusals_teardown_and_atomic_rollback() {

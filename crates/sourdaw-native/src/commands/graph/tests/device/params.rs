@@ -1,13 +1,17 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, immediate_writes, map_immediate, set_device_parameters_batch,
+};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, registered_effect_ids, registry_with_builtin_device, sample_pool,
+    strip_state,
+};
 use crate::commands::graph::wire::*;
 use crate::state::TimelineSamplePool;
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
 use daw_engine::timeline::{BuiltinParamName, DeviceParam, DeviceParamTarget, MAX_TRACK_DEVICES};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, map_immediate, set_device_parameters_batch};
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, registered_effect_ids, registry_with_builtin_device, sample_pool, strip_state};
-
 
 #[test]
 fn write_device_parameter_resolves_every_known_device_param_and_refuses_unknown() {
@@ -91,7 +95,6 @@ fn write_device_parameter_resolves_every_known_device_param_and_refuses_unknown(
         "refusal must mention missing native address"
     );
 }
-
 
 /// A `write-device-parameter` aimed at a fermenter carries the
 /// instrument's own parameter name, and a key shaped unlike one refuses
@@ -178,7 +181,6 @@ fn write_device_parameter_at_a_fermenter_carries_the_instruments_own_name() {
     );
 }
 
-
 /// One batch carrying several `set-device-parameters` records, each
 /// aimed at `device_id` on `track_id` — the shape a batch-wide ceiling
 /// has to see across records rather than within one.
@@ -197,7 +199,6 @@ fn set_device_parameters_records_batch(
     batch(Value::Array(commands))
 }
 
-
 /// A record of `count` distinct well-shaped fermenter keys, each named so
 /// records from different calls never collide.
 fn fermenter_keys_record(prefix: &str, count: usize) -> Value {
@@ -206,7 +207,6 @@ fn fermenter_keys_record(prefix: &str, count: usize) -> Value {
         .collect();
     Value::Object(values)
 }
-
 
 /// A key with no native address refuses the whole batch, naming the device
 /// and the key: a mapper that skipped what it could not resolve would
@@ -243,7 +243,6 @@ fn set_device_parameters_naming_no_parameter_of_the_device_refuses_naming_device
     }
 }
 
-
 /// The same two address refusals every device-addressed command makes: a
 /// device the registry does not hold, and one held on a different strip
 /// than the batch claims.
@@ -272,7 +271,6 @@ fn set_device_parameters_at_a_device_on_another_strip_is_refused() {
     );
 }
 
-
 /// A record of exactly `MAX_IMMEDIATE_DEVICE_PARAMETERS` distinct
 /// well-shaped keys is the largest honest patch, and it must map to
 /// exactly that many immediate writes rather than being refused early.
@@ -294,7 +292,6 @@ fn set_device_parameters_at_the_ceiling_is_accepted() {
         "a record at the ceiling must map to exactly that many immediate writes"
     );
 }
-
 
 /// One key past the ceiling refuses the whole record before any key is
 /// resolved. One of the keys is shaped unlike a fermenter parameter name
@@ -334,7 +331,6 @@ fn set_device_parameters_past_the_ceiling_is_refused_naming_count_and_ceiling() 
     );
 }
 
-
 /// A per-record ceiling alone does not bound a batch of many records: a
 /// batch of `MAX_TRACK_DEVICES` records, each at the per-record ceiling,
 /// is the largest honest batch — one full patch write to every device
@@ -363,7 +359,6 @@ fn set_device_parameters_records_at_the_batch_ceiling_are_accepted() {
         "a batch at the batch ceiling must map to exactly that many immediate writes"
     );
 }
-
 
 /// One key past the batch ceiling refuses the whole batch before any of
 /// the offending record's keys are resolved. The extra record's one key
@@ -402,7 +397,6 @@ fn set_device_parameters_records_past_the_batch_ceiling_are_refused_naming_count
         "the batch charge must precede parsing, got: {refusal}"
     );
 }
-
 
 /// A parameter key the body cannot map degrades a non-contributing strip
 /// exactly as a device with no native body does: the device is omitted,
@@ -463,7 +457,6 @@ fn an_unmappable_parameter_on_a_non_contributing_strip_omits_the_device_like_a_m
         );
     }
 }
-
 
 /// `modAssignments` on any device type but bacteria has no engine
 /// vocabulary to apply it against, so the batch refuses whole rather than

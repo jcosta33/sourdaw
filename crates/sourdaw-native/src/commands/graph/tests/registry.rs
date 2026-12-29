@@ -6,7 +6,6 @@ mod reports;
 
 use crate::commands::graph::registry::*;
 
-
 #[test]
 fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {
     let mut registry = GraphRegistry::default();

@@ -1,8 +1,7 @@
+use crate::block_on_test;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::samples::*;
-use crate::block_on_test;
 use crate::state::{AppState, TimelineSample, TimelineSamplePool};
-
 
 #[test]
 fn register_timeline_sample_decodes_interleaved_stereo_and_refuses_ragged_bytes() {
@@ -39,7 +38,6 @@ fn register_timeline_sample_decodes_interleaved_stereo_and_refuses_ragged_bytes(
     assert!(refused.is_err(), "ragged bytes must refuse");
 }
 
-
 /// The pool refuses what a schedule could never honour: zero frames (the
 /// contract forbids rendering a real source as silence) and material past
 /// the per-channel registration ceiling. The ceiling is arithmetic on the
@@ -69,7 +67,6 @@ fn a_zero_frame_sample_and_one_past_the_ceiling_refuse_registration() {
     assert!(over.to_string().contains("ceiling"), "got: {over}");
     assert!(pcm_frame_count((MAX_OFFLINE_RENDER_FRAMES + 1) * 8, 2).is_err());
 }
-
 
 #[test]
 fn timeline_sample_pool_evicts_least_recently_registered_when_over_budget() {
@@ -114,7 +111,6 @@ fn timeline_sample_pool_evicts_least_recently_registered_when_over_budget() {
 
     assert!(pool.total_bytes() <= pool.max_bytes());
 }
-
 
 #[test]
 fn register_timeline_sample_respects_pool_budget_and_evicts_oldest_pcm() {
@@ -170,7 +166,6 @@ fn register_timeline_sample_respects_pool_budget_and_evicts_oldest_pcm() {
     }
 }
 
-
 #[test]
 fn timeline_sample_pool_re_registration_replaces_and_updates_accounting() {
     let mut pool = TimelineSamplePool::new(256);
@@ -221,7 +216,6 @@ fn timeline_sample_pool_re_registration_replaces_and_updates_accounting() {
     drop(removed);
     assert_eq!(pool.total_bytes(), 0);
 }
-
 
 #[test]
 fn timeline_sample_pool_oversized_sample_retains_newest() {
@@ -274,7 +268,6 @@ fn timeline_sample_pool_oversized_sample_retains_newest() {
     assert!(!pool.contains_key("s2"));
     assert!(pool.contains_key("oversized_multi"));
 }
-
 
 #[test]
 fn timeline_sample_pool_lowering_max_bytes_evicts_oldest_samples() {

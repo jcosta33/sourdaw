@@ -1,10 +1,9 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool};
-
 
 /// A registry already holding one mapped bacteria device, for the
 /// immediate `set-device-mod-assignments` door's own tests: those write
@@ -33,7 +32,6 @@ fn registry_with_mapped_bacteria(
     );
     registry
 }
-
 
 /// A 2-row `set-device-mod-assignments` write expands into the engine's
 /// own clear-then-re-add, in row order: the table has no per-entry
@@ -80,7 +78,6 @@ fn set_device_mod_assignments_with_two_rows_expands_into_clear_then_two_adds() {
     );
 }
 
-
 /// An empty `set-device-mod-assignments` table clears and adds nothing
 /// back — the door a user's last row removal reaches the engine through.
 #[test]
@@ -107,7 +104,6 @@ fn set_device_mod_assignments_with_an_empty_table_yields_only_the_clear() {
     );
 }
 
-
 /// An unknown device refuses by name, exactly as every other immediate
 /// device write does.
 #[test]
@@ -128,7 +124,6 @@ fn set_device_mod_assignments_on_an_unknown_device_refuses() {
         "the refusal must name the device, got: {refusal}"
     );
 }
-
 
 /// A device write naming a strip other than the one the device actually
 /// sits on refuses by name, exactly as `set-device-parameters` does.
@@ -151,7 +146,6 @@ fn set_device_mod_assignments_on_the_wrong_strip_refuses() {
         "the refusal must name the device and the strip it does not sit on, got: {refusal}"
     );
 }
-
 
 /// A non-bacteria built-in has no engine table this door could ever
 /// address, so it refuses by name rather than silently doing nothing.
@@ -191,7 +185,6 @@ fn set_device_mod_assignments_on_a_non_bacteria_builtin_refuses() {
     );
 }
 
-
 /// A table past the ceiling on the immediate door refuses whole, the same
 /// as it does at construction.
 #[test]
@@ -217,7 +210,6 @@ fn set_device_mod_assignments_past_the_ceiling_refuses() {
         "the refusal must name the count past the ceiling, got: {refusal}"
     );
 }
-
 
 /// A `sourceId` naming no engine modulation source refuses the whole live
 /// door write, the same law the construction-time check enforces —
@@ -246,7 +238,6 @@ fn set_device_mod_assignments_with_a_source_id_naming_no_engine_source_refuses()
     );
 }
 
-
 /// A `targetParam` naming no engine modulation target refuses the whole
 /// live door write, for the same reason the `sourceId` case above does.
 #[test]
@@ -270,7 +261,6 @@ fn set_device_mod_assignments_with_a_target_param_naming_no_engine_target_refuse
         "the refusal must name the field and the device, got: {refusal}"
     );
 }
-
 
 /// The ids one below each ceiling name the last real engine source and
 /// target, so a row carrying both maps rather than refuses — the
@@ -311,7 +301,6 @@ fn set_device_mod_assignments_at_the_source_and_target_boundary_is_accepted() {
     );
 }
 
-
 /// The live door's own mirror of the construction-time refusal
 /// (`a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_construction_refuses`
 /// above): `1e39` decodes cleanly into `ModAssignmentPayload::amount`'s
@@ -338,7 +327,6 @@ fn set_device_mod_assignments_with_an_amount_past_f32_range_refuses() {
         "the refusal must name the reason, got: {refusal}"
     );
 }
-
 
 /// A 65th identical modulation-assignment row accepted would change the
 /// engine's accumulated offset for the target every one of these rows
@@ -377,7 +365,6 @@ fn a_bacteria_mod_assignment_table_past_the_mirrored_ceiling_is_refused_by_the_e
          this crate's mirrored ceiling of {MAX_BACTERIA_MOD_ASSIGNMENTS}"
     );
 }
-
 
 /// Proves [`BACTERIA_MOD_SOURCE_COUNT`] against the real (private) engine
 /// ceiling without reading it, the same way the row-count mirror proof
@@ -433,7 +420,6 @@ fn a_bacteria_mod_assignment_source_id_past_the_mirrored_ceiling_is_refused_by_t
          {BACTERIA_MOD_SOURCE_COUNT}, so this crate's mirror is stale"
     );
 }
-
 
 /// Proves [`BACTERIA_MOD_TARGET_COUNT`] against the real (private) engine
 /// ceiling, by the same construction

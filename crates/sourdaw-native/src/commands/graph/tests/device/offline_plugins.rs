@@ -1,5 +1,9 @@
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    admit_and_send, attached, batch, hosted_plugin_strip, map_bound_batch, send_mapped,
+    state_attaching, strip_state, RunningHostedEffect,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::InFlightRender;
 use crate::state::{TimelineSample, TimelineSamplePool};
@@ -8,11 +12,8 @@ use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{DeviceKind, TimelineRtDiagnosticsSnapshot};
 use serde_json::json;
-use crate::commands::graph::tests::support::{RunningHostedEffect, admit_and_send, attached, batch, hosted_plugin_strip, map_bound_batch, send_mapped, state_attaching, strip_state};
-
 
 struct HardClipPlugin;
-
 
 impl daw_engine::plugin_slot::NativePlugin for HardClipPlugin {
     fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
@@ -34,20 +35,17 @@ impl daw_engine::plugin_slot::NativePlugin for HardClipPlugin {
     }
 }
 
-
 #[test]
 fn stock_gain_splices_into_a_rolling_send_return_without_interrupting_the_hosted_effect() {
     // The direct copy stays dry and the send carries half the signal.
     assert_rolling_stock_gain("return", |gain| 1.0 + 0.5 * gain);
 }
 
-
 #[test]
 fn stock_gain_splices_into_the_rolling_project_master_without_interrupting_the_hosted_effect() {
     // Both copies pass through the Master rack.
     assert_rolling_stock_gain("master", |gain| 1.5 * gain);
 }
-
 
 fn assert_rolling_stock_gain(strip_id: &str, mix_gain: impl Fn(f32) -> f32) {
     const RATE: f32 = 48_000.0;
@@ -187,7 +185,6 @@ fn assert_rolling_stock_gain(strip_id: &str, mix_gain: impl Fn(f32) -> f32) {
         TimelineRtDiagnosticsSnapshot::default()
     );
 }
-
 
 #[test]
 fn stock_filter_saved_and_rolling_writes_change_pcm_after_an_attached_effect() {
@@ -340,7 +337,6 @@ fn stock_filter_saved_and_rolling_writes_change_pcm_after_an_attached_effect() {
     .expect_err("Filter Type is not automatable");
     assert!(refusal.contains("filter_type"), "{refusal}");
 }
-
 
 #[test]
 fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {

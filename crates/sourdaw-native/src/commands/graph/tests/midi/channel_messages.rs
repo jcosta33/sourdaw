@@ -5,7 +5,16 @@
 
 mod helpers;
 
+use self::helpers::{
+    channel_message, chase_midi_channel_batch, map_wire_batch, mapped_release,
+    release_live_holds_batch, send_midi_channel_batch,
+};
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    map_unbound_batch, midi_batch, note_at, registry_with_builtin_device,
+    registry_with_hosted_device, schedule_midi_batch, IMMEDIATE_PARAM_EFFECT_ID,
+    MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED,
+};
 use crate::commands::graph::wire::*;
 use crate::state::TimelineSamplePool;
 use daw_engine::midi::stored_pedals::LiveHolds;
@@ -13,8 +22,6 @@ use daw_engine::midi_fx::PROBABILITY_CUTOFF_RANGE;
 use daw_engine::plugin_slot::MidiChannelMessage;
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
 use serde_json::json;
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED, map_unbound_batch, midi_batch, note_at, registry_with_builtin_device, registry_with_hosted_device, schedule_midi_batch};
-use self::helpers::{channel_message, chase_midi_channel_batch, map_wire_batch, mapped_release, release_live_holds_batch, send_midi_channel_batch};
 
 #[test]
 fn schedule_midi_maps_channel_messages_beside_the_notes_at_their_frames() {

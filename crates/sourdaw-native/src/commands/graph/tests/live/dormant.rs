@@ -1,14 +1,13 @@
-use crate::commands::graph::live::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::live::*;
+use crate::commands::graph::tests::support::{strip_state, track_strip};
 use crate::commands::plugins::serialize_against_exclusive_gate_holds;
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{strip_state, track_strip};
-
 
 /// A dormant hosted-plugin record, parked exactly as a load with no engine
 /// parks one.
@@ -29,7 +28,6 @@ fn park_dormant_plugin(state: &AppState, instance_id: &str) {
     );
 }
 
-
 /// A dormant record whose runtime never activated — a plugin whose
 /// `activate` failed at load, parked all the same.
 ///
@@ -48,7 +46,6 @@ fn park_unactivated_dormant_plugin(state: &AppState, instance_id: &str) {
         crate::state::PluginInstanceData::dormant_fixture(wrapper.into()),
     );
 }
-
 
 /// Leave the session with no room for another engine-owned instance, so the
 /// next attach is refused by the session ceiling rather than by anything
@@ -77,7 +74,6 @@ fn fill_hosted_plugin_reserve(state: &AppState) {
         );
     }
 }
-
 
 /// The same moment as the crumbs slot above, for a hosted plugin. A plugin
 /// loaded before the first Play is parked command-side with no engine
@@ -130,7 +126,6 @@ fn the_first_batch_attaches_dormant_plugins_and_reports_them() {
         attached[0]
     );
 }
-
 
 /// The lag the binding lookup is read with, made visible.
 ///
@@ -200,7 +195,6 @@ fn a_plugin_attached_by_a_batch_binds_on_the_next_one() {
     );
 }
 
-
 /// A refusal is the instance's to carry, never the batch's. The instance
 /// stays dormant with its runtime intact — the next batch tries again — and
 /// the caller is told that nothing was attached rather than told a plugin
@@ -241,7 +235,6 @@ fn a_refused_attach_leaves_the_instance_dormant_and_the_batch_applied() {
         "a refused instance stays dormant, runtime and all, for the next batch"
     );
 }
-
 
 /// A batch the engine never took must not take a plugin either. The attach
 /// hands the instance to the engine and removes it from the command-owned
@@ -312,7 +305,6 @@ fn a_rejected_batch_leaves_a_dormant_plugin_for_the_next_one() {
     );
 }
 
-
 /// A batch big enough to resize the command ring must still leave room for
 /// the attach it is about to make.
 ///
@@ -365,7 +357,6 @@ fn a_batch_that_fills_the_command_ring_still_attaches_its_dormant_plugin() {
         "and the engine must actually hold it"
     );
 }
-
 
 /// A batch with nothing parked reserves nothing, and so publishes onto the
 /// ring it was handed rather than onto a replacement.
@@ -421,7 +412,6 @@ fn a_batch_with_nothing_parked_publishes_onto_the_ring_it_was_given() {
          fence, for {sent} commands sent"
     );
 }
-
 
 /// The refusal that arrives after the instance has left the command-owned
 /// store. The runtime comes back out of the registration and the instance is

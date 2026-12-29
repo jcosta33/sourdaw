@@ -26,7 +26,9 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         command: "schedule-clip",
         strip_id: playback.track_id.clone(),
     };
-    let strip = registry.strip(&playback.track_id).ok_or_else(unknown_strip)?;
+    let strip = registry
+        .strip(&playback.track_id)
+        .ok_or_else(unknown_strip)?;
     if strip.kind() == StripKind::Bus {
         return Err(GraphRefusal::ClipOnBus {
             track_id: playback.track_id.clone(),

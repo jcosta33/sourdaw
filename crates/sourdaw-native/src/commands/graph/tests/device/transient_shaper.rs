@@ -1,14 +1,17 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, inserted_chain_kinds, render_builtin_clip,
+};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_with_device,
+};
 use crate::commands::levain::LevainBankStore;
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use std::collections::HashMap;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds, render_builtin_clip};
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_with_device};
-
 
 #[test]
 fn transient_shaper_serde_mapper_registers_an_effect_and_renders_the_shared_scalar() {
@@ -52,7 +55,6 @@ fn transient_shaper_serde_mapper_registers_an_effect_and_renders_the_shared_scal
     }
     assert_ne!(unity, shaped);
 }
-
 
 #[test]
 fn transient_shaper_f64_clamps_before_narrowing_on_all_wire_routes() {
@@ -104,7 +106,6 @@ fn transient_shaper_f64_clamps_before_narrowing_on_all_wire_routes() {
         .is_err());
     }
 }
-
 
 #[test]
 fn transient_shaper_serde_immediate_steps_hold_and_bypass_render_actual_audio() {

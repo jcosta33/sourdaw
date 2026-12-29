@@ -1,5 +1,5 @@
-use super::renderer::{build_offline_renderer, settle_offline_head};
 use super::super::mapping::parse_batch;
+use super::renderer::{build_offline_renderer, settle_offline_head};
 use super::session_worker::{spawn_sectioned_render, SectionedOfflineRender};
 use super::{
     hosted_instances_offline, map_offline_batch_in_state, validate_offline_batch,
@@ -154,13 +154,7 @@ pub(crate) async fn begin_graph_offline_with(
     if cancelled_while_registering {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     }
-    let session = SectionedOfflineRender::new(
-        renderer,
-        plugins,
-        render,
-        frames,
-        head_frames,
-    );
+    let session = SectionedOfflineRender::new(renderer, plugins, render, frames, head_frames);
     match spawn_sectioned_render(
         session,
         render_id.clone(),

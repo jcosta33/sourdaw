@@ -8,13 +8,14 @@ mod topology;
 
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, seek_count, strip_state,
+};
 use crate::commands::graph::wire::*;
 use crate::commands::graph_refusals::ValueRefusal;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{AutomationTarget, AutomationWrite, DeviceParam};
 use serde_json::json;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, seek_count, strip_state};
-
 
 /// The shape every producer written before the field existed still sends.
 #[test]
@@ -44,7 +45,6 @@ fn a_transport_write_locates_unless_it_says_otherwise() {
         "an unqualified set-transport is a locate at its own position"
     );
 }
-
 
 /// The live session's roll (`rollNativeTransport`), which follows a topology
 /// batch that already parked the engine where playback is to start. The
@@ -76,7 +76,6 @@ fn a_transport_write_that_does_not_locate_queues_no_seek() {
     );
 }
 
-
 /// Withholding the seek must not withhold the validation: a position that
 /// cannot be put on the frame grid is malformed either way.
 #[test]
@@ -97,7 +96,6 @@ fn a_non_locating_transport_write_still_refuses_an_unmappable_position() {
     );
 }
 
-
 /// A payload past the representable frame range must be refused, not
 /// saturated: the `u64` cast clamps at `u64::MAX`, so a malformed `1e30` s
 /// would otherwise arrive as a real frame at the end of time.
@@ -115,7 +113,6 @@ fn seconds_past_the_frame_range_refuse() {
     assert_eq!(error.to_string(), "x exceeds the frame range");
 }
 
-
 /// The refusal starts exactly where the cast stops being faithful — 2^64 —
 /// and not one frame earlier: a value whose frame count is representable,
 /// even one this close under the limit, still converts. Both numbers here
@@ -127,7 +124,6 @@ fn seconds_just_under_the_frame_limit_still_convert() {
 
     assert_eq!(frames, 18_432_000_000_000_000_000);
 }
-
 
 /// The boundary itself, at rate 1.0 where both products are exact in
 /// `f64`: exactly 2^64 refuses, and the largest f64 below it — one f64
@@ -146,7 +142,6 @@ fn seconds_at_the_exact_frame_range_boundary_refuse_and_just_below_still_convert
 
     assert_eq!(frames, 18_446_744_073_709_549_568);
 }
-
 
 /// The wire vocabulary is 1:1 with the contract: every command kind the
 /// TS `AudioGraphCommand` union names deserializes and maps.
@@ -298,7 +293,6 @@ fn the_full_contract_vocabulary_maps_onto_engine_commands() {
         "the live note never crossed the ring as a command"
     );
 }
-
 
 #[test]
 fn one_bad_command_refuses_the_whole_batch_and_leaves_the_registry_untouched() {

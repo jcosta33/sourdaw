@@ -1,11 +1,16 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate,
+    max_abs_difference, render_builtin_clip, set_device_parameters_batch, settled_peak,
+};
+use crate::commands::graph::tests::support::{
+    batch, latency_declarations, map_unbound_batch, registry_with_builtin_device, sample_pool,
+    strip_with_device, IMMEDIATE_PARAM_EFFECT_ID,
+};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate, max_abs_difference, render_builtin_clip, set_device_parameters_batch, settled_peak};
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, batch, latency_declarations, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device};
-
 
 /// Mirrors [`gluten_write`] for the crust fixtures below, for the reason
 /// given there: the wrapper is the same for any built-in that answers to
@@ -19,7 +24,6 @@ fn crust_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
         value,
     )
 }
-
 
 /// A crust batch routes `style` first, whatever order the wire record
 /// draws — the same law
@@ -66,7 +70,6 @@ fn set_device_parameters_routes_a_crust_batch_style_first() {
     }
 }
 
-
 /// A crust device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
@@ -99,7 +102,6 @@ fn a_crust_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-
 /// [`render_builtin_clip`] for a crust over sustained material 12 dB of
 /// input gain puts far above any ceiling the patches below name — a
 /// limiter handed a signal under its ceiling renders its input whatever it
@@ -107,7 +109,6 @@ fn a_crust_device_registers_as_an_effect_without_a_note_store() {
 fn render_crust_clip(parameter_values: Value) -> Vec<f32> {
     render_builtin_clip("crust", "d-cru", parameter_values, vec![0.9; 48_000])
 }
-
 
 /// Material that is far over the ceiling for the first half of the clip
 /// and far under it for the second.
@@ -121,7 +122,6 @@ fn crust_step_material() -> Vec<f32> {
         .map(|frame| if frame < 2_400 { 0.9 } else { 0.05 })
         .collect()
 }
-
 
 /// A crust's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
@@ -167,7 +167,6 @@ fn a_crust_patch_is_applied_control_side_and_carries_no_set_param_op() {
          at {low_ceiling} where the higher ceiling settles at {high_ceiling}"
     );
 }
-
 
 /// A crust patch builds one limiter whatever order the record draws, for
 /// the pair the precedence law exists to order.
@@ -227,7 +226,6 @@ fn a_crust_patch_builds_one_limiter_whatever_order_the_record_draws() {
          tell the two orders apart"
     );
 }
-
 
 /// A crust declares nothing.
 ///

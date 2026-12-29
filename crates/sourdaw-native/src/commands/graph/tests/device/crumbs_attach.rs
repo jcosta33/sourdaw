@@ -1,15 +1,18 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::registry::*;
 use crate::block_on_test;
 use crate::commands::crumbs::{self, CrumbsState};
+use crate::commands::graph::live::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    attached_crumbs_lookup, crumbs_strip, inserted_chain_kinds, map_crumbs_batch, CRUMBS_PLUGIN_ID,
+};
+use crate::commands::graph::tests::support::{
+    batch, inserted_effect_ids, sample_pool, track_strip,
+};
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use std::collections::HashMap;
-use crate::commands::graph::tests::device::{CRUMBS_PLUGIN_ID, attached_crumbs_lookup, crumbs_strip, inserted_chain_kinds, map_crumbs_batch};
-use crate::commands::graph::tests::support::{batch, inserted_effect_ids, sample_pool, track_strip};
-
 
 /// Issue #2265: the engine starts here, on the first batch, so this is the
 /// only moment an instance created before it ran can take its slot. The
@@ -61,7 +64,6 @@ fn the_first_batch_attaches_dormant_crumbs() {
     );
 }
 
-
 /// Issue #3807 (regression): the attach that installs a dormant crumbs
 /// slot publishes its own fence, ahead of the batch that triggered it in
 /// the same call — the two fences land on the ring attach-first, batch
@@ -109,7 +111,6 @@ fn a_crumbs_attach_fence_counts_toward_the_batch_it_precedes() {
         "the registry's own counter must agree with the reported fence"
     );
 }
-
 
 /// The splice itself. The device takes the instance's own engine plugin id
 /// — nothing is registered and nothing is allocated — and it joins the
@@ -161,7 +162,6 @@ fn a_crumbs_device_splices_the_attached_instance_as_a_strip_generator() {
     assert_eq!(registry.allocator_state().1, FIRST_GRAPH_EFFECT_ID);
 }
 
-
 /// A Crumbs device whose instance the engine does not hold takes the
 /// degradation law every unbound device takes: a strip the mix is short of
 /// refuses the batch whole, a silent one drops the device and reports the
@@ -206,7 +206,6 @@ fn a_crumbs_device_with_no_attached_instance_refuses_a_contributing_strip_and_de
     assert!(inserted_effect_ids(&degraded.ops).is_empty());
     assert!(!registry.has_device("d-crumbs"));
 }
-
 
 /// An instance this very batch took over binds in this very batch.
 ///
@@ -272,7 +271,6 @@ fn a_dormant_crumbs_instance_binds_in_the_batch_that_attaches_it() {
     assert_eq!(spliced[0].kind, DeviceKind::Generator);
 }
 
-
 /// And a call that refuses its batch after the attach still reports it.
 ///
 /// The attach has to precede `map_batch` for the binding above, so by the
@@ -319,7 +317,6 @@ fn a_batch_refused_after_a_dormant_crumbs_attach_still_reports_the_attach() {
         "and the instance really is attached, so no later batch would report it"
     );
 }
-
 
 /// And every batch names the instances it finds the engine already
 /// holding, not just the ones its own pass attached.
@@ -378,7 +375,6 @@ fn a_batch_that_splices_an_instance_it_finds_attached_reports_it_again() {
          {rebuilding:?}"
     );
 }
-
 
 /// And a strip the mix does not carry still names the instance the engine
 /// holds.

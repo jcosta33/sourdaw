@@ -424,7 +424,10 @@ pub(in crate::commands::graph) fn set_device_bypass(
     // window for the ledger to hold open. Its only capacity is the
     // command ring, which `EngineHandle::send_graph_batch_with_headroom`
     // sizes to the batch it is handed, this arm's one op included.
-    ops.push(GraphCommand::SetBypass(device.native_effect_id(), *bypassed));
+    ops.push(GraphCommand::SetBypass(
+        device.native_effect_id(),
+        *bypassed,
+    ));
     Ok(())
 }
 

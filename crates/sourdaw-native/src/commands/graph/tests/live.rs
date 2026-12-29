@@ -7,14 +7,15 @@ mod request;
 use crate::commands::graph::device::*;
 use crate::commands::graph::live::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    map_bound_batch, map_unbound_batch, replacing_batch, sample_pool,
+};
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use crate::commands::graph::tests::support::{map_bound_batch, map_unbound_batch, replacing_batch, sample_pool};
-
 
 /// What `projectLiveGraphTopology` builds for a session holding one soloed
 /// track — carrying a hosted plugin and a built-in — one send bus, and one
@@ -83,7 +84,6 @@ fn live_topology_commands() -> Value {
     ])
 }
 
-
 /// The acceptance the live producer needs and could not get from its own
 /// output shape: the batch a play gesture sends must map, and the batch the
 /// *next* play sends must map against the registry the first one left.
@@ -135,7 +135,6 @@ fn a_live_topology_batch_maps_and_maps_again_over_itself() {
     assert_eq!(registry.track_count(), 3);
     assert_eq!(registry.bus_count(), 1);
 }
-
 
 /// The same producer batch once the engine holds both plugins: it must map,
 /// map again over itself, and this time realise the plugins in their chains
@@ -212,7 +211,6 @@ fn a_live_topology_batch_with_attached_plugins_binds_them_and_maps_again_over_it
     assert_eq!(registry.bus_count(), 1);
 }
 
-
 /// Assert one teardown arm: the strip holding a retired device is removed
 /// only after that retirement.
 ///
@@ -239,7 +237,6 @@ fn assert_device_retired_before_its_strip(
         "a {arm} device is retired while its strip still holds it, not after"
     );
 }
-
 
 /// A replaced topology must not strand what it built: an effect whose strip
 /// is removed without it stays registered in the scheduler's shared table,
@@ -284,7 +281,6 @@ fn replacing_a_topology_retires_each_chain_device_before_its_strip() {
     assert_eq!(registry.device_count(), 0);
 }
 
-
 /// The engine bootstrap must not run under the engine mutex: it waits on a
 /// device stream, and the quit cascade claims that same mutex on the JS
 /// thread, where waiting stops the force-exit timer from ever firing.
@@ -317,7 +313,6 @@ fn a_slot_is_filled_without_holding_its_lock_across_the_construction() {
         Some("engine")
     );
 }
-
 
 /// Single boot is a property of the install, not of a caller's own
 /// serialization: a full slot never constructs a second value.

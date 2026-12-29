@@ -1,8 +1,12 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    bypass_writes, map_immediate, set_device_bypass_batch,
+};
+use crate::commands::graph::tests::support::{
+    attached, batch, hosted_plugin_strip, map_bound_batch, registry_with_builtin_device,
+    sample_pool, IMMEDIATE_PARAM_EFFECT_ID,
+};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
-use crate::commands::graph::tests::device::{bypass_writes, map_immediate, set_device_bypass_batch};
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, attached, batch, hosted_plugin_strip, map_bound_batch, registry_with_builtin_device, sample_pool};
-
 
 /// A mid-roll bypass crosses as one chain-level write at this device,
 /// applied on the next callback drain — the op the scheduler already
@@ -32,7 +36,6 @@ fn set_device_bypass_at_a_builtin_emits_one_set_bypass_for_the_device() {
     }
 }
 
-
 /// The same two address refusals every device-addressed command makes: a
 /// device the registry does not hold, and one held on a different strip
 /// than the batch claims.
@@ -60,7 +63,6 @@ fn set_device_bypass_at_a_device_on_another_strip_is_refused() {
         "the refusal must name the strip the batch claimed, got: {wrong_strip}"
     );
 }
-
 
 /// Bypass is graph state and does reach the engine: it is the one thing on
 /// an engine-owned device the chain owns, because the chain is what skips

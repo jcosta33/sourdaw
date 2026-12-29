@@ -1,10 +1,10 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, strip_state};
 use crate::state::{TimelineSample, TimelineSamplePool};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{batch, map_unbound_batch, strip_state};
 
 /// Reference block size: the one `OfflineRenderer::render` uses.
 pub(super) const REFERENCE_BLOCK: usize = 512;
@@ -238,7 +238,11 @@ pub(super) fn render(
         .expect("a legal block size")
 }
 
-pub(super) fn renderer_for(commands: &Value, samples: &TimelineSamplePool, rate: f32) -> OfflineRenderer {
+pub(super) fn renderer_for(
+    commands: &Value,
+    samples: &TimelineSamplePool,
+    rate: f32,
+) -> OfflineRenderer {
     let mapped = map_unbound_batch(
         &batch(commands.clone()),
         &mut GraphRegistry::default(),

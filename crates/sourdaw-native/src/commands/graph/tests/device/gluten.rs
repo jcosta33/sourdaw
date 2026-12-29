@@ -1,11 +1,16 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate,
+    render_builtin_clip, set_device_parameters_batch, settled_peak,
+};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device,
+    IMMEDIATE_PARAM_EFFECT_ID,
+};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate, render_builtin_clip, set_device_parameters_batch, settled_peak};
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, batch, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device};
-
 
 /// Mirrors [`fermenter_write`] for the gluten fixtures below — the wrapper
 /// is the same for any built-in that answers to [`BuiltinParamName`], but
@@ -19,7 +24,6 @@ fn gluten_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
         value,
     )
 }
-
 
 /// A gluten batch routes `style`, `topology`, `amount` and `vca_type`
 /// first, in that order — `style` leads because the engine's style write
@@ -73,7 +77,6 @@ fn set_device_parameters_routes_a_gluten_batch_macros_first() {
     }
 }
 
-
 /// A gluten device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
@@ -106,14 +109,12 @@ fn a_gluten_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-
 /// [`render_builtin_clip`] for a gluten, over material hot enough to sit
 /// above any threshold the patch names — a compressor handed a signal
 /// under its threshold renders its input whatever it is set to.
 fn render_gluten_clip(parameter_values: Value) -> Vec<f32> {
     render_builtin_clip("gluten", "d-glu", parameter_values, vec![0.9; 48_000])
 }
-
 
 /// A gluten's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
@@ -160,7 +161,6 @@ fn a_gluten_patch_is_applied_control_side_and_carries_no_set_param_op() {
     );
 }
 
-
 /// A gluten's `amount` macro lands before the names it rewrites, even
 /// though the record it travels in crosses as a `HashMap` with no order
 /// of its own.
@@ -197,7 +197,6 @@ fn a_gluten_macro_lands_before_the_names_it_rewrites() {
          cannot tell the two orders apart"
     );
 }
-
 
 /// A gluten patch plays the VCA Color the record saves whatever order the
 /// record draws.
@@ -249,7 +248,6 @@ fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
          spec cannot tell the two orders apart: {first} vs {type_alone}"
     );
 }
-
 
 /// An ill-shaped key refuses a contributing strip — the fixture's
 /// `contributesAudio` is `true` — naming the device and the key.

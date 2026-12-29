@@ -1,8 +1,9 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_state, UNREGISTERED_DEVICE_TYPE,
+};
 use crate::commands::graph::wire::*;
 use serde_json::json;
-use crate::commands::graph::tests::support::{UNREGISTERED_DEVICE_TYPE, batch, map_unbound_batch, sample_pool, strip_state};
-
 
 /// A chain edit is never silent: `insert-device` and `remove-device`
 /// report the affected strip's realized chain after the whole batch. A
@@ -84,7 +85,6 @@ fn insert_and_remove_device_report_the_affected_strips_realized_chain() {
         }]
     );
 }
-
 
 /// `remove-device` naming a device the registry no longer holds is this
 /// command's desired state, not a fault. Two producers race for the same

@@ -1,17 +1,22 @@
-#[path = "ledger/loop.rs"] mod release_loop;
+#[path = "ledger/loop.rs"]
+mod release_loop;
 
 mod release;
 
 use crate::commands::graph::device::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    admit_and_send, attached, batch, device_hold, knead_insert, map_bound_batch, map_unbound_batch,
+    pan_step, registry_holding_a_bound_hosted_plugin, sample_pool, strip_with_device, track_strip,
+};
 use crate::commands::graph::wire::*;
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
-use daw_engine::timeline::{DeviceParam, DeviceParamTarget, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY};
+use daw_engine::timeline::{
+    DeviceParam, DeviceParamTarget, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY,
+};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{admit_and_send, attached, batch, device_hold, knead_insert, map_bound_batch, map_unbound_batch, pan_step, registry_holding_a_bound_hosted_plugin, sample_pool, strip_with_device, track_strip};
-
 
 /// The RT-side automation queue holds eight pending writes per parameter
 /// and drops the ninth with only a counter. The batch must refuse whole
@@ -39,7 +44,6 @@ fn a_batch_with_nine_step_writes_on_one_parameter_refuses_whole() {
     assert!(refusal.contains(&format!("commands[{}]", AUTOMATION_QUEUE_CAPACITY + 1)));
 }
 
-
 #[test]
 fn a_batch_filling_one_parameters_queue_exactly_maps() {
     let mut commands = vec![track_strip("t1")];
@@ -55,7 +59,6 @@ fn a_batch_filling_one_parameters_queue_exactly_maps() {
     )
     .expect("exactly the queue's capacity must map");
 }
-
 
 /// The ledger is per parameter, not per batch: full queues on two strips,
 /// on two parameters of one strip, and on a device queue beside them must
@@ -111,7 +114,6 @@ fn queue_budgets_do_not_conflate_distinct_parameters_strips_or_devices() {
     assert!(refusal.contains("device-param-queue-capacity"));
 }
 
-
 /// The queue ledger survives the batch: what one accepted batch leaves
 /// queued on a parameter counts against the next batch's budget — the
 /// engine's queue is one queue, however many batches filled it — and a
@@ -162,14 +164,12 @@ fn the_queue_ledger_carries_across_batches_and_a_locate_releases_it() {
     .expect("the locate releases the ledger for the write behind it");
 }
 
-
 fn device_step(track: &str, device: &str, value: f64, time: f64) -> Value {
     json!({ "kind": "write-device-parameter",
             "target": { "kind": "device-parameter", "trackId": track, "deviceId": device,
                         "parameterId": "shift_semitones" },
             "write": { "shape": "step", "value": value, "time": time } })
 }
-
 
 #[test]
 fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal() {
@@ -262,7 +262,6 @@ fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal()
     );
 }
 
-
 #[test]
 fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
     let samples = sample_pool();
@@ -329,7 +328,6 @@ fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
     }
 }
 
-
 #[test]
 fn device_hold_resolves_hosted_aliases_to_the_same_u32_queue_identity() {
     let mut registry = registry_holding_a_bound_hosted_plugin();
@@ -379,7 +377,6 @@ fn device_hold_resolves_hosted_aliases_to_the_same_u32_queue_identity() {
         .is_err());
     }
 }
-
 
 #[test]
 fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {

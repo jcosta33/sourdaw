@@ -1,11 +1,20 @@
+use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::device::*;
 use crate::commands::graph::live::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
 use crate::commands::graph::samples::*;
-use crate::block_on_test;
-use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::tests::device::{
+    builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate,
+    max_abs_difference, render_builtin_clip, set_device_parameters_batch,
+};
+use crate::commands::graph::tests::live::preparation::native_preparation_revalidates_exact_timeline_lease;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device,
+    IMMEDIATE_PARAM_EFFECT_ID,
+};
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::AppState;
 use daw_engine::offline::OfflineRenderer;
@@ -14,10 +23,6 @@ use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
 use std::sync::Arc;
-use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, inserted_chain_kinds, map_immediate, max_abs_difference, render_builtin_clip, set_device_parameters_batch};
-use crate::commands::graph::tests::live::preparation::native_preparation_revalidates_exact_timeline_lease;
-use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, batch, map_unbound_batch, registry_with_builtin_device, sample_pool, strip_with_device};
-
 
 #[test]
 fn grinder_model_wire2_uses_actual_network_and_wire1_cannot_silently_drop_it() {
@@ -244,7 +249,6 @@ fn grinder_model_wire2_uses_actual_network_and_wire1_cannot_silently_drop_it() {
     native_preparation_revalidates_exact_timeline_lease();
 }
 
-
 #[test]
 fn grinder_model_preset_bounds_validates_and_orders_the_maximum_capture() {
     let mut values: serde_json::Map<String, Value> = GRINDER_PRESET_PARAMETERS
@@ -356,7 +360,6 @@ fn grinder_model_preset_bounds_validates_and_orders_the_maximum_capture() {
     assert!(map(&command).err().unwrap().contains("ceiling of 128"));
 }
 
-
 /// Mirrors [`crust_write`] for the grinder fixtures below, for the reason
 /// given there: the wrapper is the same for any built-in that answers to
 /// [`BuiltinParamName`], and a grinder spec asserting through a wrapper
@@ -369,7 +372,6 @@ fn grinder_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
         value,
     )
 }
-
 
 /// A grinder batch routes `neuralEnabled` first, whatever order the wire
 /// record draws — the same law
@@ -414,7 +416,6 @@ fn set_device_parameters_routes_a_grinder_batch_neural_enabled_first() {
     }
 }
 
-
 /// A grinder device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
@@ -446,7 +447,6 @@ fn a_grinder_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-
 /// [`render_builtin_clip`] for a grinder over a sustained input — an amp
 /// waveshapes and filters whatever level it is handed, so a constant
 /// input is enough to separate two patches by more than measurement
@@ -454,7 +454,6 @@ fn a_grinder_device_registers_as_an_effect_without_a_note_store() {
 fn render_grinder_clip(parameter_values: Value) -> Vec<f32> {
     render_builtin_clip("grinder", "d-gri", parameter_values, vec![0.9; 48_000])
 }
-
 
 /// A grinder's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
@@ -502,7 +501,6 @@ fn a_grinder_patch_is_applied_control_side_and_carries_no_set_param_op() {
         max_abs_difference(&low_gain, &high_gain)
     );
 }
-
 
 /// A grinder patch builds one amp whatever order the record draws, for
 /// the pair the precedence law exists to order.
@@ -559,7 +557,6 @@ fn a_grinder_patch_builds_one_amp_whatever_order_the_record_draws() {
          tell the two orders apart"
     );
 }
-
 
 /// A camelCase key is a grinder's own spelling, not a foreign case a
 /// shape check must translate — it is admitted exactly like any

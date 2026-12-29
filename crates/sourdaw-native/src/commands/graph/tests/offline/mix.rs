@@ -1,6 +1,11 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    admit_and_send, attached, batch, hosted_plugin_strip, map_bound_batch, map_unbound_batch,
+    replacing_batch, sample_pool, seek_count, send_mapped, strip_state, strip_with_device,
+    RunningHostedEffect,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::InFlightRender;
 use crate::state::{TimelineSample, TimelineSamplePool};
@@ -10,8 +15,6 @@ use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::TimelineRtDiagnosticsSnapshot;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{RunningHostedEffect, admit_and_send, attached, batch, hosted_plugin_strip, map_bound_batch, map_unbound_batch, replacing_batch, sample_pool, seek_count, send_mapped, strip_state, strip_with_device};
-
 
 #[test]
 fn an_initially_muted_dry_bus_is_silent_from_the_first_offline_frame() {
@@ -101,7 +104,6 @@ fn an_initially_muted_dry_bus_is_silent_from_the_first_offline_frame() {
         "restored post-fader return must be the only audible path"
     );
 }
-
 
 #[test]
 fn an_initially_muted_strip_distinguishes_replacement_from_rolling_changes() {
@@ -213,7 +215,6 @@ fn an_initially_muted_strip_distinguishes_replacement_from_rolling_changes() {
     }
 }
 
-
 #[test]
 fn an_initially_solo_gated_hosted_track_is_silent_while_native_play_parks() {
     const RATE: f32 = 48_000.0;
@@ -290,7 +291,6 @@ fn an_initially_solo_gated_hosted_track_is_silent_while_native_play_parks() {
     }
 }
 
-
 fn solo_return_commands(send_level: f32, solo_gated: bool) -> Value {
     let mut commands = strip_with_device("gain", "builtin-gain", json!({}));
     let return_state = json!({
@@ -319,7 +319,6 @@ fn solo_return_commands(send_level: f32, solo_gated: bool) -> Value {
     ]);
     commands
 }
-
 
 #[test]
 fn a_rolling_return_preserves_its_gate_until_its_strip_is_recreated() {
@@ -433,7 +432,6 @@ fn a_rolling_return_preserves_its_gate_until_its_strip_is_recreated() {
         TimelineRtDiagnosticsSnapshot::default()
     );
 }
-
 
 #[test]
 fn an_initially_solo_gated_return_is_silent_from_engine_frame_zero() {

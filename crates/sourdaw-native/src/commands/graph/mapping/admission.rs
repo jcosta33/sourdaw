@@ -181,8 +181,7 @@ pub(in crate::commands::graph) fn map_batch(
             } else if strip.solo_safe() || !any_solo {
                 false
             } else {
-                !effectively_soloed
-                    && !registry.strip_routed_to_effectively_soloed(strip.output())
+                !effectively_soloed && !registry.strip_routed_to_effectively_soloed(strip.output())
             };
             match ops.get_mut(created.op_index) {
                 Some(GraphCommand::AddTrack(track)) => {

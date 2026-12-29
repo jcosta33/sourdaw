@@ -1,15 +1,16 @@
+use crate::block_on_test;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
-use crate::block_on_test;
+use crate::commands::graph::tests::offline::{
+    decode_interleaved_stereo, register_constant_sample, schedule_clip_json,
+};
+use crate::commands::graph::tests::support::{admit_and_send, sample_pool, strip_state};
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::AppState;
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::timeline::TimelineRtDiagnosticsSnapshot;
 use serde_json::json;
 use std::sync::Arc;
-use crate::commands::graph::tests::offline::{decode_interleaved_stereo, register_constant_sample, schedule_clip_json};
-use crate::commands::graph::tests::support::{admit_and_send, sample_pool, strip_state};
-
 
 #[test]
 fn live_vca_zero_then_half_replays_raw_gain_once_into_actual_pcm() {
@@ -74,7 +75,6 @@ fn live_vca_zero_then_half_replays_raw_gain_once_into_actual_pcm() {
     assert_eq!(registry.strip("t1").unwrap().vca_multiplier(), 0.5);
     assert_eq!(registry.batches_sent(), before);
 }
-
 
 #[test]
 fn live_vca_removed_fader_restores_raw_base_and_recovers_from_zero() {
@@ -182,7 +182,6 @@ fn live_vca_removed_fader_restores_raw_base_and_recovers_from_zero() {
         );
     }
 }
-
 
 #[test]
 fn live_vca_mute_and_solo_steps_preserve_the_prefader_send_distinction() {
@@ -299,7 +298,6 @@ fn live_vca_mute_and_solo_steps_preserve_the_prefader_send_distinction() {
         );
     }
 }
-
 
 #[test]
 fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
@@ -455,7 +453,6 @@ fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
     // Steady-state 0.5 (pre) + 0.125 (direct) + 0.125 (post) = 0.75.
     assert!((left[40] - 0.75).abs() < 1e-4, "got {}", left[40]);
 }
-
 
 #[test]
 fn vca_offline_mute_solo_solo_safe_and_vca_fader_automation() {

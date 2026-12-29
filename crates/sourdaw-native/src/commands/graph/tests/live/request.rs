@@ -1,13 +1,12 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::mapping::*;
 use crate::block_on_test;
 use crate::commands::crumbs::{self, CrumbsState};
+use crate::commands::graph::live::*;
+use crate::commands::graph::mapping::*;
+use crate::commands::graph::tests::support::{drain_counting_fences, track_strip};
 use crate::state::AppState;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{drain_counting_fences, track_strip};
-
 
 /// The honesty slice (#3635): an `EngineHandle` can outlive its output
 /// stream. A stalled render callback leaves `state.engine` still holding
@@ -86,7 +85,6 @@ fn a_batch_for_a_stalled_engine_is_refused_before_anything_is_pushed() {
     );
 }
 
-
 /// Debt 3, refusal ordering: a batch that lost its revision race rejects
 /// with the contract's semantics — refused before the graph changed —
 /// and before the lazy bootstrap, so a lost batch never starts an
@@ -127,7 +125,6 @@ fn a_stale_or_unreadable_correlation_rejects_before_the_engine_bootstraps() {
     // for a batch that could not apply.
     assert!(state.engine.lock().expect("engine lock").is_none());
 }
-
 
 /// The correlation contract's other two legs: a claim matching the live
 /// revision passes, and an absent correlation means "not correlated" —

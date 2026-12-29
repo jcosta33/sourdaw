@@ -1,9 +1,14 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{
+    attached_crumbs_lookup, bypass_writes, crumbs_strip, map_crumbs_batch, set_device_bypass_batch,
+    CRUMBS_PLUGIN_ID,
+};
+use crate::commands::graph::tests::support::{
+    batch, inserted_effect_ids, note_at, only_note_op, sample_pool, schedule_midi_batch,
+    send_midi_note_batch, strip_state,
+};
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
-use crate::commands::graph::tests::device::{CRUMBS_PLUGIN_ID, attached_crumbs_lookup, bypass_writes, crumbs_strip, map_crumbs_batch, set_device_bypass_batch};
-use crate::commands::graph::tests::support::{batch, inserted_effect_ids, note_at, only_note_op, sample_pool, schedule_midi_batch, send_midi_note_batch, strip_state};
-
 
 /// And a strip the mix does not carry omits the sampler even when the
 /// engine does hold its instance.
@@ -46,7 +51,6 @@ fn a_crumbs_device_on_a_strip_the_mix_does_not_carry_is_omitted_rather_than_spli
         "an omitted device charges no chain slot"
     );
 }
-
 
 /// A spliced Crumbs device is a MIDI sink, because the registration that
 /// homed it carried a note store unconditionally — so both MIDI commands
@@ -93,7 +97,6 @@ fn a_spliced_crumbs_device_takes_schedule_midi_and_a_live_note() {
     assert!(event.is_note_on);
 }
 
-
 /// Crumbs parameter names are the sampler's own vocabulary and travel over
 /// `set_crumbs_param`, so a batch naming one must map rather than refuse —
 /// holding them against `DeviceParam::from_name` would decline every batch
@@ -122,7 +125,6 @@ fn a_spliced_crumbs_parameter_write_is_not_a_refusal() {
     );
 }
 
-
 /// Bypass is the one graph-owned thing on a spliced sampler, because the
 /// chain is what skips the instance.
 #[test]
@@ -143,7 +145,6 @@ fn a_bypassed_crumbs_device_carries_its_bypass_to_the_engine() {
         "the bypass must reach the effect the chain runs"
     );
 }
-
 
 /// And the splice writes the flag even when it is off, because the
 /// instance is not rebuilt with the strip.
@@ -210,7 +211,6 @@ fn a_crumbs_splice_writes_its_bypass_in_both_directions() {
     );
 }
 
-
 /// A mid-roll bypass reaches a spliced sampler, in both directions.
 ///
 /// The chain is the only writer of a Crumbs device's bypass:
@@ -254,7 +254,6 @@ fn a_spliced_crumbs_device_takes_a_live_bypass() {
         );
     }
 }
-
 
 /// Taking the device off the strip releases the instance and retires
 /// nothing: the runtime belongs to the `crumbs_create` that made it, and a
@@ -314,7 +313,6 @@ fn removing_a_spliced_crumbs_device_releases_it_without_retiring_the_instance() 
     );
     assert_eq!(removed.reports[0].device_ids, Vec::<String>::new());
 }
-
 
 /// Crumbs is spliced from its own attached instance and also returns
 /// before the builtin match, so the same refusal must sit ahead of it

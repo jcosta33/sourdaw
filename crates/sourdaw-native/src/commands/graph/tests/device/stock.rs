@@ -1,12 +1,13 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    admit_and_send, batch, map_unbound_batch, sample_pool, strip_with_device,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::InFlightRender;
 use daw_engine::offline::OfflineRenderer;
 use serde_json::json;
-use crate::commands::graph::tests::support::{admit_and_send, batch, map_unbound_batch, sample_pool, strip_with_device};
-
 
 #[test]
 fn stock_eq_refuses_an_unknown_patch_parameter_naming_the_device() {
@@ -26,7 +27,6 @@ fn stock_eq_refuses_an_unknown_patch_parameter_naming_the_device() {
         "{refusal}"
     );
 }
-
 
 #[test]
 fn stock_delay_and_bitcrusher_refuse_unknown_patch_parameters_naming_the_device() {
@@ -52,7 +52,6 @@ fn stock_delay_and_bitcrusher_refuse_unknown_patch_parameters_naming_the_device(
         );
     }
 }
-
 
 #[test]
 fn stock_modulation_renders_saved_values_and_a_rolling_depth_write() {
@@ -96,7 +95,6 @@ fn stock_modulation_renders_saved_values_and_a_rolling_depth_write() {
     }
 }
 
-
 #[test]
 fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
     let refusal = map_unbound_batch(
@@ -115,7 +113,6 @@ fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
         "{refusal}"
     );
 }
-
 
 #[test]
 fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
@@ -201,7 +198,6 @@ fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
         }
     }
 }
-
 
 #[test]
 fn stock_eq_clamps_saved_immediate_and_stamped_values_before_narrowing() {

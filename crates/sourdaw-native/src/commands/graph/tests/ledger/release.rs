@@ -1,15 +1,17 @@
-use crate::commands::graph::live::*;
-use crate::commands::graph::registry::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
+use crate::commands::graph::live::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::ledger::device_step;
+use crate::commands::graph::tests::support::{
+    admit_and_send, batch, drain_counting_fences, knead_insert, map_unbound_batch, pan_step,
+    sample_pool, track_strip,
+};
 use crate::state::AppState;
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::timeline::{AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::ledger::device_step;
-use crate::commands::graph::tests::support::{admit_and_send, batch, drain_counting_fences, knead_insert, map_unbound_batch, pan_step, sample_pool, track_strip};
-
 
 /// Debt 1+2's discriminating case: more sequential single-write batches
 /// than either fixed queue holds, against one device parameter and one
@@ -58,7 +60,6 @@ fn landed_writes_release_the_ledger_for_later_batches() {
     assert!(registry.device_param_pending().is_empty());
     assert!(registry.automation_pending().is_empty());
 }
-
 
 /// The release law's other half: the ledger subtracts nothing the echo
 /// has not proven. A stale echo (taken before the writes rendered)
@@ -144,7 +145,6 @@ fn the_ledger_never_releases_ahead_of_the_echo() {
     );
 }
 
-
 /// The release proof's boundary, pinned on the frame it turns on. Both
 /// other ledger tests stamp far from the playhead, so the `<` in
 /// [`GraphRegistry::release_landed`] could be `<=` and go unnoticed — and
@@ -207,7 +207,6 @@ fn a_stamp_at_the_echoed_playhead_stays_charged_until_the_next_block() {
     );
 }
 
-
 /// The number a batch reports is the number its own writes were charged
 /// against, and it counts *every* fence this process publishes — including
 /// the transport maps install, which sends its own batch from
@@ -247,7 +246,8 @@ fn a_batchs_reported_number_is_the_one_its_writes_were_charged_against() {
     .expect("the write admits");
 
     assert_eq!(
-        registry.batches_sent(), 3,
+        registry.batches_sent(),
+        3,
         "the write's batch is numbered after the maps fence, not over it"
     );
     let charged: Vec<u64> = registry
@@ -262,7 +262,6 @@ fn a_batchs_reported_number_is_the_one_its_writes_were_charged_against() {
         "the reported number and the ledger's stamps are one number"
     );
 }
-
 
 /// The number an applied batch reports is the fence it actually published
 /// on the engine's ring, taken from the ledger that stamped its writes.
@@ -301,7 +300,8 @@ fn an_applied_batch_reports_the_fence_it_published() {
     {
         let registry = state.graph.lock().expect("the registry is readable");
         assert_eq!(
-            reported, registry.batches_sent(),
+            reported,
+            registry.batches_sent(),
             "the reported number is the ledger's own count of fences sent"
         );
         let charged: Vec<u64> = registry

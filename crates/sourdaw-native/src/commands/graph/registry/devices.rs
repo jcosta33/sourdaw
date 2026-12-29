@@ -1,6 +1,8 @@
 use super::state::GraphRegistry;
 use super::strips::StripKind;
-use daw_engine::scheduler::{BuiltinEffectType, FermenterTelemetry, GraphCommand, ScoringTelemetry};
+use daw_engine::scheduler::{
+    BuiltinEffectType, FermenterTelemetry, GraphCommand, ScoringTelemetry,
+};
 use std::sync::Arc;
 
 /// Where a chain device's effect came from.

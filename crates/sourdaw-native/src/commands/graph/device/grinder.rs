@@ -163,8 +163,7 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
         let device = working
             .device(input.device)
             .ok_or(GraphRefusal::NamTargetMissing)?;
-        if device.strip_id() != input.strip
-            || device.builtin() != Some(BuiltinEffectType::Grinder)
+        if device.strip_id() != input.strip || device.builtin() != Some(BuiltinEffectType::Grinder)
         {
             return Err(GraphRefusal::NamTargetGenerationMismatch);
         }
@@ -261,7 +260,14 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
         };
         working.insert_grinder_model(
             input.device.into(),
-            NativeGrinderEntry::new(effect, authority, request, witness, applied, receipt.clone()),
+            NativeGrinderEntry::new(
+                effect,
+                authority,
+                request,
+                witness,
+                applied,
+                receipt.clone(),
+            ),
         );
         receipts.push(receipt);
     }

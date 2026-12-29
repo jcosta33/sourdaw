@@ -14,19 +14,20 @@ mod vca_automation;
 
 mod vca_mapping;
 
+use crate::block_on_test;
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::samples::*;
+use crate::commands::graph::tests::support::{
+    batch, midi_batch, note_at, sample_pool, strip_state, MIDI_PROBABILITY_SEED,
+};
 use crate::commands::graph::wire::*;
-use crate::block_on_test;
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::state::AppState;
 use daw_engine::midi::note_store::MIDI_NOTE_STORE_CAPACITY;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, midi_batch, note_at, sample_pool, strip_state};
-
 
 fn clip_and_gain_batch() -> GraphBatchPayload {
     batch(json!([
@@ -55,7 +56,6 @@ fn clip_and_gain_batch() -> GraphBatchPayload {
     ]))
 }
 
-
 #[test]
 fn an_offline_render_is_deterministic_and_a_clip_through_a_fader_is_audible() {
     let samples = sample_pool();
@@ -83,7 +83,6 @@ fn an_offline_render_is_deterministic_and_a_clip_through_a_fader_is_audible() {
     assert_eq!(first[0], 0.25);
     assert_eq!(first[1], 0.25);
 }
-
 
 #[test]
 fn a_refused_offline_batch_renders_nothing() {
@@ -120,7 +119,6 @@ fn a_refused_offline_batch_renders_nothing() {
     .expect("an empty batch renders");
     assert!(silence.iter().all(|sample| *sample == 0.0));
 }
-
 
 /// An offline render holds the whole arrangement at once, so a built-in
 /// instrument's store is sized from the notes the batch sends it: two
@@ -169,7 +167,6 @@ fn an_offline_render_sizes_a_builtins_note_store_from_the_notes_it_is_sent() {
         .expect("a store sized from both batches takes the second");
 }
 
-
 /// The offline ceiling is the one an offline mapping refuses by: more
 /// events than the live store holds map, one past the offline ceiling is
 /// refused by name.
@@ -216,7 +213,6 @@ fn an_offline_mapping_refuses_a_batch_past_the_offline_note_ceiling() {
     );
 }
 
-
 /// More notes at one frame than a block's event buffer holds: the buffer
 /// refuses the rest, and a print without them is not the batch.
 #[test]
@@ -256,7 +252,6 @@ fn an_offline_render_refuses_notes_past_the_blocks_event_buffer() {
     );
 }
 
-
 fn register_constant_sample(state: &AppState, source_id: &str, value: f32, frames: usize) {
     let pcm: Vec<f32> = vec![value; frames * 2];
     let mut bytes = Vec::with_capacity(pcm.len() * 4);
@@ -273,7 +268,6 @@ fn register_constant_sample(state: &AppState, source_id: &str, value: f32, frame
     .expect("register constant sample");
 }
 
-
 fn decode_interleaved_stereo(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
     let mut left = Vec::with_capacity(bytes.len() / 8);
     let mut right = Vec::with_capacity(bytes.len() / 8);
@@ -283,7 +277,6 @@ fn decode_interleaved_stereo(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
     }
     (left, right)
 }
-
 
 fn schedule_clip_json(track_id: &str, clip_id: &str, source_id: &str) -> Value {
     json!({

@@ -1,6 +1,10 @@
 use crate::commands::graph::device::*;
 use crate::commands::graph::mapping::*;
 use crate::commands::graph::offline::*;
+use crate::commands::graph::tests::support::{
+    batch, hosted_plugin_strip, inserted_effect_ids, map_offline_against, map_unbound_batch,
+    state_attaching, strip_state,
+};
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::InFlightRender;
 use crate::host::plugin_window::NoWindowHost;
@@ -8,8 +12,6 @@ use crate::state::AppState;
 use daw_engine::timeline::{DeviceKind, MAX_TIMELINE_TRACKS};
 use serde_json::json;
 use std::sync::Arc;
-use crate::commands::graph::tests::support::{batch, hosted_plugin_strip, inserted_effect_ids, map_offline_against, map_unbound_batch, state_attaching, strip_state};
-
 
 /// The offline law's refusal side: an instance the engine does not hold
 /// still refuses a sounding strip, by device and instance name.
@@ -26,7 +28,6 @@ fn an_offline_render_refuses_an_unattached_instance_by_name() {
         "{unattached}"
     );
 }
-
 
 /// An attached hosted instrument is admitted exactly as an effect is: on a
 /// sounding strip it binds under the live instance's engine plugin id as a
@@ -49,7 +50,6 @@ fn an_offline_render_binds_an_attached_instrument_on_a_sounding_strip_only() {
     };
     assert!(silent.is_empty(), "no instance is built for silence");
 }
-
 
 /// The offline law's admission side: an attached effect on a sounding
 /// strip is spliced under the live instance's own engine plugin id and
@@ -83,7 +83,6 @@ fn an_offline_render_binds_an_attached_effect_on_a_sounding_strip_only() {
     assert!(inserted_effect_ids(&ops).is_empty());
     assert!(bound.is_empty(), "no instance is built for a silent strip");
 }
-
 
 #[tokio::test]
 async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_the_real_reader_releases(
@@ -212,7 +211,6 @@ async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_
     assert!(timeline_sample_lifecycle(request, &state).await.is_ok());
 }
 
-
 #[tokio::test]
 async fn native_timeline_residency_eviction_reacquires_and_history_keeps_exact_same_id_versions() {
     use crate::commands::timeline_sample_lifecycle::{
@@ -305,7 +303,6 @@ async fn native_timeline_residency_eviction_reacquires_and_history_keeps_exact_s
     .unwrap();
     assert_eq!(reacquired["missing"].as_array().unwrap().len(), 1);
 }
-
 
 #[tokio::test]
 async fn native_timeline_residency_retirement_reclaims_no_engine_strip_capacity_without_booting_audio(

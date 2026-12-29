@@ -1,3 +1,7 @@
+use super::batches::{
+    batch, map_bound_batch, sample_pool, strip_state, IMMEDIATE_PARAM_EFFECT_ID,
+    MIDI_DEVICE_EFFECT_ID,
+};
 use crate::commands::graph::device::*;
 use crate::commands::graph::registry::*;
 use crate::state::AppState;
@@ -7,8 +11,6 @@ use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use super::batches::{IMMEDIATE_PARAM_EFFECT_ID, MIDI_DEVICE_EFFECT_ID, batch, map_bound_batch, sample_pool, strip_state};
-
 
 /// A registry holding one contributing track strip carrying one built-in.
 pub(in crate::commands::graph::tests) fn registry_with_builtin_device(
@@ -35,9 +37,11 @@ pub(in crate::commands::graph::tests) fn registry_with_builtin_device(
     registry
 }
 
-
 /// A registry holding one track strip carrying one hosted device.
-pub(in crate::commands::graph::tests) fn registry_with_hosted_device(track_id: &str, device_id: &str) -> GraphRegistry {
+pub(in crate::commands::graph::tests) fn registry_with_hosted_device(
+    track_id: &str,
+    device_id: &str,
+) -> GraphRegistry {
     let mut registry = GraphRegistry::default();
     registry.insert_strip(
         track_id.to_string(),
@@ -57,10 +61,12 @@ pub(in crate::commands::graph::tests) fn registry_with_hosted_device(track_id: &
     registry
 }
 
-
 /// One strip carrying one hosted plugin device, parameterised on the two
 /// things the binding law turns on.
-pub(in crate::commands::graph::tests) fn hosted_plugin_strip(contributes_audio: bool, bypassed: bool) -> Value {
+pub(in crate::commands::graph::tests) fn hosted_plugin_strip(
+    contributes_audio: bool,
+    bypassed: bool,
+) -> Value {
     json!([{
         "kind": "create-track-strip",
         "trackId": "lead",
@@ -76,14 +82,15 @@ pub(in crate::commands::graph::tests) fn hosted_plugin_strip(contributes_audio: 
     }])
 }
 
-
 /// One attached hosted plugin instance, at the engine plugin id the load
 /// reserved for it, splicing as a plain effect — the category every
 /// existing binding test is about.
-pub(in crate::commands::graph::tests) fn attached(instance_id: &str, engine_plugin_id: usize) -> HashMap<String, EngineOwnedDevice> {
+pub(in crate::commands::graph::tests) fn attached(
+    instance_id: &str,
+    engine_plugin_id: usize,
+) -> HashMap<String, EngineOwnedDevice> {
     attached_as(instance_id, engine_plugin_id, DeviceKind::Effect)
 }
-
 
 /// The same attachment, at a chosen chain-splice kind — for the tests that
 /// are specifically about an instrument binding as a generator.
@@ -101,7 +108,6 @@ pub(in crate::commands::graph::tests) fn attached_as(
     )])
 }
 
-
 pub(in crate::commands::graph::tests) fn inserted_effect_ids(ops: &[GraphCommand]) -> Vec<usize> {
     ops.iter()
         .filter_map(|op| match op {
@@ -112,9 +118,12 @@ pub(in crate::commands::graph::tests) fn inserted_effect_ids(ops: &[GraphCommand
         .collect()
 }
 
-
 /// A state whose engine holds one hosted instance, as a load records it.
-pub(in crate::commands::graph::tests) fn state_attaching(instance_id: &str, engine_plugin_id: usize, kind: DeviceKind) -> AppState {
+pub(in crate::commands::graph::tests) fn state_attaching(
+    instance_id: &str,
+    engine_plugin_id: usize,
+    kind: DeviceKind,
+) -> AppState {
     let state = AppState::default();
     let runtime: daw_plugin_host::HostedRuntime =
         daw_plugin_host::ClapWrapper::new_engine_owned_command_fixture(
@@ -138,7 +147,6 @@ pub(in crate::commands::graph::tests) fn state_attaching(instance_id: &str, engi
     );
     state
 }
-
 
 /// A strip carrying one bound hosted plugin, ready to be written at.
 pub(in crate::commands::graph::tests) fn registry_holding_a_bound_hosted_plugin() -> GraphRegistry {

@@ -1,20 +1,21 @@
 mod reports;
 
-use crate::commands::graph::probe::*;
-use crate::commands::graph::wire::*;
 use crate::block_on_test;
+use crate::commands::graph::probe::*;
+use crate::commands::graph::tests::support::{
+    batch, hosted_plugin_strip, map_offline_against, note_at, state_attaching, strip_state,
+    track_strip, MIDI_PROBABILITY_SEED,
+};
+use crate::commands::graph::wire::*;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::state::AppState;
 use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, hosted_plugin_strip, map_offline_against, note_at, state_attaching, strip_state, track_strip};
-
 
 fn session_key(session_id: &str, revision: u64) -> Option<Value> {
     Some(json!({ "sessionId": session_id, "revision": revision }))
 }
-
 
 fn fader_step(track_id: &str) -> Value {
     json!({ "kind": "write-parameter",
@@ -22,11 +23,9 @@ fn fader_step(track_id: &str) -> Value {
             "write": { "shape": "step", "value": 0.5, "time": 0.25 } })
 }
 
-
 fn batch_of(commands: Value) -> Value {
     json!({ "schemaVersion": 1, "commands": commands })
 }
-
 
 /// The mapping session's reason to exist (#2225): the second apply names
 /// the session with an **empty** prior, and still maps against the strip
@@ -60,7 +59,6 @@ fn a_mapping_session_resumes_the_prior_graph_without_resending_it() {
     assert_eq!(second["acceptance"], "accepted", "got: {second}");
     assert_eq!(second["application"], "applied");
 }
-
 
 /// Whole-or-nothing across the session: a rejected batch advances
 /// nothing, so the next apply resumes at the same revision — and an apply
@@ -110,7 +108,6 @@ fn a_rejected_batch_does_not_advance_the_mapping_session() {
     assert_eq!(resumed["acceptance"], "accepted");
 }
 
-
 /// The recovery leg the TS backend drives on a session fault: an unknown
 /// session with a nonzero revision faults with the seam's prefix, and the
 /// retry carrying the full prior at that revision re-establishes it —
@@ -149,7 +146,6 @@ fn an_evicted_session_faults_and_a_full_prior_reestablishes_it() {
     .expect("the re-established session resumes without a prior");
     assert_eq!(resumed["acceptance"], "accepted");
 }
-
 
 /// The cap is the boundedness claim: sessions past
 /// [`MAX_MAPPING_SESSIONS`] evict least-recently-used, and the evicted
@@ -190,7 +186,6 @@ fn mapping_sessions_evict_least_recently_used_past_the_cap() {
     assert_eq!(survivor["acceptance"], "accepted");
 }
 
-
 /// Stateless callers are untouched: no `session` (or an explicit null) is
 /// exactly the pre-session behaviour, and a session key that does not
 /// deserialize is a named transport error rather than a silent stateless
@@ -222,7 +217,6 @@ fn an_absent_or_null_session_stays_stateless_and_a_malformed_one_errors() {
         "got: {malformed}"
     );
 }
-
 
 /// One decision for both offline seams: the probe `map_graph_batch`
 /// admits and refuses exactly the hosted devices the render's mapping
@@ -269,7 +263,6 @@ fn the_offline_probe_admits_and_refuses_exactly_what_the_render_maps() {
     );
 }
 
-
 /// Session-replay concatenation packs already-accepted history into one
 /// `GraphBatchPayload`. Each original batch can sit under the ceiling
 /// while the concatenated prior does not — that is a transport fault for
@@ -296,7 +289,6 @@ fn map_graph_batch_replays_a_prior_past_the_command_ceiling() {
     assert_eq!(result["acceptance"], "accepted", "got: {result}");
     assert_eq!(result["application"], "applied", "got: {result}");
 }
-
 
 /// A resumed mapping session carries the note events its earlier batches
 /// scheduled, so the probe refuses a total past the ceiling exactly as a

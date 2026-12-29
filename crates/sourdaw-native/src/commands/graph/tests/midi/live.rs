@@ -1,8 +1,10 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    map_unbound_batch, only_control_op, only_note_op, registry_with_builtin_device,
+    registry_with_hosted_device, send_midi_control_batch, send_midi_note_batch,
+};
 use crate::state::TimelineSamplePool;
 use daw_engine::scheduler::BuiltinEffectType;
-use crate::commands::graph::tests::support::{map_unbound_batch, only_control_op, only_note_op, registry_with_builtin_device, registry_with_hosted_device, send_midi_control_batch, send_midi_note_batch};
-
 
 /// A live note names the strip its device is on, and a producer that lost
 /// track of which strip that is is told rather than played on the wrong one.
@@ -28,7 +30,6 @@ fn send_midi_note_at_a_device_on_another_strip_is_refused() {
         "refusal must name the strip the device is not on: {refusal}"
     );
 }
-
 
 /// A live note past MIDI's own range is refused control-side, naming the
 /// field and the value. The engine could only answer such a note as a count
@@ -86,7 +87,6 @@ fn send_midi_note_past_the_midi_range_is_refused_naming_field_and_value() {
         );
     }
 }
-
 
 /// A controller past MIDI's own range is refused control-side, naming the
 /// command, the field and the value.
@@ -161,7 +161,6 @@ fn send_midi_control_past_the_midi_range_is_refused_naming_field_and_value() {
         );
     }
 }
-
 
 /// A controller aimed at a device the registry cannot voice notes through
 /// is refused exactly where a live note aimed at one is: both resolve their

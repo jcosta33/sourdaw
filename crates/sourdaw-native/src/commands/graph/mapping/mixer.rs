@@ -48,9 +48,7 @@ pub(in crate::commands::graph) fn map_parameter_write(
                     StripKind::Track => {
                         ops.push(GraphCommand::SetTrackMute(strip.native_id(), closed))
                     }
-                    StripKind::Bus => {
-                        ops.push(GraphCommand::SetBusMute(strip.native_id(), closed))
-                    }
+                    StripKind::Bus => ops.push(GraphCommand::SetBusMute(strip.native_id(), closed)),
                 }
                 return Ok(());
             }

@@ -1,5 +1,10 @@
 use crate::commands::graph::offline::*;
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device,
+    MIDI_PROBABILITY_SEED,
+};
 use crate::commands::graph::wire::*;
 use crate::commands::levain::LevainBankStore;
 use crate::state::TimelineSamplePool;
@@ -7,9 +12,6 @@ use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam, DeviceParamTarget};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
-use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device};
-
 
 /// A `write-device-parameter` aimed at a grand boule carries the piano's
 /// own parameter name, and a key shaped unlike one of those names refuses
@@ -103,7 +105,6 @@ fn write_device_parameter_at_a_grand_boule_carries_the_instruments_own_name() {
     );
 }
 
-
 /// A grand-boule device is registered as a built-in instrument on the same
 /// two counts as the fermenter above: it carries a note store of its own,
 /// and it splices onto the chain as a `Generator`.
@@ -135,7 +136,6 @@ fn a_grand_boule_device_registers_holding_a_note_store_and_splices_as_a_generato
         "an instrument spliced as an effect processes the strip instead of feeding it"
     );
 }
-
 
 /// A grand boule on a contributing strip, handed one note at the top of
 /// the render, built with `parameter_values` as its patch.
@@ -176,7 +176,6 @@ fn render_patched_grand_boule(parameter_values: Value) -> Vec<f32> {
     )
     .expect("a grand boule renders offline")
 }
-
 
 /// A grand boule's patch is written into the instance on the mapping
 /// thread and no `SetParam` command carries any of it.

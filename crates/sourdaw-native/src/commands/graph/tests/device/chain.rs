@@ -1,10 +1,13 @@
 use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{
+    batch, map_unbound_batch, sample_pool, strip_state, strip_with_device, UNREGISTERED_DEVICE_TYPE,
+};
 use daw_engine::scheduler::{BuiltinEffectType, TIMELINE_CHAIN_SLOT_BUDGET};
-use daw_engine::timeline::{MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES};
+use daw_engine::timeline::{
+    MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+};
 use serde_json::json;
 use serde_json::Value;
-use crate::commands::graph::tests::support::{UNREGISTERED_DEVICE_TYPE, batch, map_unbound_batch, sample_pool, strip_state, strip_with_device};
-
 
 #[test]
 fn a_smoothed_write_and_an_unmappable_device_refuse_rather_than_degrade() {
@@ -39,7 +42,6 @@ fn a_smoothed_write_and_an_unmappable_device_refuse_rather_than_degrade() {
     assert!(refusal.contains("no native realisation"));
 }
 
-
 #[test]
 fn a_non_contributing_strip_degrades_an_unbuildable_device_and_reports_the_gap() {
     let batch = batch(json!([
@@ -63,7 +65,6 @@ fn a_non_contributing_strip_degrades_an_unbuildable_device_and_reports_the_gap()
     // degraded device is absent, the built one present.
     assert_eq!(mapped.reports[0].device_ids, vec!["d2".to_string()]);
 }
-
 
 /// The whole device budget the timeline admits is reachable through real
 /// batches: 128 track chains of 32 plus 64 bus chains of 32. The budget
@@ -150,7 +151,6 @@ fn a_project_the_timeline_admits_fills_the_whole_device_budget() {
     assert_eq!(registry.device_count(), TIMELINE_CHAIN_SLOT_BUDGET);
 }
 
-
 /// Every native device the project holds — on any track or bus — occupies
 /// one slot of the scheduler's fixed effect table, whose timeline term is
 /// the strip rules' own chain-slot budget. The project-wide bound in
@@ -208,7 +208,6 @@ fn a_device_past_the_project_wide_device_ceiling_refuses_the_batch() {
         "the refusal must name the ceiling it hit, got: {refusal}"
     );
 }
-
 
 /// A device type the engine can build nothing for refuses a contributing
 /// strip, and the refusal names both the device and the type it read.
