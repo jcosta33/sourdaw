@@ -363,7 +363,44 @@ describe('immutable PR size evidence', () => {
         10 * fixtureGitTimeoutMs + fixtureCleanupHeadroomMs
     );
 
-    it.each(['exact', 'copy', 'duplicate', 'edited', 'mode', 'category'])('qualifies the %s move case', (kind) => {
+    it.each([
+        {
+            kind: 'exact',
+            moves: ['src/new.ts', 'src/old.ts'],
+            raw: { files: 2, added: 2, deleted: 2 },
+            effective: { files: 0, added: 0, deleted: 0 },
+        },
+        {
+            kind: 'copy',
+            moves: [],
+            raw: { files: 1, added: 2, deleted: 0 },
+            effective: { files: 1, added: 2, deleted: 0 },
+        },
+        {
+            kind: 'duplicate',
+            moves: [],
+            raw: { files: 2, added: 2, deleted: 2 },
+            effective: { files: 2, added: 2, deleted: 2 },
+        },
+        {
+            kind: 'edited',
+            moves: [],
+            raw: { files: 2, added: 2, deleted: 2 },
+            effective: { files: 2, added: 2, deleted: 2 },
+        },
+        {
+            kind: 'mode',
+            moves: [],
+            raw: { files: 2, added: 2, deleted: 2 },
+            effective: { files: 2, added: 2, deleted: 2 },
+        },
+        {
+            kind: 'category',
+            moves: [],
+            raw: { files: 2, added: 2, deleted: 2 },
+            effective: { files: 2, added: 2, deleted: 2 },
+        },
+    ])('qualifies the $kind move case', ({ kind, moves, raw, effective }) => {
         const { root } = fixture();
         write(root, 'src/old.ts', 'unique\ncontent\n');
         if (kind === 'duplicate') {
@@ -380,14 +417,23 @@ describe('immutable PR size evidence', () => {
         }
         const result = measure(base, commit(root), root);
 
-        if (kind === 'exact') {
-            expect(result.evidence.moves.sort()).toEqual(['src/new.ts', 'src/old.ts']);
-            expect(result.effective.files).toBe(0);
-            expect(result.raw).toMatchObject({ files: 2, added: 2, deleted: 2 });
-        } else {
-            expect(result.evidence.moves).toEqual([]);
-            expect(result.effective.added + result.effective.deleted).toBeGreaterThan(0);
-        }
+        expect(result.evidence.moves.sort()).toEqual(moves);
+        expect(result.raw).toMatchObject(raw);
+        expect(result.effective).toMatchObject(effective);
+    });
+
+    it('preserves a leading U+FEFF in the only candidate path', () => {
+        const { root, base } = fixture();
+        const path = '\uFEFFfirst.ts';
+        rmSync(join(root, 'README.md'));
+        write(root, path, 'source\n');
+        const head = commit(root);
+        const trees = readSizeTrees(base, head, root);
+        const result = measure(base, head, root);
+
+        expect(trees.candidate.entries.map((entry) => entry.path)).toEqual([path]);
+        expect(result.rows.map((row) => row.path)).toEqual(['README.md', path]);
+        expect(result.categories.production).toMatchObject({ files: 1, added: 1 });
     });
 
     it('uses trusted base attributes despite candidate and working-tree binary claims', () => {

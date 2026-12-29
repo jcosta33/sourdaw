@@ -39,6 +39,7 @@ const objectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const sourceExtension = /\.(?:[cm]?[jt]sx?|rs|css|scss|sass|less|html?|sh|bash|zsh)$/iu;
 const regularMode = /^100(?:644|755)$/u;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+const pathUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function classifySizePath(path: string): Category {
     return classifyPath(path, true);
@@ -91,14 +92,14 @@ function reader(cwd: string): Git {
         );
 }
 
-function fields(data: Buffer): string[] {
+function fields(data: Buffer, decoder = utf8): string[] {
     if (data.length === 0) {
         return [];
     }
     if (data[data.length - 1] !== 0) {
         throw new Error('missing NUL terminator in Git evidence');
     }
-    return utf8.decode(data.subarray(0, -1)).split('\0');
+    return decoder.decode(data.subarray(0, -1)).split('\0');
 }
 
 function line(data: Buffer): string {
@@ -158,7 +159,7 @@ function tree(id: string, git: Git): { id: string; commit?: string; tree: string
     }
     const entries: TreeEntry[] = [];
     const seen = new Set<string>();
-    for (const item of fields(git(['ls-tree', '-r', '-z', '--full-tree', treeId]))) {
+    for (const item of fields(git(['ls-tree', '-r', '-z', '--full-tree', treeId]), pathUtf8)) {
         const tab = item.indexOf('\t');
         const header = item
             .slice(0, tab)
@@ -181,7 +182,7 @@ function tree(id: string, git: Git): { id: string; commit?: string; tree: string
         });
         seen.add(path);
     }
-    const census = fields(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', treeId]));
+    const census = fields(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', treeId]), pathUtf8);
     if (census.length !== entries.length || census.some((path, index) => path !== entries[index]?.path)) {
         throw new Error('incomplete tree path census');
     }
@@ -296,7 +297,8 @@ function changes(
             base,
             head,
             '--',
-        ])
+        ]),
+        pathUtf8
     )) {
         const match = item.match(/^(\d+|-)\t(\d+|-)\t([\s\S]+)$/u);
         if (!match || (match[1] === '-') !== (match[2] === '-') || !expected.delete(match[3]!)) {
@@ -326,7 +328,7 @@ function changes(
             next,
         });
     }
-    if (expected.size !== 0) {
+    if (expected.size > 0) {
         throw new Error('incomplete numstat path census');
     }
     return result;
@@ -378,7 +380,7 @@ function totals(rows: Change[]): Totals {
         sum.zeroLine += Number(row.added === 0 && row.deleted === 0);
     }
     if (!Number.isSafeInteger(sum.added + sum.deleted)) {
-        throw new Error('unsafe total line count');
+        throw new TypeError('unsafe total line count');
     }
     return sum;
 }
