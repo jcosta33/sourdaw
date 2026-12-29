@@ -270,8 +270,7 @@ export function readLiveReviewComparison(
 type SupplementalApprovalMergeability = 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING';
 
 export type SupplementalApprovalContext =
-    | { kind: 'historical' }
-    | { kind: 'current'; mergeable: SupplementalApprovalMergeability; review: ReviewState };
+    { kind: 'historical' } | { kind: 'current'; mergeable: SupplementalApprovalMergeability; review: ReviewState };
 
 function readSupplementalApprovalBase(
     gh: (args: string[]) => string,
