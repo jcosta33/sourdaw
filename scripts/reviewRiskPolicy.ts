@@ -157,6 +157,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/customLanePath.ts',
     'scripts/cutRelease.ts',
     'scripts/deliverGithubRest.ts',
+    'scripts/healthGateProvenance.ts',
     'scripts/deliverLedgerMeasurement.ts',
     'scripts/deliverLedgerMeasurementShell.ts',
     'scripts/deliverCliArgs.ts',

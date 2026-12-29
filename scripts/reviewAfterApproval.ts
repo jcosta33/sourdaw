@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { requiredHostedInstant, successfulHealthCompletedAt } from './healthGateProvenance.ts';
 import { REVIEWER_BOT_NODE_ID, type GhSession } from './githubAppIdentity.ts';
@@ -9,9 +10,14 @@ import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
 import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
-import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
+import { nativeAuthorizedEvidenceDigest, parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import { recordedPublicationReplay } from './reviewPublicationBinding.ts';
-import { recordedReviewStands, type RecoveryInspection } from './reviewPublicationRemoteInspection.ts';
+import {
+    exactOrDismissedCopy,
+    recordedReviewStands,
+    type RecoveryInspection,
+    type RemotePublishedReview,
+} from './reviewPublicationRemoteInspection.ts';
 
 import type {
     PreparedReviewPublication,
@@ -21,16 +27,28 @@ import type {
 
 export { afterApprovalRoundPath } from './reviewBundleLocator.ts';
 
-/** Authenticate the original approval and its authorization before admitting a new finding. */
-export function assertPriorApproval(
+type PriorApprovalOptions = {
+    requireLatest?: boolean;
+    recoveryLiveHead?: string;
+    rootOnly?: boolean;
+};
+
+type AuthenticatedApproval = {
+    id: number;
+    document: ReviewDocument;
+    remote: RemotePublishedReview;
+};
+
+function authenticateApproval(
     number: number,
     head: string,
     approvalId: number,
+    bundle: string,
     port: PublishReviewPort,
-    requireLatest = true,
-    recoveryLiveHead?: string
-): void {
-    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    recoveryLiveHead?: string,
+    rootApprovalId?: number
+): AuthenticatedApproval {
+    const root = reviewBundlePath(port.primaryRoot(), number, head);
     const dossier = parseNativeReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
     const authorization = deliveryAuthorization(dossier);
     if (
@@ -38,40 +56,89 @@ export function assertPriorApproval(
         dossier.headSha !== head ||
         publishedReviewId(dossier) !== approvalId ||
         authorization?.reviewId !== approvalId ||
-        authorization.approvalReviewId !== approvalId
+        authorization.approvalReviewId !== approvalId ||
+        (dossier.format === 'dossier-v2' &&
+            authorization.evidenceManifestDigest !== nativeAuthorizedEvidenceDigest(dossier))
     ) {
         fail('after-approval requires the exact dossier-bound approval and authorization for this head');
     }
-    const prior = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
+    let document = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
+    if (rootApprovalId !== undefined) {
+        if (dossier.format !== 'dossier-v2' || approvalId <= rootApprovalId) {
+            fail('after-approval requires a generated supplemental approval');
+        }
+        document = afterApprovalDocument(document, rootApprovalId, 'APPROVE');
+    }
+    const remote = port.remoteReview?.(number, approvalId);
     if (
-        prior.event !== 'APPROVE' ||
+        remote === undefined ||
+        remote.id !== approvalId ||
+        document.event !== 'APPROVE' ||
+        (dossier.format === 'dossier-v2' && !isDeepStrictEqual(document.evidence?.claims, dossier.evidence)) ||
         recordedPublicationReplay(
             number,
             head,
-            prior,
+            document,
             REVIEWER_BOT_NODE_ID,
-            port,
+            { ...port, remoteReview: (_number, id) => (id === approvalId ? remote : undefined) },
             recoveryLiveHead,
-            undefined,
+            bundle === root ? undefined : bundle,
             dossier.format === 'dossier-v2'
         ) !== approvalId
     ) {
         fail('after-approval requires the exact recorded reviewer approval to stand live');
     }
-    if (!requireLatest) {
-        return;
+    return { id: approvalId, document, remote };
+}
+
+/** Authenticate the preserved root and, when selected, its generated replacement approval. */
+export function assertPriorApproval(
+    number: number,
+    head: string,
+    approvalId: number,
+    port: PublishReviewPort,
+    options: PriorApprovalOptions = {}
+): [AuthenticatedApproval, ...AuthenticatedApproval[]] {
+    const { requireLatest = true, recoveryLiveHead, rootOnly = false } = options;
+    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    const dossier = parseNativeReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
+    const rootId = publishedReviewId(dossier) ?? fail('after-approval requires a dossier-bound root approval');
+    const approvals: [AuthenticatedApproval, ...AuthenticatedApproval[]] = [
+        authenticateApproval(number, head, rootId, bundle, port, recoveryLiveHead),
+    ];
+    if (approvalId !== rootId) {
+        if (rootOnly) {
+            fail('reapprove requires the original dossier-bound early approval');
+        }
+        if (dossier.format !== 'dossier-v2') {
+            fail('after-approval requires the exact dossier-bound approval and authorization for this head');
+        }
+        approvals.push(
+            authenticateApproval(
+                number,
+                head,
+                approvalId,
+                afterApprovalRoundPath(bundle, rootId),
+                port,
+                recoveryLiveHead,
+                rootId
+            )
+        );
     }
-    if (port.reviewState === undefined) {
-        fail('after-approval requires a complete review-state reader');
+    if (requireLatest) {
+        if (port.reviewState === undefined) {
+            fail('after-approval requires a complete review-state reader');
+        }
+        const state = port.reviewState(number, head);
+        if (
+            state.latestReviewerStateOnHead !== 'APPROVED' ||
+            state.latestReviewerReviewDatabaseId !== approvalId ||
+            state.latestReviewerCommitOid !== head
+        ) {
+            fail('after-approval requires the specified approval to be the latest reviewer review on this head');
+        }
     }
-    const state = port.reviewState(number, head);
-    if (
-        state.latestReviewerStateOnHead !== 'APPROVED' ||
-        state.latestReviewerReviewDatabaseId !== approvalId ||
-        state.latestReviewerCommitOid !== head
-    ) {
-        fail('after-approval requires the specified approval to be the latest reviewer review on this head');
-    }
+    return approvals;
 }
 
 export function assertAfterApprovalDocument(document: ReviewDocument): void {
@@ -80,7 +147,7 @@ export function assertAfterApprovalDocument(document: ReviewDocument): void {
     }
 }
 
-/** Remove only the independently authenticated approval from recovery candidates. */
+/** Remove only the unique authenticated approval ancestors from recovery candidates. */
 export function excludePriorApproval(
     number: number,
     head: string,
@@ -88,23 +155,34 @@ export function excludePriorApproval(
     inspection: RecoveryInspection,
     port: PublishReviewPort
 ): RecoveryInspection {
-    assertPriorApproval(number, head, approvalId, port, false, inspection.head);
-    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const document = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
-    const matches = inspection.reviews.filter((review) => review.id === approvalId);
-    if (
-        matches.length !== 1 ||
-        !recordedReviewStands(
-            matches[0]!,
-            { ...document, body: renderReviewDocumentBody(document) },
-            head,
-            REVIEWER_BOT_NODE_ID,
-            inspection.head
-        )
-    ) {
-        fail('after-approval recovery cannot prove the original approval candidate');
+    const approvals = assertPriorApproval(number, head, approvalId, port, {
+        requireLatest: false,
+        recoveryLiveHead: inspection.head,
+    });
+    for (const approval of approvals) {
+        const document = { ...approval.document, body: renderReviewDocumentBody(approval.document) };
+        const unauthorizedAncestor = (inspection.otherActorReviews ?? []).some((review) =>
+            exactOrDismissedCopy(review, document, head, review.actorNodeId)
+        );
+        if (unauthorizedAncestor) {
+            fail('after-approval recovery found an unauthorized approval ancestor copy');
+        }
+        const matches = inspection.reviews.filter((review) => review.id === approval.id);
+        if (
+            matches.length !== 1 ||
+            !recordedReviewStands(
+                matches[0]!,
+                { ...approval.document, body: renderReviewDocumentBody(approval.document) },
+                head,
+                REVIEWER_BOT_NODE_ID,
+                inspection.head
+            )
+        ) {
+            fail('after-approval recovery cannot prove a unique authenticated approval ancestor');
+        }
     }
-    return { ...inspection, reviews: inspection.reviews.filter((review) => review.id !== approvalId) };
+    const ancestorIds = new Set(approvals.map((approval) => approval.id));
+    return { ...inspection, reviews: inspection.reviews.filter((review) => !ancestorIds.has(review.id)) };
 }
 
 export function afterApprovalDocument(
@@ -126,15 +204,20 @@ export function assertApprovalHealth(
     number: number,
     head: string,
     port: PublishReviewPort,
-    priorApprovalId?: number
+    priorApprovalId?: number,
+    options: { requirePriorLatest?: boolean } = {}
 ): void {
     if (port.approvalHealth === undefined) {
         fail('fresh APPROVE requires complete hosted Health gates evidence');
     }
     const completedAt = successfulHealthCompletedAt(number, head, port.approvalHealth(number, head));
     if (priorApprovalId !== undefined) {
-        const prior = port.remoteReview?.(number, priorApprovalId);
-        const submittedAt = requiredHostedInstant(prior?.submittedAt, 'prior approval submission');
+        const ancestors = assertPriorApproval(number, head, priorApprovalId, port, {
+            requireLatest: options.requirePriorLatest ?? true,
+            rootOnly: true,
+        });
+        const prior = ancestors[0];
+        const submittedAt = requiredHostedInstant(prior.remote.submittedAt, 'prior approval submission');
         if (submittedAt >= completedAt) {
             fail('reapprove requires the original approval to strictly precede successful Health gates completion');
         }

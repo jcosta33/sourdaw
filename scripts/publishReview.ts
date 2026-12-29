@@ -309,7 +309,10 @@ function prepareReviewPublication(
         assertApprovalWithoutOpenThreads(number, head, port);
     }
     if (afterApprovalId !== undefined) {
-        assertPriorApproval(number, head, afterApprovalId, port, !replaysRecordedPublication);
+        assertPriorApproval(number, head, afterApprovalId, port, {
+            requireLatest: !replaysRecordedPublication,
+            rootOnly: document.event === 'APPROVE',
+        });
     }
     const blindSessionBase = prepareReviewerPolicyDossier({
         number,
@@ -383,7 +386,10 @@ function publishPreparedReviewForActor(
     }
     // A follow-up replay still binds the original approval, even though the later review is now latest.
     if (prepared.afterApprovalId !== undefined) {
-        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, false);
+        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, {
+            requireLatest: false,
+            rootOnly: document.event === 'APPROVE',
+        });
     }
     // A dossier that already records its publication replays it: the exact same review stands
     // live, so this run reports its id instead of posting a duplicate.
@@ -414,8 +420,18 @@ function publishPreparedReviewForActor(
         fail('reapprove requires a structurally mergeable pull request');
     }
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && document.event === 'APPROVE' && prepared.generalBase !== undefined) {
-        assertApprovalWithoutOpenThreads(number, prepared.head, port);
         assertApprovalHealth(number, prepared.head, port, prepared.afterApprovalId);
+        const refreshedContext =
+            publicationApprovalContext(number, prepared.head, document, port) ?? fail('fresh APPROVE lost its context');
+        assertSameApprovalContext(prepared.approvalContext, refreshedContext);
+        if (prepared.afterApprovalId !== undefined) {
+            assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, { rootOnly: true });
+            if (port.pullRequest(number).mergeable !== 'MERGEABLE') {
+                fail('reapprove requires a structurally mergeable pull request');
+            }
+        }
+        assertApprovalWithoutOpenThreads(number, prepared.head, port);
+        assertPreparedReviewContext(number, prepared, port);
     }
     const journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] = {
         expectedHead: prepared.head,

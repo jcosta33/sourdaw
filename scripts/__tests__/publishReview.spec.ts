@@ -135,13 +135,27 @@ function approvalEvidence(headSha = 'headsha') {
 function successfulApprovalHealth(head: string): GateProvenanceFacts {
     return {
         commitStatusContexts: [],
-        gateCheckRuns: [{ id: 2, status: 'completed', conclusion: 'success', appNodeId: 'MDM6QXBwMTUzNjg=', checkSuiteId: 1 }],
-        workflowRuns: [{
-            id: 1, path: '.github/workflows/health-gates.yml', headSha: head, checkSuiteId: 1, runAttempt: 1,
-            status: 'completed', conclusion: 'success', attempts: [{ attempt: 1, conclusion: 'success', jobs: [
-                { id: 2, name: 'Gate', conclusion: 'success', completedAt: '2026-12-28T01:01:00Z' },
-            ] }],
-        }],
+        gateCheckRuns: [
+            { id: 2, status: 'completed', conclusion: 'success', appNodeId: 'MDM6QXBwMTUzNjg=', checkSuiteId: 1 },
+        ],
+        workflowRuns: [
+            {
+                id: 1,
+                path: '.github/workflows/health-gates.yml',
+                headSha: head,
+                checkSuiteId: 1,
+                runAttempt: 1,
+                status: 'completed',
+                conclusion: 'success',
+                attempts: [
+                    {
+                        attempt: 1,
+                        conclusion: 'success',
+                        jobs: [{ id: 2, name: 'Gate', conclusion: 'success', completedAt: '2026-12-28T01:01:00Z' }],
+                    },
+                ],
+            },
+        ],
     };
 }
 

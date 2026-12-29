@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { assertApprovalHealth } from './reviewAfterApproval.ts';
 import { fail } from './prContract.ts';
-import { reviewBundlePath } from './prepareReview.ts';
+import { readReviewBundleContext, reviewBundlePath } from './prepareReview.ts';
 import { recoverReviewDossier } from './reviewDossierPublication.ts';
 import { acceptedFindings, publishedReviewId } from './reviewDossierViews.ts';
 import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
@@ -67,16 +67,20 @@ function recordPlanlessRecovery(
         }
         let authorizeDelivery = publication.state === 'OPEN' && publication.liveHead === head;
         if (authorizeDelivery && publication.roundBundle !== undefined && document.event === 'APPROVE') {
-            if (port.liveReviewMergeBase === undefined || port.liveReviewBaseRefName === undefined) {
+            const readBaseRef = port.liveReviewBaseRefName;
+            const readMergeBase = port.liveReviewMergeBase;
+            if (readMergeBase === undefined || readBaseRef === undefined) {
                 fail('supplemental approval recovery requires live base context');
             }
-            authorizeDelivery =
-                port.liveReviewBaseRefName(number, head) === 'main' &&
-                port.liveReviewMergeBase(number, head) === dossier.baseSha;
+            const context = readReviewBundleContext(bundle);
+            const matchesBoundBase = () =>
+                readBaseRef(number, head) === context.baseRefName && readMergeBase(number, head) === dossier.baseSha;
+            authorizeDelivery = matchesBoundBase();
             if (authorizeDelivery) {
                 const root = parseNativeReviewDossier(port.readReviewJson(join(bundle, REVIEW_DOSSIER_NAME)));
                 const priorId = publishedReviewId(root) ?? fail('supplemental recovery requires its exact root approval');
-                assertApprovalHealth(number, head, port, priorId);
+                assertApprovalHealth(number, head, port, priorId, { requirePriorLatest: false });
+                authorizeDelivery = matchesBoundBase();
             }
         }
         recordPublicationBindings(

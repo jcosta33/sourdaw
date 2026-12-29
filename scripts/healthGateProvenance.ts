@@ -157,6 +157,15 @@ export function successfulHealthCompletedAt(number: number, head: string, facts:
     if (newest.status !== 'completed' || newest.conclusion !== 'success') {
         fail(`PR #${number} requires the whole exact-head Health gates workflow to complete successfully`);
     }
+    const latestAttempt = newest.attempts.find((attempt) => attempt.attempt === newest.runAttempt);
+    const latestGates = latestAttempt?.jobs.filter((job) => job.name === REQUIRED_CHECK_NAME) ?? [];
+    if (
+        latestAttempt?.conclusion !== 'success' ||
+        latestGates.length !== 1 ||
+        latestGates[0]?.conclusion !== 'success'
+    ) {
+        fail(`PR #${number} latest Health gates attempt does not confirm the successful workflow listing`);
+    }
     const completed: number[] = [];
     for (const run of runs) {
         for (const attempt of run.attempts) {

@@ -37,6 +37,9 @@ succeed, with no real failed attempt, a mergeable PR and no open threads. The su
 records its own authorization; the original caller document, dossier and public approval remain
 unchanged. Delivery reads only that original approval ID's supplemental dossier and requires its
 own latest live App approval. An incomplete correction cannot fall back to the earlier authority.
+A genuine later blocker names the replacement approval's review ID with `--after-approval` and
+uses its own `<bundle>/after-approval/<replacement-review-id>/review.json` round. Recovery authenticates
+both the preserved root and the generated replacement, retaining every other candidate as evidence.
 `--after-approval` remains reserved for genuine `REQUEST_CHANGES` findings. Replay posts nothing.
 Recovery uses the same journal-bound supplemental document and never reposts; moved head or base
 authorizes no delivery.
