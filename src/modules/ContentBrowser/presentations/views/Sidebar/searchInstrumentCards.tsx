@@ -231,14 +231,7 @@ function SearchPremiumInstrumentCard({
 const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 
 type SearchPremiumEffectId =
-    | 'proof'
-    | 'gluten'
-    | 'crust'
-    | 'dutch-oven'
-    | 'native-scoring'
-    | 'grinder'
-    | 'bacteria'
-    | 'yeast';
+    'proof' | 'gluten' | 'crust' | 'dutch-oven' | 'native-scoring' | 'grinder' | 'bacteria' | 'yeast';
 
 type SearchPremiumEffectDefinition = {
     icon: LucideIcon;

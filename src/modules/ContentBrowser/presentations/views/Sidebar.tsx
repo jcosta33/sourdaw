@@ -22,7 +22,7 @@ import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
 import { EffectsTab } from './Sidebar/EffectsTab';
-import { InstrumentsTab } from './Sidebar/InstrumentsTab';
+import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
 import { OnlineSampleBrowser } from './Sidebar/OnlineSampleBrowser';
 import { ProjectTab } from './Sidebar/ProjectTab';
@@ -48,10 +48,27 @@ type SidebarProps = {
     panelActions?: SidebarPanelActions;
 };
 
+type SidebarTabId = 'library' | 'instruments' | 'effects' | 'macros' | 'project';
+
 type SidebarNavEntry = {
     route: SidebarRoute;
     /** The opener row's data-route-id, which is also the pushed route id; null at a tab root. */
     openedBy: string | null;
+};
+
+type SidebarRouteContentProps = {
+    activeTab: SidebarTabId;
+    currentRoute: SidebarRoute;
+    openedBy: string | null;
+    selectedTrackId: string | null;
+    searchQuery: string;
+    selectedTrack: InstrumentsTabProps['selectedTrack'];
+    favorites: Set<string>;
+    onToggleFavorite: (id: string) => void;
+    preview: InstrumentsTabProps['preview'];
+    filteredPlugins: ReturnType<typeof getPlatformPlugins>;
+    pushRoute: (route: SidebarRoute) => void;
+    panelActions?: SidebarPanelActions;
 };
 
 /** User-imported samples only — no placeholder data */
@@ -74,10 +91,58 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
+const SidebarRouteContent = ({
+    activeTab,
+    currentRoute,
+    openedBy,
+    selectedTrackId,
+    searchQuery,
+    selectedTrack,
+    favorites,
+    onToggleFavorite,
+    preview,
+    filteredPlugins,
+    pushRoute,
+    panelActions,
+}: SidebarRouteContentProps): ReactElement => (
+    <>
+        {currentRoute.id.startsWith('instruments') ? (
+            <InstrumentsTab
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                selectedTrack={selectedTrack}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+            />
+        ) : null}
+
+        {currentRoute.id.startsWith('effects') ? (
+            <EffectsTab
+                plugins={filteredPlugins}
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+            />
+        ) : null}
+
+        {activeTab === 'macros' ? <MacrosPanel /> : null}
+        {activeTab === 'project' ? <ProjectTab /> : null}
+    </>
+);
+
 const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
-    const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
-        'instruments'
-    );
+    const [activeTab, setActiveTab] = useState<SidebarTabId>('instruments');
     const [libSubTab, setLibSubTab] = useState<'mine' | 'find' | 'folders'>('folders');
     const [navStacks, setNavStacks] = useState<Record<string, SidebarNavEntry[]>>({
         library: [{ route: { id: 'library', title: 'Library' }, openedBy: null }],
@@ -314,38 +379,20 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                 >
                     {renderLibraryTab()}
 
-                    {currentRoute.id.startsWith('instruments') ? (
-                        <InstrumentsTab
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            selectedTrack={selectedTrack}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                            currentRoute={currentRoute}
-                            openedBy={currentOpenedBy}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                        />
-                    ) : null}
-
-                    {currentRoute.id.startsWith('effects') ? (
-                        <EffectsTab
-                            plugins={filteredPlugins}
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            currentRoute={currentRoute}
-                            openedBy={currentOpenedBy}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                        />
-                    ) : null}
-
-                    {activeTab === 'macros' ? <MacrosPanel /> : null}
-                    {activeTab === 'project' ? <ProjectTab /> : null}
+                    <SidebarRouteContent
+                        activeTab={activeTab}
+                        currentRoute={currentRoute}
+                        openedBy={currentOpenedBy}
+                        selectedTrackId={selectedTrackId}
+                        searchQuery={searchQuery}
+                        selectedTrack={selectedTrack}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                        preview={preview}
+                        filteredPlugins={filteredPlugins}
+                        pushRoute={pushRoute}
+                        panelActions={panelActions}
+                    />
                 </div>
             </ScrollArea>
         </Stack>

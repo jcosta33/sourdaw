@@ -928,4 +928,72 @@ describe('InstrumentsTab', () => {
             }
         );
     });
+
+    describe('active-search route spacing', () => {
+        const preset = (id: string, name: string, category: string, source: 'factory' | 'user'): FactoryPresetMock => ({
+            id,
+            name,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            tags: [],
+            author: source,
+            isFactory: source === 'factory',
+        });
+
+        const renderAt = (routeId: string, searchQuery: string) =>
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery={searchQuery}
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: routeId, title: routeId }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+        it('pads the filtered category view on a category route during an active search', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue([
+                preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
+                preset('synth-cold-saw', 'Cold Saw', 'synth', 'factory'),
+            ]);
+
+            renderAt('instruments-synth', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Warm Saw')).toBeInTheDocument();
+            expect(within(body).queryByText('Cold Saw')).not.toBeInTheDocument();
+            expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
+
+        it('pads the filtered My Presets view during an active search', () => {
+            arrangementMocks.getUserPresets.mockReturnValue([
+                preset('user-warm-keys', 'Warm Keys', 'keys', 'user'),
+                preset('user-cold-keys', 'Cold Keys', 'keys', 'user'),
+            ]);
+
+            renderAt('instruments-user', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Warm Keys')).toBeInTheDocument();
+            expect(within(body).queryByText('Cold Keys')).not.toBeInTheDocument();
+            expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
+
+        it('pads the root fallback view while its search is active', () => {
+            renderAt('instrumentsLegacy', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Play Dough')).toBeInTheDocument();
+            expect(within(body).queryByText('No instruments found.')).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
+    });
 });

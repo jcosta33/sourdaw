@@ -75,7 +75,7 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     const isUserCategory = slug === 'user';
 
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             {renderPresets.length > 0 ? (
                 renderPresets.map((preset) => (
                     <PresetItem
@@ -143,7 +143,7 @@ export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): R
     const rootPremiumIds = getPremiumMatches('', catalog.crumbsSupported);
     const categoriesWithPresets = getCategoriesWithPresets(catalog.soundPresets);
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             <div className="flex flex-col gap-[7px]">
                 <RouteGroup
                     heading="Play Dough"

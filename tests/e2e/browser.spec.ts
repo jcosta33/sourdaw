@@ -191,4 +191,62 @@ test.describe('Browser Panel', () => {
         );
         await expectClassicSearchCard(toasterCard, panel.left, 'Instruments search Toaster card');
     });
+
+    test('keeps category and My Presets search bodies padded at the default sidebar width', async ({ page }) => {
+        const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
+        if (!(await browserPanel.isVisible())) {
+            await page.getByRole('button', { name: /Toggle browser/i }).click();
+        }
+        await expect(browserPanel).toBeVisible();
+
+        const panel = await browserPanel.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, width: rect.width };
+        });
+        expect(Math.abs(panel.width - 222), 'default sidebar width').toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+
+        const searchInput = browserPanel.getByRole('searchbox', { name: 'Search browser' });
+        await browserPanel.getByRole('tab', { name: 'Instruments', exact: true }).click();
+        await searchInput.fill('');
+        await expect(searchInput).toHaveValue('');
+
+        const synthRow = browserPanel.getByRole('button', { name: /^Synth\b/ });
+        await expect(synthRow).toBeVisible();
+        await synthRow.click();
+
+        const backButton = browserPanel.getByRole('button', { name: 'Back' });
+        await expect(backButton).toBeVisible();
+
+        const query = 'zzzz-no-matching-instrument';
+        await searchInput.fill(query);
+        await expect(searchInput).toHaveValue(query);
+        await expect(browserPanel.getByText('No presets in this category.')).toBeVisible();
+        await expect(browserPanel.getByText(/result(s)? for/i)).toHaveCount(0);
+        await expect(backButton).toBeVisible();
+        const categoryBody = browserPanel.getByTestId('browser-route-body');
+        await expect(categoryBody).toBeVisible();
+        expectContentBox(
+            await contentBoxOf(categoryBody, panel.left),
+            { left: 10, width: 203 },
+            'Category search body'
+        );
+
+        await searchInput.fill('');
+        await expect(searchInput).toHaveValue('');
+        await backButton.click();
+
+        const myPresetsRow = browserPanel.getByRole('button', { name: /^My Presets/ });
+        await expect(myPresetsRow).toBeVisible();
+        await myPresetsRow.click();
+        await expect(backButton).toBeVisible();
+
+        await searchInput.fill(query);
+        await expect(searchInput).toHaveValue(query);
+        await expect(browserPanel.getByText('No presets in this category.')).toBeVisible();
+        await expect(browserPanel.getByText(/result(s)? for/i)).toHaveCount(0);
+        await expect(backButton).toBeVisible();
+        const userBody = browserPanel.getByTestId('browser-route-body');
+        await expect(userBody).toBeVisible();
+        expectContentBox(await contentBoxOf(userBody, panel.left), { left: 10, width: 203 }, 'My Presets search body');
+    });
 });
