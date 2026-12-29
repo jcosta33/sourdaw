@@ -12,6 +12,7 @@ import {
     recordWorkerNotesOff,
     reconcileStaleReleases,
 } from './yeastRuntimeOutputNotes';
+import { rememberPreviewBinding, releasePreviewBindings, retirePreviewBindings } from './yeastRuntimePreviewBindings';
 import {
     createYeastRuntimeSession,
     recordProjection,
@@ -78,7 +79,7 @@ if (session.version !== YEAST_RUNTIME_SESSION_VERSION || retainedRuntimeNeedsReb
     const pendingNotesOff = [...priorNotesOff, ...activeNotesOff];
     const hadActiveOutputNotes = activeNotesOff.length > 0;
     advanceRuntimeDiscontinuityEpoch();
-    retirePreviewBindings(staleNode);
+    retirePreviewBindings(session, staleNode);
     session.version = YEAST_RUNTIME_SESSION_VERSION;
     session.generation =
         Number.isSafeInteger(session.generation) && session.generation < Number.MAX_SAFE_INTEGER
@@ -122,47 +123,6 @@ function advanceRuntimeDiscontinuityEpoch(): number {
     return session.discontinuityEpoch;
 }
 
-function previewBindingKey(binding: Pick<YeastPreviewBinding, 'rackId' | 'routeId' | 'trackId'>): string {
-    return `${binding.rackId}\u0000${binding.routeId}\u0000${binding.trackId}`;
-}
-
-function rememberPreviewBinding(binding: YeastPreviewBinding): void {
-    session.previewBindings.set(previewBindingKey(binding), binding);
-}
-
-function forgetPreviewBinding(binding: YeastPreviewBinding): void {
-    const key = previewBindingKey(binding);
-    if (session.previewBindings.get(key)?.captureEpoch === binding.captureEpoch) {
-        session.previewBindings.delete(key);
-    }
-}
-
-function releasePreviewBindings(bindings: readonly YeastPreviewBinding[], node = session.node): void {
-    for (const binding of bindings) {
-        forgetPreviewBinding(binding);
-        if (!node) {
-            continue;
-        }
-        try {
-            node.releasePreview(binding);
-        } catch (error: unknown) {
-            logger.warn('[Yeast] Preview binding release failed:', error);
-        }
-    }
-}
-
-function retirePreviewBindings(node = session.node): void {
-    const bindings = new Map<string, YeastPreviewBinding>();
-    for (const binding of session.previewBindings.values()) {
-        bindings.set(`${previewBindingKey(binding)}\u0000${binding.captureEpoch}`, binding);
-    }
-    for (const binding of yeastPreviewTap.resetAll()) {
-        bindings.set(`${previewBindingKey(binding)}\u0000${binding.captureEpoch}`, binding);
-    }
-    session.previewBindings.clear();
-    releasePreviewBindings([...bindings.values()], node);
-}
-
 // Normalize before taking a preview capture: a new source epoch retires the previous bindings.
 function transportForRuntime(transport: TransportInfo): TransportInfo {
     if (
@@ -170,14 +130,14 @@ function transportForRuntime(transport: TransportInfo): TransportInfo {
         transport.discontinuityEpoch !== session.sourceDiscontinuityEpoch
     ) {
         session.sourceDiscontinuityEpoch = transport.discontinuityEpoch;
-        retirePreviewBindings();
+        retirePreviewBindings(session);
         advanceRuntimeDiscontinuityEpoch();
     }
     return { ...transport, discontinuityEpoch: session.discontinuityEpoch };
 }
 
 export function releaseYeastRuntimePreview(binding: YeastPreviewBinding): void {
-    releasePreviewBindings([binding]);
+    releasePreviewBindings(session, [binding]);
 }
 
 export function resetYeastRuntimePreview(
@@ -235,7 +195,7 @@ function prepareRuntimeContext(context: BaseAudioContext): void {
             invalidateCurrentRuntime(previousNode);
         } else {
             settleRuntimeOutputNotes(session, session.generation);
-            retirePreviewBindings(null);
+            retirePreviewBindings(session, null);
             advanceRuntimeDiscontinuityEpoch();
             session.generation += 1;
             session.processTail = Promise.resolve();
@@ -284,7 +244,7 @@ function invalidateCurrentRuntime(node: YeastWorkerResult): boolean {
     retirePreparedWorker();
     retireOrdinaryStartup();
     settleRuntimeOutputNotes(session, session.generation);
-    retirePreviewBindings(node);
+    retirePreviewBindings(session, node);
     advanceRuntimeDiscontinuityEpoch();
     session.generation += 1;
     destroyCurrentNode();
@@ -648,7 +608,7 @@ export async function processYeastRuntimeBlock(input: ProcessYeastRuntimeBlockIn
             const transport = transportForRuntime(input.transport);
             const previewCapture = yeastPreviewTap.getCaptureState({ rackId, routeId, trackId: input.trackId });
             if (previewCapture.enabled) {
-                rememberPreviewBinding({
+                rememberPreviewBinding(session, {
                     rackId,
                     routeId,
                     trackId: input.trackId,
@@ -778,7 +738,7 @@ async function processAdmittedYeastTransaction(
         const transport = transportForRuntime(input.transport);
         const previewCapture = yeastPreviewTap.getCaptureState({ rackId, routeId, trackId: input.trackId });
         if (previewCapture.enabled) {
-            rememberPreviewBinding({
+            rememberPreviewBinding(session, {
                 rackId,
                 routeId,
                 trackId: input.trackId,
@@ -853,15 +813,17 @@ async function admitColdYeastTransaction(state: {
     if (!ticket.isCurrent()) {
         return { admitted: false };
     }
-    if (usesExtendedStartup(ticket, input.projection) && !ticket.claimColdStart()) {
-        return { admitted: false };
-    }
     if (session.nodePromise) {
+        // Joining an in-flight startup cannot install this ticket's extended
+        // timeout, so the shared cold-start claim belongs only to starting one.
         const joined = await session.nodePromise;
         if (!joined || !ticket.isCurrent() || !isLiveRuntime(joined, transactionGeneration)) {
             return { admitted: false };
         }
         return { admitted: true };
+    }
+    if (usesExtendedStartup(ticket, input.projection) && !ticket.claimColdStart()) {
+        return { admitted: false };
     }
     const raw = await prepareRawWorker(input.context, transactionGeneration, ticket, input.projection);
     if (!raw) {
@@ -934,7 +896,7 @@ export async function processYeastRuntimeTransaction(
 }
 
 export async function sendYeastRuntimeAllNotesOff(nowSamples: number): Promise<void> {
-    retirePreviewBindings();
+    retirePreviewBindings(session);
     const node = session.node;
     if (!node && session.preparedWorker) {
         retirePreparedWorker();
@@ -1009,7 +971,7 @@ export function destroyYeastRuntime(): void {
         session.nodePromise === null &&
         session.activeOutputNotes.size === 0
     ) {
-        retirePreviewBindings(null);
+        retirePreviewBindings(session, null);
         return;
     }
 
@@ -1018,7 +980,7 @@ export function destroyYeastRuntime(): void {
         invalidateCurrentRuntime(node);
     } else {
         settleRuntimeOutputNotes(session, session.generation);
-        retirePreviewBindings(null);
+        retirePreviewBindings(session, null);
         advanceRuntimeDiscontinuityEpoch();
         session.generation += 1;
         session.nodePromise = null;

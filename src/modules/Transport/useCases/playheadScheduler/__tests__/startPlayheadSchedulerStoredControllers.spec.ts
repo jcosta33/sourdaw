@@ -42,6 +42,7 @@ const pedalCalls = vi.hoisted(() => [] as { position: number; frame: number | un
 const otherPedalCalls = vi.hoisted(() => [] as string[]);
 
 const grandBouleControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),

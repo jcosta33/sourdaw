@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { scheduleFaustNote } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
+import { registerFaustDSP } from '#/modules/PluginHost/useCases';
+import { getDrumKitDefByIndex, scheduleDrumKitNote } from '#/modules/Synth/useCases';
 import { toasterStore } from '#/modules/Toaster/stores';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 
@@ -220,10 +223,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 });
 // The built-in synth voice this spec's notes sound through, read through the AudioEngine port.
 const synthVoices = vi.hoisted(() => ({
-    getDrumKitDefByIndex: vi.fn(() => null),
+    getDrumKitDefByIndex: vi.fn<typeof import('#/modules/Synth/useCases').getDrumKitDefByIndex>(() => null),
     // Web-MIDI message-handler bundle, via the real MIDI use-case barrel.
     getSynthParamsFromDevices: vi.fn(() => ({})),
-    scheduleDrumKitNote: vi.fn(),
+    scheduleDrumKitNote: vi.fn<typeof import('#/modules/Synth/useCases').scheduleDrumKitNote>(() => true),
     scheduleKitNote: vi.fn(),
     scheduleNote: vi.fn(),
 }));
@@ -331,6 +334,8 @@ const CHORD = [
     { id: 'e4', pitch: 64, startBeat: 1, duration: 1, velocity: 100 },
 ];
 
+const FAUST_INSTRUMENT_TYPE = registerFaustDSP('Prepared Playback Synth', 'process = _,_;', [], true).id;
+
 function fx(type: MidiFx['type'], parameterValues: Record<string, number>, overrides: Partial<MidiFx> = {}): MidiFx {
     return { id: `fx-${type}`, name: type, type, bypassed: false, parameterValues, ...overrides };
 }
@@ -381,6 +386,8 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
         vi.clearAllMocks();
         liveDeviceNodes.value = [];
         injectedWithheldDeviceTypes.clear();
+        synthVoices.getDrumKitDefByIndex.mockImplementation(() => null);
+        synthVoices.scheduleDrumKitNote.mockImplementation(() => true);
         (automationStore as { value: unknown }).value = null;
         (tempoMapStore as { value: unknown }).value = { changes: [] };
         (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
@@ -419,6 +426,34 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             .mocked(scheduleNote)
             .mock.calls.map((call) => [call[2], call[3] * 2, call[4] * 2, call[5]])
             .sort((left, right) => left[1]! - right[1]! || left[0]! - right[0]!);
+    }
+
+    async function prepareWindow(track: Track, notes: Record<string, unknown>[]) {
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            probabilitySeed: 0xdecafbad,
+            notesByClipId: { 'clip-1': notes },
+        };
+        const ticket = {
+            isCurrent: () => true,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        const cancellation = {
+            generation: 1,
+            discontinuityEpoch: 0,
+            isCurrent: () => true,
+            yeastRouteLineage: new Map(),
+        };
+        const prepared = await prepareInitialMidiWindow(0, 2, defaultTransportState, cancellation, {
+            trackState: trackStore.value,
+            midiState: midiStore.value,
+            tempoState: tempoMapStore.value,
+            isCurrent: () => true,
+            browserPlayStartup: ticket,
+        });
+        expect(prepared).not.toBeNull();
+        return { prepared: prepared!, cancellation };
     }
 
     it('reuses the unchanged whole-pass transform across scheduler windows', async () => {
@@ -605,7 +640,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             {
                 type: 'levain',
                 deviceId: 'levain-1',
-                levainControls: { noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                levainControls: { ready: true, noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
             },
         ];
         const track = midiTrack({
@@ -685,6 +720,268 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             ['noteOn', 60],
             ['noteOff', 60],
         ]);
+    });
+
+    it('accepts no prepared output for a synthesized drum kit pitch that has no voice', async () => {
+        const kit = getDrumKitDefByIndex(0);
+        expect(kit?.voices.some((voice) => voice.midiNote === 41)).toBe(false);
+        synthVoices.getDrumKitDefByIndex.mockImplementation(getDrumKitDefByIndex);
+        synthVoices.scheduleDrumKitNote.mockImplementation(scheduleDrumKitNote);
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'drum-1',
+                    name: '808 Drum Machine',
+                    type: 'builtin-drum-machine-808',
+                    bypassed: false,
+                    parameterValues: { kit: 0 },
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, [
+            { id: 'uncovered', pitch: 41, startBeat: 1, duration: 0.5, velocity: 100 },
+        ]);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.some((event) => event.kind.type === 'noteOn')).toBe(true);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(synthVoices.scheduleDrumKitNote).toHaveBeenCalledOnce();
+        expect(synthVoices.scheduleDrumKitNote).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            kit,
+            41,
+            expect.any(Number),
+            100,
+            1,
+            1
+        );
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a loading worklet receiver', async () => {
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        liveDeviceNodes.value = [
+            {
+                type: 'levain',
+                deviceId: 'levain-1',
+                levainControls: { ready: false, noteOn, noteOff, noteExpression: vi.fn() },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                { id: 'levain-1', name: 'Levain', type: 'levain', bypassed: false, parameterValues: {} },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, CHORD);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(noteOn).not.toHaveBeenCalled();
+        expect(noteOff).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a toaster whose controls are not ready', async () => {
+        const noteOn = vi.fn();
+        liveDeviceNodes.value = [
+            {
+                type: 'toaster',
+                deviceId: 'toaster-1',
+                toasterControls: { ready: false, noteOn },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                { id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, [
+            { id: 'pad', pitch: 36, startBeat: 1, duration: 0.5, velocity: 100 },
+        ]);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(noteOn).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a Faust placeholder controller that is not ready', async () => {
+        liveDeviceNodes.value = [
+            {
+                type: FAUST_INSTRUMENT_TYPE,
+                deviceId: 'faust-1',
+                controller: { keyOn: vi.fn(), keyOff: vi.fn() },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'faust-1',
+                    name: 'Faust Instrument',
+                    type: FAUST_INSTRUMENT_TYPE,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, CHORD);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a missing Faust receiver node', async () => {
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'faust-1',
+                    name: 'Faust Instrument',
+                    type: FAUST_INSTRUMENT_TYPE,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, CHORD);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a ready Faust receiver without a real keyOn', async () => {
+        liveDeviceNodes.value = [
+            {
+                type: FAUST_INSTRUMENT_TYPE,
+                deviceId: 'faust-1',
+                controller: { ready: true, keyOff: vi.fn() },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'faust-1',
+                    name: 'Faust Instrument',
+                    type: FAUST_INSTRUMENT_TYPE,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, CHORD);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('accepts no prepared output for a withheld Faust instrument', async () => {
+        injectedWithheldDeviceTypes.add(FAUST_INSTRUMENT_TYPE);
+        liveDeviceNodes.value = [
+            {
+                type: FAUST_INSTRUMENT_TYPE,
+                deviceId: 'faust-1',
+                controller: { ready: true, keyOn: vi.fn(), keyOff: vi.fn() },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'faust-1',
+                    name: 'Faust Instrument',
+                    type: FAUST_INSTRUMENT_TYPE,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, CHORD);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.length).toBeGreaterThan(0);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
+    });
+
+    it('schedules and accepts a prepared note for a ready Faust receiver with keyOn', async () => {
+        liveDeviceNodes.value = [
+            {
+                type: FAUST_INSTRUMENT_TYPE,
+                deviceId: 'faust-1',
+                controller: { ready: true, keyOn: vi.fn(), keyOff: vi.fn() },
+            },
+        ];
+        const track = midiTrack({
+            clips: [midiClip()],
+            devices: [
+                { id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                {
+                    id: 'faust-1',
+                    name: 'Faust Instrument',
+                    type: FAUST_INSTRUMENT_TYPE,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const { prepared, cancellation } = await prepareWindow(track, [
+            { id: 'sounding', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 },
+        ]);
+        const preparedYeast = prepared.yeastByTrack.get('track-1');
+        expect(preparedYeast?.processedEvents.some((event) => event.kind.type === 'noteOn')).toBe(true);
+
+        await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
+
+        expect(scheduleFaustNote).toHaveBeenCalledOnce();
+        expect(vi.mocked(scheduleFaustNote).mock.calls[0]?.slice(0, 3)).toEqual(['track-1', 'faust-1', 60]);
+        expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
+        const acceptedEvents = acceptPreparedOutputNotes.mock.calls[0]?.[0] ?? [];
+        expect(
+            acceptedEvents.some(
+                (event: { kind: { type: string; note: number } }) =>
+                    event.kind.type === 'noteOn' && event.kind.note === 60
+            )
+        ).toBe(true);
     });
 
     it('does not accept a prepared window after it is no longer current', async () => {

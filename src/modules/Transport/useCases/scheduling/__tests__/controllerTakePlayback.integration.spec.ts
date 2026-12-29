@@ -167,6 +167,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
                 type: 'grand-boule',
                 deviceId: DEVICE_ID,
                 grandBouleControls: {
+                    ready: true,
                     noteOn: () => {
                         engineStub.noteOns += 1;
                     },

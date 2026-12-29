@@ -1011,6 +1011,7 @@ describe('startPlayheadScheduler stored controllers at the seam-edit wrap', () =
     const stored: string[] = [];
 
     const grandBouleControls = {
+        ready: true,
         noteOn: vi.fn(),
         noteOff: vi.fn(),
         noteExpression: vi.fn(),

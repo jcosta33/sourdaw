@@ -236,6 +236,44 @@ describe('yeastRuntime', () => {
         expect(createNode.mock.calls[1]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
     });
 
+    it('keeps the shared extended claim when an audible ticket joins a pending ordinary startup', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const ordinaryStartup = deferred<YeastWorkerResult>();
+        const node = makeNode(context);
+        createNode.mockReturnValueOnce(ordinaryStartup.promise).mockResolvedValueOnce(node);
+        let claimed = false;
+        const claimColdStart = vi.fn(() => {
+            if (claimed) {
+                return false;
+            }
+            claimed = true;
+            return true;
+        });
+        const ticket = { isCurrent: () => true, claimColdStart, allowExtendedStartup: true };
+        const input = makeRuntimeBlockInput(context);
+
+        const ordinary = runtime.ensureYeastRuntime({ context, projection: projectionA });
+        expect(createNode).toHaveBeenCalledTimes(1);
+        expect(createNode.mock.calls[0]![1]).not.toHaveProperty('timeoutMs');
+        const joined = runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket });
+        expect(claimColdStart).not.toHaveBeenCalled();
+        expect(createNode).toHaveBeenCalledTimes(1);
+
+        ordinaryStartup.reject(new Error('ordinary startup failed'));
+        await expect(ordinary).resolves.toBeNull();
+        await expect(joined).resolves.toBeNull();
+        expect(claimColdStart).not.toHaveBeenCalled();
+
+        await expect(runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket })).resolves.toEqual(
+            []
+        );
+        expect(claimColdStart).toHaveBeenCalledTimes(1);
+        expect(createNode).toHaveBeenCalledTimes(2);
+        expect(createNode.mock.calls[1]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
+        expect(node.processBlock).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
         { description: 'a bypassed device ticket', allowExtendedStartup: false, projection: projectionA },
         {
@@ -548,7 +586,7 @@ describe('yeastRuntime', () => {
             await ordinary;
             await expect(prepared).resolves.toEqual(expected);
             expect(createNode).toHaveBeenCalledTimes(1);
-            expect(claimColdStart).toHaveBeenCalledTimes(1);
+            expect(claimColdStart).not.toHaveBeenCalled();
         }
     );
 
