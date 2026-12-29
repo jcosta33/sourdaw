@@ -485,6 +485,60 @@ describe('restoreSnapshot', () => {
         expect(mocks.restoreAutomationSnapshot).not.toHaveBeenCalled();
     });
 
+    it('refuses a no-tracks target loopStation while current committed loops are empty', () => {
+        const loop = makeLoop();
+        const payload = { loopStation: { slots: [loop] }, tempoMap: { changes: [] } };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTimelineMapSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('refuses a no-tracks target with invalid loopStation while current committed loops are empty', () => {
+        const loop = makeLoop();
+        const payload = { loopStation: { slots: [{ ...loop, layers: [] }] }, tempoMap: { changes: [] } };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTimelineMapSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('guards a loop-only target before the no-restorable-field return', () => {
+        const loop = makeLoop();
+
+        expect(restoreSnapshot(snapshot({ loopStation: { slots: [loop] } }))).toBe(false);
+
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+            'Refusing version restore: it would drop or orphan committed Loop Station loops.'
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            'warning'
+        );
+        expect(mocks.restoreTrackSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTimelineMapSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreArrangementMetadataSnapshot).not.toHaveBeenCalled();
+        expect(mocks.restoreTransportSnapshot).not.toHaveBeenCalled();
+        expect(mocks.setMidiStoreState).not.toHaveBeenCalled();
+        expect(mocks.restoreAutomationSnapshot).not.toHaveBeenCalled();
+    });
+
     it('restores a no-tracks payload that preserves current loop metadata and active owners', () => {
         const loop = makeLoop('track-a');
         mocks.loopStationValue.value = { slots: [loop] };

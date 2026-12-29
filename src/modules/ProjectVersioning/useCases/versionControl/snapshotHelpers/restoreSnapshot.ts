@@ -47,8 +47,15 @@ function loopOwnerTrackSurvivesRestore(target: Record<string, unknown>, trackId:
     );
 }
 
-function loopGuardApplies(parsed: Record<string, unknown>, currentSlots: readonly CommittedLoopSlot[]): boolean {
-    return currentSlots.length > 0 || Object.hasOwn(parsed, 'tracks');
+function loopGuardApplies(
+    parsed: Record<string, unknown>,
+    currentSlots: readonly CommittedLoopSlot[],
+    hasRestorableField: boolean
+): boolean {
+    if (Object.hasOwn(parsed, 'loopStation')) {
+        return true;
+    }
+    return hasRestorableField && (currentSlots.length > 0 || Object.hasOwn(parsed, 'tracks'));
 }
 
 function committedLoopsSurviveRestore(
@@ -158,14 +165,16 @@ export const restoreSnapshot = inject({ logger })(
                 'tempoMap',
                 'takeLanes',
             ].some((key) => parsed[key] !== null && parsed[key] !== undefined);
-            if (!hasRestorableField) {
-                return false;
-            }
-
             const currentLoopSlots = committedLoopStationStore.value?.slots ?? [];
-            if (loopGuardApplies(parsed, currentLoopSlots) && !committedLoopsSurviveRestore(parsed, currentLoopSlots)) {
+            if (
+                loopGuardApplies(parsed, currentLoopSlots, hasRestorableField) &&
+                !committedLoopsSurviveRestore(parsed, currentLoopSlots)
+            ) {
                 logger.warn('Refusing version restore: it would drop or orphan committed Loop Station loops.');
                 notifyUser(LOOP_RESTORE_REFUSAL, 'warning');
+                return false;
+            }
+            if (!hasRestorableField) {
                 return false;
             }
 
