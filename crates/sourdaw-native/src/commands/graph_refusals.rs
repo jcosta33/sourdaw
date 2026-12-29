@@ -1,4 +1,4 @@
-//! The refusals of the graph-command surface (`commands::graph`).
+//! The refusals of the graph-command surface.
 //!
 //! The napi edge sends every command error as text, so these enums exist to make
 //! the Rust side of that contract compile-checked: each failure kind is a variant,

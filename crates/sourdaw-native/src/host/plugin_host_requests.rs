@@ -28,8 +28,7 @@
 //! plugin may raise any of them from inside `process()`; all three fail the
 //! check and never touch the channel, being recorded as a flag or a size slot
 //! plus a process-wide hint. This watcher's sweep answers `request_callback`'s
-//! hint; the parameter-event drain answers the other two — see
-//! [`crate::host::plugin_parameter_events`] and [`apply_pending_editor_resizes`].
+//! hint; the parameter-event drain answers the other two.
 //! (`request_restart` is `[thread-safe]` the same way; its hint is serviced by
 //! the latency watcher.)
 //!
