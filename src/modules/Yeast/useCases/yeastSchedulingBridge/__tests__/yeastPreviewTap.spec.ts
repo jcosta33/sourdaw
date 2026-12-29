@@ -142,10 +142,11 @@ describe('AC-001 — Yeast scheduled-event preview tap', () => {
     });
 
     afterEach(() => {
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set(defaultTrackState);
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
-        trackStore.set(defaultTrackState);
     });
 
     it('publishes an ordered 512-event read-only ring without changing scheduler output or progress', async () => {
