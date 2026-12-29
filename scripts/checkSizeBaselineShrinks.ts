@@ -213,7 +213,11 @@ export function isEntryModule(moduleUrl: string, entry: string | undefined): boo
     return entry !== undefined && moduleUrl === pathToFileURL(realpathSync(entry)).href;
 }
 
-export async function runSizeBaselineCheck(root: string, explicitBase?: string): Promise<number> {
+export async function runSizeBaselineCheck(
+    root: string,
+    explicitBase?: string,
+    reportFileSizeGrowth = false
+): Promise<number> {
     try {
         const base = resolveBase(root, explicitBase);
         const nativeAtBase = existsAtCommit(root, base, NATIVE_CONFIG);
@@ -239,6 +243,11 @@ export async function runSizeBaselineCheck(root: string, explicitBase?: string):
             process.stderr.write(`${findings.join('\n')}\n`);
             return 1;
         }
+        if (reportFileSizeGrowth) {
+            const head = git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+            const { reportProductionFileSizeGrowth } = await import('./fileSizeRatchet.ts');
+            process.stdout.write(`${reportProductionFileSizeGrowth(root, base, head).join('\n')}\n`);
+        }
         process.stdout.write('Size and lint quality baselines only shrink against the merge base.\n');
         return 0;
     } catch (error) {
@@ -249,5 +258,9 @@ export async function runSizeBaselineCheck(root: string, explicitBase?: string):
 
 if (isEntryModule(import.meta.url, process.argv[1])) {
     const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-    process.exitCode = await runSizeBaselineCheck(root, process.env.SOURDAW_SIZE_BASELINE_BASE);
+    process.exitCode = await runSizeBaselineCheck(
+        root,
+        process.env.SOURDAW_SIZE_BASELINE_BASE,
+        process.argv.includes('--report-file-size-growth')
+    );
 }

@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
+
 import { parse } from '@typescript-eslint/parser';
+
+import { readSizeTrees } from './prSizeMeasurement.ts';
 
 export function countJavaScriptSourceLines(path: string, source: string): number {
     const ast = parse(source, { filePath: path, comment: true, range: true });
@@ -50,4 +54,52 @@ export function productionFileLimits(path: string): { warning: number; hard: num
         return PRODUCTION_LIMITS.typescript;
     }
     return undefined;
+}
+
+export function reportProductionFileSizeGrowth(root: string, base: string, head: string): string[] {
+    const trees = readSizeTrees(base, head, root);
+    const previous = new Map(trees.base.entries.map((entry) => [entry.path, entry]));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
+    const readSource = (path: string, oid: string): string => {
+        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(oid)) {
+            throw new Error(`Invalid blob ID for ${JSON.stringify(path)}.`);
+        }
+        try {
+            const bytes = execFileSync('git', ['cat-file', 'blob', oid], {
+                cwd: root,
+                env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+                maxBuffer: 128 * 1024 * 1024,
+            });
+            return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch (error) {
+            throw new Error(`Cannot read source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    };
+    const findings = [`Production file size advisory (JS/TS source): base ${base}; candidate ${head}`];
+    for (const entry of trees.candidate.entries) {
+        const old = previous.get(entry.path);
+        if (entry.category !== 'production' || entry.generated ||
+            (old?.mode === entry.mode && old.oid === entry.oid)) {
+            continue;
+        }
+        const label = JSON.stringify(entry.path);
+        const limits = productionFileLimits(entry.path);
+        if (!entry.source || !limits) {
+            findings.push(`unmeasured ${label}: unsupported production source`);
+            continue;
+        }
+        const after = countJavaScriptSourceLines(entry.path, readSource(entry.path, entry.oid));
+        let before: number | undefined;
+        if (old?.category === 'production' && old.source && !old.generated && productionFileLimits(old.path)) {
+            before = countJavaScriptSourceLines(old.path, readSource(old.path, old.oid));
+        }
+        const result = evaluateFileGrowth(after, before, limits);
+        if (result === 'block') {
+            findings.push(`candidate block ${label}: ${after} source lines; hard limit ${limits.hard}; previous ${before ?? 'absent'}`);
+        } else if (result === 'warn') {
+            findings.push(`warning ${label}: ${after} source lines; warning limit ${limits.warning}; previous ${before ?? 'absent'}`);
+        }
+    }
+    return findings;
 }
