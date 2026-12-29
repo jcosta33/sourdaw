@@ -564,6 +564,10 @@ const projectTakeLaneActionByActionType: {
     discardRecording: keepLanes,
     restoreRecording: keepLanes,
     appendOverdubControllers: keepLanes,
+    addMidiFx: keepLanes,
+    removeMidiFx: keepLanes,
+    bypassMidiFx: keepLanes,
+    updateMidiFxParam: keepLanes,
     removeOverdubControllers: keepLanes,
 };
 

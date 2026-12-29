@@ -401,5 +401,9 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };

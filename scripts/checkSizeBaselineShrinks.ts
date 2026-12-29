@@ -262,14 +262,14 @@ export async function runSizeBaselineCheck(
         }
         if (reportFileSizeGrowth) {
             try {
-                const { readAdvisoryGit, reportProductionFileSizeGrowth } = await import('./fileSizeRatchet.ts');
+                const { readAdvisoryGit, reportFileSizeGrowth } = await import('./fileSizeRatchet.ts');
                 const readGit = (cwd: string, args: string[]) => readAdvisoryGit(cwd, args).toString('utf8');
                 const advisoryBase = resolveAdvisoryBase(root, explicitBase, readGit);
                 const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-                process.stdout.write(`${reportProductionFileSizeGrowth(root, advisoryBase, head).join('\n')}\n`);
+                process.stdout.write(`${reportFileSizeGrowth(root, advisoryBase, head).join('\n')}\n`);
             } catch (error) {
                 process.stderr.write(
-                    `Production file size advisory unavailable: ${error instanceof Error ? error.message : String(error)}\n`
+                    `File size advisory unavailable: ${error instanceof Error ? error.message : String(error)}\n`
                 );
             }
         }
