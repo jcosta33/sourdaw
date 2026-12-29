@@ -462,6 +462,45 @@ function fakePort(input: FakeInput = {}) {
     return { port, calls, logs, bodies };
 }
 
+describe('opening size advisory selection', () => {
+    it('does not measure an existing pull-request update', () => {
+        const f = fakePort({ existing: 41 });
+        f.port.reportOpeningSize = vi.fn();
+
+        expect(publishLane(12, f.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(41);
+        expect(f.port.reportOpeningSize).not.toHaveBeenCalled();
+        expect(f.calls).toContain('edit:41');
+        expect(f.logs.some((message) => message.includes('size advisory'))).toBe(false);
+    });
+
+    it('opens against an open parent with unavailable advice and no measurement', () => {
+        const f = fakePort();
+        let created = false;
+        f.port.reportOpeningSize = vi.fn();
+        f.port.stackBase = () => ({
+            branch: 'agent/parent',
+            head: 'parent',
+            parentNumber: 10,
+            parentState: 'OPEN',
+            parentHead: 'parent',
+        });
+        f.port.existingOpenPullRequest = () =>
+            created
+                ? { number: 88, title: DEFAULT_SUBJECT, body: '', baseRefName: 'agent/parent', headRefOid: 'abc' }
+                : undefined;
+        f.port.createPullRequest = (input) => {
+            expect(input.base).toBe('agent/parent');
+            created = true;
+            return 88;
+        };
+
+        expect(publishLane(12, f.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+        expect(f.port.reportOpeningSize).not.toHaveBeenCalled();
+        expect(f.logs).toContain('PR size advisory unavailable for an open parent target. Publication will continue.');
+        expect(f.calls).toContain('push:agent/12/work');
+    });
+});
+
 describe('stack publication fencing', () => {
     it('updates an existing reconciled child retargeted to main without creating a replacement', () => {
         const f = fakePort({ existing: 41 });

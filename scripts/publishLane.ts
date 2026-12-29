@@ -70,6 +70,7 @@ import {
     adoptionPathExists,
     assertAdoptionParent,
 } from './prContract.ts';
+import { measure } from './prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     executePullRequestReadyTransition,
@@ -672,6 +673,7 @@ export type PublishLanePort = {
     stackBase?: (lane: string, branch: string, head: string, main: string) => StackPublicationContext | undefined;
     pinStackParent?: (branch: string, number: number) => void;
     reportDiff?: (lane: string, base: string, head: string) => void;
+    reportOpeningSize?: (lane: string, base: string, head: string) => void;
     /** Read after the push: the pull request's live mergeability, never a pre-push guess. */
     readPullRequestMergeability: (number: number) => PullRequestMergeability;
     /** The paths a real trial merge of `base` and `head` conflicts on, in the lane's own repository. */
@@ -1480,6 +1482,13 @@ export function publishLane(
         assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
+    if (write !== undefined && write.existing === undefined) {
+        if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
+            port.reportOpeningSize?.(lane.path, baseSha, headSha);
+        } else {
+            port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
+        }
+    }
     if (port.baseSha() !== baseSha) {
         fail('origin/main changed after its permission-scoped token was minted');
     }
@@ -2376,6 +2385,21 @@ export function shellPort(
                 fail(result.stderr.toString('utf8') || 'cannot measure publication diff');
             }
             console.log(formatReviewDiffSummary(summarizeReviewDiff(lane, result.stdout)));
+        },
+        reportOpeningSize: (lane, base, head) => {
+            try {
+                const result = measure(base, head, lane, executables.git);
+                const { files, added, deleted } = result.categories.production;
+                if (!result.productionLines.complete) {
+                    console.log('Production line evidence is incomplete; binary changes have unknown line counts.');
+                }
+                if (result.advisory.warn === true) {
+                    console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
+                    console.log('Consider splitting independent changes.');
+                }
+            } catch {
+                console.log('PR size advisory unavailable. Publication will continue.');
+            }
         },
         // Merge-base range, like reportDiff above: a two-dot range would diff against main's moving
         // tip, so unrelated origin/main movement past the merge base would fabricate product scope
