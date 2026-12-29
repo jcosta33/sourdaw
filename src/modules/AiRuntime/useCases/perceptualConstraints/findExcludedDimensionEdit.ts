@@ -329,6 +329,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     removeShortMidiOverlaps: readEffectDeclaredEdits,
     createDrumPreviewBranches: readEffectDeclaredEdits,
     deleteDrumPreviewBranches: readEffectDeclaredEdits,
+    pruneUnreachableYeastRacks: readEffectDeclaredEdits,
     copyMidiArticulations: readEffectDeclaredEdits,
     restoreMidiClipNotes: readEffectDeclaredEdits,
     quantizeNoteLengths: readEffectDeclaredEdits,

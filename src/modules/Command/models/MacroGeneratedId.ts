@@ -215,6 +215,7 @@ export const macroGeneratedIdByActionType: {
     removeShortMidiOverlaps: noGeneratedId,
     createDrumPreviewBranches: noGeneratedId,
     deleteDrumPreviewBranches: noGeneratedId,
+    pruneUnreachableYeastRacks: noGeneratedId,
     copyMidiArticulations: noGeneratedId,
     restoreMidiClipNotes: noGeneratedId,
     quantizeNoteLengths: noGeneratedId,

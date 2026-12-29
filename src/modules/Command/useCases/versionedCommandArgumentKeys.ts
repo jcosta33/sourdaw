@@ -8737,6 +8737,7 @@ const schemaIdByActionType = {
     pasteClip: 135,
     playMacro: 280,
     previousSetlistItem: 135,
+    pruneUnreachableYeastRacks: 135,
     quantizeAutomation: 550,
     quantizeNoteLengths: 551,
     quantizeNotes: 552,

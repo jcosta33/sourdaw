@@ -155,6 +155,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     removeShortMidiOverlaps: noApplicationIdRule,
     createDrumPreviewBranches: noApplicationIdRule,
     deleteDrumPreviewBranches: noApplicationIdRule,
+    pruneUnreachableYeastRacks: noApplicationIdRule,
     copyMidiArticulations: noApplicationIdRule,
     restoreMidiClipNotes: noApplicationIdRule,
     quantizeNoteLengths: noApplicationIdRule,

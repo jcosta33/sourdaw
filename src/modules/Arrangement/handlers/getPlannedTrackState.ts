@@ -285,6 +285,7 @@ export const plannedTrackByActionType: {
     removeShortMidiOverlaps: noPlannedTrack,
     createDrumPreviewBranches: noPlannedTrack,
     deleteDrumPreviewBranches: noPlannedTrack,
+    pruneUnreachableYeastRacks: noPlannedTrack,
     copyMidiArticulations: noPlannedTrack,
     restoreMidiClipNotes: noPlannedTrack,
     quantizeNoteLengths: noPlannedTrack,

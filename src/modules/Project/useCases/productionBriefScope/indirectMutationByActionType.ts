@@ -157,6 +157,7 @@ export const indirectMutationByActionType: {
     removeShortMidiOverlaps: indirectMutationRules.none,
     createDrumPreviewBranches: indirectMutationRules.none,
     deleteDrumPreviewBranches: indirectMutationRules.none,
+    pruneUnreachableYeastRacks: indirectMutationRules.none,
     copyMidiArticulations: indirectMutationRules.none,
     restoreMidiClipNotes: indirectMutationRules.none,
     quantizeNoteLengths: indirectMutationRules.none,

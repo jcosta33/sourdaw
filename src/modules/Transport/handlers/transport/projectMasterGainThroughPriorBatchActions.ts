@@ -180,6 +180,7 @@ export const masterGainProjectionByActionType: {
     removeShortMidiOverlaps: keepMasterPercent,
     createDrumPreviewBranches: keepMasterPercent,
     deleteDrumPreviewBranches: keepMasterPercent,
+    pruneUnreachableYeastRacks: keepMasterPercent,
     copyMidiArticulations: keepMasterPercent,
     restoreMidiClipNotes: keepMasterPercent,
     quantizeNoteLengths: keepMasterPercent,

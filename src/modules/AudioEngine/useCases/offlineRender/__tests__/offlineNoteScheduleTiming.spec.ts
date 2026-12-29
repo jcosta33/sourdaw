@@ -108,8 +108,7 @@ const portHolder = vi.hoisted(() => ({ post: null as null | ((data: unknown) => 
 vi.mock('../../../engine/LevainNode', () => {
     // These two are typed from the real `LevainNodeResult`, so the stand-in
     // cannot drift away from the signature the production node actually
-    // publishes (`LevainNode.ts`). Their bodies post the same messages the real
-    // node posts.
+    // publishes. Their bodies post the same messages the real node posts.
     const noteOn: LevainNodeResult['noteOn'] = (note, velocity, sampleFrame, channel) => {
         portHolder.post?.({ type: 'noteOn', note, velocity, sampleFrame, channel });
     };

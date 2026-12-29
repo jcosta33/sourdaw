@@ -163,6 +163,7 @@ const renderReceiptGateByActionType: GateLookup = {
     removeShortMidiOverlaps: notRenderReceiptGated,
     createDrumPreviewBranches: notRenderReceiptGated,
     deleteDrumPreviewBranches: notRenderReceiptGated,
+    pruneUnreachableYeastRacks: notRenderReceiptGated,
     copyMidiArticulations: notRenderReceiptGated,
     restoreMidiClipNotes: notRenderReceiptGated,
     quantizeNoteLengths: notRenderReceiptGated,

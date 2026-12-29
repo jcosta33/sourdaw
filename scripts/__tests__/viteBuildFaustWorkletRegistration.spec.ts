@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
  * those names.
  *
  * This bundles faustwasm's generators with the build and minifier settings read
- * from `vite.config.ts`, drives each generator's `createNode` against a context
+ * from the shipping build config, drives each generator's `createNode` against a context
  * whose worklet evaluates the module text the way an AudioWorkletGlobalScope
  * does, and requires the processor to register under the name the node asks for.
  */

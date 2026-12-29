@@ -153,6 +153,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     removeShortMidiOverlaps: 'none',
     createDrumPreviewBranches: 'none',
     deleteDrumPreviewBranches: 'none',
+    pruneUnreachableYeastRacks: 'none',
     copyMidiArticulations: 'none',
     restoreMidiClipNotes: 'none',
     quantizeNoteLengths: 'none',

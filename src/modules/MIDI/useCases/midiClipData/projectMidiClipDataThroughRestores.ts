@@ -194,6 +194,7 @@ const controllerRestoresByActionType: {
     removeShortMidiOverlaps: noControllerRestores,
     createDrumPreviewBranches: noControllerRestores,
     deleteDrumPreviewBranches: noControllerRestores,
+    pruneUnreachableYeastRacks: noControllerRestores,
     copyMidiArticulations: noControllerRestores,
     restoreMidiClipNotes: noControllerRestores,
     quantizeNoteLengths: noControllerRestores,

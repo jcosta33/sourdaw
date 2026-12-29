@@ -194,6 +194,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     removeShortMidiOverlaps: ruleDrivenArguments,
     createDrumPreviewBranches: ruleDrivenArguments,
     deleteDrumPreviewBranches: ruleDrivenArguments,
+    pruneUnreachableYeastRacks: ruleDrivenArguments,
     copyMidiArticulations: ruleDrivenArguments,
     restoreMidiClipNotes: ruleDrivenArguments,
     quantizeNoteLengths: ruleDrivenArguments,

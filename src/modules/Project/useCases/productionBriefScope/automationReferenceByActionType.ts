@@ -162,6 +162,7 @@ export const automationReferenceByActionType: {
     removeShortMidiOverlaps: automationReferenceRules.namesLaneOrContent,
     createDrumPreviewBranches: automationReferenceRules.namesLaneOrContent,
     deleteDrumPreviewBranches: automationReferenceRules.namesLaneOrContent,
+    pruneUnreachableYeastRacks: automationReferenceRules.namesLaneOrContent,
     copyMidiArticulations: automationReferenceRules.namesLaneOrContent,
     restoreMidiClipNotes: automationReferenceRules.namesLaneOrContent,
     quantizeNoteLengths: automationReferenceRules.namesLaneOrContent,

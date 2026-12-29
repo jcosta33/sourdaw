@@ -153,6 +153,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     removeShortMidiOverlaps: true,
     createDrumPreviewBranches: true,
     deleteDrumPreviewBranches: true,
+    pruneUnreachableYeastRacks: true,
     copyMidiArticulations: true,
     restoreMidiClipNotes: true,
     quantizeNoteLengths: true,

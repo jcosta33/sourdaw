@@ -167,6 +167,7 @@ export const legacyLoopAnchorInverseByActionType: {
     removeShortMidiOverlaps: keepAction,
     createDrumPreviewBranches: keepAction,
     deleteDrumPreviewBranches: keepAction,
+    pruneUnreachableYeastRacks: keepAction,
     copyMidiArticulations: keepAction,
     restoreMidiClipNotes: keepAction,
     quantizeNoteLengths: keepAction,

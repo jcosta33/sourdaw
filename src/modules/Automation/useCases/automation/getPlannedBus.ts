@@ -233,6 +233,7 @@ const plannedBusByActionType: {
     removeShortMidiOverlaps: unchangedBus,
     createDrumPreviewBranches: unchangedBus,
     deleteDrumPreviewBranches: unchangedBus,
+    pruneUnreachableYeastRacks: unchangedBus,
     copyMidiArticulations: unchangedBus,
     restoreMidiClipNotes: unchangedBus,
     quantizeNoteLengths: unchangedBus,

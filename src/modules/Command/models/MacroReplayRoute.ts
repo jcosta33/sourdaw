@@ -52,6 +52,12 @@ const mixerSnapshotRefusal: MacroReplayRoute = {
     precedence: 5,
 };
 
+const unreachableYeastRackPruningRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+    precedence: 6,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -200,6 +206,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     removeShortMidiOverlaps: replayRoute,
     createDrumPreviewBranches: replayRoute,
     deleteDrumPreviewBranches: replayRoute,
+    pruneUnreachableYeastRacks: unreachableYeastRackPruningRefusal,
     copyMidiArticulations: replayRoute,
     restoreMidiClipNotes: replayRoute,
     quantizeNoteLengths: replayRoute,

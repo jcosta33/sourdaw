@@ -165,6 +165,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     removeShortMidiOverlaps: noFallbackScope,
     createDrumPreviewBranches: noFallbackScope,
     deleteDrumPreviewBranches: noFallbackScope,
+    pruneUnreachableYeastRacks: noFallbackScope,
     copyMidiArticulations: noFallbackScope,
     restoreMidiClipNotes: noFallbackScope,
     quantizeNoteLengths: noFallbackScope,

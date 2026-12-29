@@ -9,13 +9,10 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// ProofChamber tail/tone knobs: Size (#1641), Decay+Mix (#1706), Pre (later)
-// covered the Core card. The Tone card's Hi Cut / Lo Cut / Damp and the
-// Character card's Gravity — the sliders behind the "High cut" / "Low cut" /
-// "Damping" / "Gravity" Quick read rows — were still uncovered. The default
-// plate algorithm has no rows in NATIVE_DSP_ENGINE_GAPS, so all four knobs are
-// live without selecting a space; the gap table only disables them on
-// fdn/spring/reverse.
+// The Tone card's Hi Cut / Lo Cut / Damp and the Character card's Gravity —
+// the sliders behind the "High cut" / "Low cut" / "Damping" / "Gravity" Quick
+// read rows — are live on the default plate algorithm; only fdn, spring and
+// reverse disable any of them.
 test.describe('ProofChamber tail knobs — keyboard response', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -28,7 +25,6 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
         await page.getByRole('menuitem', { name: /^Dutch Oven$/ }).click();
         await expect(inspector.getByRole('button', { name: /^Bypass Dutch Oven$/i })).toBeVisible();
 
-        // Open the panel by clicking the device card text.
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         await expect(page.getByRole('slider', { name: 'Size' })).toBeVisible({ timeout: 15_000 });
         const tone = page
@@ -65,12 +61,6 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
         await expect.poll(async () => Number(await damp.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     });
 
-    // Gravity is bipolar (-1..1, step 0.01, default 0.5). RotaryKnob's clamp
-    // snaps values within (max-min)*0.01 of the default back to the default, so
-    // a single 0.01 arrow step from 0.5 is swallowed and the knob cannot leave
-    // its default by repeated ArrowUp alone. Home first jumps to min (-1), far
-    // outside the snap zone, so ArrowUp then proves the keyboard wiring — the
-    // same "floor it first" shape deviceKnobKeyboardTestId.spec.ts uses.
     test('Gravity knob responds to keyboard', async ({ page }) => {
         await page
             .getByRole('navigation', { name: 'Dutch Oven sections' })

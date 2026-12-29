@@ -238,6 +238,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     removeShortMidiOverlaps: NONE,
     createDrumPreviewBranches: { create: true },
     deleteDrumPreviewBranches: NONE,
+    pruneUnreachableYeastRacks: NONE,
     copyMidiArticulations: NONE,
     restoreMidiClipNotes: NONE,
     quantizeNoteLengths: NONE,

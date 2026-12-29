@@ -267,6 +267,7 @@ const projectClipActionByActionType: {
     removeShortMidiOverlaps: keepState,
     createDrumPreviewBranches: keepState,
     deleteDrumPreviewBranches: keepState,
+    pruneUnreachableYeastRacks: keepState,
     copyMidiArticulations: keepState,
     restoreMidiClipNotes: keepState,
     quantizeNoteLengths: keepState,

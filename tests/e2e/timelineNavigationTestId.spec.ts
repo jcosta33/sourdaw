@@ -6,7 +6,6 @@ test.describe('Timeline navigation — test-id targeted', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        // Add a track so the timeline has content.
         const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
         await emptyStateMidiButton.waitFor({ state: 'visible' });
         await emptyStateMidiButton.click();
@@ -23,13 +22,11 @@ test.describe('Timeline navigation — test-id targeted', () => {
         const minimap = page.getByTestId('timeline-minimap');
         await expect(minimap).toBeAttached({ timeout: 10_000 });
 
-        // It should have the slider role.
         const role = await minimap.getAttribute('role');
         expect(role).toBe('slider');
 
-        // Scroll starts at 0 (timelineViewStore's default view state), and
-        // TimelineMinimap.tsx derives aria-valuenow from
-        // `Math.round((scrollX / ...) * 100)`, so a fresh project reads 0.
+        // Scroll starts at 0 on a fresh project, so the minimap's aria-valuenow
+        // (the rounded start beat) is 0.
         await expect(minimap).toHaveAttribute('aria-valuenow', '0');
     });
 
@@ -37,7 +34,6 @@ test.describe('Timeline navigation — test-id targeted', () => {
         const canvas = page.getByLabel('Timeline editor surface');
         await expect(canvas).toBeVisible({ timeout: 10_000 });
 
-        // The canvas should have rendered content.
         const box = await canvas.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.width).toBeGreaterThan(0);

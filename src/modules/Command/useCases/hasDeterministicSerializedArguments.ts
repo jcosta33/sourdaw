@@ -168,6 +168,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     removeShortMidiOverlaps: anyArguments,
     createDrumPreviewBranches: anyArguments,
     deleteDrumPreviewBranches: anyArguments,
+    pruneUnreachableYeastRacks: anyArguments,
     copyMidiArticulations: anyArguments,
     restoreMidiClipNotes: anyArguments,
     quantizeNoteLengths: anyArguments,

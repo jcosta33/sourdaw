@@ -148,6 +148,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     copyMidiArticulations: false,
     restoreMidiClipNotes: false,
     quantizeNoteLengths: false,

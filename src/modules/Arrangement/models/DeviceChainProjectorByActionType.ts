@@ -186,6 +186,7 @@ export const deviceChainProjectorByActionType: {
     removeShortMidiOverlaps: null,
     createDrumPreviewBranches: null,
     deleteDrumPreviewBranches: null,
+    pruneUnreachableYeastRacks: null,
     copyMidiArticulations: null,
     restoreMidiClipNotes: null,
     quantizeNoteLengths: null,

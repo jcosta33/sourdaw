@@ -377,6 +377,7 @@ export const trackProjectionByActionType: {
     removeShortMidiOverlaps: keepTrack,
     createDrumPreviewBranches: keepTrack,
     deleteDrumPreviewBranches: keepTrack,
+    pruneUnreachableYeastRacks: keepTrack,
     copyMidiArticulations: keepTrack,
     restoreMidiClipNotes: keepTrack,
     quantizeNoteLengths: keepTrack,

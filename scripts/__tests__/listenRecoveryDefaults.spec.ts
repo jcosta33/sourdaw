@@ -10,7 +10,7 @@ import { findByMarker, recoverPendingRestore } from '../listening/runner/pending
 import { readPendingRestore, writePendingRestore } from '../listening/runner/pendingRestore.ts';
 
 // The defining modules of the real host seams are mocked, so the defaults run for real and
-// reach a double instead of the host (testing-file-layout: a module outside the inject map).
+// reach a double instead of the host (a module outside the inject map).
 const spawnDouble = vi.hoisted(() =>
     vi.fn<
         (command: string, args: string[], options: object) => { error?: Error; status: number | null; stdout: string }

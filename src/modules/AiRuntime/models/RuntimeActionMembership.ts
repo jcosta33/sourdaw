@@ -325,6 +325,7 @@ const runtimeActionMembershipByActionType = {
     removeAutomationLane: false,
     insertAutomationLanePoints: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     restoreMidiClipNotes: false,
     relinkClipAudioSources: false,
     setClipDenoiseAudio: false,

@@ -25,6 +25,7 @@ const EXPECTED = new Set<string>([
     'editLoopStationSlot',
     'editMixerSnapshot',
     'applyMixerSnapshot',
+    'pruneUnreachableYeastRacks',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {

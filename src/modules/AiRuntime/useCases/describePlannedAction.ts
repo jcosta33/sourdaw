@@ -277,6 +277,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     removeShortMidiOverlaps: (action) => describeShortOverlapRemoval(action) ?? describeAction(action),
     createDrumPreviewBranches: describeDrumPreviewBranches,
     deleteDrumPreviewBranches: describeFromRegistry,
+    pruneUnreachableYeastRacks: describeFromRegistry,
     copyMidiArticulations: (action, context) => describeCopiedArticulations(action, context) ?? describeAction(action),
     restoreMidiClipNotes: describeFromRegistry,
     quantizeNoteLengths: (action, context) =>

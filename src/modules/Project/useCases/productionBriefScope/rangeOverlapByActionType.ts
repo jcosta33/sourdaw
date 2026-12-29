@@ -161,6 +161,7 @@ export const rangeOverlapByActionType: {
     removeShortMidiOverlaps: rangeOverlapRules.none,
     createDrumPreviewBranches: rangeOverlapRules.none,
     deleteDrumPreviewBranches: rangeOverlapRules.none,
+    pruneUnreachableYeastRacks: rangeOverlapRules.none,
     copyMidiArticulations: rangeOverlapRules.none,
     restoreMidiClipNotes: rangeOverlapRules.none,
     quantizeNoteLengths: rangeOverlapRules.none,

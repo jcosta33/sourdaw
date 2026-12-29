@@ -247,6 +247,7 @@ export const macroReplayPayloadResetByActionType: {
     removeShortMidiOverlaps: keepRecordedPayload,
     createDrumPreviewBranches: keepRecordedPayload,
     deleteDrumPreviewBranches: keepRecordedPayload,
+    pruneUnreachableYeastRacks: keepRecordedPayload,
     copyMidiArticulations: keepRecordedPayload,
     restoreMidiClipNotes: keepRecordedPayload,
     quantizeNoteLengths: keepRecordedPayload,

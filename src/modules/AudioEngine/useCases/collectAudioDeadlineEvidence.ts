@@ -17,10 +17,9 @@ import type {
 /**
  * No external loopback signal is captured anywhere in the product. The desktop
  * latency harness takes every figure from the app's own readouts and never
- * recaptures the output it played (`scripts/measureDesktopLatency.ts`), so
- * nothing is positioned to notice a discontinuity in what a device actually
- * emitted. Reporting zero here would claim a clean external measurement that
- * was never taken.
+ * recaptures the output it played, so nothing is positioned to notice a
+ * discontinuity in what a device actually emitted. Reporting zero here would
+ * claim a clean external measurement that was never taken.
  */
 const LOOPBACK_UNCOVERED: DeadlineCategoryReading = {
     coverage: 'unavailable',

@@ -36,6 +36,14 @@ describe('macroReplayRouteByActionType', () => {
             { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
         ],
         ['editLoopStationSlot', { kind: 'refuse', reason: 'Loop slots belong to the open project.', precedence: 5 }],
+        [
+            'pruneUnreachableYeastRacks',
+            {
+                kind: 'refuse',
+                reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+                precedence: 6,
+            },
+        ],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -53,6 +61,7 @@ describe('macroReplayRouteByActionType', () => {
             'editMixerSnapshot',
             'applyMixerSnapshot',
             'editLoopStationSlot',
+            'pruneUnreachableYeastRacks',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);

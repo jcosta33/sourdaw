@@ -175,6 +175,7 @@ export const legacyRangeRemovalByActionType: {
     removeShortMidiOverlaps: notLegacyRangeWrite,
     createDrumPreviewBranches: notLegacyRangeWrite,
     deleteDrumPreviewBranches: notLegacyRangeWrite,
+    pruneUnreachableYeastRacks: notLegacyRangeWrite,
     copyMidiArticulations: notLegacyRangeWrite,
     restoreMidiClipNotes: notLegacyRangeWrite,
     quantizeNoteLengths: notLegacyRangeWrite,

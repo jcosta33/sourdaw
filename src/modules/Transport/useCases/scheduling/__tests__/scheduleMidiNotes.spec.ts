@@ -168,7 +168,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Synth/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Synth/useCases')>()),
     getDrumKitDefByIndex: vi.fn(() => null),
-    scheduleDrumKitNote: vi.fn(),
+    scheduleDrumKitNote: vi.fn(() => true),
     scheduleKitNote: vi.fn(),
     scheduleNote: vi.fn(),
 }));
@@ -742,7 +742,13 @@ describe('scheduleMidiNotes', () => {
                         preFaderTap: { connect: vi.fn() },
                         deviceNodes:
                             trackId === 'toaster-parent'
-                                ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                                ? [
+                                      {
+                                          deviceId: 'toaster',
+                                          type: 'toaster',
+                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                      },
+                                  ]
                                 : [],
                     }) as never
             );
@@ -810,7 +816,13 @@ describe('scheduleMidiNotes', () => {
                     preFaderTap: { connect: vi.fn() },
                     deviceNodes:
                         trackId === 'toaster-parent'
-                            ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                            ? [
+                                  {
+                                      deviceId: 'toaster',
+                                      type: 'toaster',
+                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                  },
+                              ]
                             : [],
                 }) as never
         );
@@ -841,7 +853,9 @@ describe('scheduleMidiNotes', () => {
         vi.mocked(ensureTrackStrip).mockReturnValue({
             gainNode: {},
             preFaderTap: { connect: vi.fn() },
-            deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }],
+            deviceNodes: [
+                { deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn: toasterNoteOn } },
+            ],
         } as never);
 
         await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
@@ -900,7 +914,13 @@ describe('scheduleMidiNotes', () => {
                     preFaderTap: { connect: vi.fn() },
                     deviceNodes:
                         trackId === 'toaster-parent'
-                            ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                            ? [
+                                  {
+                                      deviceId: 'toaster',
+                                      type: 'toaster',
+                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                  },
+                              ]
                             : [],
                 }) as never
         );
@@ -950,7 +970,13 @@ describe('scheduleMidiNotes', () => {
                     preFaderTap: { connect: vi.fn() },
                     deviceNodes:
                         trackId === 'toaster-parent'
-                            ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                            ? [
+                                  {
+                                      deviceId: 'toaster',
+                                      type: 'toaster',
+                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                  },
+                              ]
                             : [],
                 }) as never
         );
@@ -2205,7 +2231,7 @@ describe('scheduleMidiNotes', () => {
                             {
                                 type: 'fermenter',
                                 deviceId: 'device-1',
-                                fermenterControls: { noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                                fermenterControls: { ready: true, noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
                             },
                         ],
                     }) as never
@@ -2365,7 +2391,7 @@ describe('scheduleMidiNotes', () => {
                                 {
                                     type: 'fermenter',
                                     deviceId: 'device-1',
-                                    fermenterControls: { noteOn, noteOff, noteExpression: vi.fn() },
+                                    fermenterControls: { ready: true, noteOn, noteOff, noteExpression: vi.fn() },
                                 },
                             ],
                         }) as never
@@ -3139,7 +3165,12 @@ describe('scheduleMidiNotes', () => {
                                 {
                                     type: 'fermenter',
                                     deviceId: 'device-2',
-                                    fermenterControls: { noteOn: vi.fn(), noteOff: vi.fn(), noteExpression: vi.fn() },
+                                    fermenterControls: {
+                                        ready: true,
+                                        noteOn: vi.fn(),
+                                        noteOff: vi.fn(),
+                                        noteExpression: vi.fn(),
+                                    },
                                 },
                             ],
                         }) as never
@@ -3695,7 +3726,7 @@ describe('scheduleMidiNotes', () => {
                 {
                     type: 'levain',
                     deviceId: 'levain-1',
-                    levainControls: { noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                    levainControls: { ready: true, noteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
                 },
             ];
             const track = midiTrack({
@@ -3728,9 +3759,14 @@ describe('scheduleMidiNotes', () => {
             const levainNoteOn = vi.fn();
             engineStub.nodesFor = () => [
                 {
+                    type: FAUST_INSTRUMENT_TYPE,
+                    deviceId: 'f1',
+                    controller: { ready: true, keyOn: vi.fn(), keyOff: vi.fn() },
+                },
+                {
                     type: 'levain',
                     deviceId: 'levain-1',
-                    levainControls: { noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                    levainControls: { ready: true, noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
                 },
             ];
             const track = midiTrack({
@@ -3761,9 +3797,9 @@ describe('scheduleMidiNotes', () => {
                 {
                     type: 'levain',
                     deviceId: 'levain-1',
-                    levainControls: { noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                    levainControls: { ready: true, noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
                 },
-                { type: 'toaster', deviceId: 'toaster-1', toasterControls: { noteOn: toasterNoteOn } },
+                { type: 'toaster', deviceId: 'toaster-1', toasterControls: { ready: true, noteOn: toasterNoteOn } },
             ];
             const track = midiTrack({
                 clips: [midiClip()],
@@ -3796,12 +3832,17 @@ describe('scheduleMidiNotes', () => {
                 {
                     type: 'levain',
                     deviceId: 'levain-1',
-                    levainControls: { noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                    levainControls: { ready: true, noteOn: levainNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
                 },
                 {
                     type: 'fermenter',
                     deviceId: 'fermenter-1',
-                    fermenterControls: { noteOn: fermenterNoteOn, noteOff: vi.fn(), noteExpression: vi.fn() },
+                    fermenterControls: {
+                        ready: true,
+                        noteOn: fermenterNoteOn,
+                        noteOff: vi.fn(),
+                        noteExpression: vi.fn(),
+                    },
                 },
             ];
             const track = midiTrack({
@@ -3829,7 +3870,7 @@ describe('scheduleMidiNotes', () => {
         it("plays no pad for a track's own bypassed Toaster", async () => {
             const toasterNoteOn = vi.fn();
             engineStub.nodesFor = () => [
-                { type: 'toaster', deviceId: 'toaster-1', toasterControls: { noteOn: toasterNoteOn } },
+                { type: 'toaster', deviceId: 'toaster-1', toasterControls: { ready: true, noteOn: toasterNoteOn } },
             ];
             const track = midiTrack({
                 clips: [midiClip()],
@@ -3851,7 +3892,13 @@ describe('scheduleMidiNotes', () => {
             const toasterNoteOn = vi.fn();
             engineStub.nodesFor = (trackId) =>
                 trackId === 'toaster-parent'
-                    ? [{ type: 'toaster', deviceId: 'toaster-1', toasterControls: { noteOn: toasterNoteOn } }]
+                    ? [
+                          {
+                              type: 'toaster',
+                              deviceId: 'toaster-1',
+                              toasterControls: { ready: true, noteOn: toasterNoteOn },
+                          },
+                      ]
                     : [];
             const parent = midiTrack({
                 id: 'toaster-parent',
@@ -3872,6 +3919,13 @@ describe('scheduleMidiNotes', () => {
         });
 
         it('routes a faust-device track through scheduleFaustNote', async () => {
+            engineStub.nodesFor = () => [
+                {
+                    type: FAUST_INSTRUMENT_TYPE,
+                    deviceId: 'f1',
+                    controller: { ready: true, keyOn: vi.fn(), keyOff: vi.fn() },
+                },
+            ];
             const track = midiTrack({
                 clips: [midiClip()],
                 devices: [{ id: 'f1', type: FAUST_INSTRUMENT_TYPE }],
@@ -3944,6 +3998,13 @@ describe('scheduleMidiNotes', () => {
         ])(
             'routes a faust $label exactly as the offline instrument predicate classifies it',
             async ({ deviceType }) => {
+                engineStub.nodesFor = () => [
+                    {
+                        type: deviceType,
+                        deviceId: 'faust-device',
+                        controller: { ready: true, keyOn: vi.fn(), keyOff: vi.fn() },
+                    },
+                ];
                 const track = midiTrack({
                     clips: [midiClip()],
                     devices: [{ id: 'faust-device', type: deviceType }],
@@ -3981,7 +4042,7 @@ describe('scheduleMidiNotes', () => {
                             {
                                 type: 'levain',
                                 deviceId: 'levain-1',
-                                levainControls: { noteOn, noteOff, noteExpression: vi.fn() },
+                                levainControls: { ready: true, noteOn, noteOff, noteExpression: vi.fn() },
                             },
                         ],
                     }) as never
@@ -4027,7 +4088,7 @@ describe('scheduleMidiNotes', () => {
                             {
                                 type: 'grand-boule',
                                 deviceId: 'gb-1',
-                                grandBouleControls: { noteOn, noteOff, noteExpression: vi.fn() },
+                                grandBouleControls: { ready: true, noteOn, noteOff, noteExpression: vi.fn() },
                             },
                         ],
                     }) as never
@@ -4071,7 +4132,7 @@ describe('scheduleMidiNotes', () => {
                             {
                                 type: 'grand-boule',
                                 deviceId: 'gb-1',
-                                grandBouleControls: { noteOn, noteOff, noteExpression: vi.fn() },
+                                grandBouleControls: { ready: true, noteOn, noteOff, noteExpression: vi.fn() },
                             },
                         ],
                     }) as never
@@ -4437,7 +4498,13 @@ describe('scheduleMidiNotes', () => {
                         preFaderTap: { connect: vi.fn() },
                         deviceNodes:
                             trackId === 'toaster-parent'
-                                ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                                ? [
+                                      {
+                                          deviceId: 'toaster',
+                                          type: 'toaster',
+                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                      },
+                                  ]
                                 : [],
                     }) as never
             );
@@ -4600,7 +4667,13 @@ describe('scheduleMidiNotes', () => {
                         preFaderTap: { connect: vi.fn() },
                         deviceNodes:
                             trackId === 'toaster-parent'
-                                ? [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }]
+                                ? [
+                                      {
+                                          deviceId: 'toaster',
+                                          type: 'toaster',
+                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
+                                      },
+                                  ]
                                 : [],
                     }) as never
             );
@@ -4665,6 +4738,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn: vi.fn(),
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4743,6 +4817,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn,
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4773,6 +4848,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn,
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4802,6 +4878,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn: vi.fn(),
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4835,7 +4912,7 @@ describe('scheduleMidiNotes', () => {
             stripWith({
                 type: 'levain',
                 deviceId: 'levain-1',
-                levainControls: { noteOn: vi.fn(), noteOff: vi.fn(), noteExpression: vi.fn(), handleCc },
+                levainControls: { ready: true, noteOn: vi.fn(), noteOff: vi.fn(), noteExpression: vi.fn(), handleCc },
             });
             loadTrack('levain', 'levain-1', {
                 notesByClipId: { 'clip-1': [] },
@@ -4853,6 +4930,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn: vi.fn(),
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4879,6 +4957,7 @@ describe('scheduleMidiNotes', () => {
                 type: 'grand-boule',
                 deviceId: 'gb-1',
                 grandBouleControls: {
+                    ready: true,
                     noteOn: vi.fn(),
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -4913,7 +4992,13 @@ describe('scheduleMidiNotes', () => {
             stripWith({
                 type: 'fermenter',
                 deviceId: 'fer-1',
-                fermenterControls: { noteOn, noteOff: vi.fn(), noteExpression: vi.fn(), setSustain: vi.fn() },
+                fermenterControls: {
+                    ready: true,
+                    noteOn,
+                    noteOff: vi.fn(),
+                    noteExpression: vi.fn(),
+                    setSustain: vi.fn(),
+                },
             });
             loadTrack('fermenter', 'fer-1', {
                 notesByClipId: { 'clip-1': [] },
@@ -4935,6 +5020,7 @@ describe('scheduleMidiNotes', () => {
 
             function recordingGrandBoule(posted: string[]) {
                 return {
+                    ready: true,
                     noteOn: vi.fn((note: number, _velocity: number, frame?: number) => {
                         posted.push(`on ${note} @${frame}`);
                     }),
@@ -4952,6 +5038,7 @@ describe('scheduleMidiNotes', () => {
 
             function recordingLevain(posted: string[]) {
                 return {
+                    ready: true,
                     noteOn: vi.fn((note: number, _velocity: number, frame?: number) => {
                         posted.push(`on ${note} @${frame}`);
                     }),
@@ -5378,7 +5465,13 @@ describe('scheduleMidiNotes', () => {
                 stripWith({
                     type: 'levain',
                     deviceId: 'lv-1',
-                    levainControls: { noteOn: vi.fn(), noteOff: vi.fn(), noteExpression: vi.fn(), handleCc },
+                    levainControls: {
+                        ready: true,
+                        noteOn: vi.fn(),
+                        noteOff: vi.fn(),
+                        noteExpression: vi.fn(),
+                        handleCc,
+                    },
                 });
                 const sourceClip = midiClip({ startBeat: 0, endBeat: 8, loopEnabled: true, loopLength: 4 });
                 const track = midiTrack({ clips: [sourceClip], devices: [{ id: 'lv-1', type: 'levain' }] });
@@ -5422,8 +5515,15 @@ describe('scheduleMidiNotes', () => {
                 ]);
             });
             it('releases every pedal and controller a real schedule left engaged, on stop', async () => {
-                const levain = { noteOn: vi.fn(), noteOff: vi.fn(), noteExpression: vi.fn(), handleCc: vi.fn() };
+                const levain = {
+                    ready: true,
+                    noteOn: vi.fn(),
+                    noteOff: vi.fn(),
+                    noteExpression: vi.fn(),
+                    handleCc: vi.fn(),
+                };
                 const grandBoule = {
+                    ready: true,
                     noteOn: vi.fn(),
                     noteOff: vi.fn(),
                     noteExpression: vi.fn(),
@@ -5483,6 +5583,7 @@ describe('scheduleMidiNotes', () => {
                     type: 'grand-boule',
                     deviceId: 'gb-1',
                     grandBouleControls: {
+                        ready: true,
                         noteOn: vi.fn(),
                         noteOff: vi.fn(),
                         noteExpression: vi.fn(),
@@ -5515,6 +5616,7 @@ describe('scheduleMidiNotes', () => {
                     type: 'grand-boule',
                     deviceId: 'gb-1',
                     grandBouleControls: {
+                        ready: true,
                         noteOn: vi.fn((note: number, _velocity: number, frame?: number) => {
                             posted.push(`on ${note} @${frame}`);
                         }),
@@ -5589,6 +5691,7 @@ describe('scheduleMidiNotes', () => {
                         type: 'levain',
                         deviceId,
                         levainControls: {
+                            ready: true,
                             handleCc: vi.fn((cc: number, value: number, frame?: number) => {
                                 posted.push(`cc${cc} ${value} @${frame}`);
                             }),
@@ -5599,6 +5702,7 @@ describe('scheduleMidiNotes', () => {
                         type: 'grand-boule',
                         deviceId,
                         grandBouleControls: {
+                            ready: true,
                             noteOn: vi.fn(),
                             noteOff: vi.fn(),
                             noteExpression: vi.fn(),
@@ -5936,6 +6040,7 @@ describe('scheduleMidiNotes', () => {
                     type: 'grand-boule',
                     deviceId: 'gb-1',
                     grandBouleControls: {
+                        ready: true,
                         noteOn: vi.fn((note: number, _velocity: number, frame?: number) => {
                             posted.push(`on ${note} @${frame}`);
                         }),
