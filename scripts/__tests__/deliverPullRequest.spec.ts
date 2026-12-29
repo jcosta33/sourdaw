@@ -60,7 +60,6 @@ import {
     type GateProvenanceFacts,
     run,
 } from '../deliverPullRequest';
-import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import { refreshCommitGraph } from '../deliveryGit.ts';
 import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
 import {
@@ -78,6 +77,7 @@ import {
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
+import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
 const MEASURED_MAIN = 'a'.repeat(40);
