@@ -2,6 +2,7 @@ import {
     type ComponentPropsWithRef,
     type CSSProperties,
     type FocusEvent,
+    type KeyboardEvent,
     type ReactElement,
     type ReactNode,
     useEffect,
@@ -34,6 +35,16 @@ type MenuPositionInput = {
     anchorY: 'down' | 'up' | 'auto';
 };
 
+type TypeaheadState = {
+    prefix: string;
+    lastCharacter: string;
+    timeoutId: number | null;
+};
+
+const MENU_ENTRY_SELECTOR = 'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+const IME_COMPOSITION_KEY_CODE = 229;
+const TYPEAHEAD_TIMEOUT_MS = 500;
+
 // Keeps the menu inside the viewport: it opens below the pointer unless there is not room, and then flips above it.
 export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
     const farEdgeInset = 8;
@@ -61,6 +72,71 @@ export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }:
     };
 };
 
+const readVisibleText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) {
+        return node.textContent ?? '';
+    }
+    if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true') {
+        return '';
+    }
+
+    let text = '';
+    for (const child of node.childNodes) {
+        text += readVisibleText(child);
+    }
+    return text;
+};
+
+const getEntryLabel = (entry: HTMLElement): string => {
+    const visibleText = readVisibleText(entry).replace(/\s+/g, ' ').trim();
+    if (visibleText.length > 0) {
+        return visibleText;
+    }
+
+    const ariaLabel = entry.getAttribute('aria-label')?.trim();
+    if (ariaLabel) {
+        return ariaLabel;
+    }
+    return entry.getAttribute('title')?.trim() ?? '';
+};
+
+const getEnabledMenuEntries = (surface: HTMLElement): HTMLElement[] => {
+    const entries = Array.from(surface.querySelectorAll<HTMLElement>(MENU_ENTRY_SELECTOR));
+    return entries.filter((entry) => !entry.matches(':disabled') && entry.getAttribute('aria-disabled') !== 'true');
+};
+
+const isPrintableKeyCharacter = (key: string): boolean => {
+    if (key.length !== 1) {
+        return false;
+    }
+    const characterCode = key.charCodeAt(0);
+    return characterCode > 0x1f && characterCode !== 0x7f;
+};
+
+const isTypeaheadCharacter = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) {
+        return false;
+    }
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE) {
+        return false;
+    }
+    return isPrintableKeyCharacter(event.key);
+};
+
+const clearTypeaheadTimeout = (state: TypeaheadState): void => {
+    if (state.timeoutId === null) {
+        return;
+    }
+    window.clearTimeout(state.timeoutId);
+    state.timeoutId = null;
+};
+
+const resetTypeahead = (state: TypeaheadState): void => {
+    clearTypeaheadTimeout(state);
+    state.prefix = '';
+    state.lastCharacter = '';
+};
+
 export const DawContextMenuSurface = ({
     x,
     y,
@@ -71,6 +147,8 @@ export const DawContextMenuSurface = ({
     backdrop = false,
     portal = true,
     onClose,
+    onBlur,
+    onKeyDown,
     className,
     style,
     ref,
@@ -78,6 +156,8 @@ export const DawContextMenuSurface = ({
 }: DawContextMenuSurfaceProps): ReactElement => {
     const surfaceRef = useRef<HTMLDivElement | null>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
+    const hasCustomKeyDownRef = useRef(onKeyDown !== undefined);
+    const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
 
     // Focus has to move into the menu, or the keydown never originates inside
     // the gated surface: the global shortcut layer classifies keydowns by their
@@ -89,10 +169,18 @@ export const DawContextMenuSurface = ({
     useEffect(() => {
         const activeElement = document.activeElement;
         returnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
-        surfaceRef.current?.focus();
+
+        const surface = surfaceRef.current;
+        if (surface) {
+            // A consumer with its own key handler owns initial entry focus; otherwise start on the first enabled entry.
+            const firstEntry = hasCustomKeyDownRef.current ? undefined : getEnabledMenuEntries(surface)[0];
+            const focusTarget = firstEntry ?? surface;
+            focusTarget.focus({ preventScroll: true });
+        }
 
         return () => {
-            returnFocusRef.current?.focus();
+            resetTypeahead(typeaheadRef.current);
+            returnFocusRef.current?.focus({ preventScroll: true });
             returnFocusRef.current = null;
         };
     }, []);
@@ -113,6 +201,84 @@ export const DawContextMenuSurface = ({
         if (!event.currentTarget.contains(event.relatedTarget)) {
             onClose?.();
         }
+        onBlur?.(event);
+    };
+
+    const handleSurfaceKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        onKeyDown?.(event);
+        if (event.defaultPrevented) {
+            return;
+        }
+
+        const surface = event.currentTarget;
+        const activeElement = document.activeElement;
+        const entries = getEnabledMenuEntries(surface);
+        const currentIndex = entries.findIndex((entry) => entry === activeElement);
+        const surfaceIsFocused = activeElement === surface;
+
+        if (!surfaceIsFocused && currentIndex < 0) {
+            return;
+        }
+
+        const isNavigationKey =
+            event.key === 'ArrowDown' ||
+            event.key === 'ArrowUp' ||
+            event.key === 'Home' ||
+            event.key === 'End';
+
+        if (isNavigationKey) {
+            resetTypeahead(typeaheadRef.current);
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (entries.length === 0) {
+                return;
+            }
+
+            let nextIndex: number;
+            if (event.key === 'Home') {
+                nextIndex = 0;
+            } else if (event.key === 'End') {
+                nextIndex = entries.length - 1;
+            } else if (currentIndex < 0) {
+                nextIndex = event.key === 'ArrowDown' ? 0 : entries.length - 1;
+            } else {
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                nextIndex = (currentIndex + direction + entries.length) % entries.length;
+            }
+
+            entries[nextIndex]?.focus({ preventScroll: true });
+            return;
+        }
+
+        if (!isTypeaheadCharacter(event)) {
+            return;
+        }
+
+        const typeahead = typeaheadRef.current;
+        clearTypeaheadTimeout(typeahead);
+
+        // Repeating a character cycles matches; other characters refine the prefix.
+        const character = event.key.toLowerCase();
+        const prefix = character === typeahead.lastCharacter ? character : `${typeahead.prefix}${character}`;
+        const startIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+        const wrappingEntries = entries.slice(startIndex).concat(entries.slice(0, startIndex));
+        const match = wrappingEntries.find((entry) => getEntryLabel(entry).toLowerCase().startsWith(prefix));
+
+        if (!match) {
+            resetTypeahead(typeahead);
+            return;
+        }
+
+        typeahead.prefix = prefix;
+        typeahead.lastCharacter = character;
+        typeahead.timeoutId = window.setTimeout(() => {
+            resetTypeahead(typeaheadRef.current);
+        }, TYPEAHEAD_TIMEOUT_MS);
+
+        event.preventDefault();
+        event.stopPropagation();
+        match.focus({ preventScroll: true });
     };
 
     const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY });
@@ -131,6 +297,7 @@ export const DawContextMenuSurface = ({
                 ref={setSurfaceRef}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
+                onKeyDown={handleSurfaceKeyDown}
                 className={cn(
                     // The focused surface draws its own keyboard ring; a focused entry still draws its own.
                     'daw-floating-surface fixed z-50 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
