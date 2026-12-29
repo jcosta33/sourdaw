@@ -14,11 +14,10 @@ const typeConfig: CruiserConfig = require('../boundaries/dependency-cruiser.type
 
 const RULE_NAME = 'production-code-no-composition-root';
 
-// The fixture resolves `#/*` the way the repository's tsconfig does, so the
-// issue's edge is cruised in the alias form production code writes. The same
-// store's import of src/utils, the router root's import of src/app and the
-// composition root's imports of its own files are legal edges the rule must
-// leave alone.
+// The fixture resolves `#/*` as production code does, so the forbidden edge is
+// cruised in the alias form. The store's import of the utils layer, the router
+// root's import of the app layer and the composition root's imports of its own
+// files are legal edges the rule must leave alone.
 const FIXTURE_FILES: Record<string, string> = {
     'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
