@@ -1107,7 +1107,7 @@ describe('lane publish', () => {
                     new RegExp(
                         `before the branch push.*agent/12/authorized.*${authorizedHead}.*` +
                             `${fixtureBase}.*${changedBase}.*No remote publication write.*` +
-                            `protected pnpm lane:publish`
+                            'protected pnpm lane:publish'
                     )
                 );
                 const afterPrePushRace = snapshotLogs();
@@ -1130,8 +1130,8 @@ describe('lane publish', () => {
                     new RegExp(
                         `after the branch push phase.*agent/12/authorized.*${authorizedHead}.*` +
                             `${fixtureBase}.*${changedBase}.*No label or pull request writes.*` +
-                            `Before rerunning, reconcile the remote source ref and exact PR state, head and base.*` +
-                            'stop on ambiguity'`
+                            'Before rerunning, reconcile the remote source ref and exact PR state, head and base.*' +
+                            'stop on ambiguity'
                     )
                 );
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
