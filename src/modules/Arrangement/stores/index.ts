@@ -5,7 +5,8 @@ export { clipSelectionStore, defaultClipSelectionState } from './clipSelectionSt
 export type { ClipSelectionState, MarqueeSelection } from './clipSelectionStore';
 export { deviceSelectionStore, defaultDeviceSelectionState } from './deviceSelectionStore';
 export type { DeviceSelectionState } from './deviceSelectionStore';
-export { markerStore } from './markerStore';
+export { findSectionAtBeat } from './findSectionAtBeat';
+export { markerStore, defaultMarkerStoreState } from './markerStore';
 export type { MarkerStoreState } from './markerStore';
 export { readMusicalRange } from './readMusicalRange';
 export { readMusicalRangeInputs } from './readMusicalRangeInputs';
@@ -13,6 +14,7 @@ export { readMusicalRangeInputs } from './readMusicalRangeInputs';
 export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
+export { getHeldClips } from './getHeldClips';
 export { isValidTakePlacement } from './isValidTakePlacement';
 export { isValidTakeRange } from './isValidTakeRange';
 export { takeLaneStore } from './takeLaneStore';
@@ -77,7 +79,7 @@ export type {
     AdjustmentRegion,
 } from './adjustmentLayer';
 
-export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, getVcaGroupsState } from './vcaGroupStore';
+export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, findActiveVcaTrack } from './vcaGroupStore';
 export type { VcaGroupState } from './vcaGroupStore';
 
 export { grooveStore } from './grooveStore';
@@ -106,5 +108,8 @@ export {
 } from './warpStates';
 export type { WarpStateStoreState } from './warpStates';
 
+export { mixerSnapshotProjectRevisionStore } from './mixerSnapshotProjectRevisionStore';
 export { mixerSnapshotStore } from './mixerSnapshotStore';
-export type { MixerSnapshotState } from './mixerSnapshotStore';
+export { isLosslessMixerSnapshotState } from './isLosslessMixerSnapshotState';
+
+export { readDeviceParameterPreview, subscribeDeviceParameterPreview } from './deviceParameterGesturePreview';

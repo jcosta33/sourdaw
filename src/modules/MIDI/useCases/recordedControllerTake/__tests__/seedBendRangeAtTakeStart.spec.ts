@@ -61,6 +61,10 @@ vi.mock('#/modules/Command/useCases', () => ({
     },
 }));
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
 const { midiLearnRouting } = await import('../../webMidiInput/midiLearnRouting');
 midiLearnRouting.configure({
     getMidiLearnState: () => mocks.learnState.value,
@@ -249,6 +253,18 @@ describe('the bend range a keyboard declared before a take', () => {
         expect(bare(mocks.midi.value?.ccByClipId[CLIP])).toEqual(rangeRows(0, 12));
     });
 
+    it('is still seeded while MIDI learn is waiting to capture the next controller', () => {
+        declareRange(0, 12);
+        mocks.learnState.value = { isLearning: true, learningTarget: 'param', mappings: [] };
+        beginTake();
+
+        commitRecordedControllers({ clip: spanOf(CLIP) });
+
+        const rows = mocks.midi.value?.ccByClipId[CLIP] ?? [];
+        expect(bare(rows)).toEqual(rangeRows(0, 12));
+        expect(createStoredBendRangeReader(rows)(0, 1)).toBe(12);
+    });
+
     describe('seeds nothing', () => {
         it('for a channel that never declared a range', () => {
             beginTake();
@@ -272,16 +288,6 @@ describe('the bend range a keyboard declared before a take', () => {
             beginTake();
 
             commitRecordedControllers({ clip: spanOf('existing-clip') });
-
-            expect(midiStore.set).not.toHaveBeenCalled();
-        });
-
-        it('while MIDI learn is waiting to capture the next controller', () => {
-            declareRange(0, 12);
-            mocks.learnState.value = { isLearning: true, learningTarget: 'param', mappings: [] };
-            beginTake();
-
-            commitRecordedControllers({ clip: spanOf(CLIP) });
 
             expect(midiStore.set).not.toHaveBeenCalled();
         });

@@ -15,6 +15,7 @@ import { Button } from '#/components/ui/button';
 
 import {
     bacteriaModulationTargetChoices,
+    bacteriaModulationTargetLabel,
     type BacteriaModulationTargetChoice,
 } from '../../models/BacteriaModulationIds';
 import { type BacteriaModAssignment, type BacteriaPatch } from '../../models/BacteriaPatch';
@@ -192,7 +193,7 @@ function AddAssignmentRow({
                 {(amount * 100).toFixed(0)}%
             </span>
             <Button
-                variant="secondary"
+                variant="default"
                 size="xs"
                 type="button"
                 disabled={disabled}
@@ -229,7 +230,9 @@ function AssignmentRow({
                 {source?.label ?? assignment.sourceId}
             </span>
             <span className="text-muted-foreground">→</span>
-            <span className="wrap-anywhere text-foreground">{assignment.targetParam}</span>
+            <span className="wrap-anywhere text-foreground">
+                {bacteriaModulationTargetLabel(assignment.targetParam)}
+            </span>
             <span className="text-muted-foreground font-mono">
                 {assignment.amount > 0 ? '+' : ''}
                 {(assignment.amount * 100).toFixed(0)}%

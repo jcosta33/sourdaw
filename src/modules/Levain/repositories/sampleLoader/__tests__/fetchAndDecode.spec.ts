@@ -14,6 +14,7 @@ type DecodeRequest = {
 type FetchReply = {
     ok: boolean;
     status: number;
+    contentType?: string;
     body?: ArrayBuffer;
 };
 
@@ -93,6 +94,7 @@ function stubFetch({ replies }: { replies: FetchReply[] }): ReturnType<typeof vi
         return {
             ok: reply.ok,
             status: reply.status,
+            headers: new Headers(reply.contentType ? { 'content-type': reply.contentType } : undefined),
             arrayBuffer: () => Promise.resolve(reply.body ?? new ArrayBuffer(0)),
         };
     });
@@ -238,5 +240,69 @@ describe('fetchAndDecode', () => {
         const { fetchAndDecode } = await importSubject();
 
         await expect(fetchAndDecode('/samples/bad.wav')).rejects.toThrow('bad decode');
+    });
+
+    it('should reject 200 OK text/html responses before decoding', async () => {
+        installOfflineAudioContext();
+        stubFetch({
+            replies: [
+                {
+                    ok: true,
+                    status: 200,
+                    contentType: 'text/html; charset=utf-8',
+                    body: new ArrayBuffer(8),
+                },
+            ],
+        });
+        const { fetchAndDecode } = await importSubject();
+
+        await expect(fetchAndDecode('/samples/missing.wav')).rejects.toThrow(
+            'Sample file not found: /samples/missing.wav (received text/html; charset=utf-8)'
+        );
+        expect(offlineContexts).toHaveLength(0);
+    });
+
+    it('should reject 200 OK application/xhtml+xml responses before decoding', async () => {
+        installOfflineAudioContext();
+        stubFetch({
+            replies: [
+                {
+                    ok: true,
+                    status: 200,
+                    contentType: 'APPLICATION/XHTML+XML',
+                    body: new ArrayBuffer(8),
+                },
+            ],
+        });
+        const { fetchAndDecode } = await importSubject();
+
+        await expect(fetchAndDecode('/samples/missing.wav')).rejects.toThrow(
+            'Sample file not found: /samples/missing.wav (received APPLICATION/XHTML+XML)'
+        );
+        expect(offlineContexts).toHaveLength(0);
+    });
+
+    it('should decode 200 OK audio/wav responses normally', async () => {
+        installOfflineAudioContext();
+        stubFetch({
+            replies: [
+                {
+                    ok: true,
+                    status: 200,
+                    contentType: 'audio/wav',
+                    body: new ArrayBuffer(4),
+                },
+            ],
+        });
+        decodePlans.push({
+            kind: 'resolve',
+            audioBuffer: makeAudioBuffer({ channels: [new Float32Array([0.5])] }),
+        });
+        const { fetchAndDecode } = await importSubject();
+
+        const decoded = await fetchAndDecode('/samples/ok.wav');
+
+        expect(Array.from(decoded.data)).toEqual([0.5]);
+        expect(offlineContexts).toHaveLength(1);
     });
 });

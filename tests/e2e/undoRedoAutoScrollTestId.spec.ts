@@ -12,7 +12,7 @@ async function addMidiTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
     await page.getByRole('option', { name: 'Add MIDI Track' }).click();
     await expect.poll(() => trackList.getByRole('row').count()).toBeGreaterThan(before);
-    await trackList.getByText('MIDI 1', { exact: true }).click();
+    await trackList.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
 }
 
 async function midiLaneY(page: Page): Promise<number> {
@@ -59,19 +59,21 @@ test.describe('Transport toggles — test-id targeted', () => {
     });
 
     test('auto-scroll toggle round-trips aria-pressed via test ID', async ({ page }) => {
-        const autoScroll = page.getByRole('button', { name: 'Auto-scroll follows playhead' });
+        const autoScroll = page.getByRole('button', { name: 'Follow playhead' });
         await expect(autoScroll).toBeVisible();
         await expect(autoScroll).toHaveAttribute('data-testid', 'transport-auto-scroll');
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        const lampColor = (): Promise<string> =>
+            autoScroll.evaluate((key) => getComputedStyle(key, '::before').backgroundColor);
+        const litColor = await lampColor();
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'false');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'ghost');
+        await expect.poll(lampColor).not.toBe(litColor);
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        await expect.poll(lampColor).toBe(litColor);
     });
 
     test('undo and redo buttons are present via test IDs', async ({ page }) => {

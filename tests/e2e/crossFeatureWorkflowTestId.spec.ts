@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { launch_from_template, open_tempo_popover, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -37,7 +37,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     await addMidiTrack(page);
     const trackList = page.getByRole('grid', { name: /Track list/i }).first();
     const row = trackList.getByRole('row').last();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const rowBox = await row.boundingBox();
     const canvas = page.getByLabel('Timeline editor surface');
     await expect(canvas).toBeVisible();
@@ -105,7 +105,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
     test('add track → add device → bypass → open export → cancel', async ({ page }) => {
         await addMidiTrack(page);
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').last().click();
+        await trackList
+            .getByRole('row')
+            .last()
+            .click({ position: { x: 8, y: 8 } });
         await openInspector(page);
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
@@ -144,6 +147,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
     });
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
+        const settings = await open_transport_settings(page);
         const sip = page.getByTestId('solo-mode-sip');
         const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
@@ -151,12 +155,15 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
+        await settings.close();
 
+        const tempo = await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');
         const before = Number(await bpm.getAttribute('aria-valuenow'));
         await bpm.focus();
         await page.keyboard.press('ArrowUp');
         await expect(bpm).toHaveAttribute('aria-valuenow', String(before + 1));
+        await tempo.close();
 
         const metronome = page.getByTestId('transport-metronome');
         await metronome.click();

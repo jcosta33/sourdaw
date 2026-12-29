@@ -11,14 +11,6 @@
  *     pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts
  * Knobs: SOURDAW_PROPERTY_WALK_SEEDS (how many seeds, 1..N), SOURDAW_PROPERTY_WALK_STEPS (steps per walk),
  * SOURDAW_PROPERTY_WALK_SEED (run exactly that one seed, to reproduce a failure).
- *
- * Known defects: the walks found real undo defects in product code (KNOWN_UNDO_DEFECTS in the walk helper
- * lists each with its symptom, the seed and prefix that found it, and the narrow handling that keeps the
- * random walks passing). Each also has a pinned case below: a deterministic explicit action list that
- * asserts the exact wrong failure observed today (phase and full differences). The pins are NOT the
- * specification. A fix, or an unrelated break, changes the result and turns the case red; the fix PR then
- * replaces the pin with the exact-undo assertion (`expect(failure).toBeNull()`) and deletes the matching
- * handling in KNOWN_UNDO_DEFECTS.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -116,29 +108,21 @@ describe.runIf(WALKS_ENABLED)('edit/undo property walks (nightly)', () => {
         PROPERTY_TIMEOUT_MS
     );
 
-    // Pins of KNOWN_UNDO_DEFECTS. Each runs the shortest explicit action list and asserts the exact wrong
-    // result observed today. These are NOT the specification: a fix, and an unrelated break, both change
-    // the result and turn the case red.
-
-    // Correct behaviour: undo restores markers.markers[0].beat to 2.5. The fix PR replaces this pin with
-    // the exact-undo assertion (`expect(failure).toBeNull()`) and deletes the D1 KNOWN_UNDO_DEFECTS handling.
+    // Explicit action lists.
     it(
-        'pins known defect D1: moveMarker undo re-rounds fractional beats (expected after fix: 2.5)',
+        'undoing moveMarker returns the marker to its fractional beat',
         async () => {
             const failure = await walk.runExactUndoReproduction([
                 { type: 'addMarker', payload: { markerId: 'marker-pin', beat: 2.5, name: 'Pinned' } },
                 { type: 'moveMarker', payload: { markerId: 'marker-pin', beat: 10 } },
             ]);
-            expect(failure?.phase).toBe('undo of moveMarker');
-            expect(failure?.differences).toEqual([{ path: 'markers.markers[0].beat', expected: 2.5, actual: 3 }]);
+            expect(failure).toBeNull();
         },
         PROPERTY_TIMEOUT_MS
     );
 
-    // Correct behaviour: undo restores the lane order lane-pin-a, lane-pin-b. The fix PR replaces this pin
-    // with the exact-undo assertion (`expect(failure).toBeNull()`) and deletes the D2 KNOWN_UNDO_DEFECTS handling.
     it(
-        'pins known defect D2: removeTrack undo reorders automation lanes (expected after fix: lane-pin-a, lane-pin-b)',
+        'undoing removeTrack returns its automation lanes to their places',
         async () => {
             const failure = await walk.runExactUndoReproduction([
                 {
@@ -159,29 +143,13 @@ describe.runIf(WALKS_ENABLED)('edit/undo property walks (nightly)', () => {
                 },
                 { type: 'removeTrack', payload: { trackId: 'track-pin-a' } },
             ]);
-            expect(failure?.phase).toBe('undo of removeTrack');
-            const differences = failure?.differences ?? [];
-            // D2 itself: only the automation lane swap.
-            expect(differences.filter((difference) => difference.path.startsWith('automation.'))).toEqual([
-                { path: 'automation.lanes[0].id', expected: 'lane-pin-a', actual: 'lane-pin-b' },
-                { path: 'automation.lanes[0].trackId', expected: 'track-pin-a', actual: 'track-pin-b' },
-                { path: 'automation.lanes[1].id', expected: 'lane-pin-b', actual: 'lane-pin-a' },
-                { path: 'automation.lanes[1].trackId', expected: 'track-pin-b', actual: 'track-pin-a' },
-            ]);
-            // The rest is the D3 pair, which removeTrack also trips here. A D3 fix alone turns this assertion
-            // red: update the pin then, do not delete it.
-            expect(differences.filter((difference) => !difference.path.startsWith('automation.'))).toEqual([
-                { path: 'modulation', expected: undefined, actual: { modulators: [] } },
-                { path: 'sidechainRoutes', expected: undefined, actual: { routes: [] } },
-            ]);
+            expect(failure).toBeNull();
         },
         PROPERTY_TIMEOUT_MS
     );
 
-    // Correct behaviour: undo leaves modulation and sidechainRoutes absent. The fix PR replaces this pin
-    // with the exact-undo assertion (`expect(failure).toBeNull()`) and deletes the D3 KNOWN_UNDO_DEFECTS handling.
     it(
-        'pins known defect D3: removeTrack undo writes empty modulation/sidechainRoutes slots (expected after fix: both absent)',
+        'undoing removeTrack adds no modulation or sidechainRoutes slot to a project that had none',
         async () => {
             const failure = await walk.runExactUndoReproduction([
                 {
@@ -190,11 +158,7 @@ describe.runIf(WALKS_ENABLED)('edit/undo property walks (nightly)', () => {
                 },
                 { type: 'removeTrack', payload: { trackId: 'track-pin-bus' } },
             ]);
-            expect(failure?.phase).toBe('undo of removeTrack');
-            expect(failure?.differences).toEqual([
-                { path: 'modulation', expected: undefined, actual: { modulators: [] } },
-                { path: 'sidechainRoutes', expected: undefined, actual: { routes: [] } },
-            ]);
+            expect(failure).toBeNull();
         },
         PROPERTY_TIMEOUT_MS
     );

@@ -6,7 +6,7 @@ import { type Page } from '@playwright/test';
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { literalWholeRequestIntake, startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
 
 function record(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -134,11 +134,8 @@ for (const recipe of [
         expect(dry.energy).toBeGreaterThan(0);
         expect(dry.warnings).toEqual([]);
         const provider = await startScriptedToolProvider((request, turn) => {
-            expect(turn).toBeLessThan(5);
-            if (turn === 0) {
-                return [literalWholeRequestIntake(request)];
-            }
-            const step = turn - 1;
+            expect(turn).toBeLessThan(4);
+            const step = turn;
             if (step === 0) {
                 return [
                     {
@@ -226,7 +223,7 @@ for (const recipe of [
             const confirm = page.getByRole('button', { name: 'Confirm pending actions', exact: true });
             await expect(confirm).toBeVisible({ timeout: 45000 });
             expect(provider.failures).toEqual([]);
-            expect(provider.requests).toHaveLength(5);
+            expect(provider.requests).toHaveLength(4);
             const proposed = await sourceState(page);
             expect(proposed.document).toBe(before.document);
             expect(proposed.revision).toBe(before.revision);

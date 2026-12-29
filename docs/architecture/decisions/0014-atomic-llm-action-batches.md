@@ -1,11 +1,11 @@
-# ADR 0014: Atomic LLM action batches
+# Architecture ADR 0014: Atomic LLM action batches
 
 - Status: Accepted
 - Date: 2026-07-27
 
 ## Context
 
-ADR 0012 limits provider plans to one executable action because sequential `executeAppAction` calls can commit a valid prefix before a later action fails. That behavior is unacceptable for requests such as “mute the drums and lower both guitars”: the user expressed one intent and must not receive an unreported partial mix.
+Architecture ADR 0012 limits provider plans to one executable action because sequential `executeAppAction` calls can commit a valid prefix before a later action fails. That behavior is unacceptable for requests such as “mute the drums and lower both guitars”: the user expressed one intent and must not receive an unreported partial mix.
 
 The existing Automerge storage transaction can already group synchronous project writes against the same project document. The Command module owns handler lookup, undo metadata, macro recording, semantic history, and transaction commit, so atomic batching belongs there rather than in AiRuntime.
 

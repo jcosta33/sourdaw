@@ -40,6 +40,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -141,6 +142,7 @@ export { selectAllClips } from './clipSelection/selectAllClips';
 export { clearClipSelection } from './clipSelection/clearClipSelection';
 export { setMarqueeSelection } from './clipSelection/setMarqueeSelection';
 export { revealClip } from './revealClip';
+export { revealTimelineSpan } from './revealTimelineSpan';
 
 // ── Device Selection ──────────────────────────────────────────────────────────
 
@@ -185,6 +187,7 @@ export { previewMidiFxParam } from './device/previewMidiFxParam';
 
 export { executeAddDeviceAction } from './device/executeAddDeviceAction';
 export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
+export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
 export { bypassDevice } from './device/bypassDevice';
@@ -197,6 +200,7 @@ export { commitSendLevel } from './device/sendManagement/commitSendLevel';
 export { ensureSendTargetLiveStrip } from './device/sendManagement/ensureSendTargetLiveStrip';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { planStoredLinkedParameterWrites } from './device/setDeviceParameter/planStoredLinkedParameterWrites';
 export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 
@@ -217,12 +221,7 @@ export { removeSection } from './marker/sectionOperations/removeSection';
 export { renameSection } from './marker/sectionOperations/renameSection';
 export { resolveMusicalRange } from './marker/sectionOperations/resolveMusicalRange';
 
-export { saveMixerSnapshot } from './mixerSnapshot/operations/saveMixerSnapshot';
-export { recallMixerSnapshot } from './mixerSnapshot/operations/recallMixerSnapshot';
-export { restoreMixerChannels } from './mixerSnapshot/operations/restoreMixerChannels';
 export { getMixerSnapshots } from './mixerSnapshot/operations/getMixerSnapshots';
-export { deleteMixerSnapshot } from './mixerSnapshot/operations/deleteMixerSnapshot';
-export { renameMixerSnapshot } from './mixerSnapshot/operations/renameMixerSnapshot';
 
 // ── Preset ────────────────────────────────────────────────────────────────────
 
@@ -236,6 +235,7 @@ export { saveUserPreset } from './preset/presetStorage/saveUserPreset';
 export { armTrack } from './recording/armTrack';
 export { commitRecording } from './recording/commitRecording';
 export { discardRecording } from './recording/discardRecording';
+export { placeRecordingClipStart } from './recording/placeRecordingClipStart';
 export { stageRecordingTake } from './recording/stageRecordingTake';
 export { observeRecordingPassEntry } from './recording/observeRecordingPassEntry';
 export { admitRecordingCaptureClock } from './recording/admitRecordingCaptureClock';
@@ -288,6 +288,7 @@ export { toggleRippleEditing } from './timelineEditing/toggleRippleEditing';
 export { setSnapValue } from './timelineEditing/setSnapValue';
 export { setAutomationSubLanes } from './timelineEditing/setAutomationSubLanes';
 export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
+export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
@@ -312,15 +313,8 @@ export { zoomTimelineBy } from './zoomTimelineBy';
 
 // ── VCA ───────────────────────────────────────────────────────────────────────
 
-export { assignToVca } from './vca/assignToVca';
-export { createAndAssignVcaGroup } from './vca/createAndAssignVcaGroup';
-export { createVcaGroup } from './vca/createVcaGroup';
-export { commitLegacyVcaTemplateState } from './vca/commitLegacyVcaTemplateState';
 export { getEffectiveGain } from './vca/getEffectiveGain';
-export { getVcaGroups } from './vca/getVcaGroups';
-export { hydrateVcaGroups } from './vca/hydrateVcaGroups';
-export { removeFromVca } from './vca/removeFromVca';
-export { toggleVcaMembership } from './vca/toggleVcaMembership';
+export { setTrackVca } from './vca/setTrackVca';
 
 export { enableWarp } from './warp/enableWarp';
 export { disableWarp } from './warp/disableWarp';
@@ -348,6 +342,9 @@ export { getPluginById } from './getPluginById';
 export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
+export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
+export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
 export { getAgentBuiltinDeviceFactoryManifest } from './getAgentBuiltinDeviceFactoryManifest';
 export { getMixRecipeCatalog } from './getMixRecipeCatalog';
@@ -357,6 +354,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';
@@ -371,3 +369,10 @@ export { setDeviceStateFactories } from './device/deviceCreationState';
 
 export { updateKneadClipAudio } from './updateKneadClipAudio';
 export { updateKneadClipState } from './updateKneadClipState';
+export { findClipWriteRefusal } from './findClipWriteRefusal';
+
+export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
+
+export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';
+
+export { hydrateMixerSnapshots } from './mixerSnapshot/hydrateMixerSnapshots';

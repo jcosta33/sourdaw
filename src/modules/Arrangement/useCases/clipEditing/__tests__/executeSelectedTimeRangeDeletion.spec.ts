@@ -7,6 +7,7 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
+import { type Clip } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { resolveClipsWithComping } from '../../resolveComping';
@@ -141,6 +142,16 @@ function setArrangement(tracks: ReturnType<typeof createTrack>[]) {
     };
     trackStore.set(state);
     return state;
+}
+
+function changedTrackState(state: ReturnType<typeof setArrangement>) {
+    return {
+        ...state,
+        tracks: state.tracks.map((track) => ({
+            ...track,
+            clips: track.clips.map((clip) => ({ ...clip, endBeat: clip.endBeat + 1 })),
+        })),
+    };
 }
 
 function requireApplied(result: ReturnType<typeof executeSelectedTimeRangeDeletion>) {
@@ -349,7 +360,7 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(midiStore.value).toBe(originalMidiState);
     });
 
-    it('passes a complete ordered ownership snapshot, including dormant owners, to MIDI', () => {
+    it('passes a complete ordered ownership snapshot, including canonical vca owners, to MIDI', () => {
         const targetClip = createClip({
             id: 'drop',
             trackId: 'target',
@@ -363,17 +374,8 @@ describe('executeSelectedTimeRangeDeletion', () => {
             startBeat: 8,
             endBeat: 10,
         });
-        const dormantClip = createClip({
-            id: 'dormant-clip',
-            trackId: 'dormant',
-            startBeat: 12,
-            endBeat: 14,
-        });
-        setArrangement([
-            createTrack('target', [targetClip]),
-            createTrack('other', [otherClip]),
-            createDormantTrack('dormant', [dormantClip]),
-        ]);
+        const vcaTrack = TrackDummy.create({ id: 'vca-owner', kind: 'vca', gain: 1, outputId: '', clips: [] });
+        setArrangement([createTrack('target', [targetClip]), createTrack('other', [otherClip]), vcaTrack]);
         const prepareMidi = vi.fn(() => noChangePreparation());
         installMidiPreparation(prepareMidi);
 
@@ -404,9 +406,9 @@ describe('executeSelectedTimeRangeDeletion', () => {
                     clips: [{ clipId: 'other-clip', startBeat: 8, endBeat: 10 }],
                 },
                 {
-                    trackId: 'dormant',
+                    trackId: 'vca-owner',
                     eligible: false,
-                    clips: [{ clipId: 'dormant-clip', startBeat: 12, endBeat: 14 }],
+                    clips: [],
                 },
             ],
         });
@@ -1025,7 +1027,7 @@ describe('executeSelectedTimeRangeDeletion', () => {
             hasChanges: true,
             replayPlan: { version: 1, notes: [] },
             apply: () => {
-                trackStore.set({ ...originalState });
+                trackStore.set(changedTrackState(originalState));
                 return true;
             },
             revert: midiRevert,
@@ -1042,10 +1044,10 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(trackStore.value).toBe(originalState);
     });
 
-    it('surfaces an unexpected Arrangement publication reference as unrecovered partial state', () => {
+    it('surfaces an unexpected Arrangement publication value as unrecovered partial state', () => {
         const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
         const originalState = setArrangement([createTrack('target', [clip])]);
-        const unexpectedState = { ...originalState };
+        const unexpectedState = changedTrackState(originalState);
         const originalSet = trackStore.set.bind(trackStore);
         const midiRevert = vi.fn(() => true);
         installMidiPreparation(() => ({
@@ -1072,6 +1074,89 @@ describe('executeSelectedTimeRangeDeletion', () => {
         );
         expect(midiRevert).toHaveBeenCalledOnce();
         expect(trackStore.value).toBe(unexpectedState);
+    });
+
+    it('accepts a reconciled Arrangement publication whose project values match the prepared state', () => {
+        const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
+        const originalState = setArrangement([createTrack('target', [clip])]);
+        const originalSet = trackStore.set.bind(trackStore);
+        installMidiPreparation(() => ({
+            status: 'ready',
+            hasChanges: true,
+            replayPlan: { version: 1, notes: [] },
+            apply: () => true,
+            revert: () => true,
+        }));
+        let preparedState: unknown;
+        vi.spyOn(trackStore, 'set').mockImplementationOnce((nextState) => {
+            preparedState = nextState;
+            originalSet(structuredClone(nextState));
+        });
+
+        const result = requireApplied(
+            executeSelectedTimeRangeDeletion({
+                startBeat: 1,
+                endBeat: 5,
+                trackIds: ['target'],
+            })
+        );
+
+        expect(preparedState).not.toBeNull();
+        expect(trackStore.value).not.toBe(preparedState);
+        expect(trackStore.value).toEqual(preparedState);
+        expect(result.undo()).toBe(true);
+        expect(trackStore.value).toBe(originalState);
+    });
+
+    it('accepts a publication that omits undefined-valued optional clip fields', () => {
+        const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
+        setArrangement([createTrack('target', [clip])]);
+        const originalSet = trackStore.set.bind(trackStore);
+        installMidiPreparation(() => ({
+            status: 'ready',
+            hasChanges: true,
+            replayPlan: { version: 1, notes: [] },
+            apply: () => true,
+            revert: () => true,
+        }));
+        const observed: { preparedGhost: Clip | null } = { preparedGhost: null };
+        vi.spyOn(trackStore, 'set').mockImplementationOnce((nextState) => {
+            if (nextState === null) {
+                throw new Error('Expected a prepared track state');
+            }
+            const ghostClip = nextState.ghostClips?.[0];
+            if (!ghostClip) {
+                throw new Error('Expected a ghost clip');
+            }
+            // A prepared state may carry an optional field explicitly set to
+            // undefined, while the store omits that key when it publishes.
+            Object.defineProperty(ghostClip, 'audioOffsetBeats', {
+                configurable: true,
+                enumerable: true,
+                value: undefined,
+                writable: true,
+            });
+            observed.preparedGhost = ghostClip;
+            const publishedGhost = { ...ghostClip };
+            delete publishedGhost.audioOffsetBeats;
+            originalSet({
+                ...nextState,
+                ghostClips: nextState.ghostClips?.map((candidate, index) => (index === 0 ? publishedGhost : candidate)),
+            });
+        });
+
+        const result = requireApplied(
+            executeSelectedTimeRangeDeletion({
+                startBeat: 1,
+                endBeat: 5,
+                trackIds: ['target'],
+            })
+        );
+
+        expect(observed.preparedGhost && Object.hasOwn(observed.preparedGhost, 'audioOffsetBeats')).toBe(true);
+        const publishedGhost = trackStore.value?.ghostClips?.[0];
+        expect(publishedGhost && Object.hasOwn(publishedGhost, 'audioOffsetBeats')).toBe(false);
+        expect(result.undo()).toBe(true);
     });
 
     it('continues compensation and exposes original plus compensation failures', () => {
@@ -1807,4 +1892,49 @@ describe('executeSelectedTimeRangeDeletion', () => {
             },
         ]);
     });
+
+    it.each(['audio', 'midi'] as const)(
+        'leaves no fade on a cut %s clip edge and keeps the outer fades through undo and replay redo',
+        (type) => {
+            const faded = (id: string, startBeat: number, endBeat: number) =>
+                ClipDummy.create({
+                    id,
+                    trackId: id,
+                    startBeat,
+                    endBeat,
+                    type,
+                    fadeInBeats: 1.5,
+                    fadeOutBeats: 2.5,
+                });
+            const originals = [faded('span', 0, 32), faded('tail', 4, 16), faded('head', 16, 28)];
+            const originalState = setArrangement(originals.map((clip) => createTrack(clip.id, [clip])));
+            const placedFades = () =>
+                trackStore.value?.tracks.map((track) =>
+                    track.clips.map(({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                        startBeat,
+                        endBeat,
+                        fadeInBeats,
+                        fadeOutBeats,
+                    }))
+                );
+            const cutFades = [
+                [
+                    { startBeat: 0, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                    { startBeat: 20, endBeat: 32, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                ],
+                [{ startBeat: 4, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 }],
+                [{ startBeat: 20, endBeat: 28, fadeInBeats: 0, fadeOutBeats: 2.5 }],
+            ];
+            const operation = { startBeat: 12, endBeat: 20, trackIds: ['span', 'tail', 'head'] };
+
+            const first = requireApplied(executeSelectedTimeRangeDeletion(operation));
+            expect(placedFades()).toEqual(cutFades);
+
+            expect(first.undo()).toBe(true);
+            expect(trackStore.value).toBe(originalState);
+
+            requireApplied(executeSelectedTimeRangeDeletion({ ...operation, replayPlan: first.replayPlan }));
+            expect(placedFades()).toEqual(cutFades);
+        }
+    );
 });

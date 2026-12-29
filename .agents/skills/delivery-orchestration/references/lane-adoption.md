@@ -66,8 +66,10 @@ Before pushing, publication binds an immutable intent to the custody nonce,
 frozen old head and exact successor. All normal clean-work, real ancestry,
 canonical author and guard checks remain; custody grants no author-exclusion
 base. The publisher may update only the original immutable PR and recorded base.
-Disappearance, closure, reuse, retargeting, moved base target, unexpected remote
-head or a second successor refuses. It cannot create a replacement PR.
+Disappearance, closure, reuse, retargeting to another base branch, unexpected remote
+head or a second successor refuses. Movement of the base branch tip after
+adoption does not refuse (beyond the existing in-run `origin/main` check). It
+cannot create a replacement PR.
 
 The source ref must hold the frozen old head or the exact intended head from an
 already pushed attempt. An exact pushed-head replay skips the source push and

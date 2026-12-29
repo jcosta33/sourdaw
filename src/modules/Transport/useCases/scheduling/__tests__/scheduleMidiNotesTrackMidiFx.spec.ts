@@ -38,6 +38,7 @@ const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduled
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         addWarpMarker: actual.addWarpMarker,
         markerStore: actual.markerStore,
@@ -54,7 +55,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
         getTrackEligibility: actual.getTrackEligibility,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -92,6 +92,11 @@ vi.mock('../../../stores/timeSignatureMapStore', () => ({
     timeSignatureMapStore: { value: { changes: [] } },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     resolveClipsWithComping: vi.fn((_trackId: string, clips: Clip[]) =>
         clips.map((clip) => ({
             ...clip,
@@ -105,6 +110,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -127,6 +133,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // exports it (audit MD-8).
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
+        getCachedAudioBuffer: vi.fn(() => null),
         getCompensationDelay: vi.fn(() => 0),
         ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() }, deviceNodes: [] })),
         getTrackStrip: vi.fn(),

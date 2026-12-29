@@ -50,7 +50,7 @@ describe('FmSection', () => {
         it('selects the option matching the algorithm index and emits fmAlgorithm on change', () => {
             const onParam = vi.fn();
             render(<FmSection {...defaultProps({ algorithm: 2, onParam })} />);
-            const select = screen.getByRole('combobox') as HTMLSelectElement;
+            const select = screen.getByRole<HTMLSelectElement>('combobox');
             expect(select.value).toBe('2');
             fireEvent.change(select, { target: { value: '5' } });
             expect(onParam).toHaveBeenCalledWith('fmAlgorithm', 5);

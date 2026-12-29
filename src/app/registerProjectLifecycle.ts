@@ -2,7 +2,7 @@ import { cancelActiveAgentRuns } from '#/modules/AiRuntime/useCases';
 import {
     hydrateClipGainEnvelopes,
     hydrateClipWarpStates,
-    hydrateVcaGroups,
+    hydrateMixerSnapshots,
     resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot,
 } from '#/modules/Arrangement/useCases';
@@ -147,9 +147,9 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             module: 'Arrangement',
             part: 'mix state',
             hydrateFromProjectData: (data) => {
-                hydrateVcaGroups(data.vcaGroups);
                 hydrateClipGainEnvelopes(data.gainEnvelopes);
                 hydrateClipWarpStates(data.warpStates);
+                hydrateMixerSnapshots(data.mixerSnapshots);
             },
         },
         {

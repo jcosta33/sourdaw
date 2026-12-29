@@ -6,6 +6,7 @@ import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { type ProjectContext } from '../models/ProjectContext';
 import { findContextClip } from '../transformers/findContextClip';
 
+import { describeAddedChord } from './plannedActionDescriptions/describeAddedChord';
 import { describeAddedDevice } from './plannedActionDescriptions/describeAddedDevice';
 import { describeArpeggio } from './plannedActionDescriptions/describeArpeggio';
 import { describeClipLoopLength } from './plannedActionDescriptions/describeClipLoopLength';
@@ -22,6 +23,7 @@ import { describeSendRange } from './plannedActionDescriptions/describeSendRange
 import { describeShortOverlapRemoval } from './plannedActionDescriptions/describeShortOverlapRemoval';
 import { describeSidechainRoute } from './plannedActionDescriptions/describeSidechainRoute';
 import { describeTrackGain } from './plannedActionDescriptions/describeTrackGain';
+import { describeYeastProcessorAction } from './plannedActionDescriptions/describeYeastProcessorAction';
 
 type DescribePlannedActionInput = {
     action: AppAction;
@@ -328,6 +330,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     importMidiFile: describeFromRegistry,
     normalizeClip: describeNormalizedClip,
     relinkClipAudioSources: describeFromRegistry,
+    setClipDenoiseAudio: describeFromRegistry,
     reverseClip: describeFromRegistry,
     restoreReversedClip: describeFromRegistry,
     glueClips: describeGluedClips,
@@ -396,6 +399,8 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     restoreClipLoopLength: describeFromRegistry,
     createGrooveTemplate: describeFromRegistry,
     renameGrooveTemplate: describeFromRegistry,
+    editMixerSnapshot: describeFromRegistry,
+    applyMixerSnapshot: describeFromRegistry,
     restoreGrooveTemplateName: describeFromRegistry,
     deleteGrooveTemplate: describeFromRegistry,
     restoreDeletedGrooveTemplate: describeFromRegistry,
@@ -455,12 +460,9 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     createProjectFromTemplate: describeFromRegistry,
     setProductionBrief: describeFromRegistry,
     repairProjectData: describeFromRegistry,
-    createVcaGroup: describeFromRegistry,
-    assignToVca: describeFromRegistry,
-    removeFromVca: describeFromRegistry,
-    setVcaGain: describeFromRegistry,
-    restoreLegacyVcaState: describeFromRegistry,
+    setProjectTuning: describeFromRegistry,
     setMidiOutput: describeFromRegistry,
+    setTrackVca: describeFromRegistry,
     clearMidiOutput: describeFromRegistry,
     restoreMidiOutput: describeFromRegistry,
     addNotes: describeFromRegistry,
@@ -469,7 +471,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     generateBassline: describeFromRegistry,
     replayGeneratedMidi: describeFromRegistry,
     autoOrganizeProject: describeFromRegistry,
-    addChordEvent: describeFromRegistry,
+    addChordEvent: (action, context) => describeAddedChord(action, context) ?? describeAction(action),
     moveChordEvent: describeFromRegistry,
     updateChordEvent: describeFromRegistry,
     removeChordEvent: describeFromRegistry,
@@ -555,12 +557,12 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     setClipWarpState: describeFromRegistry,
     setWarpAlgorithm: describeFromRegistry,
     setWarpPitchShift: describeFromRegistry,
-    setYeastProcessorParam: describeFromRegistry,
-    setYeastArpPattern: describeFromRegistry,
-    setYeastProcessorBypass: describeFromRegistry,
-    addYeastProcessor: describeFromRegistry,
-    removeYeastProcessor: describeFromRegistry,
-    reorderYeastProcessor: describeFromRegistry,
+    setYeastProcessorParam: describeYeastProcessorAction,
+    setYeastArpPattern: describeYeastProcessorAction,
+    setYeastProcessorBypass: describeYeastProcessorAction,
+    addYeastProcessor: describeYeastProcessorAction,
+    removeYeastProcessor: describeYeastProcessorAction,
+    reorderYeastProcessor: describeYeastProcessorAction,
     commitRecording: describeFromRegistry,
     discardRecording: describeFromRegistry,
     restoreRecording: describeFromRegistry,

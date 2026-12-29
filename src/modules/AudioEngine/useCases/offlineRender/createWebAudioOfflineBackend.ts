@@ -46,8 +46,10 @@ import {
 } from '../../models/AudioGraphBackend';
 import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDeviceChain';
 
+import { connectOfflineRouteWithDelay } from './connectOfflineRouteWithDelay';
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
+import { createWebAudioOfflineVcaState } from './createWebAudioOfflineVcaState';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { type OfflineBusStrip, type OfflineTrackStrip } from './types';
@@ -78,12 +80,18 @@ export type WebAudioOfflineBackendDeps = Pick<
      * this backend builds so instrument preparation can abort at cancellation.
      */
     cancellationSignal?: AbortSignal;
+    /** Optional PDC output route delay (seconds) applied after `strip.outputNode`. */
+    getOutputRouteDelaySeconds?: (trackId: string) => number;
+    /** Optional PDC send route delay (seconds) applied after `sendGain`. */
+    getSendRouteDelaySeconds?: (sourceTrackId: string, busId: string) => number;
 };
 
 export type WebAudioOfflineBackend = AudioGraphBackend & {
     /** The nodes a strip is made of, for the export paths that wire into it. */
     getTrackStrip: (trackId: string) => OfflineTrackStrip | undefined;
     getBusStrip: (busId: string) => OfflineBusStrip | undefined;
+    /** The output PDC delay node inserted for `trackId`, if any. */
+    getOutputDelayNode: (trackId: string) => DelayNode | undefined;
     /** Send level params by `send:<busId>`, as the automation scheduler wants them. */
     getSendAutomationParams: (trackId: string) => ReadonlyMap<string, AudioParam> | undefined;
     /** Every device this backend built, by track, for runtime-failure collection. */
@@ -103,6 +111,7 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'disconnect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
     'clear-clips': 'an offline render schedules each clip once and never re-places a programme',
     'set-transport': "an offline render's transport is fixed by the region it was created for",
+    'set-transport-maps': 'an offline render has a fixed tempo map and no live loop region',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
     'set-master-gain': 'an offline render applies the master level itself, from the project',
     'set-strip-vca-multiplier': 'live VCA changes require a cancelable native queue; offline folds its captured state',
@@ -125,7 +134,7 @@ function describeUnsupported(command: AudioGraphCommand): string | null {
         return 'device Hold requires a cancelable native queue; the offline device setter has no stamped tail';
     }
     if (command.kind === 'schedule-clip' && command.playback.window !== undefined) {
-        return 'a clip window is a part a live loop seam cut from a native playback; this carrier plays whole playbacks only';
+        return 'a clip window is a part cut from a native playback, at a loop seam or a region end; this carrier plays whole playbacks only';
     }
     if (command.kind === 'schedule-clip' && !command.playback.source.buffer) {
         return `this backend resolves clip material from a decoded buffer, and source "${command.playback.source.sourceId}" carried none`;
@@ -141,9 +150,10 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const busStrips = new Map<string, OfflineBusStrip>();
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
     const sendGainsByTrack = new Map<string, Map<string, GainNode>>();
+    const sendEdgeNodesByTrack = new Map<string, Map<string, AudioNode>>();
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
-    /** Folded into every fader write, exactly as the strip was seeded with it. */
-    const vcaMultiplierByTrack = new Map<string, number>();
+    const outputDelayNodesByTrack = new Map<string, DelayNode>();
+    const vcaState = createWebAudioOfflineVcaState(trackStrips);
     let runtimeRevision = 0;
     let disposed = false;
 
@@ -162,7 +172,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     }
 
     function resolveParameter(
-        target: AudioGraphStripParameterTarget
+        target: Exclude<AudioGraphStripParameterTarget, { kind: 'vca-fader' }>
     ): { param: AudioParam; toNodeValue: (value: number) => number } | null {
         const strip = trackStrips.get(target.trackId);
         if (!strip) {
@@ -170,13 +180,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
         }
         switch (target.kind) {
             case 'track-fader':
-                // The fader clamp and the VCA fold are the strip's own law, in
-                // the order the strip composes them: multiply, then clamp.
-                // A write that skipped either would render a level the fader
-                // cannot produce.
                 return {
                     param: strip.faderNode.gain,
-                    toNodeValue: (value) => clampFaderGain(value * (vcaMultiplierByTrack.get(target.trackId) ?? 1)),
+                    toNodeValue: clampFaderGain,
                 };
             case 'track-pan':
                 return {
@@ -195,9 +201,6 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return { param, toNodeValue: (value) => Math.max(0, Math.min(1, value)) };
             }
         }
-        // Unreachable while the switch covers the union. Typed `never` so a
-        // parameter target added to the contract fails the typecheck here
-        // rather than silently resolving to nothing at render time.
         const unhandled: never = target;
         throw new Error(`unhandled parameter target: ${JSON.stringify(unhandled)}`);
     }
@@ -272,13 +275,14 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'create-track-strip':
             case 'create-bus-strip': {
                 const id = command.kind === 'create-track-strip' ? command.trackId : command.busId;
+                const { vcaMultiplier, effectiveMuted } = vcaState.resolveInitialStrip(command.state);
                 const strip = await createOfflineTrackStrip(
                     context,
                     {
                         id,
                         name: command.name,
                         gain: command.state.gain,
-                        muted: command.state.muted,
+                        muted: effectiveMuted,
                         pan: command.state.pan,
                         devices: [...command.devices],
                     },
@@ -286,7 +290,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         honorMuted: command.honorMuted,
                         instruments: deps.instruments,
                         loadedExternalInstanceIds: deps.loadedExternalInstanceIds,
-                        vcaMultiplier: command.state.vcaMultiplier,
+                        vcaMultiplier,
                         onWarning,
                         contributesAudio: command.contributesAudio,
                         cancellationSignal: deps.cancellationSignal,
@@ -295,35 +299,47 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     }
                 );
                 if (command.state.soloGated) {
-                    // The pre-fader gate, which the strip builder has no opinion
-                    // about: it sits ahead of the send taps, so a gated track
-                    // feeds neither its bus nor its output — the property that
-                    // separates solo-in-place from mute. Written only when the
-                    // gate is closed, because the tap is already open.
                     strip.preFaderTap.gain.value = 0;
                 }
                 trackStrips.set(strip.trackId, strip);
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
-                vcaMultiplierByTrack.set(strip.trackId, command.state.vcaMultiplier);
+                vcaState.registerStrip(strip.trackId, command.state, command.honorMuted);
                 if (command.kind === 'create-bus-strip') {
-                    // A bus is a strip other strips also route into by track id
-                    // — one address space, two registries, because a send names
-                    // a bus and an output names either.
                     busStrips.set(strip.trackId, createOfflineBusStrip(strip));
                 }
                 return {
                     kind: command.kind === 'create-track-strip' ? 'track' : 'bus',
-                    // Read off the strip rather than off the command, so a
-                    // report cannot name a track the builder did not build for.
                     id: strip.trackId,
                     deviceIds: strip.deviceEntries.map((entry) => entry.deviceId),
                 };
             }
+            case 'create-vca-track':
+            case 'remove-vca-track':
+            case 'set-vca-multiplier':
+            case 'set-vca-mute':
+            case 'set-vca-solo':
+            case 'set-strip-vca-assignment':
+            case 'set-strip-solo':
+            case 'set-strip-solo-safe':
+                vcaState.applyCommand(command);
+                return null;
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
                 if (strip) {
-                    sum.connect(strip.outputNode, resolveRouteTarget(command.target));
+                    const delayNode = connectOfflineRouteWithDelay({
+                        context,
+                        source: strip.outputNode,
+                        destination: resolveRouteTarget(command.target),
+                        delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
+                        sum,
+                    });
+                    if (delayNode) {
+                        outputDelayNodesByTrack.set(command.trackId, delayNode);
+                    } else {
+                        outputDelayNodesByTrack.delete(command.trackId);
+                    }
                 }
+                vcaState.setTrackOutput(command.trackId, command.target);
                 return null;
             }
             case 'add-send': {
@@ -339,35 +355,58 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 sendGain.gain.value = Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sum.connect(sendGain, busStrip.gainNode);
+                const sendDelay = connectOfflineRouteWithDelay({
+                    context,
+                    source: sendGain,
+                    destination: busStrip.gainNode,
+                    delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
+                    sum,
+                });
 
+                const key = sendParameterKey(command.busId);
                 let gains = sendGainsByTrack.get(command.trackId);
                 if (!gains) {
                     gains = new Map<string, GainNode>();
                     sendGainsByTrack.set(command.trackId, gains);
                 }
-                gains.set(sendParameterKey(command.busId), sendGain);
+                gains.set(key, sendGain);
+
+                let edgeNodes = sendEdgeNodesByTrack.get(command.trackId);
+                if (!edgeNodes) {
+                    edgeNodes = new Map<string, AudioNode>();
+                    sendEdgeNodesByTrack.set(command.trackId, edgeNodes);
+                }
+                edgeNodes.set(key, sendDelay ?? sendGain);
 
                 let params = sendParamsByTrack.get(command.trackId);
                 if (!params) {
                     params = new Map<string, AudioParam>();
                     sendParamsByTrack.set(command.trackId, params);
                 }
-                params.set(sendParameterKey(command.busId), sendGain.gain);
+                params.set(key, sendGain.gain);
                 return null;
             }
             case 'remove-send': {
                 const key = sendParameterKey(command.busId);
                 const sendGain = sendGainsByTrack.get(command.trackId)?.get(key);
+                const edgeNode = sendEdgeNodesByTrack.get(command.trackId)?.get(key) ?? sendGain;
                 const busStrip = busStrips.get(command.busId);
-                if (sendGain && busStrip) {
-                    sum.disconnect(sendGain, busStrip.gainNode);
+                if (edgeNode && busStrip) {
+                    sum.disconnect(edgeNode, busStrip.gainNode);
+                }
+                if (sendGain && edgeNode && edgeNode !== sendGain) {
+                    sendGain.disconnect(edgeNode);
                 }
                 sendGainsByTrack.get(command.trackId)?.delete(key);
+                sendEdgeNodesByTrack.get(command.trackId)?.delete(key);
                 sendParamsByTrack.get(command.trackId)?.delete(key);
                 return null;
             }
             case 'write-parameter': {
+                if (command.target.kind === 'vca-fader') {
+                    vcaState.applyFaderWrite(command.target.vcaId, command.write, applyParameterWrite);
+                    return null;
+                }
                 const resolved = resolveParameter(command.target);
                 if (!resolved) {
                     return null;
@@ -426,6 +465,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'start-grand-boule-preview':
             case 'release-grand-boule-preview':
             case 'set-transport':
+            case 'set-transport-maps':
             case 'set-monitor-shadow':
             case 'set-track-input-monitoring':
             case 'release-track-input-carrier':
@@ -517,6 +557,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
 
         getTrackStrip: (trackId) => trackStrips.get(trackId),
         getBusStrip: (busId) => busStrips.get(busId),
+        getOutputDelayNode: (trackId) => outputDelayNodesByTrack.get(trackId),
         getSendAutomationParams: (trackId) => sendParamsByTrack.get(trackId),
         getDeviceEntriesByTrack: () => deviceEntriesByTrack,
     };

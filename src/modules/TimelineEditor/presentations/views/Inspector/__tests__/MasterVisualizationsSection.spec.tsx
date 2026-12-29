@@ -12,8 +12,16 @@ const lifecycle = vi.hoisted(() => ({
 
 // Mock external dependencies
 vi.mock('#/components/daw/DawDisplaySurface', () => ({
-    DawDisplaySurface: ({ children, accentTop }: { children: React.ReactNode; accentTop?: boolean }) => (
-        <div data-testid="display-surface" data-accent-top={accentTop}>
+    DawDisplaySurface: ({
+        children,
+        accentTop,
+        className,
+    }: {
+        children: React.ReactNode;
+        accentTop?: boolean;
+        className?: string;
+    }) => (
+        <div data-testid="display-surface" data-accent-top={accentTop} className={className}>
             {children}
         </div>
     ),
@@ -54,8 +62,6 @@ vi.mock('#/modules/Metering/presentations/views', async () => {
             );
             return <div data-testid="goniometer">Goniometer</div>;
         },
-        SpatialPanner: () => <div data-testid="spatial-panner">Spatial Panner</div>,
-        Wavetable3D: () => <div data-testid="wavetable-3d">Wavetable 3D</div>,
     };
 });
 
@@ -70,8 +76,6 @@ const ALL_ANALYZER_TEST_IDS = [
     'spectrum-analyzer',
     'spectrogram',
     'phase-correlation',
-    'spatial-panner',
-    'wavetable-3d',
 ];
 
 describe('MasterVisualizationsSection', () => {
@@ -88,10 +92,10 @@ describe('MasterVisualizationsSection', () => {
     });
 
     it('mounts only the LUFS meter by default', () => {
-        // Audit m18: mounting all eight analyzers together means seven
+        // Audit m18: mounting all six analyzers together means six
         // continuous requestAnimationFrame loops running for the entire time
         // the master track's Inspector is open, whether or not anyone is
-        // looking at seven of them. Only the default selection should mount.
+        // looking at six of them. Only the default selection should mount.
         renderWithTooltip(<MasterVisualizationsSection />);
 
         expect(screen.getByTestId('lufs-meter')).toBeInTheDocument();
@@ -120,7 +124,7 @@ describe('MasterVisualizationsSection', () => {
 
     it('offers every analyzer as a scope option', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        const select = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
+        const select = screen.getByLabelText<HTMLSelectElement>('Primary analyzer');
         expect([...select.options].map((option) => option.value)).toEqual([
             'lufs',
             'goniometer',
@@ -128,15 +132,17 @@ describe('MasterVisualizationsSection', () => {
             'spectrum',
             'spectrogram',
             'phase',
-            'panner',
-            'wavetable3d',
         ]);
+        expect(screen.queryByTestId('spatial-panner')).not.toBeInTheDocument();
+        expect(select.querySelector('option[value="panner"]')).toBeNull();
+        expect(screen.queryByTestId('wavetable-3d')).not.toBeInTheDocument();
+        expect(select.querySelector('option[value="wavetable3d"]')).toBeNull();
     });
 
     it('offers a second analyzer slot that starts Off and excludes the primary choice', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
 
-        const secondary = screen.getByLabelText('Secondary analyzer') as HTMLSelectElement;
+        const secondary = screen.getByLabelText<HTMLSelectElement>('Secondary analyzer');
         expect(secondary.value).toBe('off');
         expect([...secondary.options].map((option) => option.value)).toEqual([
             'off',
@@ -145,9 +151,9 @@ describe('MasterVisualizationsSection', () => {
             'spectrum',
             'spectrogram',
             'phase',
-            'panner',
-            'wavetable3d',
         ]);
+        expect(secondary.querySelector('option[value="panner"]')).toBeNull();
+        expect(secondary.querySelector('option[value="wavetable3d"]')).toBeNull();
     });
 
     it.each([
@@ -165,11 +171,22 @@ describe('MasterVisualizationsSection', () => {
         expect(screen.getAllByTestId(testId)).toHaveLength(1);
     });
 
+    it('fills every analyzer recess with the screen colour when two analyzers are mounted', () => {
+        renderWithTooltip(<MasterVisualizationsSection />);
+        fireEvent.change(screen.getByLabelText('Secondary analyzer'), { target: { value: 'phase' } });
+
+        const recesses = screen.getAllByTestId('display-surface');
+        expect(recesses).toHaveLength(2);
+        for (const recess of recesses) {
+            expect(recess).toHaveClass('bg-[var(--color-screen)]');
+        }
+    });
+
     it('clears the secondary selection when the primary changes to the same analyzer', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
         fireEvent.change(screen.getByLabelText('Secondary analyzer'), { target: { value: 'phase' } });
 
-        const primary = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
+        const primary = screen.getByLabelText<HTMLSelectElement>('Primary analyzer');
         expect([...primary.options].map((option) => option.value)).toContain('phase');
         fireEvent.change(primary, { target: { value: 'phase' } });
 

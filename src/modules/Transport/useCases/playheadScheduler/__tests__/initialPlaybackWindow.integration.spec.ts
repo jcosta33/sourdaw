@@ -71,13 +71,19 @@ const trackStripStub = {
 const projectRoot = { current: 'startup-root' };
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
-    return { getCrdtDoc: actual.getCrdtDoc, captureProjectRootIdentity: () => projectRoot.current };
+    return {
+        getCrdtDoc: actual.getCrdtDoc,
+        captureProjectRootIdentity: () => projectRoot.current,
+        whenProjectLoadsSettled: actual.whenProjectLoadsSettled,
+    };
 });
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
@@ -90,7 +96,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -176,6 +181,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     collaborationAssetTransfer: {
         read: () => ({ isSessionActive: () => false, current: () => null }),
     },
@@ -185,6 +195,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     observeRecordingPassEntry: vi.fn(),
     prepareRecoveredRecording: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: vi.fn(() => []),
     // Provisional rows are modeled without an Arrangement commit group or MIDI admission owner.
     captureRecordingCommitRetirement: () => () => undefined,
@@ -212,6 +223,7 @@ const scheduleClickSpy = vi.hoisted(() => vi.fn<(time: number, isAccent: boolean
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -326,6 +338,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
@@ -508,6 +521,8 @@ describe('initial browser playback window', () => {
         sequence = 0;
         projectRoot.current = 'startup-root';
         ctxTime.now = 8;
+        // The loop refill budgets itself on this clock, so a slow machine cannot defer a window.
+        vi.spyOn(performance, 'now').mockImplementation(() => ctxTime.now * 1000);
         playheadClockRef.beat = 1.5;
         playheadClockRef.audioTimeSeconds = 0;
         metronomeSchedulingState.lastBeat = -1;
@@ -544,6 +559,7 @@ describe('initial browser playback window', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     it.each([

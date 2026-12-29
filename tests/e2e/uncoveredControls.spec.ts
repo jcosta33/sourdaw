@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_audio_status, open_tempo_popover, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -33,10 +33,12 @@ test.describe('Overlay close & dismiss', () => {
         const close = page.getByRole('button', { name: 'Close undo history' });
 
         await expect(close).toHaveCount(0);
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toBeVisible({ timeout: 5000 });
 
         // Close via the toggle (the inner Close button can be intercepted by overlays).
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toHaveCount(0);
     });
@@ -128,8 +130,8 @@ test.describe('Tempo editor controls', () => {
     });
 
     test('Tempo map toggle flips aria-expanded', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle tempo map' });
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        const toggle = page.getByTestId('transport-tempo');
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
 
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await expect(dialog).toHaveCount(0);
@@ -141,6 +143,7 @@ test.describe('Tempo editor controls', () => {
     });
 
     test('Tap tempo button remains enabled across repeated taps', async ({ page }) => {
+        await open_tempo_popover(page);
         const tap = page.getByRole('button', { name: 'Tap tempo' });
         for (let i = 0; i < 4; i++) {
             await tap.click();
@@ -155,7 +158,7 @@ test.describe('Tempo editor controls', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Track list header — add/folder/organize/height controls are present.
+// Track list header — add-track key; folder/organize/height sit in Track options.
 // ---------------------------------------------------------------------------
 
 test.describe('Arrangement track controls', () => {
@@ -165,10 +168,11 @@ test.describe('Arrangement track controls', () => {
         await add_track(page, 'MIDI');
     });
 
-    test('Track list header exposes add-track, add-folder, and AI-organize buttons', async ({ page }) => {
+    test('Track list header exposes add-track, add-folder, and AI-organize controls', async ({ page }) => {
         await expect(page.getByRole('button', { name: 'Add track' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Add folder' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Auto-organize with AI' })).toBeVisible();
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await expect(page.getByRole('menuitem', { name: 'Add folder' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Auto-organize with AI' })).toBeVisible();
     });
 
     test('Creating an alternative from the inspector reveals delete buttons', async ({ page }) => {

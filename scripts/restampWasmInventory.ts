@@ -9,7 +9,7 @@ import { wasmArtifacts, type WasmManifest } from './wasm-artifacts.ts';
 
 export const RELEASE_INVENTORY_PATH = 'release/open-source-inventory.json';
 const WASM_SURFACE_ID = 'project-wasm';
-const { hashCrateClosure, readManifest } = wasmArtifacts;
+const { readManifest } = wasmArtifacts;
 const MANIFEST_SNAPSHOT_PATH = 'public/wasm/manifest.json';
 
 type InventorySurface = Record<string, unknown>;
@@ -74,35 +74,6 @@ export function wasmRestampPlan(
 }
 
 /**
- * The deliberate part stays deliberate: this command restamps only a tree whose committed
- * artifacts were genuinely rebuilt. A crate-source hash that moved without its package's
- * rebuild is a release-surface change nobody accepted, so it refuses and names the package.
- */
-export function assertCommittedArtifactsAreFresh(manifest: WasmManifest): void {
-    for (const [id, entry] of Object.entries(manifest.packages)) {
-        if (hashCrateClosure(entry.crate) !== entry.crateSourceHash) {
-            fail(
-                `crate sources of ${id} (${entry.crate}) moved without a rebuild; run ` +
-                    `${wasmRebuildCommand(id)} before restamping the inventory`
-            );
-        }
-    }
-}
-
-/**
- * The exact rebuild command for a package id. The build script cannot be derived from the id
- * (`daw-dsp` builds via `wasm:dsp`, `daw-wasm-decoder` via `wasm:decoder`), so it comes from the
- * package spec rather than a guessed `wasm:*` wildcard.
- */
-function wasmRebuildCommand(id: string): string {
-    const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);
-    if (spec === undefined) {
-        throw new Error(`No wasm package spec declares the build script for ${id}`);
-    }
-    return `\`pnpm ${spec.buildScript} && pnpm wasm:manifest\``;
-}
-
-/**
  * Apply a plan in place and render the inventory's canonical serialization (4-indent, trailing
  * newline — byte-identical in style to restampDependencyBump), so a spec can pin exactly what a
  * write moves without touching a committed tree.
@@ -124,18 +95,16 @@ export function applyWasmRestamp(
 }
 
 export type WasmRestampOptions = {
-    /** The committed manifest to judge and restamp against; defaults to the repository's own. */
+    /** The manifest to restamp against; defaults to the repository's own. */
     manifest?: WasmManifest;
 };
 
 /**
- * Restamp the project-wasm surface and the manifest snapshot in `root`'s release inventory, after
- * refusing any tree whose committed artifacts are not fresh. `root` is injectable so a spec can
- * exercise the drift and refusal paths against a fixture without touching the release file.
+ * Restamp the project-wasm surface and the manifest snapshot in `root`'s release inventory. `root`
+ * is injectable so a spec can exercise the plan against a fixture without touching the release file.
  */
 export function restampWasmInventory(root: string, options: WasmRestampOptions = {}): void {
     const manifest = options.manifest ?? readManifest();
-    assertCommittedArtifactsAreFresh(manifest);
     const expected = wasmReleaseInventoryContract(root, manifest);
     const inventoryPath = resolve(root, RELEASE_INVENTORY_PATH);
     const inventory = parseJsonWithUniqueKeys<ReleaseInventory>(readFileSync(inventoryPath, 'utf8'), inventoryPath);

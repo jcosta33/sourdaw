@@ -77,6 +77,7 @@ vi.mock('#/modules/Transport/stores', async () => {
     };
 });
 vi.mock('#/modules/Transport/useCases', () => ({
+    createMusicalPositionProjector: vi.fn(),
     beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
     secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
 }));
@@ -240,7 +241,7 @@ describe('Loop Station first-pass Record', () => {
             activeScene: 0,
             armed: true,
             syncToTransport: false,
-            fixedLoopLength: 0,
+            fixedLoopLengthBars: 0,
         });
     });
 
@@ -427,6 +428,22 @@ describe('Loop Station first-pass Record', () => {
         gesture.read.mockReturnValue({ beat: 12, audioTimeSeconds: 24, pendingLoopSeam: null, seamsCrossed: 0 });
         input.firstFrame.resolve({ sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE });
         await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
+        expect(input.handle.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it('discards a recording browser take when the rolling playhead position is moved', async () => {
+        const input = capture();
+        injectDependencies(beginLoopStationFirstPass, { startCapture: vi.fn(() => input.handle) });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, timeSignatureNumerator: 3 });
+        gesture.read.mockReturnValue({ beat: 1, audioTimeSeconds: 23, pendingLoopSeam: null, seamsCrossed: 0 });
+        toggleRecord('slot-a');
+        input.firstFrame.resolve({ sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE });
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+
+        transportStore.set({ ...transportStore.value!, playheadPosition: 8 });
+
+        expect(readSlot('slot-a')?.state).toBe('empty');
         expect(input.handle.dispose).toHaveBeenCalledTimes(1);
     });
 

@@ -35,10 +35,11 @@ use crate::timeline::{
     ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
+use daw_dsp::bacteria::crossover::LinearCrossoverRevision;
 use daw_dsp::bacteria::engine::BacteriaEngine;
 use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::fermenter::{FermenterInstance, FERMENTER_BLOCK_FRAMES};
@@ -433,6 +434,31 @@ impl BuiltinEffectType {
             Self::StockGain => false,
             Self::StockDelay | Self::StockBitcrusher => false,
             Self::StockModulation(_) => false,
+        }
+    }
+
+    /// Whether this built-in accepts stored clip controllers delivered via
+    /// `ScheduleMidiNotes` or `ChaseMidi`.
+    pub const fn takes_stored_controllers(self) -> bool {
+        match self {
+            Self::GrandBoule | Self::Levain => true,
+            Self::Knead
+            | Self::Fermenter
+            | Self::Gluten
+            | Self::Crust
+            | Self::Grinder
+            | Self::Bacteria
+            | Self::Proof
+            | Self::DutchOven
+            | Self::Toaster
+            | Self::Scoring
+            | Self::TransientShaper
+            | Self::StockEq
+            | Self::StockFilter
+            | Self::StockGain
+            | Self::StockDelay
+            | Self::StockBitcrusher
+            | Self::StockModulation(_) => false,
         }
     }
 
@@ -901,6 +927,9 @@ pub enum GraphCommand {
     /// acts at a different point of the strip and for a different reason; see
     /// [`crate::timeline::TimelineTrack`].
     SetTrackSoloGate(usize, bool),
+    SetTrackSolo(usize, bool),
+    SetTrackSoloSafe(usize, bool),
+    SetTrackVca(usize, Option<usize>),
     /// Splice an effect into a track's device chain at `index`, clamped to the
     /// chain's length. The effect itself is added by `AddEffect`/`AddPlugin`;
     /// this is the ordering and the splice point.
@@ -1008,6 +1037,15 @@ pub enum GraphCommand {
     /// [`GraphCommand::SetTrackSoloGate`]. See
     /// [`crate::timeline::TimelineBus`].
     SetBusSoloGate(usize, bool),
+    SetBusSolo(usize, bool),
+    SetBusSoloSafe(usize, bool),
+    SetBusVca(usize, Option<usize>),
+    AddVca(TimelineVca),
+    RemoveVca(usize),
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
+    SetVcaGain(usize, f32),
+    SetVcaMute(usize, bool),
+    SetVcaSolo(usize, bool),
     /// Add a clip, with its decoded material, to a track.
     AddClip(usize, Box<TimelineClip>),
     RemoveClip(usize, usize),
@@ -1185,6 +1223,9 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::InsertTrackDevice { .. }
             | Self::RemoveTrackDevice { .. }
             | Self::InsertBusDevice { .. }
@@ -1198,6 +1239,14 @@ impl GraphCommand {
             | Self::SetBusOutput(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -1253,7 +1302,9 @@ impl GraphCommand {
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
-            | Self::SetClapAuxReturns(..) => true,
+            | Self::SetClapAuxReturns(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1288,12 +1339,21 @@ impl GraphCommand {
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
             | Self::SetDetectorRoute(..)
-            | Self::SetTrackInputMonitoring(..)
-            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -1429,9 +1489,10 @@ impl PluginCore {
     /// reason as [`Self::fermenter_with_patch`]: a bus compressor's patch is
     /// some forty-five of the compressor's own parameters per strip and the
     /// command ring is finite. The ordering law here is
-    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology` and `amount` each rewrite
-    /// other names the same patch may carry, so [`GlutenBody::load_patch`]
-    /// brings them to the front, in that order, through
+    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology`, `amount` and `vca_type`
+    /// each rewrite other names the same patch may carry, so
+    /// [`GlutenBody::load_patch`] brings them to the front, in that order,
+    /// through
     /// [`BuiltinEffectType::patch_precedence`] — the same mechanism
     /// [`FermenterBody::load_patch`] uses for its own routing key.
     pub fn gluten_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
@@ -1497,7 +1558,21 @@ impl PluginCore {
         patch: &[(BuiltinParamName, f32)],
         assignments: &[(u8, u16, f32)],
     ) -> Self {
-        let mut body = BacteriaBody::new(sample_rate);
+        Self::bacteria_with_patch_and_linear_revision(
+            sample_rate,
+            patch,
+            assignments,
+            LinearCrossoverRevision::Legacy,
+        )
+    }
+
+    pub fn bacteria_with_patch_and_linear_revision(
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+        assignments: &[(u8, u16, f32)],
+        revision: LinearCrossoverRevision,
+    ) -> Self {
+        let mut body = BacteriaBody::with_linear_revision(sample_rate, revision);
         body.load_patch(patch);
         body.clear_mod_assignments();
         for &(source_id, target_param, amount) in assignments {
@@ -1710,6 +1785,40 @@ impl PluginCore {
             | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
+            | Self::GrandBoule(_)
+            | Self::Gluten(_)
+            | Self::Crust(_)
+            | Self::Grinder(_)
+            | Self::Bacteria(_)
+            | Self::Proof(_)
+            | Self::DutchOven(_)
+            | Self::Toaster(_)
+            | Self::Levain(_)
+            | Self::Native(_) => None,
+        }
+    }
+
+    /// The meter and voice-count channel of the Fermenter this core is, or
+    /// `None` for every other core.
+    ///
+    /// The same seam [`PluginCore::scoring_telemetry`] is: a core is moved into
+    /// [`GraphCommand::AddDetachedEffect`] and crosses the ring, so the only
+    /// moment control-side code can take the handle is before that move. A
+    /// caller that took none can never reach the body again — the audio thread
+    /// owns it from then on — which is why this is asked at registration and
+    /// not from a later lookup.
+    pub fn fermenter_telemetry(&self) -> Option<Arc<FermenterTelemetry>> {
+        match self {
+            Self::Fermenter(body) => Some(body.telemetry()),
+            Self::Scoring(_)
+            | Self::Knead(_)
+            | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1958,6 +2067,13 @@ const MIDI_CHANNELS: i16 = 16;
 /// instrument's, not a choice made here.
 pub struct FermenterBody {
     instance: FermenterInstance,
+    telemetry: Arc<FermenterTelemetry>,
+    /// The left-channel window being filled for the next publish.
+    telemetry_scope: [f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+    /// How many frames of that window have been written.
+    telemetry_filled: usize,
+    telemetry_peak_l: f32,
+    telemetry_peak_r: f32,
 }
 
 impl FermenterBody {
@@ -1967,7 +2083,42 @@ impl FermenterBody {
     fn new(sample_rate: f32) -> Self {
         Self {
             instance: FermenterInstance::new(sample_rate, FERMENTER_MAX_VOICES),
+            telemetry: Arc::new(FermenterTelemetry::default()),
+            telemetry_scope: [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+            telemetry_filled: 0,
+            telemetry_peak_l: 0.0,
+            telemetry_peak_r: 0.0,
         }
+    }
+
+    /// A second handle on this body's telemetry channel.
+    ///
+    /// Taken control-side before the body crosses the ring
+    /// ([`PluginCore::fermenter_telemetry`]), because afterwards the body
+    /// belongs to the audio thread and nothing on this side can reach it again.
+    fn telemetry(&self) -> Arc<FermenterTelemetry> {
+        Arc::clone(&self.telemetry)
+    }
+
+    /// End the window being accumulated and publish the silence a bypass
+    /// leaves at the instrument's output.
+    ///
+    /// Called on the audio thread from the command drain when a Fermenter
+    /// enters bypass. The body is skipped while bypassed, so without this its
+    /// last active window would remain on the meter for as long as the bypass
+    /// holds. Ending the window first keeps samples from before the bypass out
+    /// of the first window completed after it is lifted.
+    ///
+    /// The same body writes these atomics here and in [`Self::record_telemetry`],
+    /// both on the audio thread, so the single-writer invariant is unchanged.
+    /// Nothing here allocates: it clears fixed fields and publishes with a
+    /// bounded set of integer stores.
+    fn silence_telemetry(&mut self) {
+        self.telemetry_filled = 0;
+        self.telemetry_peak_l = 0.0;
+        self.telemetry_peak_r = 0.0;
+        let silence = [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES];
+        self.telemetry.publish(0, 0.0, 0.0, &silence);
     }
 
     /// Render this instrument's material for the block and sum it into the
@@ -2059,11 +2210,45 @@ impl FermenterBody {
         // buffer, sized and bounded exactly as the left one above, and nothing
         // mutates the instrument before this copy.
         let rendered_right = unsafe { std::slice::from_raw_parts(rendered_right, frames) };
+        self.record_telemetry(rendered_left, rendered_right);
         for (out, sample) in left.iter_mut().zip(rendered_left) {
             *out += *sample;
         }
         for (out, sample) in right.iter_mut().zip(rendered_right) {
             *out += *sample;
+        }
+    }
+
+    /// Feed one rendered run into the fixed telemetry window.
+    ///
+    /// The window is the instrument's own rendered signal, not the chain sum:
+    /// 128 consecutive left-channel samples with the largest absolute left and
+    /// right samples over the same frames. It spans runs and callbacks, so a
+    /// callback or a loop seam shorter than a window cannot change what a
+    /// window means. Each completed window publishes the instrument's own
+    /// sounding-voice count after that render; once the tail has ended and the
+    /// instrument renders zeros, the next completed window publishes zeros.
+    ///
+    /// Nothing here allocates: the window is a fixed array on the body and the
+    /// publish is a bounded set of integer stores.
+    fn record_telemetry(&mut self, rendered_left: &[f32], rendered_right: &[f32]) {
+        for (sample_l, sample_r) in rendered_left.iter().zip(rendered_right) {
+            self.telemetry_scope[self.telemetry_filled] = *sample_l;
+            self.telemetry_peak_l = self.telemetry_peak_l.max(sample_l.abs());
+            self.telemetry_peak_r = self.telemetry_peak_r.max(sample_r.abs());
+            self.telemetry_filled += 1;
+            if self.telemetry_filled == FERMENTER_TELEMETRY_SCOPE_FRAMES {
+                let active_voices = self.instance.active_voices();
+                self.telemetry.publish(
+                    active_voices,
+                    self.telemetry_peak_l,
+                    self.telemetry_peak_r,
+                    &self.telemetry_scope,
+                );
+                self.telemetry_filled = 0;
+                self.telemetry_peak_l = 0.0;
+                self.telemetry_peak_r = 0.0;
+            }
         }
     }
 
@@ -2567,31 +2752,73 @@ impl GrandBouleBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
-        // A Grand Boule's pedals arrive as controller state writes
-        // ([`Self::control_change`]); no producer stores one for it.
-        if !event.is_note() {
-            return;
-        }
-        let channel = member_channel(event.channel);
-        let queued = match (event.is_note_on, channel) {
-            // An unaddressable channel still sounds: the key went down, and
-            // the base member channel is where a note with no channel of its
-            // own belongs.
-            (true, channel) => self.instance.push_note_on(
-                event.note,
-                f32::from(event.velocity) / MIDI_VELOCITY_FULL_SCALE,
-                channel.unwrap_or(0),
-                offset,
-            ),
-            (false, Some(channel)) => self
-                .instance
-                .push_note_off_on_channel(event.note, channel, offset),
-            (false, None) => self.instance.push_note_off(event.note, offset),
-        };
-        // Preview admission reserves the whole ordinary MIDI buffer in the
-        // instrument's run queue. Count a refusal if those capacities drift.
-        if !queued {
-            diagnostics.record_scheduler_event_buffer_overflow(1);
+        match event.message {
+            MidiChannelMessage::Note => {
+                let channel = member_channel(event.channel);
+                let queued = match (event.is_note_on, channel) {
+                    // An unaddressable channel still sounds: the key went down, and
+                    // the base member channel is where a note with no channel of its
+                    // own belongs.
+                    (true, channel) => self.instance.push_note_on(
+                        event.note,
+                        f32::from(event.velocity) / MIDI_VELOCITY_FULL_SCALE,
+                        channel.unwrap_or(0),
+                        offset,
+                    ),
+                    (false, Some(channel)) => self
+                        .instance
+                        .push_note_off_on_channel(event.note, channel, offset),
+                    (false, None) => self.instance.push_note_off(event.note, offset),
+                };
+                // Preview admission reserves the whole ordinary MIDI buffer in the
+                // instrument's run queue. Count a refusal if those capacities drift.
+                if !queued {
+                    diagnostics.record_scheduler_event_buffer_overflow(1);
+                }
+            }
+            MidiChannelMessage::ControlChange { controller, value } => match controller {
+                CC_SUSTAIN_PEDAL => {
+                    let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
+                    if self.instance.push_sustain(position, offset) {
+                        self.damper_position = position;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_SOSTENUTO_PEDAL => {
+                    let engaged = value >= MIDI_SWITCH_THRESHOLD;
+                    if self.instance.push_sostenuto(engaged, offset) {
+                        self.sostenuto_engaged = engaged;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_UNA_CORDA_PEDAL => {
+                    if !self
+                        .instance
+                        .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
+                    {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_RESET_ALL_CONTROLLERS => {
+                    if self.instance.push_sustain(0.0, offset) {
+                        self.damper_position = 0.0;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                    if self.instance.push_sostenuto(false, offset) {
+                        self.sostenuto_engaged = false;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                    if !self.instance.push_una_corda(false, offset) {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                _ => {}
+            },
+            MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}
         }
     }
 
@@ -2788,18 +3015,21 @@ const GLUTEN_RUN_FRAMES: usize = 128;
 /// `style` loads a whole style onto the topology it implies (threshold, ratio,
 /// attack, release, knee, range, auto_release, mix, and the active topology
 /// itself); `topology` selects the active topology and rewrites no other name;
-/// `amount` writes threshold and ratio on every topology. `style` leads
-/// `topology` because its write also selects a topology: landing first, it
-/// lets an explicit `topology` entry behind it win, so the engine runs the
-/// topology the patch stores — reversed, every replay would resurrect the
-/// style's own topology and a stored `topology` could never disagree with it
-/// (#4709). `amount` stays last of the three so its threshold and ratio beat
-/// the style's. `devicePatchPrecedence.ts` names the same order for the web
-/// host, which replays a device's record through
-/// `orderDeviceParametersForReplay` (`NativeDspDeviceStrategy.ts`). Matching
-/// that order here is what lets the native body build the same
-/// compressor from the same record the worklet would.
-const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount"];
+/// `amount` writes threshold and ratio on every topology; `vca_type` presets
+/// `vca_character` to 0, 0.003 or 0.008. `style` leads `topology` because its
+/// write also selects a topology: landing first, it lets an explicit
+/// `topology` entry behind it win, so the engine runs the topology the patch
+/// stores — reversed, every replay would resurrect the style's own topology
+/// and a stored `topology` could never disagree with it (#4709). `amount`
+/// follows `topology` so its threshold and ratio beat the style's, and
+/// `vca_type` lands last of the four so an explicit `vca_character` behind it
+/// wins on every host (a Color turned after the type).
+/// `devicePatchPrecedence.ts` names the same order for the web host, which
+/// replays a device's record through `orderDeviceParametersForReplay`
+/// (`NativeDspDeviceStrategy.ts`). Matching that order here is what lets the
+/// native body build the same compressor from the same record the worklet
+/// would.
+const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount", "vca_type"];
 
 /// The Gluten bus compressor, hosted as a built-in effect body.
 ///
@@ -2874,7 +3104,7 @@ impl GlutenBody {
     ///
     /// [`GLUTEN_MACRO_KEYS`] land first, in that order, through
     /// [`BuiltinEffectType::patch_precedence`] and [`precedence_first`]: a
-    /// patch is an unordered record, and each of those three keys rewrites
+    /// patch is an unordered record, and each of those keys rewrites
     /// other names the same record may also carry — applied anywhere else,
     /// a macro could silently undo a more specific entry the record placed
     /// ahead of it by nothing more than an accident of draw order.
@@ -3440,9 +3670,14 @@ impl BacteriaBody {
     /// afterwards. Those are allocations the audio thread may not perform
     /// (ADR 0020), which is why the constructor runs here and the engine is
     /// handed across the ring already built.
+    #[cfg(test)]
     fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         Self {
-            engine: BacteriaEngine::new(sample_rate),
+            engine: BacteriaEngine::with_linear_revision(sample_rate, revision),
         }
     }
 
@@ -3591,8 +3826,10 @@ const PROOF_PATCH_PRECEDENCE: &[&str] = &[];
 /// session gesture, not a saved value.
 ///
 /// `ab_bypass` is the mastering panel's A/B compare, which `ProofChain::process`
-/// answers by returning the dry signal scaled by the loudness offset it has been
-/// tracking (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
+/// answers by bypassing the entire chain at input (including input gain, all
+/// processing stages, dither, and output gain) and returning the raw input
+/// delayed by the latency the chain reports at unity gain
+/// (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
 /// session rolls natively is a gesture on the carrier that is sounding. Before 11563e86b
 /// (2026-08-16) the panel persisted it into the device row like any other
 /// control; that commit stopped the persistence, but a project saved before it
@@ -4483,11 +4720,11 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// The names that must land on a Levain before every other entry in its patch:
 /// none.
 ///
-/// Every other body's law exists because one of its names rewrites another the
-/// same record may carry. No arm of `LevainEngine::set_param`
-/// (`crates/daw-dsp/src/levain/engine.rs`) does that. Each one stores, clamps
-/// or scales the one field it names: `humanize` writes the humanizer's
-/// `amount` and none of the `humanize_*_max` config fields it scales
+/// No arm of `LevainEngine::set_param`
+/// (`crates/daw-dsp/src/levain/engine.rs`) makes one record name overwrite
+/// another's input. Each stores, clamps or scales the field it names, or
+/// re-derives derived state from an input it holds: `humanize` writes the
+/// humanizer's `amount` and none of the `humanize_*_max` config fields it scales
 /// (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and `release`
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
@@ -4497,19 +4734,10 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
-/// One pair does read across rather than write across: `vibrato_depth` derives
-/// the LFO's depth and rate from the `expression_vibrato_*` config fields three
-/// other names write (`VibratoLfo::set_depth_cc`, `levain/expression.rs`), so a
-/// record carrying both settles on whichever the reader draws first. Both patch
-/// routes already draw it the right way round and neither needs a law for it:
-/// the mapper reads a record's keys in name order (`name_ordered_keys`,
-/// `crates/sourdaw-native/src/commands/graph.rs`), which sorts every
-/// `expression_vibrato_*` name ahead of `vibrato_depth`, and the web host's
-/// patch projection carries those config names and leaves the macro to the
-/// panel (`projectLevainPatchToEngineParameters`,
-/// `src/modules/Levain/useCases/`). So a record builds the same device whatever
-/// order a `HashMap` draws it in, and [`precedence_first`] with this empty law
-/// is the identity over it.
+/// The `expression_vibrato_*` range names re-derive the active depth and rate
+/// from the depth control `vibrato_depth` and CC2 store
+/// (`VibratoLfo::apply_depth_control`, `levain/expression.rs`), so a record's
+/// range and control compose in whatever order they arrive.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
 /// stays one code path with the other bodies': a Levain name that does come to
@@ -4637,33 +4865,41 @@ impl LevainBody {
     /// release addresses a key rather than selecting a sound, so it has no
     /// articulated form to take.
     fn deliver(&mut self, event: &MidiNoteEvent) {
-        // Levain's controllers arrive as controller state writes
-        // ([`Self::control_change`]); no producer stores one for it.
-        if !event.is_note() {
-            return;
-        }
-        let channel = member_channel(event.channel);
-        if event.is_note_on {
-            // An unaddressable channel still sounds: the key went down, and the
-            // base member channel is where a note with no channel of its own
-            // belongs.
-            let channel = channel.unwrap_or(0);
-            match event.articulation_id {
-                Some(articulation) => self.instance.note_on_with_channel_and_articulation(
-                    event.note,
-                    event.velocity,
-                    channel,
-                    articulation,
-                ),
-                None => self
-                    .instance
-                    .note_on_with_channel(event.note, event.velocity, channel),
+        match event.message {
+            MidiChannelMessage::Note => {
+                let channel = member_channel(event.channel);
+                if event.is_note_on {
+                    // An unaddressable channel still sounds: the key went down, and the
+                    // base member channel is where a note with no channel of its own
+                    // belongs.
+                    let channel = channel.unwrap_or(0);
+                    match event.articulation_id {
+                        Some(articulation) => self.instance.note_on_with_channel_and_articulation(
+                            event.note,
+                            event.velocity,
+                            channel,
+                            articulation,
+                        ),
+                        None => {
+                            self.instance
+                                .note_on_with_channel(event.note, event.velocity, channel)
+                        }
+                    }
+                    return;
+                }
+                match channel {
+                    Some(channel) => self.instance.note_off_on_channel(event.note, channel),
+                    None => self.instance.note_off(event.note),
+                }
             }
-            return;
-        }
-        match channel {
-            Some(channel) => self.instance.note_off_on_channel(event.note, channel),
-            None => self.instance.note_off(event.note),
+            MidiChannelMessage::ControlChange { controller, value } => {
+                self.control_change(MidiControlEvent {
+                    controller,
+                    value,
+                    channel: event.channel,
+                });
+            }
+            MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}
         }
     }
 
@@ -4689,6 +4925,16 @@ impl LevainBody {
     /// Real-time safe: every arm the instrument takes stores or recomputes over
     /// state its constructor already sized.
     fn control_change(&mut self, event: MidiControlEvent) {
+        if event.controller == CC_RESET_ALL_CONTROLLERS {
+            // RP-015 Reset All Controllers: lift sustain and reset modulation,
+            // breath, and expression; leave CC7 volume untouched.
+            self.sustain_held = false;
+            self.instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+            self.instance.handle_cc(1, 0);
+            self.instance.handle_cc(2, 0);
+            self.instance.handle_cc(11, 127);
+            return;
+        }
         if event.controller == CC_SUSTAIN_PEDAL {
             // Sustain is a continuous position, not a halfway latch: any
             // nonzero value holds and only 0 lifts — the same law the engine
@@ -4899,6 +5145,111 @@ impl ScoringTelemetry {
             note_index: self.note_index.load(Ordering::Relaxed),
             octave: self.octave.load(Ordering::Relaxed),
             midi_note: self.midi_note.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// The fixed number of frames one Fermenter telemetry window covers.
+pub const FERMENTER_TELEMETRY_SCOPE_FRAMES: usize = 128;
+
+/// One coherent-enough reading of what a Fermenter rendered, in plain numbers.
+///
+/// `active_voices` is the instrument's own sounding-voice count after the
+/// window rendered. `peak_l` and `peak_r` are the largest absolute instrument
+/// output sample in the same window, and `scope` is its 128 consecutive
+/// left-channel samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FermenterReading {
+    pub active_voices: u32,
+    pub peak_l: f32,
+    pub peak_r: f32,
+    pub scope: [f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+}
+
+impl Default for FermenterReading {
+    fn default() -> Self {
+        Self {
+            active_voices: 0,
+            peak_l: 0.0,
+            peak_r: 0.0,
+            scope: [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+        }
+    }
+}
+
+/// Where a Fermenter publishes what it just rendered, for a reader on another
+/// thread.
+///
+/// This is the real-time-to-control seam for a body whose meter and voice count
+/// the panel displays. One writer — a [`FermenterBody`] on the audio thread,
+/// after each complete 128-frame window it renders and when the command drain
+/// puts it into bypass — and any number of readers on the command thread
+/// ([`GraphRegistry::fermenter_readings`] in
+/// `crates/sourdaw-native/src/commands/graph.rs`). Atomics only: no lock a
+/// callback could be made to wait on, and no allocation, because a publish
+/// happens inside the render callback (ADR 0020).
+///
+/// A read may tear across fields — a voice count beside a peak from the
+/// previous window. That is accepted rather than fenced, for the reason
+/// [`ScoringTelemetry`] states: this is a meter and not project truth, the
+/// worst a torn read shows is one frame of a meter, and nothing downstream
+/// stores it or decides anything from it.
+///
+/// The `f32` fields travel as `f32::to_bits`, because the platform's atomics
+/// are integer-width: there is no `AtomicF32` in `core`, and a bit-pattern
+/// round trip is exact for every value the instrument can produce.
+#[derive(Debug)]
+pub struct FermenterTelemetry {
+    active_voices: AtomicU32,
+    peak_l: AtomicU32,
+    peak_r: AtomicU32,
+    scope: [AtomicU32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+}
+
+impl Default for FermenterTelemetry {
+    fn default() -> Self {
+        Self {
+            active_voices: AtomicU32::new(0),
+            peak_l: AtomicU32::new(0),
+            peak_r: AtomicU32::new(0),
+            scope: std::array::from_fn(|_| AtomicU32::new(0)),
+        }
+    }
+}
+
+impl FermenterTelemetry {
+    /// Publish one completed window's reading.
+    ///
+    /// `Relaxed` throughout: the fields carry no ordering claim about one
+    /// another (see the struct doc on tearing), and there is no other memory
+    /// whose visibility this publish is meant to release.
+    ///
+    /// Real-time safe — a bounded number of integer stores, no allocation, no
+    /// lock.
+    pub fn publish(
+        &self,
+        active_voices: u32,
+        peak_l: f32,
+        peak_r: f32,
+        scope: &[f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+    ) {
+        self.active_voices.store(active_voices, Ordering::Relaxed);
+        self.peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
+        self.peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
+        for (slot, sample) in self.scope.iter().zip(scope) {
+            slot.store(sample.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Read the window once, as one value.
+    pub fn snapshot(&self) -> FermenterReading {
+        FermenterReading {
+            active_voices: self.active_voices.load(Ordering::Relaxed),
+            peak_l: f32::from_bits(self.peak_l.load(Ordering::Relaxed)),
+            peak_r: f32::from_bits(self.peak_r.load(Ordering::Relaxed)),
+            scope: std::array::from_fn(|index| {
+                f32::from_bits(self.scope[index].load(Ordering::Relaxed))
+            }),
         }
     }
 }
@@ -6029,6 +6380,9 @@ impl ActiveEffect {
         placement: EffectPlacement,
         home: EffectPlacement,
     ) -> Self {
+        let channel_agnostic_pedals = instance
+            .builtin_type()
+            .is_some_and(BuiltinEffectType::takes_stored_controllers);
         Self {
             id,
             instance,
@@ -6046,7 +6400,8 @@ impl ActiveEffect {
             stripped: NoteAddressSet::default(),
             owed_releases: None,
             owed_by_transport_edge: false,
-            stored_pedals: StoredPedals::default(),
+            stored_pedals: StoredPedals::default()
+                .with_channel_agnostic_pedals(channel_agnostic_pedals),
             deferred_chases: MidiEventBuffer::new(),
             live_controllers: LiveControllers::default(),
             placement,
@@ -7597,10 +7952,12 @@ impl AudioScheduler {
                         let was_bypassed = self.effects[slot].bypassed;
                         self.effects[slot].bypassed = bypassed;
                         if was_bypassed != bypassed {
-                            if let PluginCore::TransientShaper(body) =
-                                &mut self.effects[slot].instance
-                            {
-                                body.engine.reset();
+                            match &mut self.effects[slot].instance {
+                                PluginCore::TransientShaper(body) => body.engine.reset(),
+                                PluginCore::Fermenter(body) if bypassed => {
+                                    body.silence_telemetry();
+                                }
+                                _ => {}
                             }
                         }
                         // A body whose declared figure follows its own bypass
@@ -7797,6 +8154,40 @@ impl AudioScheduler {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
                             effect.instance.control_change(event);
+                            if effect
+                                .instance
+                                .builtin_type()
+                                .is_some_and(BuiltinEffectType::takes_stored_controllers)
+                            {
+                                let live_event = MidiNoteEvent::channel_message(
+                                    event.channel,
+                                    MidiChannelMessage::ControlChange {
+                                        controller: event.controller,
+                                        value: event.value,
+                                    },
+                                );
+                                if effect.stored_pedals.apply_live_control(&live_event) {
+                                    let pedals = &effect.stored_pedals;
+                                    let old_prefix = effect.spared_midi_prefix;
+                                    let mut read_index = 0usize;
+                                    let mut removed_in_prefix = 0usize;
+                                    effect.pending_midi.retain_mut(|queued| {
+                                        let keep =
+                                            !pedals.live_control_supersedes(&live_event, queued);
+                                        if !keep && read_index < old_prefix {
+                                            removed_in_prefix += 1;
+                                        }
+                                        read_index += 1;
+                                        keep
+                                    });
+                                    effect.spared_midi_prefix =
+                                        old_prefix.saturating_sub(removed_in_prefix);
+                                    effect.stored_pedals.clear_superseded_queued_state(
+                                        &live_event,
+                                        effect.pending_midi.as_slice(),
+                                    );
+                                }
+                            }
                         }
                     }
                     None
@@ -7932,6 +8323,18 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetTrackSoloGate(id, gated) => {
                     self.timeline.set_track_solo_gate(id, gated);
+                    None
+                }
+                GraphCommand::SetTrackSolo(id, soloed) => {
+                    self.timeline.set_track_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
+                    self.timeline.set_track_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetTrackVca(track_id, vca_id) => {
+                    self.timeline.set_track_vca(track_id, vca_id);
                     None
                 }
                 GraphCommand::InsertTrackDevice {
@@ -8099,6 +8502,38 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetBusSoloGate(id, gated) => {
                     self.timeline.set_bus_solo_gate(id, gated);
+                    None
+                }
+                GraphCommand::SetBusSolo(id, soloed) => {
+                    self.timeline.set_bus_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetBusSoloSafe(id, solo_safe) => {
+                    self.timeline.set_bus_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetBusVca(bus_id, vca_id) => {
+                    self.timeline.set_bus_vca(bus_id, vca_id);
+                    None
+                }
+                GraphCommand::AddVca(vca) => {
+                    self.timeline.add_vca(vca);
+                    None
+                }
+                GraphCommand::RemoveVca(id) => {
+                    self.timeline.remove_vca(id);
+                    None
+                }
+                GraphCommand::SetVcaGain(id, gain) => {
+                    self.timeline.set_vca_gain(id, gain);
+                    None
+                }
+                GraphCommand::SetVcaMute(id, muted) => {
+                    self.timeline.set_vca_mute(id, muted);
+                    None
+                }
+                GraphCommand::SetVcaSolo(id, soloed) => {
+                    self.timeline.set_vca_solo(id, soloed);
                     None
                 }
                 GraphCommand::AddClip(track_id, clip) => {
@@ -12685,6 +13120,150 @@ mod tests {
             assert_eq!(retired_count, removals);
         }
 
+        #[test]
+        fn vca_render_and_commands_do_not_allocate() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(2)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddBus(TimelineBus::new(10)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddSend {
+                    track_id: 1,
+                    bus_id: 10,
+                    tap: SendTap::PostFader,
+                    level: 0.5,
+                    delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    1,
+                    TimelineClip::new(
+                        1,
+                        vec![0.5; 256].into(),
+                        vec![0.5; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    2,
+                    TimelineClip::new(
+                        2,
+                        vec![0.25; 256].into(),
+                        vec![0.25; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: 0.0,
+                })
+                .unwrap();
+            scheduler.update_graph();
+
+            // Queue VCA creation, assignment, active ramp, solo-safe, mute, solo,
+            // unassign, and removal — then execute update_graph + process_block
+            // strictly inside assert_no_alloc.
+            command_tx
+                .push(GraphCommand::AddVca(TimelineVca::with_state(
+                    100, 0.5, false, false,
+                )))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackVca(1, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetBusVca(10, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSoloSafe(2, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AutomateParam {
+                    target: AutomationTarget::VcaGain(100),
+                    write: AutomationWrite::Append(crate::timeline::AutomationEvent {
+                        at_frame: 0,
+                        duration_frames: 64,
+                        value: 1.0,
+                        shape: crate::timeline::RampShape::Linear,
+                    }),
+                })
+                .unwrap();
+
+            let mut left = [0.0f32; 64];
+            let mut right = [0.0f32; 64];
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "guarded VCA render must produce audible output"
+            );
+
+            // Dynamic mute/solo/gain/solo-safe on the audio thread — render an
+            // intermediate block while muted & soloed so those paths execute
+            // inside `assert_no_alloc`, then unassign and remove.
+            command_tx
+                .push(GraphCommand::SetVcaMute(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaSolo(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSolo(2, false))
+                .unwrap();
+            command_tx.push(GraphCommand::SetBusSolo(10, true)).unwrap();
+            command_tx
+                .push(GraphCommand::SetBusSoloSafe(10, false))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaGain(100, 0.75))
+                .unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "solo-safe track 2 keeps muted/soloed VCA block audible"
+            );
+
+            command_tx.push(GraphCommand::SetTrackVca(1, None)).unwrap();
+            command_tx.push(GraphCommand::SetBusVca(10, None)).unwrap();
+            command_tx.push(GraphCommand::RemoveVca(100)).unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "post-unassign/remove render must remain audible"
+            );
+        }
+
         /// The transport maps and the loop seam are per-block work, so they
         /// are guarded on the render path rather than only on the apply path:
         /// installing a map must swap a box built control-side, and rendering
@@ -13311,6 +13890,164 @@ mod tests {
                  with no pedal left {pedal_free_window}, so the damper never reached the \
                  instrument and the guard covered a damping release rather than the release-key \
                  route"
+            );
+        }
+
+        /// Scheduled CC64, CC66, CC67 and CC121 delivered via
+        /// `GrandBouleBody::process` allocate nothing and audibly sustain and
+        /// release the piano strings.
+        #[test]
+        fn a_grand_boule_scheduled_controller_allocates_nothing() {
+            const FRAMES: usize = 512;
+            const RELEASE_BLOCKS: usize = 7;
+            const DECISIVE: f32 = 4.0;
+
+            fn rms(samples: &[f32]) -> f32 {
+                let power: f32 = samples.iter().map(|s| s * s).sum();
+                (power / samples.len() as f32).sqrt()
+            }
+
+            let note = MidiNoteEvent {
+                note: 60,
+                velocity: 100,
+                channel: 9,
+                is_note_on: true,
+                probability_cutoff: crate::midi_fx::PROBABILITY_CUTOFF_RANGE,
+                project_probability_seed: 0,
+                clip_id_hash: 0,
+                event_id_hash: 0,
+                absolute_occurrence_index: 0,
+                frame_offset: 0,
+                message: MidiChannelMessage::Note,
+                articulation_id: None,
+            };
+            let release = MidiNoteEvent {
+                is_note_on: false,
+                ..note
+            };
+            let cc = |controller: u8, value: u8, offset: u32| MidiNoteEvent {
+                frame_offset: offset,
+                ..MidiNoteEvent::channel_message(
+                    9,
+                    MidiChannelMessage::ControlChange { controller, value },
+                )
+            };
+
+            let mut held = GrandBouleBody::new(48_000.0);
+            let mut no_reset = GrandBouleBody::new(48_000.0);
+            let mut free = GrandBouleBody::new(48_000.0);
+            let mut left = [0.0f32; FRAMES];
+            let mut right = [0.0f32; FRAMES];
+            let mut diagnostics = ActiveMidiRtDiagnostics::default();
+            let mut held_window = 0.0;
+            let mut no_reset_window = 0.0;
+            let mut free_window = 0.0;
+            let mut after_reset_window = 0.0;
+
+            assert_no_alloc(|| {
+                let press_and_note = [cc(64, 127, 0), note];
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &press_and_note,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &press_and_note,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    held_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                }
+
+                // Exercise CC66, CC67 and CC121 under the allocation guard too.
+                let other_pedals = [cc(66, 127, 0), cc(67, 127, 64), cc(121, 0, 128)];
+                left.fill(0.0);
+                right.fill(0.0);
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &other_pedals,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    after_reset_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    no_reset_window = rms(&left);
+                }
+
+                left.fill(0.0);
+                right.fill(0.0);
+                free.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&note),
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                free.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    free.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    free_window = rms(&left);
+                }
+            });
+
+            assert!(
+                held_window > free_window * DECISIVE,
+                "scheduled CC64 left {held_window} vs unsustained {free_window}"
+            );
+            assert!(
+                no_reset_window > after_reset_window * DECISIVE,
+                "scheduled CC121 should release damper (after={after_reset_window}, no_reset={no_reset_window})"
             );
         }
 
@@ -13995,6 +14732,62 @@ mod tests {
             );
         }
 
+        #[test]
+        fn corrected_bacteria_linear_reconfiguration_and_render_do_not_allocate() {
+            let patch = bacteria_guard_writes(&[("globalRouting", 1.0), ("bandCount", 1.0)]);
+            let writes = bacteria_guard_writes(&[
+                ("crossoverMode", 1.0),
+                ("bandCount", 2.0),
+                ("bandCount", 3.0),
+            ]);
+            let mut effect = ActiveEffect::detached(
+                9,
+                PluginCore::bacteria_with_patch_and_linear_revision(
+                    BACTERIA_GUARD_RATE,
+                    &patch,
+                    &[],
+                    LinearCrossoverRevision::Corrected,
+                ),
+            );
+            assert_eq!(effect.instance.declared_latency_frames(), Some(0));
+            let mut left = [0.25_f32; 512];
+            let mut right = [-0.125_f32; 512];
+            let mut latencies = [0; 2];
+            let mut first_output = [0.25_f32, -0.125_f32];
+            let mut applied = true;
+            let mut rendered_bacteria = true;
+            assert_no_alloc(|| {
+                applied &= apply_builtin_param(
+                    &mut effect.instance,
+                    DeviceParam::BuiltinNamed(writes[0].0),
+                    writes[0].1,
+                );
+                for (index, (name, value)) in writes[1..].iter().enumerate() {
+                    applied &= apply_builtin_param(
+                        &mut effect.instance,
+                        DeviceParam::BuiltinNamed(*name),
+                        *value,
+                    );
+                    effect.refresh_declared_latency();
+                    latencies[index] = effect.latency_frames;
+                    match &mut effect.instance {
+                        PluginCore::Bacteria(body) => body.process(&mut left, &mut right),
+                        _ => rendered_bacteria = false,
+                    }
+                    if index == 0 {
+                        first_output = [left[0], right[0]];
+                    }
+                }
+            });
+            assert!(applied);
+            assert!(rendered_bacteria);
+            assert_eq!(latencies, [63, 126]);
+            assert_ne!(first_output[0], 0.25);
+            assert_ne!(first_output[1], -0.125);
+            assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(&right).any(|sample| *sample != 0.0));
+        }
+
         /// The whole of what a `SetParam` drain does to a self-reporting body:
         /// the write, and the latency refresh that follows it. Both run on the
         /// callback, so neither may allocate.
@@ -14435,6 +15228,100 @@ mod tests {
                     .all(|sample| sample.is_finite()),
                 "a write left the chain producing non-finite samples"
             );
+        }
+
+        /// The Fermenter's telemetry publish rides the render callback: a
+        /// completed window writes its atomics after the instrument renders,
+        /// inside the same deadline. Drive a sounding note first, then guard a
+        /// callback long enough to complete windows and publish.
+        #[test]
+        fn fermenter_telemetry_publish_is_allocation_free_on_the_render_path() {
+            const EFFECT_ID: usize = 7;
+            const RATE: f32 = 48_000.0;
+            const BLOCK: usize = 256;
+
+            let (mut command_tx, command_rx) = RingBuffer::new(64);
+            let (retired_tx, _retired_rx) = RingBuffer::new(64);
+            let mut scheduler = AudioScheduler::new(command_rx, retired_tx, RATE);
+            let core = PluginCore::fermenter_with_patch(RATE, &[]);
+            let telemetry = core
+                .fermenter_telemetry()
+                .expect("a fermenter core publishes a telemetry channel");
+            let entry = ChainEntry {
+                effect_id: EFFECT_ID,
+                kind: DeviceKind::Generator,
+            };
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddDetachedEffect(
+                    EFFECT_ID,
+                    core,
+                    Some(MidiNoteStore::new()),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::InsertTrackDevice {
+                    track_id: 1,
+                    entry,
+                    index: 0,
+                    hold: entry.input_hold(),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState {
+                    is_playing: true,
+                    ..TransportState::default()
+                }))
+                .unwrap();
+            scheduler.update_graph();
+
+            let mut left = vec![0.0_f32; BLOCK];
+            let mut right = vec![0.0_f32; BLOCK];
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    EFFECT_ID,
+                    MidiNoteEvent {
+                        note: 60,
+                        velocity: 100,
+                        channel: 0,
+                        is_note_on: true,
+                        probability_cutoff: crate::midi_fx::PROBABILITY_CUTOFF_RANGE,
+                        project_probability_seed: 0,
+                        clip_id_hash: 0,
+                        event_id_hash: 0,
+                        absolute_occurrence_index: 0,
+                        frame_offset: 0,
+                        articulation_id: None,
+                        message: MidiChannelMessage::Note,
+                    },
+                ))
+                .unwrap();
+            scheduler.update_graph();
+            scheduler.process_block(&mut left, &mut right, BLOCK);
+            assert!(
+                left.iter().any(|sample| *sample != 0.0),
+                "the Fermenter never sounded, so the guard would cover no render"
+            );
+            assert!(
+                telemetry.snapshot().active_voices > 0,
+                "the Fermenter never published a voice, so the guard would cover no telemetry"
+            );
+
+            left.fill(0.0);
+            right.fill(0.0);
+            assert_no_alloc(|| {
+                scheduler.process_block(&mut left, &mut right, BLOCK);
+            });
+
+            assert!(
+                left.iter().any(|sample| *sample != 0.0),
+                "the guarded callback rendered silence"
+            );
+            let reading = telemetry.snapshot();
+            assert!(reading.active_voices > 0);
+            assert!(reading.peak_l > 0.0);
         }
     }
 }
@@ -22470,6 +23357,28 @@ mod timeline_tests {
         }
     }
 
+    /// The same strip built through the door the mapper uses, keeping the
+    /// telemetry handle the core hands back before the body crosses the ring.
+    fn track_with_telemetry_fermenter(
+        harness: &mut Harness,
+        track_id: usize,
+        effect_id: usize,
+        patch: &[(BuiltinParamName, f32)],
+    ) -> Arc<FermenterTelemetry> {
+        let core = PluginCore::fermenter_with_patch(FERMENTER_RATE, patch);
+        let telemetry = core
+            .fermenter_telemetry()
+            .expect("a fermenter core publishes a telemetry channel");
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(track_id)));
+        harness.send(GraphCommand::AddDetachedEffect(
+            effect_id,
+            core,
+            Some(MidiNoteStore::new()),
+        ));
+        harness.send(insert_track_device(track_id, generator(effect_id), 0));
+        telemetry
+    }
+
     /// One of the instrument's own parameter names, as the mapper resolves it.
     fn fermenter_name(name: &str) -> BuiltinParamName {
         BuiltinParamName::parse(name).expect("the fixture spells a well-shaped parameter name")
@@ -22551,6 +23460,271 @@ mod timeline_tests {
                 .iter()
                 .any(|sample| *sample != 0.0),
             "the note never sounded in the block that renders its frame"
+        );
+    }
+
+    /// A live note reaches the Fermenter's meter and voice count through the
+    /// real scheduler render path, and the window it publishes is exactly the
+    /// instrument output of the last complete 128-frame window.
+    #[test]
+    fn a_live_fermenter_note_publishes_voices_peaks_and_the_scope_it_rendered() {
+        const EFFECT_ID: usize = 7;
+        const WINDOWS: usize = 2;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+
+        let (rendered_left, _rendered_right) =
+            render_master(&mut harness, FERMENTER_BLOCK_FRAMES, WINDOWS);
+        assert!(
+            rendered_left.iter().any(|sample| *sample != 0.0),
+            "the instrument never sounded, so the telemetry below proves nothing"
+        );
+
+        let mut reference = FermenterInstance::new(FERMENTER_RATE, FERMENTER_MAX_VOICES);
+        reference.set_param("reverb_mix", 0.0);
+        let mut last_left = vec![0.0_f32; FERMENTER_BLOCK_FRAMES];
+        let mut last_right = vec![0.0_f32; FERMENTER_BLOCK_FRAMES];
+        for window in 0..WINDOWS {
+            if window == 0 {
+                assert!(
+                    reference.push_note_on(60, 100, 0, 0),
+                    "the reference instance refused the note"
+                );
+            }
+            let rendered_left = reference.process(FERMENTER_BLOCK_FRAMES as u32);
+            let rendered_right = reference.get_right_ptr();
+            // SAFETY: `process` has just rendered `FERMENTER_BLOCK_FRAMES`
+            // frames into the instance's own pair of buffers, which are
+            // exactly that long and are never resized.
+            let left = unsafe { std::slice::from_raw_parts(rendered_left, FERMENTER_BLOCK_FRAMES) };
+            // SAFETY: `rendered_right` names the separate right buffer of that
+            // pair, rendered and sized exactly as the left one above.
+            let right =
+                unsafe { std::slice::from_raw_parts(rendered_right, FERMENTER_BLOCK_FRAMES) };
+            last_left.copy_from_slice(left);
+            last_right.copy_from_slice(right);
+        }
+
+        let expected_voices = reference.active_voices();
+        let reading = telemetry.snapshot();
+        assert!(expected_voices > 0, "the reference note never held a voice");
+        assert_eq!(
+            reading.active_voices, expected_voices,
+            "the meter's voice count is not the instrument's own sounding-voice count"
+        );
+        let peak_l = last_left
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let peak_r = last_right
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        assert_eq!(reading.peak_l, peak_l, "the left peak is not the window's");
+        assert_eq!(reading.peak_r, peak_r, "the right peak is not the window's");
+        assert_eq!(
+            reading.scope.to_vec(),
+            last_left,
+            "the scope is not the instrument's last 128 rendered left samples"
+        );
+    }
+
+    /// A released Fermenter note decays: once the voice and its tail have
+    /// ended the next window reports no voices and exactly zero peaks and
+    /// scope, so the panel can go dark instead of holding stale voices.
+    #[test]
+    fn a_released_fermenter_note_decays_to_zero_voices_and_silence() {
+        const EFFECT_ID: usize = 7;
+        const BLOCK: usize = 1024;
+        let patch = [
+            (fermenter_name("amp_release"), 0.01),
+            (fermenter_name("reverb_mix"), 0.0),
+        ];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let sounding = telemetry.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the note never held a voice, so the release below proves nothing"
+        );
+        assert!(sounding.peak_l > 0.0, "the note never produced a left peak");
+        assert!(
+            sounding.scope.iter().any(|sample| *sample != 0.0),
+            "the note never produced a scope"
+        );
+
+        let mut release = note_on(60);
+        release.is_note_on = false;
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, release));
+
+        let mut silent = None;
+        for _ in 0..200 {
+            harness.render(BLOCK);
+            let reading = telemetry.snapshot();
+            if reading.active_voices == 0
+                && reading.peak_l == 0.0
+                && reading.peak_r == 0.0
+                && reading.scope.iter().all(|sample| *sample == 0.0)
+            {
+                silent = Some(reading);
+                break;
+            }
+        }
+
+        assert!(
+            silent.is_some(),
+            "the released Fermenter never published a silent, zero-voice window"
+        );
+    }
+
+    /// A clip control's notes reach the same telemetry: a phrase scheduled
+    /// through `ScheduleMidiNotes` sounds a voice and peaks in the meter.
+    #[test]
+    fn a_scheduled_clip_fermenter_phrase_publishes_voices_and_peaks() {
+        const EFFECT_ID: usize = 7;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(schedule_phrase(
+            EFFECT_ID,
+            &[(0, 60, true), (4096, 60, false)],
+        ));
+
+        harness.render(FERMENTER_BLOCK_FRAMES * 2);
+
+        let reading = telemetry.snapshot();
+        assert!(
+            reading.active_voices > 0,
+            "a scheduled clip note did not reach the voice count"
+        );
+        assert!(
+            reading.peak_l > 0.0,
+            "the scheduled note produced no left peak"
+        );
+        assert!(
+            reading.peak_r > 0.0,
+            "the scheduled note produced no right peak"
+        );
+        assert!(
+            reading.scope.iter().any(|sample| *sample != 0.0),
+            "the scheduled note produced no scope"
+        );
+    }
+
+    /// Two Fermenters on different strips publish their own readings: a note
+    /// on one does not light the other's meter or voice count.
+    #[test]
+    fn two_fermenter_devices_publish_independent_readings() {
+        const SOUNDING_ID: usize = 7;
+        const SILENT_ID: usize = 8;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let sounding = track_with_telemetry_fermenter(&mut harness, 1, SOUNDING_ID, &patch);
+        let silent = track_with_telemetry_fermenter(&mut harness, 2, SILENT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(SOUNDING_ID, note_on(60)));
+
+        harness.render(FERMENTER_BLOCK_FRAMES * 2);
+
+        let sounding = sounding.snapshot();
+        let silent = silent.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the noted device never held a voice"
+        );
+        assert!(
+            sounding.peak_l > 0.0,
+            "the noted device never produced a peak"
+        );
+        assert_eq!(
+            silent.active_voices, 0,
+            "a silent Fermenter reported another device's voices"
+        );
+        assert_eq!(silent.peak_l, 0.0);
+        assert_eq!(silent.peak_r, 0.0);
+        assert!(
+            silent.scope.iter().all(|sample| *sample == 0.0),
+            "a silent Fermenter reported another device's scope"
+        );
+    }
+
+    /// A bypassed Fermenter publishes silence instead of holding the last
+    /// window it rendered. The clear also ends the window in progress, so the
+    /// first window published after bypass is lifted holds only samples from
+    /// after it.
+    #[test]
+    fn a_bypassed_fermenter_publishes_silence_and_resumes_with_a_fresh_window() {
+        const EFFECT_ID: usize = 7;
+        const HALF_WINDOW: usize = FERMENTER_TELEMETRY_SCOPE_FRAMES / 2;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let (partial_left, _partial_right) = harness.render(HALF_WINDOW);
+        assert!(
+            partial_left.iter().any(|sample| *sample != 0.0),
+            "the held note rendered no samples into the window bypass interrupts"
+        );
+        let sounding = telemetry.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the note never held a voice, so the bypass below proves nothing"
+        );
+        assert!(sounding.peak_l > 0.0, "the note never produced a left peak");
+        assert!(
+            sounding.scope.iter().any(|sample| *sample != 0.0),
+            "the note never produced a scope"
+        );
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, true));
+        for block in 0..2 {
+            harness.render(FERMENTER_BLOCK_FRAMES);
+            assert_eq!(
+                telemetry.snapshot(),
+                FermenterReading::default(),
+                "bypassed block {block} still reported a reading from before the bypass"
+            );
+        }
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, false));
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(64)));
+        harness.render(HALF_WINDOW);
+        assert_eq!(
+            telemetry.snapshot(),
+            FermenterReading::default(),
+            "the first window after bypass still carried samples from before it"
+        );
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let resumed = telemetry.snapshot();
+        assert!(
+            resumed.active_voices > 0,
+            "the fresh note did not hold a voice after the bypass"
+        );
+        assert!(
+            resumed.peak_l > 0.0,
+            "the fresh note published no left peak after the bypass"
+        );
+        assert!(
+            resumed.peak_r > 0.0,
+            "the fresh note published no right peak after the bypass"
+        );
+        assert!(
+            resumed.scope.iter().any(|sample| *sample != 0.0),
+            "the fresh note published no scope after the bypass"
         );
     }
 
@@ -25489,6 +26663,87 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_grand_boule_panel_panic_silences_only_the_addressed_piano() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const TARGET: usize = GRAND_BOULE_ID;
+        const PEER: usize = 8;
+        const TARGET_NOTE: u8 = 60;
+        const PEER_NOTE: u8 = 67;
+        const PANIC_CALLBACK: usize = 8;
+        const AFTER: std::ops::Range<usize> = PANIC_CALLBACK * CALLBACK..CALLBACKS * CALLBACK;
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Target {
+            Silent,
+            Sounding,
+            Panicked,
+        }
+
+        let render = |target: Target, released: bool| {
+            let mut harness = Harness::new(32);
+            track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, TARGET);
+            track_with_grand_boule(&mut harness, 2, PEER);
+            harness.playing();
+            harness.send(GraphCommand::SendMidiNote(PEER, note_on(PEER_NOTE)));
+            if target != Target::Silent {
+                harness.send(GraphCommand::SendMidiNote(TARGET, note_on(TARGET_NOTE)));
+            }
+            render_master_at_callback_heads(
+                &mut harness,
+                CALLBACK,
+                CALLBACKS,
+                |callback, harness| {
+                    if target != Target::Silent && callback == 1 {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_SUSTAIN,
+                                value: 127,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                    if target != Target::Silent && released && callback == 2 {
+                        harness.send(GraphCommand::SendMidiNote(
+                            TARGET,
+                            grand_boule_release(TARGET_NOTE),
+                        ));
+                    }
+                    if target == Target::Panicked && callback == PANIC_CALLBACK {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_PANIC_ALL_SOUND_OFF,
+                                value: 0,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                },
+            )
+        };
+
+        for released in [false, true] {
+            let peer = render(Target::Silent, released);
+            let sounding = render(Target::Sounding, released);
+            let panicked = render(Target::Panicked, released);
+
+            assert!(rms(&peer.0[AFTER]) > 0.0, "the peer must remain audible");
+            assert_ne!(
+                sounding.0[AFTER], peer.0[AFTER],
+                "the target must still sound without Panic"
+            );
+            let panicked_stereo = (&panicked.0[AFTER.clone()], &panicked.1[AFTER.clone()]);
+            let peer_stereo = (&peer.0[AFTER.clone()], &peer.1[AFTER.clone()]);
+            assert_eq!(
+                panicked_stereo, peer_stereo,
+                "Panic must silence only the target (released={released})"
+            );
+        }
+    }
+
     /// Sostenuto on its own captures the key that is sounding, and it is CC66
     /// that carries it.
     ///
@@ -25545,6 +26800,464 @@ mod timeline_tests {
         assert_eq!(
             hosted.1, own.1,
             "the hosted right channel is not the signal an engaged soft pedal renders"
+        );
+    }
+
+    fn scheduled_cc(at_frame: u64, channel: i16, controller: u8, value: u8) -> TimedMidiNote {
+        TimedMidiNote {
+            at_frame,
+            event: MidiNoteEvent::channel_message(
+                channel,
+                MidiChannelMessage::ControlChange { controller, value },
+            ),
+        }
+    }
+
+    fn scheduled_note(at_frame: u64, note: u8, is_note_on: bool) -> TimedMidiNote {
+        TimedMidiNote {
+            at_frame,
+            event: MidiNoteEvent {
+                note,
+                is_note_on,
+                ..note_on(note)
+            },
+        }
+    }
+
+    fn window_rms(samples: &[f32]) -> f32 {
+        let power: f32 = samples.iter().map(|s| s * s).sum();
+        (power / samples.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn a_grand_boule_honours_scheduled_cc64_sustain_at_exact_offset() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 24;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const RUNS: usize = RENDERED / GRAND_BOULE_RUN_FRAMES;
+        const NOTE: u8 = 60;
+        const PEDAL_DOWN_FRAME: u64 = 100;
+        const RELEASE_FRAME: u64 = 512;
+        const PEDAL_UP_FRAME: u64 = 3072;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_note(0, NOTE, true),
+                scheduled_cc(PEDAL_DOWN_FRAME, 9, CC_SUSTAIN, 127),
+                scheduled_note(RELEASE_FRAME, NOTE, false),
+                scheduled_cc(PEDAL_UP_FRAME, 9, CC_SUSTAIN, 0),
+            ]),
+        });
+        let (hosted_left, hosted_right) = render_master(&mut harness, CALLBACK, CALLBACKS);
+
+        let sustained_ref = render_grand_boule_reference(RUNS, move |run, instance| {
+            let run_start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            let run_end = run_start + GRAND_BOULE_RUN_FRAMES as u64;
+            if run_start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if PEDAL_DOWN_FRAME >= run_start && PEDAL_DOWN_FRAME < run_end {
+                assert!(instance.push_sustain(
+                    127.0 / CONTROLLER_FULL_SCALE,
+                    (PEDAL_DOWN_FRAME - run_start) as u32
+                ));
+            }
+            if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
+                assert!(instance.push_note_off_on_channel(
+                    NOTE,
+                    0,
+                    (RELEASE_FRAME - run_start) as u32
+                ));
+            }
+            if PEDAL_UP_FRAME >= run_start && PEDAL_UP_FRAME < run_end {
+                assert!(instance.push_sustain(0.0, (PEDAL_UP_FRAME - run_start) as u32));
+            }
+        });
+        let unsustained_ref = render_grand_boule_reference(RUNS, move |run, instance| {
+            let run_start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            let run_end = run_start + GRAND_BOULE_RUN_FRAMES as u64;
+            if run_start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
+                assert!(instance.push_note_off_on_channel(
+                    NOTE,
+                    0,
+                    (RELEASE_FRAME - run_start) as u32
+                ));
+            }
+        });
+
+        // Sustained energy between note-off and pedal-up clearly exceeds unsustained decay.
+        let held_rms = window_rms(&hosted_left[2048..3072]);
+        let dry_rms = window_rms(&unsustained_ref.0[2048..3072]);
+        let after_lift_rms = window_rms(&hosted_left[5120..6144]);
+        assert!(
+            held_rms > dry_rms * 3.0,
+            "scheduled CC64 must sustain note past note-off (held={held_rms}, dry={dry_rms})"
+        );
+        assert!(
+            after_lift_rms < held_rms * 0.5,
+            "scheduled CC64=0 must let the note decay (after={after_lift_rms}, held={held_rms})"
+        );
+        assert_eq!(hosted_left, sustained_ref.0);
+        assert_eq!(hosted_right, sustained_ref.1);
+    }
+
+    #[test]
+    fn a_grand_boule_honours_scheduled_cc66_cc67_and_cc121() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 16;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const RUNS: usize = RENDERED / GRAND_BOULE_RUN_FRAMES;
+        const NOTE: u8 = 60;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_note(0, NOTE, true),
+                scheduled_cc(256, 9, CC_SOSTENUTO, 127),
+                scheduled_note(512, NOTE, false),
+                scheduled_cc(768, 9, CC_UNA_CORDA, 127),
+                scheduled_cc(2048, 9, CC_PANIC_RESET_CONTROLLERS, 0),
+            ]),
+        });
+        let (hosted_left, hosted_right) = render_master(&mut harness, CALLBACK, CALLBACKS);
+
+        let expected = render_grand_boule_reference(RUNS, move |run, instance| {
+            let start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            if start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if start == 256 {
+                assert!(instance.push_sostenuto(true, 0));
+            }
+            if start == 512 {
+                assert!(instance.push_note_off_on_channel(NOTE, 0, 0));
+            }
+            if start == 768 {
+                assert!(instance.push_una_corda(true, 0));
+            }
+            if start == 2048 {
+                assert!(instance.push_sustain(0.0, 0));
+                assert!(instance.push_sostenuto(false, 0));
+                assert!(instance.push_una_corda(false, 0));
+            }
+        });
+        let no_reset = render_grand_boule_reference(RUNS, move |run, instance| {
+            let start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            if start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if start == 256 {
+                assert!(instance.push_sostenuto(true, 0));
+            }
+            if start == 512 {
+                assert!(instance.push_note_off_on_channel(NOTE, 0, 0));
+            }
+            if start == 768 {
+                assert!(instance.push_una_corda(true, 0));
+            }
+        });
+
+        assert_ne!(
+            expected.0[2560..],
+            no_reset.0[2560..],
+            "reference must discriminate CC121 reset"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+    }
+
+    #[test]
+    fn a_grand_boule_stop_and_loop_wrap_lift_stored_cc64_but_spare_live_send_midi_control() {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        // 1. Stop lifts stored CC64: a subsequent note-on/note-off after resume decays unsustained.
+        let mut stop_harness = Harness::new(32);
+        track_with_grand_boule(&mut stop_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        stop_harness.playing();
+        stop_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_cc(0, 0, CC_SUSTAIN, 127),
+                scheduled_note(0, NOTE, true),
+            ]),
+        });
+        let _ = render_master(&mut stop_harness, CALLBACK, 4);
+        stop_harness.send(stop_transport());
+        let _ = render_master(&mut stop_harness, CALLBACK, 2);
+        stop_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        stop_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut stop_harness, CALLBACK, 2);
+        stop_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_stop_left, _) = render_master(&mut stop_harness, CALLBACK, 12);
+
+        // 2. Live SendMidiControl CC64 on the same channel is spared across stop when stored CC64 also pressed.
+        let mut live_harness = Harness::new(32);
+        track_with_grand_boule(&mut live_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        live_harness.playing();
+        live_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 0, CC_SUSTAIN, 127)]),
+        });
+        live_harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        live_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut live_harness, CALLBACK, 4);
+        live_harness.send(stop_transport());
+        let _ = render_master(&mut live_harness, CALLBACK, 2);
+        live_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut live_harness, CALLBACK, 2);
+        live_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (spared_left, _) = render_master(&mut live_harness, CALLBACK, 12);
+
+        let after_stop_rms = window_rms(&after_stop_left[2048..3072]);
+        let spared_rms = window_rms(&spared_left[2048..3072]);
+        assert!(
+            spared_rms > after_stop_rms * 4.0,
+            "stop must lift stored CC64 while sparing live SendMidiControl CC64 (spared={spared_rms}, after_stop={after_stop_rms})"
+        );
+
+        // 3. Loop wrap lifts stored CC64.
+        let mut wrap_harness = Harness::new(32);
+        track_with_grand_boule(&mut wrap_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        wrap_harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 1024,
+        }));
+        wrap_harness.playing();
+        wrap_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(256, 0, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut wrap_harness, CALLBACK, 4);
+        // Clear so pass 2 does not re-press CC64; the wrap owed lift must have lifted it.
+        wrap_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        wrap_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut wrap_harness, CALLBACK, 2);
+        wrap_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_wrap_left, _) = render_master(&mut wrap_harness, CALLBACK, 12);
+        let after_wrap_rms = window_rms(&after_wrap_left[2048..3072]);
+        assert!(
+            spared_rms > after_wrap_rms * 4.0,
+            "loop wrap must lift stored CC64 (spared={spared_rms}, after_wrap={after_wrap_rms})"
+        );
+    }
+
+    #[test]
+    fn a_grand_boule_channel_agnostic_live_control_spares_stored_cc64_on_ch9_across_stop_and_wrap()
+    {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        // Control: stored CC64 on ch 9 lifted by stop.
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut dry_harness, CALLBACK, 4);
+        dry_harness.send(stop_transport());
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+
+        // Subject: stored CC64 on ch 9 + live SendMidiControl CC64 on ch 0.
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 1024,
+        }));
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        // Cross a loop wrap first.
+        let _ = render_master(&mut harness, CALLBACK, 5);
+        harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_wrap_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_wrap_rms = window_rms(&after_wrap_left[2048..3072]);
+        assert!(
+            after_wrap_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across loop wrap (held={after_wrap_rms}, dry={dry_rms})"
+        );
+
+        // Now cross a transport stop with stored ch9 CC64 re-engaged.
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut harness, CALLBACK, 4);
+        harness.send(stop_transport());
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_stop_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_stop_rms = window_rms(&after_stop_left[2048..3072]);
+        assert!(
+            after_stop_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across stop (held={after_stop_rms}, dry={dry_rms})"
+        );
+    }
+
+    #[test]
+    fn a_live_send_midi_control_supersedes_a_stale_queued_pedal_lift() {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        // Prime a stale queued pedal lift on ch 9 directly in pending_midi.
+        let slot = harness
+            .scheduler
+            .effect_index
+            .lookup(GRAND_BOULE_ID)
+            .expect("grand boule registered");
+        let stale_lift = MidiNoteEvent::channel_message(
+            9,
+            MidiChannelMessage::ControlChange {
+                controller: CC_SUSTAIN,
+                value: 0,
+            },
+        );
+        assert!(harness.scheduler.effects[slot]
+            .pending_midi
+            .try_push(stale_lift));
+        harness.scheduler.effects[slot].spared_midi_prefix = 1;
+
+        // Send immediate live press on ch 0 in the same drain.
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        harness.scheduler.update_graph();
+
+        assert!(
+            harness.scheduler.effects[slot]
+                .pending_midi
+                .as_slice()
+                .iter()
+                .all(|ev| ev.message
+                    != MidiChannelMessage::ControlChange {
+                        controller: CC_SUSTAIN,
+                        value: 0,
+                    }),
+            "stale queued CC64=0 on ch9 must be stripped by live CC64=127 on ch0"
+        );
+        assert_eq!(
+            harness.scheduler.effects[slot].pending_midi.len(),
+            1,
+            "only the live note-on should remain in pending_midi after stripping the stale lift"
+        );
+        assert!(harness.scheduler.effects[slot].pending_midi.as_slice()[0].is_note());
+        assert_eq!(harness.scheduler.effects[slot].spared_midi_prefix, 1);
+
+        let mut left = [0.0f32; CALLBACK];
+        let mut right = [0.0f32; CALLBACK];
+        for _ in 0..2 {
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, CALLBACK);
+        }
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (held_left, _) = render_master(&mut harness, CALLBACK, 12);
+
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+
+        let held_rms = window_rms(&held_left[2048..3072]);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+        assert!(
+            held_rms > dry_rms * 4.0,
+            "live SendMidiControl CC64=127 must survive stale queued lift (held={held_rms}, dry={dry_rms})"
         );
     }
 
@@ -25831,7 +27544,7 @@ mod timeline_tests {
     /// order [`GLUTEN_MACRO_KEYS`] names and the web host applies a
     /// device's record in.
     ///
-    /// The three macros come first, and each names a value that would
+    /// The macros come first, and each names a value that would
     /// otherwise land nowhere near the explicit entries behind it: `style`
     /// (Glue) and `amount` (50%) both write `threshold` and `ratio` far
     /// short of the direct entries' -30 dB / 8:1, so a body that fails to
@@ -25910,7 +27623,8 @@ mod timeline_tests {
     /// [`GLUTEN_PATCH`] crosses to the reference instance in precedence
     /// order and to the hosted body in the reverse of that order, so parity
     /// here only holds if the hosted body's [`GlutenBody::load_patch`]
-    /// brings `style`, `topology` and `amount` back to the front through
+    /// brings `style`, `topology`, `amount` and `vca_type` back to the front
+    /// through
     /// [`BuiltinEffectType::patch_precedence`]. Without that law, the
     /// reversed record would apply `style` after `amount` and after the
     /// patch's own `threshold`/`ratio` entries, and `style` rewrites both on
@@ -28297,13 +30011,12 @@ mod timeline_tests {
     /// untouched — so the equality is what says it did not.
     ///
     /// `ab_bypass` is the opposite claim on the same door. Engaged, the chain
-    /// returns the dry input at the delay the chain reports, scaled by the
-    /// A/B gain offset — which opens at 0 dB and is re-derived only on a pass
-    /// the chain processes, so a body that has never processed a block
-    /// returns the delayed input at unity gain. Comparing against
-    /// [`delayed_dry`] rather than the raw input is what still tells a
-    /// forwarded compare from a refused one, because a forwarded compare no
-    /// longer equals the raw input either. Released, it processes again.
+    /// bypasses input gain, all processing stages, dither, and output gain,
+    /// returning the raw input delayed by the latency the chain reports at
+    /// unity gain. Comparing against [`delayed_dry`] rather than the raw input
+    /// is what still tells a forwarded compare from a refused one, because a
+    /// forwarded compare no longer equals the raw input either. Released, it
+    /// processes again.
     /// Both directions are asserted because a body that dropped the name
     /// would satisfy neither.
     ///
@@ -28378,15 +30091,10 @@ mod timeline_tests {
     /// discriminates a refused load from a forwarded one.
     ///
     /// The live write is proven on a second body built the same way — through
-    /// `proof_body`, which is `load_patch` again — rather than by reusing
-    /// `loaded` after its first render: `ProofChain::process` re-derives the
-    /// A/B gain offset from `input_lufs`/`output_lufs` on every processed
-    /// pass, and those momentary meters have no warm-up gate the way the
-    /// integrated reading does, so `loaded`'s offset is no longer the 0 dB it
-    /// opens at once it has rendered a real block. `live` never processes
-    /// before the compare engages, so its render is the dry input at the
-    /// delay the chain reports, rather than that same delayed line scaled by
-    /// whatever offset a prior pass left.
+    /// `proof_body`, which is `load_patch` again — keeping the record-refusal
+    /// and live-write checks isolated on separate bodies. `live` returns the
+    /// raw input delayed by the latency the chain reports at unity gain,
+    /// matching [`delayed_dry`].
     #[test]
     fn a_proof_body_refuses_a_persisted_ab_bypass_but_a_live_write_still_engages_it() {
         const FRAMES: usize = 4096;
@@ -28415,6 +30123,98 @@ mod timeline_tests {
         assert_eq!(
             live_render, live_delayed,
             "a live set_param on a load_patch-built body did not engage the A/B compare"
+        );
+    }
+
+    #[test]
+    fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing() {
+        const BLOCK: usize = 512;
+        const SETTLE_BLOCKS: usize = 96; // 49_152 frames (> 1.0 s at 48 kHz)
+        const TONE_L_HZ: f64 = 440.0;
+        const TONE_R_HZ: f64 = 1_000.0;
+        const AMPLITUDE_L: f32 = 0.05;
+        const AMPLITUDE_R: f32 = 0.08;
+
+        let tone_l = |n: usize| -> f32 {
+            AMPLITUDE_L
+                * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+        let tone_r = |n: usize| -> f32 {
+            AMPLITUDE_R
+                * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+
+        let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING
+            .iter()
+            .copied()
+            .chain([("output_gain", -24.0), ("input_gain", -12.0)])
+            .collect();
+        let mut body = proof_body(&patch);
+        let latency = body.latency_samples() as usize;
+        assert!(
+            latency > 0,
+            "PROOF_SHELF_INTO_CEILING reports nonzero latency"
+        );
+
+        let render_tone_block = |body: &mut ProofBody, n: usize| -> (Vec<f32>, Vec<f32>) {
+            let mut left: Vec<f32> = (0..BLOCK).map(|i| tone_l(n + i)).collect();
+            let mut right: Vec<f32> = (0..BLOCK).map(|i| tone_r(n + i)).collect();
+            body.process(&mut left, &mut right);
+            (left, right)
+        };
+
+        let mut n = 0usize;
+        let mut settled_wet_peak = 0.0f32;
+        for _ in 0..SETTLE_BLOCKS {
+            let (left, right) = render_tone_block(&mut body, n);
+            settled_wet_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            settled_wet_peak < 0.015,
+            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
+        );
+
+        body.set_param("ab_bypass", 1.0);
+        let (dry_l, dry_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry_l[i] - expected_l).abs() < 1e-4 && (dry_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry_l[i],
+                dry_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("output_gain", 24.0);
+        let (dry2_l, dry2_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry2_l[i] - expected_l).abs() < 1e-4 && (dry2_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry2_l[i],
+                dry2_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("ab_bypass", 0.0);
+        let mut resumed_peak = 0.0f32;
+        for _ in 0..4 {
+            let (left, right) = render_tone_block(&mut body, n);
+            resumed_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            resumed_peak > AMPLITUDE_R * 2.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE_R} dry input"
         );
     }
 
@@ -30563,6 +32363,404 @@ mod timeline_tests {
             sounded,
             "the instrument never sounded, so the guard covered a silent path"
         );
+    }
+
+    #[test]
+    fn a_levain_honours_scheduled_cc64_and_expression_cc_via_schedule_and_chase() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const NOTE: u8 = LEVAIN_SPEC_NOTE;
+
+        // 1. Scheduled CC64 sustain + CC11 expression via ScheduleMidiNotes.
+        let mut scheduled_harness = Harness::new(32);
+        track_with_levain(&mut scheduled_harness, LEVAIN_TRACK, LEVAIN_ID);
+        scheduled_harness.playing();
+        scheduled_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_SUSTAIN_PEDAL,
+                            value: 127,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 11,
+                            value: 64,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: levain_hit(NOTE, 0, 0),
+                },
+                TimedMidiNote {
+                    at_frame: 256,
+                    event: levain_release(NOTE, 0, 0),
+                },
+            ]),
+        });
+        let (hosted_left, hosted_right) =
+            render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+
+        let expected = render_levain_reference(RENDERED, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let unsustained = render_levain_reference(RENDERED, |run, instance| {
+            if run == 0 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+
+        assert_ne!(
+            expected.0[1024..],
+            unsustained.0[1024..],
+            "reference must discriminate scheduled CC64/CC11"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+
+        // 2. ChaseMidi delivers CC64 sustain and stop lifts the stored pedal.
+        let mut chase_harness = Harness::new(32);
+        track_with_levain(&mut chase_harness, LEVAIN_TRACK, LEVAIN_ID);
+        chase_harness.playing();
+        chase_harness.send(GraphCommand::ChaseMidi(
+            LEVAIN_ID,
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: CC_SUSTAIN_PEDAL,
+                    value: 127,
+                },
+            ),
+        ));
+        chase_harness.send(GraphCommand::ChaseMidi(
+            LEVAIN_ID,
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: 11,
+                    value: 64,
+                },
+            ),
+        ));
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_hit(NOTE, 0, 0),
+        ));
+        chase_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([TimedMidiNote {
+                at_frame: 256,
+                event: levain_release(NOTE, 0, 0),
+            }]),
+        });
+        let (chased_left, chased_right) = render_master(&mut chase_harness, CALLBACK, CALLBACKS);
+        assert_eq!(chased_left, expected.0);
+        assert_eq!(chased_right, expected.1);
+
+        chase_harness.send(stop_transport());
+        let _ = render_master(&mut chase_harness, CALLBACK, 2);
+        chase_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: LEVAIN_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        // After stop lifted the chased CC64, a fresh note-on/note-off matches unsustained CC11=64
+        // (with CC11 settled over the same prior elapsed frames) and differs from sustained CC64=127.
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_hit(NOTE, 0, 0),
+        ));
+        let _ = render_master(&mut chase_harness, CALLBACK, 1);
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_release(NOTE, 0, 0),
+        ));
+        let (after_stop_left, _) = render_master(&mut chase_harness, CALLBACK, CALLBACKS - 1);
+        let stop_run = RENDERED / LEVAIN_RUN_FRAMES;
+        let total_frames_before_retrigger = RENDERED + CALLBACK * 2;
+        let retrigger_run = total_frames_before_retrigger / LEVAIN_RUN_FRAMES;
+        let release_run = retrigger_run + CALLBACK / LEVAIN_RUN_FRAMES;
+        let total_frames = total_frames_before_retrigger + RENDERED;
+        let after_stop_expected = render_levain_reference(total_frames, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+            if run == stop_run {
+                instance.all_notes_off();
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+            }
+            if run == retrigger_run {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == release_run {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let still_sustained = render_levain_reference(total_frames, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+            if run == stop_run {
+                instance.all_notes_off();
+            }
+            if run == retrigger_run {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == release_run {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let after_stop_slice = &after_stop_expected.0[total_frames_before_retrigger + CALLBACK..];
+        let still_sustained_slice = &still_sustained.0[total_frames_before_retrigger + CALLBACK..];
+        assert_ne!(
+            after_stop_slice, still_sustained_slice,
+            "reference must discriminate a lifted CC64 from a still-held CC64"
+        );
+        assert_eq!(
+            after_stop_left, after_stop_slice,
+            "stop must lift chased/stored CC64 on Levain"
+        );
+    }
+
+    #[test]
+    fn a_levain_scheduled_controller_allocates_nothing() {
+        const FRAMES: usize = 256;
+        let events = [
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: CC_SUSTAIN_PEDAL,
+                    value: 127,
+                },
+            ),
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: 11,
+                    value: 90,
+                },
+            ),
+            levain_hit(LEVAIN_SPEC_NOTE, 0, 0),
+            levain_release(LEVAIN_SPEC_NOTE, 0, 128),
+        ];
+        let mut left = vec![0.0_f32; FRAMES];
+        let mut right = vec![0.0_f32; FRAMES];
+        let mut body = levain_body(&[]);
+        let mut sounded = false;
+
+        assert_no_alloc::assert_no_alloc(|| {
+            body.process(&mut left, &mut right, FRAMES, &events);
+            sounded = left.iter().any(|sample| *sample != 0.0);
+        });
+
+        assert!(sounded, "guard must cover an audible Levain render");
+    }
+
+    #[test]
+    fn a_levain_cc121_resets_sustain_and_expression_controllers() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const NOTE: u8 = LEVAIN_SPEC_NOTE;
+
+        // 1. Scheduled CC121 lifts CC64 and resets CC1/CC2/CC11 while leaving CC7 intact.
+        let mut scheduled_harness = Harness::new(32);
+        track_with_levain(&mut scheduled_harness, LEVAIN_TRACK, LEVAIN_ID);
+        scheduled_harness.playing();
+        scheduled_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_SUSTAIN_PEDAL,
+                            value: 127,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 1,
+                            value: 90,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 2,
+                            value: 80,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 7,
+                            value: 50,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 11,
+                            value: 32,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 128,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_RESET_ALL_CONTROLLERS,
+                            value: 0,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 256,
+                    event: levain_hit(NOTE, 0, 0),
+                },
+                TimedMidiNote {
+                    at_frame: 512,
+                    event: levain_release(NOTE, 0, 0),
+                },
+            ]),
+        });
+        let (hosted_left, hosted_right) =
+            render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+
+        let expected = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let no_reset = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let reset_volume_too = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(7, 100);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+
+        assert_ne!(
+            expected.0, no_reset.0,
+            "reference must discriminate CC121 reset"
+        );
+        assert_ne!(
+            expected.0, reset_volume_too.0,
+            "reference must discriminate leaving CC7 untouched"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+
+        // 2. Live SendMidiControl CC121 lifts sustain mirror too.
+        let mut body = levain_body(&[]);
+        body.control_change(MidiControlEvent {
+            controller: CC_SUSTAIN_PEDAL,
+            value: 127,
+            channel: 0,
+        });
+        assert!(body.sustain_held);
+        body.control_change(MidiControlEvent {
+            controller: CC_RESET_ALL_CONTROLLERS,
+            value: 0,
+            channel: 0,
+        });
+        assert!(!body.sustain_held);
     }
 
     /// The body joins what it renders to whatever already stands in the pair.

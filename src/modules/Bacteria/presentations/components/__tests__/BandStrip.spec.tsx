@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
+
 import { DEFAULT_BAND } from '../../../models/BacteriaPatch';
 import { BandStrip } from '../BandStrip';
 
@@ -31,8 +33,10 @@ describe('BandStrip', () => {
 
         const solo = screen.getByRole('button', { name: 'Solo band 1', pressed: false });
         const mute = screen.getByRole('button', { name: 'Mute band 1', pressed: false });
-        expect(solo).toHaveClass('size-6', 'text-[length:var(--text-nano)]');
-        expect(mute).toHaveClass('size-6', 'text-[length:var(--text-nano)]');
+        expect(solo).toHaveClass('size-6', 'text-[11px]');
+        expect(mute).toHaveClass('size-6', 'text-[11px]');
+        expect(latchKeyPaint(solo)).toEqual(expectedLatchKey({ light: 'solo', on: false }));
+        expect(latchKeyPaint(mute)).toEqual(expectedLatchKey({ light: 'mute', on: false }));
         expect(solo.parentElement).toHaveClass('gap-0.5');
         expect(solo.closest('.min-w-\\[104px\\]')).not.toBeNull();
 
@@ -45,13 +49,11 @@ describe('BandStrip', () => {
                 onParamChange={vi.fn()}
             />
         );
-        expect(screen.getByRole('button', { name: 'Solo band 1', pressed: true })).toHaveClass(
-            'bg-[var(--color-state-warning)]',
-            'text-surface-panel'
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Solo band 1', pressed: true }))).toEqual(
+            expectedLatchKey({ light: 'solo', on: true })
         );
-        expect(screen.getByRole('button', { name: 'Mute band 1', pressed: true })).toHaveClass(
-            'bg-[var(--color-state-danger)]',
-            'text-surface-panel'
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Mute band 1', pressed: true }))).toEqual(
+            expectedLatchKey({ light: 'mute', on: true })
         );
     });
 });

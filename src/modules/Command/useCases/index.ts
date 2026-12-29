@@ -53,7 +53,9 @@ export { getExecutableAppActionProviderSchema } from './getExecutableAppActionPr
 export { getExecutableAppActionGroundingCatalog } from './getExecutableAppActionGroundingCatalog';
 export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGroundingRules';
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
+export { getInternalUndoSessionReplayContracts } from './getInternalUndoSessionReplayContracts';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
+export { keepsPerformance } from './keepsPerformance';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
 export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
@@ -61,6 +63,7 @@ export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSem
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 export { parseVersionedCommandEnvelope } from './parseVersionedCommandEnvelope';
 export { parseVersionedCommandBatchEnvelope } from './parseVersionedCommandBatchEnvelope';
+export { parseProviderVersionedCommandBatchEnvelope } from './parseProviderVersionedCommandBatchEnvelope';
 export { resolveVersionedCommandBatchBindings } from './resolveVersionedCommandBatchBindings';
 export { migrateLegacyAppActionToVersionedCommandEnvelope } from './migrateLegacyAppActionToVersionedCommandEnvelope';
 export { requiresAppActionConfirmation } from './requiresAppActionConfirmation';
@@ -73,8 +76,10 @@ export { generateGroupId } from './generateGroupId';
 
 export { executeAppAction } from './executeAppAction';
 export { executeUserAppAction } from './executeUserAppAction';
+export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';
 export { describeAppActionRefusal } from './describeAppActionRefusal';
+export { formatCommandConflictForUser } from './formatCommandConflictForUser';
 export { executeAppActionBatch } from './executeAppActionBatch';
 export { executeVersionedCommandEnvelope } from './executeVersionedCommandEnvelope';
 export { executeVersionedCommandBatch } from './executeVersionedCommandBatch';
@@ -138,3 +143,5 @@ export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
 // 0011 Wave 3.
 
 export { commitRedoInverseCapture } from './commitRedoInverseCapture';
+export { isYeastProcessorActionType } from './isYeastProcessorActionType';
+export { createYeastProcessorApplicationId } from './yeastProcessorApplicationId';

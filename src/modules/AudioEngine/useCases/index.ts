@@ -18,6 +18,7 @@ export { startInputMonitoring } from './audioRecorder/startInputMonitoring';
 export { stopAudioRecording } from './audioRecorder/stopAudioRecording';
 export { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
 export { stopTrackInputMonitoring } from './audioRecorder/stopTrackInputMonitoring';
+export { getRecordingSessionDiagnostics } from './audioRecorder/getRecordingSessionDiagnostics';
 export { reconcileAutoInputMonitoring } from './audioRecorder/reconcileAutoInputMonitoring';
 export { suspendAutoInputMonitoring } from './audioRecorder/suspendAutoInputMonitoring';
 export { syncAutoInputMonitoring } from './audioRecorder/syncAutoInputMonitoring';
@@ -60,6 +61,8 @@ export { cancelPendingAudioBufferImport } from './cancelPendingAudioBufferImport
 export { clearCachedAudioBuffers } from './clearCachedAudioBuffers';
 export { clearRuntimeCachedAudioBuffers } from './clearRuntimeCachedAudioBuffers';
 export { ensureCachedAudioBuffersDurable } from './ensureCachedAudioBuffersDurable';
+export { captureCachedAudioBuffersForExport } from './captureCachedAudioBuffersForExport';
+export { openCachedAudioBufferExport } from './openCachedAudioBufferExport';
 export { exportCachedAudioBuffers } from './exportCachedAudioBuffers';
 export { garbageCollectCachedAudioBuffersByAge } from './garbageCollectCachedAudioBuffersByAge';
 export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAudioBuffersBySize';
@@ -98,11 +101,13 @@ export { startNoteExpression } from './noteExpression/startNoteExpression';
 
 export { buildDeviceChain } from './buildDeviceChain';
 export { buildLevainZoneTables } from './buildLevainZoneTables';
+export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
 
 export { decodeAudioFile } from './decodeAudioFile';
 export { decodeAudioFileBuffer } from './decodeAudioFileBuffer';
+export { decodePcm16Wav } from './decodePcm16Wav';
 export { discardDecodedAudioFile } from './discardDecodedAudioFile';
 export { discardDecodedAudioFileIfCurrent } from './discardDecodedAudioFileIfCurrent';
 
@@ -124,6 +129,7 @@ export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
 export { getAudioContext } from './engineAccess/getAudioContext';
+export { describeAudioContextDiagnostic } from './engineAccess/describeAudioContextDiagnostic';
 export { createAudioEngine } from './engineAccess/createAudioEngine';
 export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
 export { readAudioEngine } from './engineAccess/readAudioEngine';
@@ -140,6 +146,7 @@ export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
 export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
+export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
@@ -147,10 +154,12 @@ export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTri
 export { setControlRoomMonitoring } from './engineAccess/setControlRoomMonitoring';
 export { getAudioSampleRate } from './engineAccess/getAudioSampleRate';
 export { getTrackAnalyser } from './engineAccess/getTrackAnalyser';
+export { getTrackSpectrumAnalyser } from './engineAccess/getTrackSpectrumAnalyser';
 export { getDeviceOutputNode } from './engineAccess/getDeviceOutputNode';
 export { getFaustMeterReading } from './engineAccess/getFaustMeterReading';
 export { getBuiltinLufsMeterReading } from './engineAccess/getBuiltinLufsMeterReading';
 export { getTrackStrip } from './engineAccess/getTrackStrip';
+export { listLiveRuntimeGraphTopology } from './engineAccess/listLiveRuntimeGraphTopology';
 export { getToasterDeviceControls } from './engineAccess/getToasterDeviceControls';
 export { ensureTrackStrip } from './engineAccess/ensureTrackStrip';
 export { removeTrackStrip } from './engineAccess/removeTrackStrip';
@@ -184,6 +193,7 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
+export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
@@ -194,6 +204,7 @@ export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';
 // Published because the transport has to know, before it can await anything, whether a play here is offered a session.
 export { clearParkedNativeClapAuxReturn } from './livePlayback/clearParkedNativeClapAuxReturn';
+export { captureLiveClapAuxReturnRemoval } from './livePlayback/requestLiveClapAuxReturnRemoval';
 export { nativeLiveGraphSessionOffered } from './livePlayback/nativeLiveGraphSessionOffered';
 export { nativeLiveGraphSessionSplice } from './livePlayback/nativeLiveGraphSessionSplice';
 export { recordNativeChainReleases } from './livePlayback/recordNativeChainReleases';
@@ -225,6 +236,7 @@ export { endExportCancellationScope } from './offlineRender/endExportCancellatio
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
 export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
+export { getFrozenTrackPrintedLatency } from './offlineRender/getFrozenTrackPrintedLatency';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
 export { configureOfflineDeviceParameterLaw } from './configureOfflineDeviceParameterLaw';
@@ -251,8 +263,10 @@ export { getCurrentTime } from './scheduling/getCurrentTime';
 export { createBufferSource } from './scheduling/createBufferSource';
 
 export { setTrackGain } from './trackAudioControls/setTrackGain';
+export { setTrackVcaMultiplier } from './trackAudioControls/setTrackVcaMultiplier';
 export { setTrackPan } from './trackAudioControls/setTrackPan';
 export { scheduleTrackGain } from './trackAudioControls/scheduleTrackGain';
+export { scheduleTrackVcaMultiplier } from './trackAudioControls/scheduleTrackVcaMultiplier';
 export { scheduleTrackPan } from './trackAudioControls/scheduleTrackPan';
 export { cancelTrackAutomationRamps } from './trackAudioControls/cancelTrackAutomationRamps';
 export { setTrackMute } from './trackAudioControls/setTrackMute';

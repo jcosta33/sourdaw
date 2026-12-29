@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
@@ -27,13 +27,14 @@ import {
     projectLoadFailureStore,
     type ProjectLoadFailureState,
 } from '#/modules/Project/stores';
-import { MIN_ARRANGE_COLUMN_WIDTH, SHELL_RESIZE_HANDLE_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { defaultWorkspaceState, type WorkspaceState } from '../../../models/WorkspaceState';
 import { alphaNoticeStore } from '../../../stores/alphaNoticeStore';
 import { workspaceStore } from '../../../stores/workspaceStore';
 import { setWorkspaceEventBus } from '../../../useCases/workspaceEventBus';
+import { deliverToCaptureListeners } from '../../hooks/__tests__/helpers/trustedPointerDelivery';
 import { type ActiveDevicePanel } from '../../hooks/useActiveDevicePanel';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
 import { useProjectState } from '../../hooks/useProjectState';
@@ -203,6 +204,11 @@ vi.mock('#/modules/AiRuntime/presentations/views', async (importOriginal) => ({
 
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
+    AllProjectsDialog: ({ open }: { open: boolean }) => (
+        <div data-testid="all-projects-dialog" data-open={String(open)}>
+            All Projects
+        </div>
+    ),
     RecentProjectsMenu: () => <div data-testid="recent-projects">Recent Projects</div>,
 }));
 
@@ -582,6 +588,16 @@ describe('AppShell', () => {
         expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     });
 
+    it('draws the shared outline round the focused main area instead of the browser’s', () => {
+        render(<AppShell>Content</AppShell>);
+
+        expect(screen.getByRole('main')).toHaveClass(
+            'focus-visible:outline-1',
+            'focus-visible:-outline-offset-1',
+            'focus-visible:outline-ring'
+        );
+    });
+
     describe('Preferences open requests', () => {
         const emitOpenPreferences = (payload: { section: 'midi' } | undefined): void => {
             const subscription = mockWorkspaceEventBus.on.mock.calls.find(
@@ -626,6 +642,38 @@ describe('AppShell', () => {
             expect(dialog).toHaveAttribute('data-open', 'true');
             expect(dialog).toHaveAttribute('data-requested-section', '');
         });
+
+        it('opens All Projects on dialog.openAllProjects when the launch screen is hidden', () => {
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'true');
+        });
+
+        it('keeps AllProjectsDialog closed when dialog.openAllProjects fires while the launch screen is shown', () => {
+            projectState = createProjectState({ initialized: false });
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
+        });
     });
 
     it('gives the sidebar a revealDevice action that shows the device in the inspector', () => {
@@ -643,7 +691,7 @@ describe('AppShell', () => {
         const shellTrackSubscriptions: string[] = [];
         let shellBodyCalls = 0;
         const recordShellCall = (store: unknown): void => {
-            if (!/at AppShell \(/.test(new Error('caller probe').stack ?? '')) {
+            if (!(new Error('caller probe').stack ?? '').includes('at AppShell (')) {
                 return;
             }
             shellBodyCalls += 1;
@@ -686,6 +734,23 @@ describe('AppShell', () => {
         workspaceState = createWorkspaceState();
         render(<AppShell>Content</AppShell>);
         expect(screen.queryByText(accessibleName)).not.toBeInTheDocument();
+    });
+
+    it('renders UndoHistoryPanel inside the workspace row below TransportBar', () => {
+        workspaceState = createWorkspaceState({ undoHistoryOpen: true });
+        render(<AppShell>Content</AppShell>);
+
+        const transportBar = screen.getByTestId('transport-bar');
+        const mainContent = document.getElementById('main-content');
+        const heading = screen.getByText('Undo History');
+        const closeButton = screen.getByRole('button', { name: 'Close undo history' });
+
+        expect(mainContent).not.toBeNull();
+        const workspaceRow = mainContent?.closest('.relative.overflow-hidden');
+        expect(workspaceRow).not.toBeNull();
+        expect(workspaceRow).toContainElement(heading);
+        expect(workspaceRow).toContainElement(closeButton);
+        expect(workspaceRow).not.toContainElement(transportBar);
     });
 
     it('should not render sidebar when closed', () => {
@@ -765,7 +830,46 @@ describe('AppShell', () => {
         const shell = screen.getByTestId('app-shell');
         expect(shell.classList.contains('flex')).toBe(true);
         expect(shell).toHaveClass('h-full', 'w-full');
-        expect(shell).not.toHaveClass('h-screen', 'w-screen');
+        expect(shell).not.toHaveClass('h-screen');
+        expect(shell).not.toHaveClass('w-screen');
+    });
+
+    it('pads and spaces the plates by 6px and leaves the skip link and dialogs the whole window', () => {
+        render(<AppShell>Content</AppShell>);
+        const plates = screen.getByTestId('app-shell-plates');
+        expect(plates).toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).toContainElement(document.getElementById('main-content'));
+        expect(screen.getByTestId('app-shell')).not.toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).not.toContainElement(screen.getByRole('link', { name: 'Skip to content' }));
+        expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
+    });
+
+    it('paints the status footer as the shell’s closing plate from the shared sheet', () => {
+        render(<AppShell>Content</AppShell>);
+
+        const plates = screen.getByTestId('app-shell-plates');
+        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+
+        expect(plates.lastElementChild).toBe(footer);
+        expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg');
+    });
+
+    it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {
+        workspaceState = createWorkspaceState({ collaborationPanelOpen: true });
+        vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
+        render(<AppShell>Content</AppShell>);
+
+        // The panel loads lazily, which can take longer than the default second.
+        const panel = await screen.findByTestId('collab-panel', {}, { timeout: 5000 });
+        const middleRow = Array.from(screen.getByTestId('app-shell-plates').children).find((plate) =>
+            plate.contains(document.getElementById('main-content'))
+        );
+        const layer = screen.getByTestId('shell-collaboration-layer');
+        expect(layer.parentElement).toBe(middleRow);
+        expect(layer).toContainElement(panel);
+        expect(layer).toHaveClass('absolute', 'inset-0', 'pointer-events-none', '*:pointer-events-auto');
+        // A panel taller than the row scrolls inside it.
+        expect(layer).toHaveClass('[&>[role=dialog]]:max-h-[calc(100%-3rem)]', '[&>[role=dialog]]:overflow-y-auto');
     });
 
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
@@ -797,9 +901,8 @@ describe('AppShell', () => {
             expect(inspectorWidth).toBeGreaterThan(0);
             expect(sidebarWidth).toBeLessThan(defaultWorkspaceState.sidebarWidth);
             expect(inspectorWidth).toBeLessThan(defaultWorkspaceState.inspectorWidth);
-            expect(
-                sidebarWidth + inspectorWidth + 2 * SHELL_RESIZE_HANDLE_WIDTH + MIN_ARRANGE_COLUMN_WIDTH
-            ).toBeLessThanOrEqual(640);
+            // The 6px margin on each side and the two 6px handles come off the window too.
+            expect(sidebarWidth + inspectorWidth + 2 * 6 + 2 * 6 + MIN_ARRANGE_COLUMN_WIDTH).toBeCloseTo(640, 6);
             expect(center).toHaveStyle({ minWidth: `${MIN_ARRANGE_COLUMN_WIDTH}px` });
         } finally {
             Object.defineProperty(window, 'innerWidth', {
@@ -839,8 +942,10 @@ describe('AppShell', () => {
             expect(tabs.length).toBeGreaterThanOrEqual(9);
             expect(tabs.map((t) => t.textContent)).toContain('Mixer');
             const dockHeader = screen.getByRole('button', { name: 'Close bottom dock' }).parentElement;
-            expect(dockHeader).toHaveClass('daw-header-band');
+            expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
+            expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
+            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
         });
@@ -862,6 +967,35 @@ describe('AppShell', () => {
             rendered.rerender(<AppShell>Content</AppShell>);
             expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
             expect(screen.getByTestId('agent-workspace')).toHaveTextContent('requested-run');
+        });
+
+        it('blocks a repeat press on the dock tab strip after a first press made while the dock was closed', () => {
+            const addListener = vi.spyOn(window, 'addEventListener');
+            onTestFinished(() => addListener.mockRestore());
+            const press = (target: Node, timeStamp: number): Event =>
+                deliverToCaptureListeners(
+                    addListener,
+                    new PointerEvent('pointerdown', {
+                        cancelable: true,
+                        isPrimary: true,
+                        pointerId: 1,
+                        pointerType: 'mouse',
+                        clientX: 100,
+                        clientY: 600,
+                    }),
+                    target,
+                    { timeStamp }
+                );
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: false }));
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(press(screen.getByRole('main'), 1000).defaultPrevented).toBe(false);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+            const mixerTab = screen.getByRole('tab', { name: 'Mixer' });
+
+            expect(press(mixerTab, 1200).defaultPrevented).toBe(true);
+            expect(press(mixerTab, 1800).defaultPrevented).toBe(false);
         });
 
         it('shows the Agent bottom tab', () => {
@@ -888,6 +1022,52 @@ describe('AppShell', () => {
             );
 
             const { rerender } = render(<AppShell>Content</AppShell>);
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: true,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('clip-view')).toBeInTheDocument();
+        });
+
+        it('reopens the dock on the Editor when the unchanged selected clip is requested after the dock was closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Mixer' }));
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close bottom dock' }));
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            mockWorkspaceEventBus.on.mockClear();
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showEditor'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showEditor');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
 
             expect(workspaceStore.value?.mixerOpen).toBe(true);
 
@@ -1587,6 +1767,102 @@ describe('AppShell', () => {
             expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
         });
 
+        it('takes the shell inert, hides the skip-link, and keeps loading and global channels outside the shell while loading', () => {
+            projectState = createProjectState({ initialized: true, loading: false });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: true, loading: true });
+            rerender(<AppShell>Content</AppShell>);
+
+            const shell = screen.getByTestId('app-shell');
+            expect(shell).toHaveAttribute('inert');
+            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(shell).not.toContainElement(screen.getByTestId('project-loading-overlay'));
+            expect(shell).not.toContainElement(screen.getByTestId('notification-toast'));
+            expect(shell).not.toContainElement(screen.getByTestId('confirm-dialog-host'));
+            expect(shell).not.toContainElement(screen.getByTestId('prompt-dialog-host'));
+        });
+
+        it('restores inertness, skip-link, and focus to #main-content when loading finishes with focus on body', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
+            expect(document.getElementById('main-content')).toHaveFocus();
+        });
+
+        it('does not steal focus to #main-content when loading finishes while another live element holds focus', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            const externalButton = document.createElement('button');
+            externalButton.textContent = 'External action';
+            document.body.appendChild(externalButton);
+            try {
+                externalButton.focus();
+                expect(externalButton).toHaveFocus();
+
+                projectState = createProjectState({ initialized: true, loading: false });
+                rerender(<AppShell>Content</AppShell>);
+
+                expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+                expect(externalButton).toHaveFocus();
+                expect(document.getElementById('main-content')).not.toHaveFocus();
+            } finally {
+                externalButton.remove();
+            }
+        });
+
+        it('does not open the shortcuts dialog when ? is pressed while loading', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            fireEvent.keyDown(window, { key: '?' });
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(document.getElementById('main-content')).toHaveFocus();
+        });
+
+        it('keeps focus on ProjectLoadFailureOverlay Reload when loading finishes into a failure', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+            projectLoadFailureState = null;
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            projectLoadFailureState = { message: 'gone', projectName: 'Half Finished Song' };
+            rerender(<AppShell>Content</AppShell>);
+
+            const reload = screen.getByRole('button', { name: 'Reload' });
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(reload).toHaveFocus();
+            expect(document.getElementById('main-content')).not.toHaveFocus();
+        });
+
         it('takes the whole shell out of the tab order and the a11y tree behind the failure surface', () => {
             projectState = createProjectState({ initialized: false, loading: false });
 
@@ -1789,7 +2065,7 @@ describe('AppShell', () => {
             label: string;
             kind: ActiveDevicePanel['kind'];
             expectedLabelColor: string;
-            expectedBorderColor: string;
+            removedBorderColor: string;
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
@@ -1797,7 +2073,7 @@ describe('AppShell', () => {
                 label: 'Levain',
                 kind: 'levain',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
@@ -1805,7 +2081,7 @@ describe('AppShell', () => {
                 label: 'Bacteria',
                 kind: 'bacteria',
                 expectedLabelColor: 'text-[var(--color-accent-rose)]',
-                expectedBorderColor: 'border-[var(--color-accent-rose)]/20',
+                removedBorderColor: 'border-[var(--color-accent-rose)]/20',
                 deprecatedLabelColor: 'text-rose-400',
                 deprecatedBorderColor: 'border-rose-500/20',
             },
@@ -1813,7 +2089,7 @@ describe('AppShell', () => {
                 label: 'Grinder',
                 kind: 'grinder',
                 expectedLabelColor: 'text-[var(--color-accent-copper)]',
-                expectedBorderColor: 'border-[var(--color-accent-copper)]/20',
+                removedBorderColor: 'border-[var(--color-accent-copper)]/20',
                 deprecatedLabelColor: 'text-amber-500',
                 deprecatedBorderColor: 'border-amber-600/20',
             },
@@ -1821,15 +2097,15 @@ describe('AppShell', () => {
                 label: 'Grand Boule',
                 kind: 'grandBoule',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
         ];
 
         it.each(editorTokenCases)(
-            'passes tokenized accent classes to $label editor and omits legacy Tailwind color classes',
-            ({ label, kind, expectedLabelColor, expectedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
+            'gives the $label editor a tokenized label colour, no accent border and no legacy Tailwind colour',
+            ({ label, kind, expectedLabelColor, removedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
                 activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
                 render(<AppShell>Content</AppShell>);
@@ -1845,8 +2121,9 @@ describe('AppShell', () => {
                 expect(labelElement).toHaveClass(expectedLabelColor);
                 expect(labelElement).not.toHaveClass(deprecatedLabelColor);
 
-                expect(panelContainer).toHaveClass(expectedBorderColor);
+                expect(panelContainer).not.toHaveClass(removedBorderColor);
                 expect(panelContainer).not.toHaveClass(deprecatedBorderColor);
+                expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
             }
         );
     });

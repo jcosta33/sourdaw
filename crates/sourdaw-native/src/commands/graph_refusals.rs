@@ -11,6 +11,7 @@
 
 use std::fmt;
 
+use super::engine_transport::TransportMapsRefusal;
 use super::levain::LevainBankError;
 use super::timeline_sample_lifecycle::TimelineMaterialError;
 
@@ -20,8 +21,8 @@ use daw_engine::offline::OfflineCommandError;
 use daw_engine::scheduler::TIMELINE_CHAIN_SLOT_BUDGET;
 use daw_engine::timeline::{
     TimelineRtDiagnosticsSnapshot, AUTOMATION_QUEUE_CAPACITY, BUILTIN_PARAM_NAME_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS,
-    MAX_TRACK_SENDS,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS,
+    MAX_TRACK_CLIPS, MAX_TRACK_SENDS,
 };
 
 use super::graph::{
@@ -29,7 +30,7 @@ use super::graph::{
     MAX_BACTERIA_MOD_ASSIGNMENTS, MAX_BATCH_COMMANDS, MAX_GRINDER_PRESET_PARAMETERS,
     MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH,
     MAX_MIDI_CONTROLLER, MAX_MIDI_CONTROLLER_VALUE, MAX_MIDI_VELOCITY, MAX_OFFLINE_RENDER_FRAMES,
-    OFFLINE_RENDER_HEAD_PAST_CEILING, OFFLINE_RENDER_SAMPLE_RATES,
+    OFFLINE_RENDER_HEAD_PAST_CEILING, OFFLINE_RENDER_SAMPLE_RATES, TRANSPORT_MAPS_LIVE_ONLY,
 };
 use super::offline_plugins::OfflineRenderError;
 
@@ -221,6 +222,7 @@ pub(crate) enum GraphRefusal {
     ClapAuxDuplicatePort,
     ClapAuxDisconnectScope,
     ClapAuxRequiresStopped,
+    ClapAuxRequiresPlaying,
     ClapAuxStandalone,
     ClapAuxOffline,
 
@@ -246,6 +248,8 @@ pub(crate) enum GraphRefusal {
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
     InputMonitorLiveOnly,
+    TransportMaps(TransportMapsRefusal),
+    TransportMapsLiveOnly,
     InputMonitorNeedsCarriedTrack {
         track_id: String,
     },
@@ -298,6 +302,18 @@ pub(crate) enum GraphRefusal {
     },
     TrackCapacity,
     BusCapacity,
+    VcaExists {
+        command: &'static str,
+        vca_id: String,
+    },
+    UnknownVca {
+        command: &'static str,
+        vca_id: String,
+    },
+    VcaCapacity,
+    VcaGainRange {
+        command: &'static str,
+    },
     NegativeVcaMultiplier {
         command: &'static str,
     },
@@ -696,6 +712,7 @@ impl fmt::Display for GraphRefusal {
             Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
             Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxRequiresPlaying => f.write_str("The native playback graph is still settling. Try disconnecting the CLAP return again."),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
             Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
@@ -728,6 +745,8 @@ impl fmt::Display for GraphRefusal {
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
             Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::TransportMaps(refusal) => refusal.fmt(f),
+            Self::TransportMapsLiveOnly => f.write_str(TRANSPORT_MAPS_LIVE_ONLY),
             Self::InputMonitorNeedsCarriedTrack { track_id } => {
                 write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
             }
@@ -807,6 +826,19 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "create-bus-strip: the graph holds its maximum of {MAX_TIMELINE_BUSES} buses"
             ),
+            Self::VcaExists { command, vca_id } => {
+                write!(f, "{command}: vca id '{vca_id}' already exists")
+            }
+            Self::UnknownVca { command, vca_id } => {
+                write!(f, "{command}: unknown vca '{vca_id}'")
+            }
+            Self::VcaCapacity => write!(
+                f,
+                "create-vca-track: the graph holds its maximum of {MAX_TIMELINE_VCAS} VCA tracks"
+            ),
+            Self::VcaGainRange { command } => {
+                write!(f, "{command}: requires a finite nonnegative f32 gain")
+            }
             Self::NegativeVcaMultiplier { command } => {
                 write!(f, "{command}: vcaMultiplier is negative")
             }

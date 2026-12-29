@@ -4,9 +4,10 @@
 export { playheadPositionRef } from './playheadPositionRef';
 export { playheadClockRef } from './playheadClockRef';
 export { playheadWrapCountRef } from './playheadWrapCountRef';
+export { soundedLoopSeamRef } from './soundedLoopSeamRef';
 export { tempoProjectRevisionStore } from './tempoProjectRevisionStore';
 
-export { captureGestureBeat, captureGestureClock } from './captureGestureBeat';
+export { captureBrowserClockAt, captureGestureBeat, captureGestureClock } from './captureGestureBeat';
 export { setGestureClockSource, type GestureClockSource } from './gestureClockSource';
 
 export type { TempoMapStoreState } from './tempoMapStore';
@@ -34,6 +35,7 @@ export { readSecondsAtBeat } from './readSecondsAtBeat';
 export { readBeatAtSamples } from './readBeatAtSamples';
 export { readBarStartBeat } from './readBarStartBeat';
 export { readBarAtBeat } from './readBarAtBeat';
+export { readMusicalPositionAtBeat } from './readMusicalPositionAtBeat';
 export { readNextPhysicalBarBoundary } from './readNextPhysicalBarBoundary';
 export { readTempoMapEditTargets } from './readTempoMapEditTargets';
 

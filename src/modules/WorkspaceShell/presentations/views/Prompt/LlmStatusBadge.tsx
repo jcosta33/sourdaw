@@ -29,6 +29,8 @@ import {
 } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 
+import { ModelLegalLinks } from './ModelLegalLinks';
+
 type MachineMemoryReading = Parameters<typeof listOfferedLocalModels>[0];
 
 type LlmStatusBadgeProps = {
@@ -56,7 +58,7 @@ const REFUSAL_LABELS = {
 
 const TIER_COLORS = {
     cloud: 'border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
-    webllm: 'border-primary/30 bg-primary/20 text-primary',
+    webllm: 'border-lit/30 bg-lit/15 text-lit',
 } as const;
 
 function getHostedProviderLabel(provider: 'anthropic' | 'openai' | 'openai-compatible'): string {
@@ -155,7 +157,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                 : 'No browser language model is admitted in this release';
         }
         return (
-            <span className="text-[9px] text-muted-foreground/50 whitespace-nowrap" title={unavailableTitle}>
+            <span className="text-[11px] text-text-tertiary whitespace-nowrap" title={unavailableTitle}>
                 {unavailableLabel}
             </span>
         );
@@ -170,7 +172,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         variant="ghost"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium text-primary hover:text-primary hover:bg-primary/10 transition-all"
+                        className="h-6 gap-1 px-2 font-medium text-text-secondary hover:text-text-primary hover:bg-accent transition-all"
                         title="Load AI model"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
@@ -181,7 +183,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Setup"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -206,8 +208,8 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     if (status.state === 'loading') {
         return (
             <Row gap={1.5} title={status.text}>
-                <Loader2 className="size-3 animate-spin text-primary" aria-hidden="true" />
-                <span className="text-[10px] text-primary whitespace-nowrap tabular-nums">
+                <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
+                <span className="text-[11px] text-lit whitespace-nowrap tabular-nums">
                     {Math.round(status.progress * 100)}%
                 </span>
             </Row>
@@ -231,10 +233,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium text-primary transition-all"
+                        className="h-6 gap-1 px-2 font-medium text-lit transition-all"
                         title="AI model loaded — click to manage"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
@@ -245,7 +247,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Status"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
                         <Row justify="between" gap={2}>
@@ -258,13 +260,13 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         </Row>
                     </div>
                     <Stack gap={2.5} className="px-3 py-2.5">
-                        <Row gap={1.5} className="text-[10px] text-primary">
+                        <Row gap={1.5} className="text-[11px] text-lit">
                             <DawStatusDot tone="primary" pulse />
                             <span>Active · {loadedModel.ramUsage} RAM</span>
                         </Row>
                         <Button
                             size="sm"
-                            variant="outline"
+                            variant="default"
                             className="w-full text-xs h-7 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
                             onClick={() => {
                                 setShowPanel(false);
@@ -285,8 +287,8 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
         const answering = `Answering with ${getAnsweringName(status)}`;
         return (
             <Row gap={1.5} role="status" title={answering}>
-                <Loader2 className="size-3 animate-spin text-primary" aria-hidden="true" />
-                <span className="max-w-[220px] truncate text-[10px] text-primary whitespace-nowrap">{answering}</span>
+                <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
+                <span className="max-w-[220px] truncate text-[11px] text-lit whitespace-nowrap">{answering}</span>
             </Row>
         );
     }
@@ -297,10 +299,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         {REFUSAL_LABELS[status.refusal.reason]}
@@ -310,7 +312,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Refused"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -336,7 +338,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     if (backend === 'webllm' && offeredModels.length === 0) {
         return (
             <span
-                className="text-[9px] text-muted-foreground/50 whitespace-nowrap"
+                className="text-[11px] text-text-tertiary whitespace-nowrap"
                 title={describeNoFittingModel(machineMemory)}
             >
                 No local model fits
@@ -352,10 +354,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         Retry Model Download
@@ -365,7 +367,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Retry"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -388,7 +390,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     }
     return (
         <Button
-            variant="outline"
+            variant="default"
             size="xs"
             type="button"
             onClick={() => {
@@ -398,7 +400,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     onLoad();
                 }
             }}
-            className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+            className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
             title={status.message}
         >
             {backend === 'webllm' ? 'Retry Model Download' : 'AI Error — retry'}
@@ -453,7 +455,7 @@ const ModelSetupPanel = ({
             <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
                 <Row justify="between" gap={2}>
                     <Row gap={1.5}>
-                        <Sparkles className="size-3 text-primary" aria-hidden="true" />
+                        <Sparkles className="size-3 text-lit" aria-hidden="true" />
                         <span className="text-xs font-semibold text-foreground">AI Model</span>
                     </Row>
                     <DawMicroBadge rounded="full" className={TIER_COLORS[tierKey]}>
@@ -464,14 +466,14 @@ const ModelSetupPanel = ({
 
             <Stack gap={1.5} className="px-2 py-2">
                 {refusalMessage === undefined ? null : (
-                    <p role="alert" className="px-1 text-[10px] text-destructive leading-relaxed">
+                    <p role="alert" className="px-1 text-[11px] text-destructive leading-relaxed">
                         {refusalMessage}
                     </p>
                 )}
                 {backend === 'webllm' ? (
                     <>
                         {nothingFits ? (
-                            <p className="px-1 text-[10px] text-muted-foreground leading-relaxed">
+                            <p className="px-1 text-[11px] text-muted-foreground leading-relaxed">
                                 {describeNoFittingModel(machineMemory)}
                             </p>
                         ) : null}
@@ -486,8 +488,8 @@ const ModelSetupPanel = ({
                     </>
                 ) : (
                     <div className="px-1 py-1">
-                        <p className="text-[10px] text-muted-foreground leading-relaxed">{modelInfo.description}</p>
-                        <Row align="stretch" gap={3} className="mt-1.5 text-[10px] text-muted-foreground">
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">{modelInfo.description}</p>
+                        <Row align="stretch" gap={3} className="mt-1.5 text-[11px] text-muted-foreground">
                             <Row as="span" gap={1} className="inline-flex">
                                 <Download className="size-3 opacity-60" aria-hidden="true" />
                                 {modelInfo.downloadSize}
@@ -501,13 +503,13 @@ const ModelSetupPanel = ({
                 )}
 
                 {backend === 'cloud' ? (
-                    <p className="px-1 py-1 text-[10px] text-muted-foreground">
+                    <p className="px-1 py-1 text-[11px] text-muted-foreground">
                         Configured credentials are verified on the first request.
                     </p>
                 ) : (
                     <>
                         {backend === 'webllm' && !nothingFits ? (
-                            <p className="px-1 text-[10px] text-muted-foreground leading-relaxed">
+                            <p className="px-1 text-[11px] text-muted-foreground leading-relaxed">
                                 Downloads and verifies this model for private use in this browser.
                                 {licenceNotice === undefined
                                     ? null
@@ -515,15 +517,7 @@ const ModelSetupPanel = ({
                             </p>
                         ) : null}
                         {backend === 'webllm' && !nothingFits && licenceNotice !== undefined ? (
-                            <Button
-                                variant="link"
-                                size="xs"
-                                type="button"
-                                className="h-auto justify-start px-1 text-[10px]"
-                                onClick={() => window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank')}
-                            >
-                                Legal notices
-                            </Button>
+                            <ModelLegalLinks />
                         ) : null}
                         {nothingFits ? null : (
                             <Button
@@ -553,19 +547,20 @@ type ModelOptionProps = {
 const ModelOption = ({ model, isSelected, onSelect }: ModelOptionProps): ReactElement => (
     <DawChooserCard
         compact
+        selection="pick-one"
         active={isSelected}
         title={model.displayName}
         description={model.description}
-        className={isSelected ? 'border-primary/30 bg-primary/10' : 'hover:bg-muted/30'}
+        className={isSelected ? undefined : 'hover:bg-muted/30'}
         endSlot={
             <Row gap={1.5}>
-                <span className="text-[9px] text-muted-foreground">{model.parameterCount}</span>
-                {isSelected ? <Check className="size-3 text-primary" /> : null}
+                <span className="text-[11px] text-muted-foreground">{model.parameterCount}</span>
+                {isSelected ? <Check className="size-3 text-lit" /> : null}
             </Row>
         }
         onClick={onSelect}
     >
-        <Row align="stretch" gap={3} className="mt-1 text-[9px] text-muted-foreground/70">
+        <Row align="stretch" gap={3} className="mt-1 text-[11px] text-muted-foreground">
             <Row as="span" gap={0.5} className="inline-flex">
                 <Download className="size-2.5" aria-hidden="true" />
                 {model.downloadSize}
@@ -576,9 +571,7 @@ const ModelOption = ({ model, isSelected, onSelect }: ModelOptionProps): ReactEl
             </Row>
         </Row>
         {model.licenceNotice === undefined ? null : (
-            <span className="mt-1 block text-[9px] leading-relaxed text-muted-foreground/70">
-                {model.licenceNotice}
-            </span>
+            <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">{model.licenceNotice}</span>
         )}
     </DawChooserCard>
 );

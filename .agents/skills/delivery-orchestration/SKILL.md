@@ -16,12 +16,17 @@ same route.
 
 [Commands and flags](references/commands.md) includes maintenance, recovery and closure.
 
+[Claim-versus-state advisory](references/claim-state-advisory.md) checks an operator-facing
+message's claims across an enumerated state table before dispatch; its readings are advice, never
+a gate.
+
 ### Protected primary package route
 
 Run these commands from the protected primary checkout:
 
 - Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
   `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
+- Session boards — `session-board` creates, lists, adds to and retires one session's board.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
 - Release and ruleset — `release:cut` and `ruleset:harden`, which plans without `--apply`.
@@ -39,6 +44,14 @@ Run `review:prepare` from the protected primary too. It runs outside the launche
 own relative-import closure against `origin/main` after imports evaluate, and reads reviewer
 credentials after the check. When the primary check fails, report the blocker.
 [Bundle preparation](references/review-records.md#review-bundles-and-publication)
+
+### Session boards
+
+A session board is a user-owned GitHub Project scoped to one orchestrator session. Its membership
+is not a claim and the board is not workflow truth: native Issue.status stays canonical for real
+issues, while a draft's Project Status is its only state. Use `pnpm session-board` from the
+protected primary for the board lifecycle; `issue:claim`, `issue:release` and `issue:handback`
+apply only to real issues. [Session boards](references/session-boards.md)
 
 ## Delivery path
 
@@ -72,8 +85,9 @@ Satisfy the native PR requirements in [step d](#d-publish).
 
 - Read the complete lane diff against the brief. In an ordinary lane use
   `git diff origin/main...HEAD`. For a stack use the resolved parent as base.
-- Run the exact affected specs and format only changed files in the lane under root
-  [Checks](../../../AGENTS.md#checks).
+- Measure production additions and deletions across the full diff. Review tests separately,
+  keep them with their behavior, and inspect resulting file sizes and direct folder counts.
+  Split proposed changes by responsibility when necessary for review, preserving existing rules.
 - Commit affected generated outputs before publishing. Check the
   [generation rules](references/delivery-checks.md#generated-artifacts-before-publication) for WASM,
   campaign evidence digests and release tracked-set pins.
@@ -121,8 +135,9 @@ nested references at that same revision. Use the bundle's `diff.patch` and
 
 Obtain one fresh independent general review of the complete published diff at the fixed head.
 The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
-risks and tests, report concrete findings or none, and state verification and limits. A changed head
-needs a fresh review. The reviewer App verifies the public record and its bindings.
+risks and tests, report concrete findings or none, and state verification and limits. Do not start
+the review without the requirements list that the [Reviewer brief](#reviewer-brief) describes. A
+changed head needs a fresh review. The reviewer App verifies the public record and its bindings.
 Disclose material failed, skipped or incomplete verification. For a blocker found after
 approval, get a fresh independent review and use the [same-head follow-up](references/review-records.md#review-bundles-and-publication).
 Follow the governing revision when it predates this policy.
@@ -149,7 +164,7 @@ when the broader outcome was unobserved.
 ### i. Before any APPROVE publish
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
-  zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
+  zero unresolved threads. Use [repair](#k-repair) to clear eligible findings.
 - Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
@@ -177,34 +192,12 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
-#### Manually validate the reviewed changes
-
-After the final review round and approval, the agent responsible for delivery must manually
-test each changed behavior it can exercise on the approved head. Start with the PR's How to
-test steps and cover any changed behavior they omit. Use the normal entry point with tools
-available in the environment. For example, perform the edited workflow in the app, invoke a
-changed command with representative input, or follow revised instructions as a reader would.
-
-For each check, compare the observed result with the expected result. Record what you tried
-and what happened in the manual test report for the pre-merge PR comment. If part of the change cannot be exercised, name
-that part and the concrete limitation, and continue with the feasible checks. A passing suite
-or a written test plan alone does not establish a manual result.
-
-If a check reveals a defect in the change, hold delivery and return to review and repair.
-For a blocker on the approved head, use the same-head follow-up in
-[review records](references/review-records.md#review-bundles-and-publication). Repeat manual
-validation after the revised head passes review.
-
 #### Deliver the approved head
 
-Before submitting the report, compare it with the approved PR diff. For each user-visible behavior
-the PR changes, record what you tried and what happened, or explain why you could not test it.
-
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
-run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the
-checks you actually performed. The author App posts the report in the delivery receipt on the PR
-and verifies the receipt before the squash merge.
-[Report fields and an example](references/delivery-checks.md#manual-test-report)
+run `pnpm deliver <pr>`. The author App verifies the exact-head approval, receipt and mergeability
+before the squash merge. Checking is CI-owned and required CI is the verification gate. Optional
+human verification may be recorded in the PR as context, never as a delivery gate.
 
 #### Validation order
 
@@ -284,8 +277,23 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
-examine the complete published diff and report findings, observed verification and limitations.
+Provide the exact head, bundle, request, governing contract and the list of requirements the pull
+request is meant to fulfil. The request alone is not enough. State each requirement as a checkable
+result, in neutral words, with its source (issue, owner's request, approved design or contract).
+Add what must stay unchanged and what is out of scope. If a requirement changed during the work,
+give the current one. Without this list the review does not start: whoever is responsible for
+delivery writes it first from the issue, the request and the PR text.
+
+Requirements are not a verdict. To keep the review independent, leave earlier reviews, findings,
+verdicts, repairs and the author's own assessment out of the brief, including any the PR text
+repeats. The bundle and the PR can hold these too: tell the reviewer not to read earlier review
+records (`review.json`, `dossier.json`, `after-approval/`) in this or any other bundle, or the PR's
+reviews and comments, and to treat `pr.md` as the author's claims, not as proof.
+
+Ask the independent reviewer to examine the complete published diff and judge it against every
+requirement: met, not met or not verifiable, with evidence. An unmet requirement is a finding. The
+list does not narrow the review, so ask for faults outside it too. The reviewer reports findings,
+observed verification and limitations.
 
 ## Freeze
 

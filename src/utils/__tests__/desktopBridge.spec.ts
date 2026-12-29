@@ -61,7 +61,9 @@ const createBridgeMock = (platform = 'linux') => ({
         toggleMaximize: vi.fn().mockResolvedValue(true),
         close: vi.fn().mockResolvedValue(undefined),
         isMaximized: vi.fn().mockResolvedValue(false),
+        isHidden: vi.fn().mockResolvedValue(false),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
+        listenHidden: vi.fn().mockReturnValue(() => undefined),
     },
 });
 
@@ -230,6 +232,18 @@ describe('desktopBridge', () => {
             expect(bridge.invoke).toHaveBeenCalledWith('engine_rt_diagnostics', []);
         });
 
+        it('passes the exact Crumbs incarnation to native recording', async () => {
+            const bridge = installBridge();
+            await desktopInvoke('arm_recording', {
+                instanceId: 'sampler',
+                threshold: 0.1,
+                targetPad: 2,
+                maxDurationSecs: 60,
+                expectedIncarnation: '9007199254740993',
+            });
+            expect(bridge.invoke).toHaveBeenCalledWith('arm_recording', ['sampler', 0.1, 2, 60, '9007199254740993']);
+        });
+
         it('should refuse a command with no positional mapping', async () => {
             installBridge();
 
@@ -280,7 +294,11 @@ describe('desktopBridge', () => {
             installBridge();
 
             await expect(
-                desktopInvoke('load_sample', { instanceId: new Uint8Array([1]), filePath: '/kick.wav' })
+                desktopInvoke('load_sample', {
+                    instanceId: new Uint8Array([1]),
+                    filePath: '/kick.wav',
+                    expectedIncarnation: '1',
+                })
             ).rejects.toThrow('load_sample may carry bytes only as its final argument');
         });
     });

@@ -9,6 +9,7 @@ import {
 import { SESSION_VIEW_WIDTH_BOUNDS, TRACK_LIST_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { hasUserArrangeTracks } from '../../helpers/hasUserArrangeTracks';
 import { useTracks } from '../../hooks/useTracks';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
@@ -16,9 +17,6 @@ type ArrangeViewLayoutOptions = {
     arrangeRowRef: RefObject<HTMLDivElement | null>;
     timelineContainerRef: RefObject<HTMLDivElement | null>;
 };
-
-const hasUserArrangeTracks = (tracks: ReturnType<typeof useTracks>['tracks']): boolean =>
-    tracks.some((track) => track.kind !== 'master' && track.kind !== 'folder');
 
 const useArrangeTrackListWidth = (externalWidth: number, setPersistedWidth: (width: number) => void) => {
     const [localWidth, setLocalWidth] = useState(externalWidth);
@@ -147,15 +145,10 @@ export const readArrangeColumnWidths = (layout: ArrangeViewLayoutState) => {
     if (workspace.trackListOpen) {
         arrangeSides.push({ preferred: layout.localTrackListWidth, min: TRACK_LIST_WIDTH_BOUNDS.min });
     }
-    let arrangeHandleCount = 0;
-    if (workspace.dualViewOpen) {
-        arrangeHandleCount += 1;
-    }
-    if (workspace.trackListOpen) {
-        arrangeHandleCount += 1;
-    }
+    // Only the session view's handle takes width; the track list's lies over its own column.
+    const arrangeHandlesWidth = workspace.dualViewOpen ? ARRANGE_RESIZE_HANDLE_WIDTH : 0;
     const arranged = allocateMainFirstWidths({
-        available: layout.arrangeWidth - arrangeHandleCount * ARRANGE_RESIZE_HANDLE_WIDTH,
+        available: layout.arrangeWidth - arrangeHandlesWidth,
         minMain: MIN_TIMELINE_COLUMN_WIDTH,
         sides: arrangeSides,
     });

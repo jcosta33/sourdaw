@@ -25,14 +25,9 @@ function addArrangementStructure(): void {
         { startBeat: SECTION.outro, endBeat: SECTION.end, name: 'Decay', color: 'oklch(0.48 0.1 250)' },
     ]);
     addMarkers([
-        { beat: SECTION.intro, name: 'Signal' },
         { beat: SECTION.groove, name: 'Bass In' },
         { beat: SECTION.lift, name: 'Cowbell Lift' },
         { beat: SECTION.breakdown, name: 'Beatless' },
-        { beat: SECTION.ignition, name: 'Ignition' },
-        { beat: SECTION.final, name: 'Full Circuit' },
-        { beat: SECTION.redline, name: 'Redline' },
-        { beat: SECTION.outro, name: 'Decay' },
         { beat: LAST_BAR_START, name: 'Last Bar' },
     ]);
 }

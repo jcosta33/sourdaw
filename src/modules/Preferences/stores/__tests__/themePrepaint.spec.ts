@@ -90,8 +90,8 @@ describe('theme prepaint', () => {
 
         expect(startup.classes).toEqual(new Set(['light']));
         expect(startup.colorScheme).toBe('light');
-        expect(startup.themeColor).toBe('#ded8cf');
-        expect(indexHtml).toContain('--entry-startup-background: #ded8cf;');
+        expect(startup.themeColor).toBe('#d8d1c7');
+        expect(indexHtml).toContain('--entry-startup-background: #d8d1c7;');
     });
 
     it('reveals the root only after synchronously applying every theme channel', () => {
@@ -102,7 +102,7 @@ describe('theme prepaint', () => {
             'class:dark:false',
             'class:light:true',
             'colorScheme:light',
-            'meta:content:#ded8cf',
+            'meta:content:#d8d1c7',
             'visibility:visible',
         ]);
     });
@@ -126,7 +126,7 @@ describe('theme prepaint', () => {
             'class:dark:false',
             'class:light:true',
             'colorScheme:light',
-            'meta:content:#ded8cf',
+            'meta:content:#d8d1c7',
         ]);
         mutation();
         expect(operations).not.toContain('visibility:visible');
@@ -143,7 +143,7 @@ describe('theme prepaint', () => {
 
         expect(startup.classes).toEqual(new Set(['dark']));
         expect(startup.colorScheme).toBe('dark');
-        expect(startup.themeColor).toBe('#020100');
+        expect(startup.themeColor).toBe('#000000');
     });
 
     it.each([
@@ -357,7 +357,7 @@ describe('theme prepaint', () => {
         expect(runStartupTheme(stored)).toEqual({
             classes: new Set([validatedTheme]),
             colorScheme: validatedTheme,
-            themeColor: validatedTheme === 'light' ? '#ded8cf' : '#020100',
+            themeColor: validatedTheme === 'light' ? '#d8d1c7' : '#000000',
         });
     });
 });

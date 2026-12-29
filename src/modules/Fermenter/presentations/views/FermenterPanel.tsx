@@ -51,6 +51,7 @@ import { LfoSection } from '../components/LfoSection';
 import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
 import { MacroStrip } from '../components/MacroStrip';
 import { ModulationSection } from '../components/ModulationSection';
+import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
 import { Oscilloscope } from '../components/Oscilloscope';
 import { OutputMeter } from '../components/OutputMeter';
@@ -252,18 +253,23 @@ function SectionContent({
                     coarse={patch.oscCoarse}
                     fine={patch.oscFine}
                     pulseWidth={patch.pulseWidth}
-                    noiseLevel={patch.noiseLevel}
-                    noiseColor={patch.noiseColor}
                     onEngineChange={(value) => onParam('oscEngine', value)}
                     onWaveformChange={(value) => onParam('oscWaveform', value)}
                     onLevelChange={(value) => onParam('oscLevel', value)}
                     onCoarseChange={(value) => onParam('oscCoarse', value)}
                     onFineChange={(value) => onParam('oscFine', value)}
                     onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                    onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                    onNoiseColorChange={(value) => onParam('noiseColor', value)}
                 />
-                <div className="min-w-0 border-t border-border/15 pt-2">{renderEngineControls(patch, onParam)}</div>
+                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
+                    {renderEngineControls(patch, onParam)}
+                    <NoiseSection
+                        rotaryKnob={MidiLearnRotaryKnob}
+                        noiseLevel={patch.noiseLevel}
+                        noiseColor={patch.noiseColor}
+                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
+                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
+                    />
+                </Stack>
                 <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
                     <WarpSection
                         warpMode={patch.warpMode}
@@ -573,6 +579,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
+    function setMacroPad(x: number, y: number): void {
+        const current = getFermenterState(deviceId).patch;
+        const withBrightness = applyFermenterMacroMapping({ patch: current, index: 0, value: x });
+        const withMotion = applyFermenterMacroMapping({ patch: withBrightness, index: 1, value: y });
+        loadFermenterPatchWithAudio(deviceId, withMotion);
+    }
+
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
@@ -727,7 +740,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     }
                                 }}
                                 placeholder="Name…"
-                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[11px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                                 autoFocus
                             />
                             <Button variant="ghost" size="icon-sm" onClick={handleSave} aria-label="Save preset">
@@ -785,7 +798,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 </Row>
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     aria-controls={presetsId}
                     onClick={() => {
@@ -884,12 +897,11 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     yValue={patch.macros[1]}
                                     xLabel="Bright"
                                     yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
+                                    onChange={setMacroPad}
                                     size={152}
                                 />
                             </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} />
+                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
                     </Stack>

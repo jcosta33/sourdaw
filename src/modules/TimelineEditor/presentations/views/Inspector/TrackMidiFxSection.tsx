@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
 import { Power, Trash2, Settings2 } from 'lucide-react';
 
@@ -8,6 +8,7 @@ import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { previewMidiFxParam } from '#/modules/Arrangement/useCases';
@@ -230,6 +231,7 @@ function cleanupDanglingTransientPreviews({
 }
 
 export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactElement | null => {
+    const sectionId = useId();
     const [draftState, setDraftState] = useState<DraftState>({ trackId: track.id, values: EMPTY_DRAFTS });
     const commitTokensRef = useRef<Record<string, number>>({});
     const transientPreviewKeysRef = useRef<Record<string, TransientPreviewTarget>>({});
@@ -377,27 +379,46 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                     <span className="text-xs font-semibold">{fx.name}</span>
                                 </Row>
                                 <Row gap={0.5}>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="h-6 w-6"
-                                        aria-label={fx.bypassed ? `Enable ${labelPrefix}` : `Bypass ${labelPrefix}`}
-                                        aria-pressed={fx.bypassed}
-                                        onClick={() => handleToggleBypass(fx.id, fx.bypassed)}
-                                    >
-                                        <Power
-                                            className={cn('size-3', !fx.bypassed ? 'text-state-success' : undefined)}
-                                        />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="h-6 w-6"
-                                        aria-label={`Remove ${labelPrefix}`}
-                                        onClick={() => handleRemove(fx.id)}
-                                    >
-                                        <Trash2 className="size-3 text-muted-foreground" />
-                                    </Button>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon-xs"
+                                                className="h-6 w-6"
+                                                aria-label={
+                                                    fx.bypassed ? `Enable ${labelPrefix}` : `Bypass ${labelPrefix}`
+                                                }
+                                                aria-pressed={fx.bypassed}
+                                                onClick={() => handleToggleBypass(fx.id, fx.bypassed)}
+                                            >
+                                                <Power
+                                                    className={cn(
+                                                        'size-3',
+                                                        !fx.bypassed ? 'text-state-success' : undefined
+                                                    )}
+                                                />
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            {fx.bypassed ? 'Enable' : 'Bypass'} {labelPrefix}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon-xs"
+                                                className="h-6 w-6"
+                                                aria-label={`Remove ${labelPrefix}`}
+                                                onClick={() => handleRemove(fx.id)}
+                                            >
+                                                <Trash2 className="size-3 text-muted-foreground" />
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            Remove {labelPrefix}
+                                        </TooltipContent>
+                                    </Tooltip>
                                 </Row>
                             </Row>
 
@@ -430,8 +451,9 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                         </Stack>
                                         <Stack align="center" gap={1}>
                                             <DawCompactSelect
+                                                id={`${sectionId}-${index}-mode`}
                                                 aria-label={`${fx.name} ${index + 1} mode`}
-                                                className="bg-surface-base text-[10px] rounded border border-border/50 px-1 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                                className="text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                                                 value={readMidiFxDisplayValue(
                                                     fx,
                                                     'mode',
@@ -447,7 +469,12 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 <option value={2}>UpDown</option>
                                                 <option value={3}>Random</option>
                                             </DawCompactSelect>
-                                            <MixerStripValue size="sm">Mode</MixerStripValue>
+                                            <label
+                                                className="mt-1 font-mono text-[11px] leading-[13.5px] text-text-secondary"
+                                                htmlFor={`${sectionId}-${index}-mode`}
+                                            >
+                                                Mode
+                                            </label>
                                         </Stack>
                                     </>
                                 ) : null}

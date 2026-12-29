@@ -1,3 +1,5 @@
+import { isYeastProcessorActionType } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../models/ProjectContext';
 import {
     type BulkSetReplaySelector,
@@ -13,8 +15,8 @@ import { type ToolCallResult } from '../../transformers/toolCallParser';
 import {
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
     resolveBatchLocalBindingProducer,
-} from '../agentReference/batchLocalBindingProducers';
-import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
+} from '../batchBindings/batchLocalBindingProducers';
+import { isAgentReferenceCapabilityCandidate } from '../batchBindings/isAgentReferenceCapabilityCandidate';
 import { CANONICAL_ROLE_TO_RECIPE_ROLE } from '../canonicalRoleFamilies';
 
 import {
@@ -301,6 +303,9 @@ function resolveSelectedCommandTargets(input: CompileSelectedCommandListItemInpu
     });
     if ('status' in resolved) {
         return resolved;
+    }
+    if (isYeastProcessorActionType(input.item.name) && resolved.stableIds.length !== 1) {
+        return { status: 'rejected', reason: 'A Yeast processor command must resolve exactly one rack.' };
     }
     const targetValidation = admitCommandListTargets({
         context: input.context,

@@ -3,9 +3,11 @@ import { clearAppliedModulationValues } from '#/modules/Automation/useCases';
 
 import { forgetStoredControllerEngagements } from '../../services/storedControllerEngagement';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { disposeAudioClipScheduling } from '../scheduling/disposeAudioClipScheduling';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
@@ -54,10 +56,11 @@ export function disposePlayheadScheduler(): void {
     playheadClockRef.audioTimeSeconds = 0;
     schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
+    soundedLoopSeamRef.current = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;
     schedulerSession.tickInFlight = false;
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.onStopRequested = null;
     schedulerSession.lastTempoMapChanges = null;
@@ -70,5 +73,6 @@ export function disposePlayheadScheduler(): void {
     // session, so there is nothing left to release them on.
     forgetStoredControllerEngagements();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     disposeAudioClipScheduling();
 }

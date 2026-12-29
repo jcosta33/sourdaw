@@ -43,6 +43,7 @@ type SourdawNativeMenuAction =
     | 'project:import-audio'
     | 'project:import-midi'
     | 'project:open-recent'
+    | 'project:open-all'
     | 'project:save'
     | 'project:discard'
     | 'project:export-audio'
@@ -118,6 +119,9 @@ type SourdawDesktopBridge = {
         readonly close: () => Promise<void>;
         readonly isMaximized: () => Promise<boolean>;
         readonly listenMaximized: (callback: (maximized: boolean) => void) => () => void;
+        readonly isHidden: () => Promise<boolean>;
+        /** Subscribe to hide/show and minimise/restore transitions. Returns the unsubscribe function. */
+        readonly listenHidden: (callback: (hidden: boolean) => void) => () => void;
     };
     nativeMenu: {
         readonly listen: (

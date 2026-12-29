@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     getAutomationLanes,
     getAutomationValueAtBeat,
+    isValidAutomationTimeStateRestorePlan,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     restoreAutomationSnapshot,
@@ -60,6 +61,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 });
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type Clip } from '../../../models/Track';
 import { createWarpMarker, defaultWarpState, type WarpState } from '../../../models/WarpMarker';
 import {
     __resetGainEnvelopesForTest,
@@ -71,6 +73,8 @@ import { setWarpState, warpStates } from '../../../stores/warpStates';
 import { collectTimeOperationPlanBufferIds } from '../collectTimeOperationPlanBufferIds';
 import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOperation';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
+import { timeOperationRestorePlan } from '../prepareTimeOperationStateRestore';
+import { reverseRestorePlan } from '../reverseRestorePlan';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 
 function createClip(input: { id: string; startBeat: number; endBeat: number }) {
@@ -149,7 +153,7 @@ function createWarpState(): WarpState {
 }
 
 /** Only Automation runs for real; the other owners stay out of the way. */
-function registerRealAutomationDependencies() {
+function registerRealAutomationDependencies(validateAutomationPlan: (value: unknown) => boolean = () => false) {
     const idle = {
         status: 'ready' as const,
         hasChanges: false,
@@ -159,7 +163,11 @@ function registerRealAutomationDependencies() {
         revert: () => true,
     };
     setTimeOperationDependencies({
-        savedRestorePlanValidators: { automation: () => false, midi: () => false, timelineMap: () => false },
+        savedRestorePlanValidators: {
+            automation: validateAutomationPlan,
+            midi: () => false,
+            timelineMap: () => false,
+        },
         prepareAutomationTimeOperation,
         prepareAutomationTimeStateRestore,
         prepareTimelineMapTimeOperation: () => idle,
@@ -280,6 +288,51 @@ describe('global time operations retire per-clip satellite data', () => {
         expect(getEnvelope('straddler')).toEqual(createGainEnvelope('straddler'));
         expect(warpStates.has(survivingClipId)).toBe(false);
         expect(warpStates.get('straddler')).toEqual(createWarpState());
+    });
+
+    it('moves the satellites of a faded clip whose head is deleted and accepts its saved undo and redo plans', () => {
+        const straddler = {
+            ...createClip({ id: 'straddler', startBeat: 4, endBeat: 12 }),
+            fadeInBeats: 1.5,
+            fadeOutBeats: 2.5,
+        };
+        setTracks([straddler]);
+        restoreAutomationSnapshot({ lanes: [createLane({ id: 'lane-clip', clipId: 'straddler', beat: 10 })] });
+        setEnvelope('straddler', createGainEnvelope('straddler'));
+        setWarpState('straddler', createWarpState());
+        registerRealAutomationDependencies(isValidAutomationTimeStateRestorePlan);
+        const liveClips = () => (mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> }).tracks[0]!.clips;
+
+        const range = { startBeat: 0, endBeat: 8 };
+        const initialResult = executeGlobalTimeOperation({ operation: { type: 'delete', ...range } });
+        expect(initialResult.status).toBe('applied');
+        if (initialResult.status !== 'applied') {
+            throw new Error('Expected an applied delete');
+        }
+        const survivor = liveClips()[0]!;
+        expect([survivor.fadeInBeats, survivor.fadeOutBeats]).toEqual([0, 2.5]);
+        expect(survivor.id).not.toBe('straddler');
+        const expectSatellitesOn = (heldBy: string, emptied: string) => {
+            expect(getAutomationLanes()[0]?.clipId).toBe(heldBy);
+            expect(getEnvelope(heldBy)).toEqual({ ...createGainEnvelope('straddler'), clipId: heldBy });
+            expect(getEnvelope(emptied)).toBeUndefined();
+            expect(warpStates.get(heldBy)).toEqual(createWarpState());
+            expect(warpStates.has(emptied)).toBe(false);
+        };
+        expectSatellitesOn(survivor.id, 'straddler');
+
+        // A saved session entry is replayable only when both directions name the survivor the delete produced.
+        expect(timeOperationRestorePlan.isValid(initialResult.inversePlan, range)).toBe(true);
+        expect(timeOperationRestorePlan.isValid(reverseRestorePlan(initialResult.inversePlan), range)).toBe(true);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult });
+        transaction.undo();
+        expect(liveClips()).toEqual([straddler]);
+        expectSatellitesOn('straddler', survivor.id);
+
+        transaction.redo();
+        expect(liveClips()).toEqual([survivor]);
+        expectSatellitesOn(survivor.id, 'straddler');
     });
 
     it('undoes and redoes a delete over a clip carrying a hand-placed warp marker', () => {

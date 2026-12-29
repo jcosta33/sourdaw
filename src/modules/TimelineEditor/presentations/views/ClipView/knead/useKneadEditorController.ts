@@ -6,13 +6,16 @@ import { type TempoMapStoreState, type TransportState } from '#/modules/Transpor
 import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
-import { useKneadEditorAnalysis } from './useKneadEditorAnalysis';
+import { createKneadEditorNavigation, type KneadEditorNavigation } from './kneadEditorNavigation';
+import { useKneadEditorAnalysis, type UseKneadEditorAnalysisResult } from './useKneadEditorAnalysis';
 import { useKneadEditorRenderer, useKneadEditorStateRef } from './useKneadEditorRenderer';
 
 type KneadEditorControllerOptions = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
     dragStartRef: RefObject<KneadDragState | null>;
     clipId: string;
+    audioBufferId: string | undefined;
+    fileId: string | undefined;
     hasKnead: boolean;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
@@ -28,9 +31,11 @@ type KneadEditorControllerOptions = {
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
 };
 
-export const useKneadEditorController = (
-    options: KneadEditorControllerOptions
-): ReturnType<typeof createKneadEditorGestures> => {
+export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditorGestures> &
+    UseKneadEditorAnalysisResult &
+    KneadEditorNavigation;
+
+export const useKneadEditorController = (options: KneadEditorControllerOptions): UseKneadEditorControllerResult => {
     const stateRef = useKneadEditorStateRef({
         kneadState: options.kneadState,
         zoom: options.zoom,
@@ -42,11 +47,18 @@ export const useKneadEditorController = (
         windowStartSeconds: options.windowStartSeconds,
         windowDurationSeconds: options.windowDurationSeconds,
     });
-    useKneadEditorAnalysis({
+    const visibleSourceWindow = {
+        startSeconds: options.windowStartSeconds,
+        endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
+    };
+    const pixelsPerSecond = 300 * options.zoom;
+    const { analysisStatus, retryAnalysis } = useKneadEditorAnalysis({
         hasKnead: options.hasKnead,
         kneadState: options.kneadState,
         contour: options.contour,
         clipId: options.clipId,
+        audioBufferId: options.audioBufferId,
+        fileId: options.fileId,
     });
     useKneadEditorRenderer({
         canvasRef: options.canvasRef,
@@ -56,18 +68,28 @@ export const useKneadEditorController = (
         zoom: options.zoom,
         windowDurationSeconds: options.windowDurationSeconds,
     });
-    return createKneadEditorGestures({
-        canvasRef: options.canvasRef,
-        clipId: options.clipId,
-        kneadState: options.kneadState,
-        visibleSourceWindow: {
-            startSeconds: options.windowStartSeconds,
-            endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
-        },
-        pixelsPerSecond: 300 * options.zoom,
-        dragStartRef: options.dragStartRef,
-        isDragging: options.isDragging,
-        setIsDragging: options.setIsDragging,
-        setHoveredBlobId: options.setHoveredBlobId,
-    });
+    return {
+        ...createKneadEditorGestures({
+            canvasRef: options.canvasRef,
+            clipId: options.clipId,
+            kneadState: options.kneadState,
+            visibleSourceWindow,
+            pixelsPerSecond,
+            dragStartRef: options.dragStartRef,
+            isDragging: options.isDragging,
+            setIsDragging: options.setIsDragging,
+            setHoveredBlobId: options.setHoveredBlobId,
+        }),
+        ...createKneadEditorNavigation({
+            canvasRef: options.canvasRef,
+            kneadState: options.kneadState,
+            visibleSourceWindow,
+            pixelsPerSecond,
+            hoveredBlobId: options.hoveredBlobId,
+            isDragging: options.isDragging,
+            setHoveredBlobId: options.setHoveredBlobId,
+        }),
+        analysisStatus,
+        retryAnalysis,
+    };
 };

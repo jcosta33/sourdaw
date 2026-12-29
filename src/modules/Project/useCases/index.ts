@@ -9,6 +9,7 @@ export { captureArrangementMediaAuthority } from './captureArrangementMediaAutho
 export { prepareProjectSaveSnapshot } from './projectPersistence/saveProject/prepareProjectSaveSnapshot';
 export { saveProject } from './projectPersistence/saveProject/saveProject';
 export { saveProjectBeforeReplacement } from './projectPersistence/saveProject/saveProjectBeforeReplacement';
+export { confirmBranchLoss } from './projectPersistence/saveProject/confirmBranchLoss';
 export { pendingProjectReplacements } from './projectPersistence/pendingProjectReplacements';
 export { markDirty } from './projectPersistence/saveProject/markDirty';
 export { initGrooveTemplateDirtyTracking } from './projectPersistence/saveProject/initGrooveTemplateDirtyTracking';
@@ -70,10 +71,12 @@ export { applyImportedProjectData } from './projectPersistence/fileIO/applyImpor
 export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract (ADR 0011)
 
 export { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
+export { initMissingMediaTracking } from './projectPersistence/helpers/initMissingMediaTracking';
 export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';
+export { listStoredProjects } from './recentProjects/listStoredProjects';
 export { loadRecentProject } from './recentProjects/loadRecentProject';
 export { collectDurableOwnedAudioBufferIds } from './projectPersistence/durableOwnership/collectDurableOwnedAudioBufferIds';
 export { collectTrackStateAudioBufferIds } from './projectPersistence/helpers/collectTrackStateAudioBufferIds';
@@ -90,3 +93,10 @@ export { describeProductionBriefChange } from './describeProductionBriefChange';
 export { getProductionBriefUpdateLimits } from './getProductionBriefUpdateLimits';
 export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope';
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
+export { readYeastDeviceControls } from './readYeastDeviceControls';
+
+export { readYeastCommandGrounding } from './readYeastCommandGrounding';
+export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
+export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
+
+export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';

@@ -10,6 +10,7 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { useTracks } from '../../hooks/useTracks';
 
 import { KneadEditorToolbar } from './knead/KneadEditorToolbar';
+import { KneadEditorViewport } from './knead/KneadEditorViewport';
 import { useKneadEditorController } from './knead/useKneadEditorController';
 import { KneadEditorOverlay } from './KneadEditorOverlay';
 import { resolveClipWindow, type KneadDragState } from './kneadWindowGeometry';
@@ -44,11 +45,13 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     // entry offset at the clip-start tempo and the clip's span integrated over
     // the tempo map; every Knead x coordinate is mapped relative to it.
     const clipWindow = resolveClipWindow(track, clipId, tempoChanges, transportState.tempo);
-
-    const { handlePointerDown, handlePointerMove, handlePointerUp } = useKneadEditorController({
+    const clip = track?.clips.find((candidate) => candidate.id === clipId);
+    const controller = useKneadEditorController({
         canvasRef,
         dragStartRef,
         clipId,
+        audioBufferId: clip?.audioBufferId,
+        fileId: clip?.fileId,
         hasKnead,
         kneadState,
         contour,
@@ -76,21 +79,21 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 zoom={zoom}
                 onZoomChange={setZoom}
             />
-            <div className="flex-1 w-full relative overflow-auto pt-10">
-                <canvas
-                    ref={canvasRef}
-                    className="absolute top-0 left-0 cursor-crosshair"
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                />
-            </div>
+            <KneadEditorViewport
+                canvasRef={canvasRef}
+                kneadState={kneadState}
+                durationSeconds={clipWindow.windowDurationSeconds}
+                zoom={zoom}
+                controller={controller}
+            />
             <KneadEditorOverlay
                 hasKnead={hasKnead}
                 trackId={trackId}
                 kneadState={kneadState}
                 contour={contour}
                 analysisProgress={kneadStoreState.analysisProgress}
+                analysisStatus={controller.analysisStatus}
+                onRetryAnalysis={controller.retryAnalysis}
             />
         </Stack>
     );

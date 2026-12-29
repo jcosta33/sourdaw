@@ -222,7 +222,7 @@ async function addMidiTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
     await page.getByRole('option', { name: 'Add MIDI Track' }).click();
     await expect.poll(() => list.getByRole('row').count()).toBeGreaterThan(before);
-    await list.getByText('MIDI 1', { exact: true }).click();
+    await list.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
 }
 
 async function midiLaneY(page: Page): Promise<number> {
@@ -1279,8 +1279,15 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const context = new OfflineAudioContext(1, 1, rate);
-                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        // Decode the saved bytes through the import path so the PCM comparison checks
+                        // the buffer that import produces.
+                        const { decodeAudioFileBuffer } = await import('/src/modules/AudioEngine/useCases/index.ts');
+                        const decoded = await decodeAudioFileBuffer(
+                            new File([bytes], 'saved-take.wav', { type: 'audio/wav' })
+                        );
+                        if (decoded.sampleRate !== rate) {
+                            throw new Error(`Decoded saved take at ${decoded.sampleRate} Hz, expected ${rate} Hz`);
+                        }
                         return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }
@@ -1316,7 +1323,9 @@ test.describe('Offline project smoke', () => {
         await audioContext.suspend();
         await expect.poll(audioContext.graphState).toBe('suspended');
         await play.click();
-        await expect(playbackControls.getByRole('status')).toHaveText('Playing');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Playing');
         await expect(play).toHaveAccessibleName('Pause');
         await expect.poll(audioContext.graphState).toBe('running');
         await expect.poll(audioContext.hasContextMismatch).toBe(false);
@@ -1329,7 +1338,9 @@ test.describe('Offline project smoke', () => {
         await expect.poll(playheadPosition).not.toBe(firstAdvancedPosition);
 
         await page.getByTestId('transport-stop').click();
-        await expect(playbackControls.getByRole('status')).toHaveText('Stopped');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Stopped');
         await expect(play).toHaveAccessibleName('Play');
         await expect.poll(playheadPosition).toBe(initialPosition);
         const stoppedPosition = await playheadPosition();
@@ -1457,9 +1468,10 @@ test.describe('Crust runtime lifecycle', () => {
             expect(before.devices.map(({ type }) => type)).toEqual(['builtin-synth']);
             if (warm) {
                 await page.getByRole('button', { name: 'Play', exact: true }).click();
-                await expect(page.getByRole('group', { name: 'Playback controls' }).getByRole('status')).toHaveText(
-                    'Playing'
-                );
+                const transport = page.getByRole('group', { name: 'Playback controls' });
+                await expect(
+                    transport.getByRole('status').and(transport.locator(':scope > [role="status"]'))
+                ).toHaveText('Playing');
             }
             const preAdd = await readState();
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });

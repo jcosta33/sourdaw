@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import {
+    launch_from_template,
+    launch_new_project,
+    open_audio_status,
+    open_browser_instrument,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -87,15 +93,19 @@ test.describe('Adjustment layers', () => {
 
     test('Add adjustment layer opens an effect-type menu and creating one adds a row', async ({ page }) => {
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
-        const add_btn = strip.getByRole('button', { name: 'Add adjustment layer' });
+        // With no layer there is no strip; the first one comes from the track list's add menu.
+        await expect(strip).toHaveCount(0);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
+        await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
 
-        await add_btn.click();
-        // The effect-type picker is a floating surface (not role=menu); click by text.
-        const eq_item = page.getByText('Eq', { exact: true });
+        // Later layers come from the same menu.
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        const eq_item = page.getByRole('menuitem', { name: 'Eq', exact: true });
         await expect(eq_item).toBeVisible();
-
         await eq_item.click();
-        await page.waitForTimeout(500);
 
         // A layer row appears (named "Eq Layer").
         await expect(strip.getByText(/Eq Layer/i)).toBeVisible();
@@ -113,8 +123,8 @@ test.describe('Tempo map editor', () => {
     });
 
     test('Adding a tempo change replaces the empty state with a change row', async ({ page }) => {
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        await page.getByTestId('transport-tempo').click();
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('No tempo changes')).toBeVisible();
 
@@ -141,9 +151,9 @@ test.describe('Status bar last-action text', () => {
         await add_track(page, 'MIDI');
         await page.waitForTimeout(500);
 
-        const status = page.getByRole('contentinfo', { name: 'Application status' });
-        await expect(status.getByText(/Last:/i)).toBeVisible();
-        await expect(status.getByText(/Add midi track/i)).toBeVisible();
+        const card = await open_audio_status(page);
+        await expect(card.getByText(/Last:/i)).toBeVisible();
+        await expect(card.getByText(/Add midi track/i)).toBeVisible();
     });
 });
 

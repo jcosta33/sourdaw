@@ -4,18 +4,24 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { clampTrackPan } from '../../useCases/setTrackGainPan/clampTrackPan';
 import { setTrackPan } from '../../useCases/setTrackGainPan/setTrackPan';
-import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { isSetTrackPanSessionEntry } from './isSetTrackPanSessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 export const handleSetTrackPan = createHandler<'setTrackPan'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
-        const currentPan = getPlannedTrackState(context, action.payload.trackId)?.pan;
+        const track = getPlannedTrackState(context, action.payload.trackId);
         // A NaN pan would be stored, and its inverse's `expectedPan` could never match it.
         // Batches refuse here; a single dispatch skips `validate`, so `execute` refuses too.
-        return Number.isFinite(action.payload.pan) && currentPan === action.payload.expectedPan;
+        return (
+            track !== null &&
+            track.kind !== 'vca' &&
+            Number.isFinite(action.payload.pan) &&
+            track.pan === action.payload.expectedPan
+        );
     },
     // A suppressed edit cannot reach the recording maps, so snapshotting and
     // restoring them on abort would only be able to discard a pass some other
@@ -25,8 +31,11 @@ export const handleSetTrackPan = createHandler<'setTrackPan'>({
             ? () => undefined
             : captureAutomationRecordingRollback(),
     execute: (action) => {
-        const currentPan = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.pan;
-        if (currentPan !== action.payload.expectedPan || !Number.isFinite(action.payload.pan)) {
+        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        if (track?.kind === 'vca') {
+            return { status: 'no-write' };
+        }
+        if (track?.pan !== action.payload.expectedPan || !Number.isFinite(action.payload.pan)) {
             return { status: 'conflict' };
         }
         setTrackPan(action.payload.trackId, action.payload.pan, false, {
@@ -34,13 +43,22 @@ export const handleSetTrackPan = createHandler<'setTrackPan'>({
         });
         return { status: 'written' };
     },
-    validateSessionEntry: sessionEntryAgreesOnAutomationRecordingPolicy,
+    validateSessionEntry: isSetTrackPanSessionEntry,
     isNoop: (action) => {
-        const currentPan = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.pan;
-        return currentPan === action.payload.expectedPan && currentPan === clampTrackPan(action.payload.pan);
+        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        if (!track) {
+            return false;
+        }
+        if (track.kind === 'vca') {
+            return true;
+        }
+        return track.pan === action.payload.expectedPan && track.pan === clampTrackPan(action.payload.pan);
     },
     describe: (alpha, context) => {
         const prev = readPlannedDisplayTrack(alpha.payload.trackId, context);
+        if (!prev || prev.kind === 'vca') {
+            return { label: 'Set track pan', inverseAction: null };
+        }
         // Both replay legs inherit the forward policy: undoing or redoing a
         // static edit is still not a pan gesture.
         const automationRecordingPolicy = alpha.payload.automationRecordingPolicy;
@@ -50,28 +68,24 @@ export const handleSetTrackPan = createHandler<'setTrackPan'>({
         const written = clampTrackPan(alpha.payload.pan);
         return {
             label: 'Set track pan',
-            inverseAction: prev
-                ? {
-                      type: 'setTrackPan',
-                      payload: {
-                          trackId: alpha.payload.trackId,
-                          pan: prev.pan,
-                          expectedPan: written,
-                          ...carriedPolicy,
-                      },
-                  }
-                : null,
-            redoAction: prev
-                ? {
-                      type: 'setTrackPan',
-                      payload: {
-                          trackId: alpha.payload.trackId,
-                          pan: written,
-                          expectedPan: prev.pan,
-                          ...carriedPolicy,
-                      },
-                  }
-                : undefined,
+            inverseAction: {
+                type: 'setTrackPan',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    pan: prev.pan,
+                    expectedPan: written,
+                    ...carriedPolicy,
+                },
+            },
+            redoAction: {
+                type: 'setTrackPan',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    pan: written,
+                    expectedPan: prev.pan,
+                    ...carriedPolicy,
+                },
+            },
         };
     },
     undoable: true,

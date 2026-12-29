@@ -1,6 +1,7 @@
 /**
  * Workspace-local view shape of MIDI's note/CC/pitch-bend models
- * (AGENTS.md §95 — model isolation). Not re-exports.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Not re-exports.
  */
 
 export type MidiNote = {
@@ -39,4 +40,5 @@ export type MidiPitchBend = {
     channel: number;
     /** Captured from a channel's wheel; the lane keeps it when a removed point is restored. */
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };

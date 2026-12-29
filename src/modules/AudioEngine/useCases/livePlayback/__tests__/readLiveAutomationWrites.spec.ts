@@ -17,14 +17,17 @@
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { type Device, type Track } from '#/modules/Arrangement/stores';
+import { defaultTrackState, type Device, type Track } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
+    setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 
 vi.mock('../../latencyCompensation/compensation/getCompensationDelay', () => ({
     getCompensationDelay: vi.fn(() => 0),
@@ -244,6 +247,7 @@ function readOneRegion(): ReturnType<typeof readLiveAutomationWrites> {
 }
 
 beforeEach(() => {
+    registerCompoundModulationRestore();
     offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
     automationStore.set({ lanes: [HOSTED_LANE, UNDECLARED_LANE] });
     // The session is sounding this plugin: the two other conditions a hosted
@@ -257,6 +261,8 @@ afterEach(() => {
     offlinePpqEndpointProjectorState.project = null;
     emptySeam();
     automationStore.set({ lanes: [] });
+    modulationStore.set({ modulators: [] });
+    setTrackStoreState(structuredClone(defaultTrackState));
     nativeLiveGraphSession.carriedStripIds = new Set();
     nativeLiveGraphSession.downstreamStripIds = new Set();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
@@ -469,6 +475,54 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         );
     }
 
+    it('omits only the modulated Gluten leaf and restores its native lane on release', () => {
+        const device: Device = {
+            id: 'gluten-1',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -18, ratio: 4 },
+        };
+        const track = { ...TRACK, devices: [device] };
+        setTrackStoreState({ ...defaultTrackState, tracks: [track] });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        fillBuiltinSeam();
+        carry([device]);
+        automationStore.set({
+            lanes: [
+                { ...HOSTED_LANE, id: 'threshold', parameterId: 'gluten-1:threshold', minValue: -60, maxValue: 0 },
+                { ...HOSTED_LANE, id: 'ratio', parameterId: 'gluten-1:ratio', minValue: 1, maxValue: 20 },
+            ],
+        });
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'LFO',
+                    trackId: TRACK.id,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK.id, targetDeviceId: device.id, targetParamId: 'threshold', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        expect(deviceTargets(readStrip([device]))).toEqual([{ deviceId: device.id, parameterId: 'ratio' }]);
+        modulationStore.set({ modulators: [] });
+        expect(deviceTargets(readStrip([device]))).toEqual(
+            expect.arrayContaining([
+                { deviceId: device.id, parameterId: 'threshold' },
+                { deviceId: device.id, parameterId: 'ratio' },
+            ])
+        );
+    });
+
     it('stamps a carried Fermenter lane under the name the instrument answers to', () => {
         fillBuiltinSeam();
         carry([FERMENTER_DEVICE]);
@@ -523,6 +577,57 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         });
 
         expect(deviceTargets(result)).toEqual([{ deviceId: eq.id, parameterId: 'high_gain' }]);
+    });
+
+    it('omits retained Bacteria routing while stamping safe output gain', () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const bacteria: Device = {
+            id: 'bacteria-1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { globalRouting: 1, outputGain: 0 },
+        };
+        carry([bacteria]);
+        const routingId = `${bacteria.id}:globalRouting`;
+        const gainId = `${bacteria.id}:outputGain`;
+        automationStore.set({
+            lanes: [
+                {
+                    ...HOSTED_LANE,
+                    id: routingId,
+                    parameterId: routingId,
+                    parameterName: routingId,
+                    minValue: 0,
+                    maxValue: 2,
+                    points: [
+                        { beat: 0, value: 1, curve: 'step', tension: 0 },
+                        { beat: 1, value: 0, curve: 'step', tension: 0 },
+                        { beat: 2, value: 1, curve: 'step', tension: 0 },
+                    ],
+                },
+                {
+                    ...HOSTED_LANE,
+                    id: gainId,
+                    parameterId: gainId,
+                    parameterName: gainId,
+                    minValue: -24,
+                    maxValue: 24,
+                    points: [
+                        { beat: 0, value: 0, curve: 'step', tension: 0 },
+                        { beat: 1, value: 3, curve: 'step', tension: 0 },
+                    ],
+                },
+            ],
+        });
+        const result = readStrip([bacteria]);
+        expect(deviceTargets(result)).toEqual([{ deviceId: bacteria.id, parameterId: 'outputGain' }]);
+        expect(result.exclusions.some((exclusion) => exclusion.subjectId === routingId)).toBe(true);
+        expect(hostedValues(result, 'outputGain')[0]).toBe(0);
+        expect(hostedValues(result, 'outputGain').at(-1)).toBeGreaterThan(2.9);
+        expect(hostedTimes(result, 'outputGain').at(-1)).toBeGreaterThan(0.5);
     });
 
     it('stamps Filter Cutoff and Resonance while omitting a stored Type lane', () => {

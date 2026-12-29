@@ -28,6 +28,7 @@ type PendingProtectedTarget = PendingAppActionConfirmation['protectedUnchanged']
 type GetProjectContext = typeof import('../../getProjectContext').getProjectContext;
 
 const mocks = vi.hoisted(() => ({
+    allowYeastBypass: false,
     admitReceipt: vi.fn<AdmitAgentRenderReceipt>(),
     captureRevision: vi.fn(() => 'revision-1'),
     claimLease: vi.fn(),
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => ({
     getContext: vi.fn<GetProjectContext>(),
     invalidate: vi.fn<InvalidateForProjectChange>(),
     parseBatch: vi.fn(),
+    readYeastOwner: vi.fn(),
     revisionMatches: vi.fn<(revision: string) => boolean>(),
     reserveBudget: vi.fn(),
     transitionToExecuting: vi.fn(),
@@ -47,14 +49,31 @@ const mocks = vi.hoisted(() => ({
     validateApproval: vi.fn<ValidateAgentRiskApproval>(() => ({ status: 'valid' })),
 }));
 
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(),
-    parseVersionedCommandBatchEnvelope: mocks.parseBatch,
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: vi.fn(),
+        parseVersionedCommandBatchEnvelope: mocks.parseBatch,
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && mocks.allowYeastBypass) {
+                return false;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
+    };
+});
+vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
+    readYeastDeviceControls: mocks.readYeastOwner,
 }));
-vi.mock('#/modules/Arrangement/useCases', () => ({ admitAgentRenderReceipt: mocks.admitReceipt }));
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    admitAgentRenderReceipt: mocks.admitReceipt,
+}));
 vi.mock('#/modules/AudioRendering/useCases', () => ({ getAgentSectionRenderArtifacts: mocks.getArtifacts }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectRevision: mocks.captureRevision,
     projectRevisionMatchesLiveIgnoringSaveWrites: mocks.revisionMatches,
 }));
@@ -318,11 +337,13 @@ async function createVerifiedRecoveryReceipt(): Promise<CommandVerifiedBatchRece
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.allowYeastBypass = false;
     mocks.getAffectedIdsWithOwners.mockImplementation((action) => mocks.getAffectedIds(action));
     mocks.admitReceipt.mockReturnValue({ status: 'admitted', action: gatedAction });
     mocks.getArtifacts.mockReturnValue([{ jobId: RENDER_PROVENANCE.jobId }]);
     mocks.getRun.mockReturnValue({ runId: confirmation.runId, cancellation: { generation: 0 } });
     mocks.parseBatch.mockReturnValue(parsedBatch);
+    mocks.readYeastOwner.mockReset();
     mocks.revisionMatches.mockImplementation((revision) => revision === 'revision-1');
     mocks.reserveBudget.mockReturnValue({ status: 'reserved', estimates: [{ category: 'maxCommands', amount: 1 }] });
     mocks.claimLease.mockReturnValue({ status: 'claimed', lease });
@@ -564,6 +585,154 @@ describe('beginConfirmedCommandExecution', () => {
 
             expect(result.status).toBe('ready');
             expect(mocks.failPreflight).not.toHaveBeenCalled();
+        });
+
+        it('refuses Yeast bypass on a protected device owner track', async () => {
+            mocks.allowYeastBypass = true;
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    deviceId: 'device-on-protected',
+                    processorId: 'duplicate',
+                    bypassed: true,
+                    expectedBypassed: false,
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            await expectAuthorizationPreflightFailure(
+                protectTrackWith(action),
+                'The executable action batch targets protected IDs: track-protected.'
+            );
+            expect(mocks.readYeastOwner).not.toHaveBeenCalled();
+        });
+
+        it('admits Yeast bypass on an unprotected device owner track', () => {
+            mocks.allowYeastBypass = true;
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    deviceId: 'device-on-other',
+                    processorId: 'duplicate',
+                    bypassed: true,
+                    expectedBypassed: false,
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [{ operation: action.type, arguments: action.payload }],
+                },
+            });
+            mocks.readYeastOwner.mockReturnValue({
+                deviceId: action.payload.deviceId,
+                trackId: 'track-other',
+                trackFrozen: false,
+                processors: [],
+            });
+            const result = beginConfirmedCommandExecution({
+                confirmation: protectTrackWith(action),
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+            expect(result.status).toBe('ready');
+            expect(mocks.readYeastOwner).toHaveBeenCalledWith('device-on-other');
+            expect(mocks.failPreflight).not.toHaveBeenCalled();
+        });
+
+        it('matches JSON-normalized payloads with omitted undefined values and reordered nested keys', () => {
+            mocks.allowYeastBypass = true;
+            const payload = {
+                deviceId: 'device-on-other',
+                processorId: 'duplicate',
+                bypassed: true,
+                expectedBypassed: false,
+                optionalSentinel: undefined,
+                extra: { toJSON: () => ({ z: 1, a: 2 }) },
+            };
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload,
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [
+                        {
+                            operation: action.type,
+                            arguments: {
+                                extra: { a: 2, z: 1 },
+                                bypassed: true,
+                                expectedBypassed: false,
+                                processorId: 'duplicate',
+                                deviceId: 'device-on-other',
+                            },
+                        },
+                    ],
+                },
+            });
+            mocks.readYeastOwner.mockReturnValue({
+                deviceId: 'device-on-other',
+                trackId: 'track-other',
+                trackFrozen: false,
+                processors: [],
+            });
+
+            const result = beginConfirmedCommandExecution({
+                confirmation: protectTrackWith(action),
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+
+            expect(result.status).toBe('ready');
+            expect(mocks.readYeastOwner).toHaveBeenCalledWith('device-on-other');
+        });
+
+        it.each([
+            ['undefined', [undefined]],
+            ['sparse', Array(1)],
+        ])('rejects fabricated %s command arguments before reserving work', async (_kind, extra) => {
+            mocks.allowYeastBypass = true;
+            const payload = {
+                deviceId: 'device-on-other',
+                processorId: 'duplicate',
+                bypassed: true,
+                expectedBypassed: false,
+                extra: [null],
+            };
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload,
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            const candidate = protectTrackWith(action);
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [{ operation: action.type, arguments: { ...payload, extra } }],
+                },
+            });
+
+            const result = beginConfirmedCommandExecution({
+                confirmation: candidate,
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+
+            expect(result.status).toBe('settled');
+            if (result.status !== 'settled') {
+                throw new Error('Expected malformed command arguments to settle.');
+            }
+            await result.result;
+            expect(mocks.failPreflight).toHaveBeenCalledWith(
+                candidate,
+                'The executable Yeast command does not match the approved target.',
+                'authorization'
+            );
+            expect(mocks.readYeastOwner).not.toHaveBeenCalled();
+            expect(mocks.reserveBudget).not.toHaveBeenCalled();
+            expect(mocks.claimLease).not.toHaveBeenCalled();
+            expect(mocks.updateConfirmation).not.toHaveBeenCalled();
         });
 
         it('refuses a protected batch as stale while the project needs repair', async () => {
@@ -954,73 +1123,95 @@ describe('beginConfirmedCommandExecution', () => {
     });
 });
 
-describe('render receipt admission', () => {
-    const rejectionPrefix = `Rendered section ${RENDER_PROVENANCE.jobId} no longer admits bounceSelection`;
+describe('retired runtime action refusal', () => {
+    const retiredActions: readonly PendingAppActionConfirmation['actions'][number][] = [
+        gatedAction,
+        { type: 'consolidateAllTracks' },
+        { type: 'loadTrackTemplate', payload: { templateId: 'template-lead' } },
+        { type: 'zoomTracksVertical', payload: { delta: 10 } },
+    ];
 
-    const gatedConfirmation = {
-        ...confirmation,
-        actions: [gatedAction],
-        approvalSnapshot: { ...confirmation.approvalSnapshot, actions: [gatedAction] },
-    } satisfies PendingAppActionConfirmation;
-
-    function beginGatedExecution(priorVerifiedBatchReceipt: CommandVerifiedBatchReceipt | null = null) {
-        return beginConfirmedCommandExecution({
-            confirmation: gatedConfirmation,
-            priorVerifiedBatchReceipt,
-            recoveringPendingEffects: false,
-        });
+    function withActions(actions: readonly PendingAppActionConfirmation['actions'][number][]) {
+        return {
+            ...confirmation,
+            actions: [...actions],
+            approvalSnapshot: { ...confirmation.approvalSnapshot, actions: [...actions] },
+        } satisfies PendingAppActionConfirmation;
     }
 
-    afterEach(() => {
-        retainedRenderReceipts.releaseRun(gatedConfirmation.runId);
-    });
+    it.each(retiredActions.map((action) => [action.type, action] as const))(
+        'settles %s in proposal actions as an authorization preflight failure before parsing, budget, lease, or receipt admission',
+        async (actionType, action) => {
+            const retiredConfirmation = withActions([action]);
+            retainedRenderReceipts.retain(retiredConfirmation.runId, renderedReceipt);
+            mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
 
-    it('settles a retained receipt the live revision has moved past as invalidated, keeping the adapter reason as detail', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
+            try {
+                await expectAuthorizationPreflightFailure(
+                    retiredConfirmation,
+                    `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`
+                );
 
-        const result = beginGatedExecution();
+                expect(mocks.invalidate).not.toHaveBeenCalled();
+                expect(mocks.admitReceipt).not.toHaveBeenCalled();
+            } finally {
+                retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+            }
+        }
+    );
+
+    it('settles a retired operation inside the parsed command batch even when declared action arrays hold no retired actions', async () => {
+        const validActionConfirmation = withActions([protectedAction]);
+        mocks.parseBatch.mockReturnValueOnce({
+            status: 'valid',
+            envelope: {
+                batchId: 'batch-1',
+                idempotencyKey: 'idempotency-1',
+                commands: [{ operation: 'setCompRegion' }],
+            },
+        });
+
+        const result = beginConfirmedCommandExecution({
+            confirmation: validActionConfirmation,
+            priorVerifiedBatchReceipt: null,
+            recoveringPendingEffects: false,
+        });
 
         expect(result.status).toBe('settled');
         if (result.status !== 'settled') {
-            throw new Error('Expected the stale render receipt to settle.');
+            throw new Error('Expected retired parsed command operation to settle.');
         }
         await result.result;
-        expect(mocks.invalidate).toHaveBeenCalledWith(gatedConfirmation, `${rejectionPrefix} (stale-revision)`);
-        expect(mocks.failPreflight).not.toHaveBeenCalled();
+        expect(mocks.failPreflight).toHaveBeenCalledWith(
+            validActionConfirmation,
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.',
+            'authorization'
+        );
         expect(mocks.reserveBudget).not.toHaveBeenCalled();
         expect(mocks.claimLease).not.toHaveBeenCalled();
+        expect(mocks.updateConfirmation).not.toHaveBeenCalled();
+        expect(mocks.transitionToExecuting).not.toHaveBeenCalled();
+        expect(mocks.updateMessage).not.toHaveBeenCalled();
     });
 
-    it('settles a retained receipt whose artifact shape differs as an authorization preflight failure', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'artifact-shape-mismatch' });
-
-        await expectAuthorizationPreflightFailure(gatedConfirmation, `${rejectionPrefix} (artifact-shape-mismatch)`);
-
-        expect(mocks.invalidate).not.toHaveBeenCalled();
-    });
-
-    it('releases a retained receipt whose rendered artifact is gone and leaves the mutation ordinary', () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.getArtifacts.mockReturnValue([]);
-
-        const result = beginGatedExecution();
-
-        expect(result).toMatchObject({ status: 'ready' });
-        expect(retainedRenderReceipts.getRetained(gatedConfirmation.runId)).toEqual([]);
-        expect(mocks.admitReceipt).not.toHaveBeenCalled();
-    });
-
-    it('never consults the adapter when a prior verified batch receipt already carries this work', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
+    it('never refuses or consults the receipt adapter when a prior verified batch receipt already carries retired work', async () => {
+        const retiredConfirmation = withActions([gatedAction]);
+        retainedRenderReceipts.retain(retiredConfirmation.runId, renderedReceipt);
         mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
 
-        const result = beginGatedExecution(await createVerifiedRecoveryReceipt());
+        try {
+            const result = beginConfirmedCommandExecution({
+                confirmation: retiredConfirmation,
+                priorVerifiedBatchReceipt: await createVerifiedRecoveryReceipt(),
+                recoveringPendingEffects: false,
+            });
 
-        expect(result).toMatchObject({ status: 'ready' });
-        expect(mocks.admitReceipt).not.toHaveBeenCalled();
-        expect(mocks.invalidate).not.toHaveBeenCalled();
-        expect(mocks.failPreflight).not.toHaveBeenCalled();
+            expect(result).toMatchObject({ status: 'ready' });
+            expect(mocks.admitReceipt).not.toHaveBeenCalled();
+            expect(mocks.invalidate).not.toHaveBeenCalled();
+            expect(mocks.failPreflight).not.toHaveBeenCalled();
+        } finally {
+            retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+        }
     });
 });

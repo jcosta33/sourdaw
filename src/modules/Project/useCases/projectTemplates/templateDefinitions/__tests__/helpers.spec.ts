@@ -1,12 +1,33 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    newProject: vi.fn(),
+}));
+
+vi.mock('../../../projectPersistence/newProject', () => ({ newProject: mocks.newProject }));
 
 import { templates } from '../helpers';
 
 describe('helpers', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
     it('exposes the empty project template', () => {
         const empty = templates.find((template) => template.id === 'empty');
         expect(empty).toBeDefined();
         expect(empty?.category).toBe('empty');
+    });
+
+    it('forwards caller options from the empty template to newProject', async () => {
+        mocks.newProject.mockResolvedValueOnce(false);
+        const shouldProceed = (): boolean => true;
+        const empty = templates.find((template) => template.id === 'empty');
+        expect(empty).toBeDefined();
+
+        await expect(empty!.create({ shouldProceed })).resolves.toBe(false);
+
+        expect(mocks.newProject).toHaveBeenCalledExactlyOnceWith('Untitled', { shouldProceed });
     });
 
     it('exposes all nine genre templates with non-empty descriptions', () => {

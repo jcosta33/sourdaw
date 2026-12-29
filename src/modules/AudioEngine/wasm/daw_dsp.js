@@ -181,6 +181,12 @@ if (typeof FinalizationRegistry === 'undefined') {
  * WASM-exported Bacteria instance for AudioWorklet.
  */
 export class BacteriaInstance {
+    static __wrap(ptr) {
+        const obj = Object.create(BacteriaInstance.prototype);
+        obj.__wbg_ptr = ptr;
+        BacteriaInstanceFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -336,6 +342,14 @@ export class BacteriaInstance {
         const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.bacteriainstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
+    }
+    /**
+     * @param {number} sample_rate
+     * @returns {BacteriaInstance}
+     */
+    static with_corrected_linear_crossover(sample_rate) {
+        const ret = wasm.bacteriainstance_with_corrected_linear_crossover(sample_rate);
+        return BacteriaInstance.__wrap(ret);
     }
 }
 if (Symbol.dispose) BacteriaInstance.prototype[Symbol.dispose] = BacteriaInstance.prototype.free;
@@ -634,6 +648,14 @@ export class CrustInstance {
         return ret >>> 0;
     }
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     * @returns {number}
+     */
+    get_sat_mix_automation_ptr() {
+        const ret = wasm.crustinstance_get_sat_mix_automation_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      * @returns {number}
      */
@@ -666,6 +688,16 @@ export class CrustInstance {
      */
     process(block_size) {
         const ret = wasm.crustinstance_process(this.__wbg_ptr, block_size);
+        return ret >>> 0;
+    }
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     * @param {number} block_size
+     * @param {number} first_active
+     * @returns {number}
+     */
+    process_with_sat_mix_automation(block_size, first_active) {
+        const ret = wasm.crustinstance_process_with_sat_mix_automation(this.__wbg_ptr, block_size, first_active);
         return ret >>> 0;
     }
     /**
@@ -1758,34 +1790,10 @@ export class LevainInstance {
      * @param {number} dynamic
      * @param {number} sample_id
      * @param {number} crossfade_out_ms
+     * @param {number | null} [mic]
      */
-    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms) {
-        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms);
-    }
-    /**
-     * Add a whole sample to the uniquely-owned loading bank in one call. `data`
-     * is interleaved f32 PCM. Returns `None` if the bank is already shared or
-     * exceeds limits.
-     *
-     * Not what the worklet calls: copying a whole sample is one message-sized
-     * cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-     * `commit_sample_frames` bound to one chunk. The native host (which builds
-     * banks on a control thread) and the pinned wasm measurement recipes
-     * (`benches/wasm/deviceRecipes.js`) still use this one.
-     * @param {Float32Array | number[]} data
-     * @param {number} frame_count
-     * @param {number} channels
-     * @param {number} sample_rate
-     * @returns {number | undefined}
-     */
-    add_sample(data, frame_count, channels, sample_rate) {
-        const val2 = +frame_count;
-        const val3 = +channels;
-        const val4 = +sample_rate;
-        const ptr0 = passArrayF32ToWasm0(data, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.levaininstance_add_sample(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms, mic) {
+        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms, isLikeNone(mic) ? 0xFFFFFF : mic);
     }
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
@@ -2345,13 +2353,6 @@ export class ProofInstance {
     /**
      * @returns {number}
      */
-    get_ab_gain_offset() {
-        const ret = wasm.proofinstance_get_ab_gain_offset(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {number}
-     */
     get_correlation() {
         const ret = wasm.proofinstance_get_correlation(this.__wbg_ptr);
         return ret;
@@ -2528,6 +2529,14 @@ export class ProofInstance {
         const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.proofinstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
+    }
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     * @param {number} param_id
+     * @param {number} value
+     */
+    set_param_by_id(param_id, value) {
+        wasm.proofinstance_set_param_by_id(this.__wbg_ptr, param_id, value);
     }
 }
 if (Symbol.dispose) ProofInstance.prototype[Symbol.dispose] = ProofInstance.prototype.free;
@@ -2945,6 +2954,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

@@ -1,12 +1,13 @@
 /**
  * Workspace-local view shape of Arrangement's Track/Clip/Device models
- * (AGENTS.md §95 — model isolation). These are NOT re-exports.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * These are NOT re-exports.
  *
  * If Arrangement changes its model, structural compatibility will catch
  * the break at the consumption site — which is the intended signal.
  */
 
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 

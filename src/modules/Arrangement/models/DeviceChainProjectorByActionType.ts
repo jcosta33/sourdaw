@@ -1,3 +1,4 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
@@ -118,7 +119,11 @@ export const deviceChainProjectorByActionType: {
     setToasterFactoryKit: (action, devices) => projectToasterFactoryKit(devices, action),
     setToasterMasterGain: null,
     setBacteriaFactoryPatch: (action, devices) =>
-        projectFactoryPatch(devices, { ...action.payload, deviceType: DEVICE_TYPE_IDS.bacteria }),
+        projectFactoryPatch(devices, {
+            ...action.payload,
+            deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
+            deviceType: DEVICE_TYPE_IDS.bacteria,
+        }),
     setCrustFactoryPreset: null,
     setGlutenFactoryPreset: null,
     setGrinderFactoryPreset: null,
@@ -201,6 +206,7 @@ export const deviceChainProjectorByActionType: {
     importMidiFile: null,
     normalizeClip: null,
     relinkClipAudioSources: null,
+    setClipDenoiseAudio: null,
     reverseClip: null,
     restoreReversedClip: null,
     glueClips: null,
@@ -269,6 +275,8 @@ export const deviceChainProjectorByActionType: {
     restoreClipLoopLength: null,
     createGrooveTemplate: null,
     renameGrooveTemplate: null,
+    editMixerSnapshot: null,
+    applyMixerSnapshot: null,
     restoreGrooveTemplateName: null,
     deleteGrooveTemplate: null,
     restoreDeletedGrooveTemplate: null,
@@ -324,12 +332,9 @@ export const deviceChainProjectorByActionType: {
     createProjectFromTemplate: null,
     setProductionBrief: null,
     repairProjectData: null,
-    createVcaGroup: null,
-    assignToVca: null,
-    removeFromVca: null,
-    setVcaGain: null,
-    restoreLegacyVcaState: null,
+    setProjectTuning: null,
     setMidiOutput: null,
+    setTrackVca: null,
     clearMidiOutput: null,
     restoreMidiOutput: null,
     addNotes: null,

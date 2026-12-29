@@ -1,4 +1,4 @@
-import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+import { getExecutableAppActionGroundingRules, isYeastProcessorActionType } from '#/modules/Command/useCases';
 
 import { type ActionCommandGraph } from '../models/ActionCommandGraph';
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
@@ -12,9 +12,9 @@ import {
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
     BATCH_LOCAL_BINDING_PRODUCER_NAMES,
     resolveBatchLocalBindingProducer,
-} from './agentReference/batchLocalBindingProducers';
-import { isAgentReferenceCapabilityCandidate } from './agentReference/isAgentReferenceCapabilityCandidate';
-import { isBatchLocalDeviceParameterTarget } from './agentReference/isBatchLocalDeviceParameterTarget';
+} from './batchBindings/batchLocalBindingProducers';
+import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
+import { isBatchLocalDeviceParameterTarget } from './batchBindings/isBatchLocalDeviceParameterTarget';
 import { replayArbitraryCommandListSelectorEvidence } from './commandListEvidenceReplay';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 
@@ -89,6 +89,28 @@ function evidenceDependsTransitivelyOn(
         pending.push(...(itemsById.get(candidateId)?.dependsOn ?? []));
     }
     return false;
+}
+
+function readSelectorScopeFailure(
+    item: ArbitraryCommandListEvidence['items'][number],
+    selector: ArbitraryCommandListEvidence['selectors'][number] | undefined
+): string | null {
+    if (isYeastProcessorActionType(item.commandName) && (selector === undefined || selector.stableIds.length !== 1)) {
+        return 'A Yeast processor command must resolve exactly one rack.';
+    }
+    if (selector !== undefined && JSON.stringify(selector.stableIds) !== JSON.stringify(item.stableIds)) {
+        return 'Structured command compiler evidence selector scope is invalid.';
+    }
+    if (selector === undefined && item.stableIds.length > 0) {
+        return 'Structured command compiler evidence contains unproven targets.';
+    }
+    if (
+        new Set(item.canonicalStableIds).size !== item.canonicalStableIds.length ||
+        item.canonicalStableIds.some((id) => !item.stableIds.includes(id))
+    ) {
+        return 'Structured command compiler evidence canonicalization is invalid.';
+    }
+    return null;
 }
 
 /** Re-checks bounded, app-owned compiler proof at the bridge boundary before any grounding bypass. */
@@ -181,17 +203,9 @@ export function validateArbitraryCommandListEvidence(input: {
             };
         }
         const selector = selectorByItemId.get(item.itemId);
-        if (selector !== undefined && JSON.stringify(selector.stableIds) !== JSON.stringify(item.stableIds)) {
-            return { status: 'rejected', reason: 'Structured command compiler evidence selector scope is invalid.' };
-        }
-        if (selector === undefined && item.stableIds.length > 0) {
-            return { status: 'rejected', reason: 'Structured command compiler evidence contains unproven targets.' };
-        }
-        if (
-            new Set(item.canonicalStableIds).size !== item.canonicalStableIds.length ||
-            item.canonicalStableIds.some((stableId) => !item.stableIds.includes(stableId))
-        ) {
-            return { status: 'rejected', reason: 'Structured command compiler evidence canonicalization is invalid.' };
+        const selectorFailure = readSelectorScopeFailure(item, selector);
+        if (selectorFailure !== null) {
+            return { status: 'rejected', reason: selectorFailure };
         }
         if (
             !evidence.commands

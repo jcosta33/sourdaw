@@ -210,6 +210,7 @@ const seedMaterializerByActionType: {
     importMidiFile: leaveSeedUnminted,
     normalizeClip: leaveSeedUnminted,
     relinkClipAudioSources: leaveSeedUnminted,
+    setClipDenoiseAudio: leaveSeedUnminted,
     reverseClip: leaveSeedUnminted,
     restoreReversedClip: leaveSeedUnminted,
     glueClips: leaveSeedUnminted,
@@ -278,6 +279,8 @@ const seedMaterializerByActionType: {
     restoreClipLoopLength: leaveSeedUnminted,
     createGrooveTemplate: leaveSeedUnminted,
     renameGrooveTemplate: leaveSeedUnminted,
+    editMixerSnapshot: leaveSeedUnminted,
+    applyMixerSnapshot: leaveSeedUnminted,
     restoreGrooveTemplateName: leaveSeedUnminted,
     deleteGrooveTemplate: leaveSeedUnminted,
     restoreDeletedGrooveTemplate: leaveSeedUnminted,
@@ -333,12 +336,9 @@ const seedMaterializerByActionType: {
     createProjectFromTemplate: leaveSeedUnminted,
     setProductionBrief: leaveSeedUnminted,
     repairProjectData: leaveSeedUnminted,
-    createVcaGroup: leaveSeedUnminted,
-    assignToVca: leaveSeedUnminted,
-    removeFromVca: leaveSeedUnminted,
-    setVcaGain: leaveSeedUnminted,
-    restoreLegacyVcaState: leaveSeedUnminted,
+    setProjectTuning: leaveSeedUnminted,
     setMidiOutput: leaveSeedUnminted,
+    setTrackVca: leaveSeedUnminted,
     clearMidiOutput: leaveSeedUnminted,
     restoreMidiOutput: leaveSeedUnminted,
     addNotes: leaveSeedUnminted,
@@ -475,8 +475,12 @@ function getPayloadRecord(action: AppAction): Readonly<Record<string, unknown>> 
 function withCompiledMintedIds(
     operation: string,
     argumentsValue: Readonly<Record<string, unknown>>,
-    assigned: readonly CommandApplicationAssignedId[]
+    assigned: readonly CommandApplicationAssignedId[],
+    source: string
 ): readonly CommandApplicationAssignedId[] {
+    if (operation === 'addYeastProcessor' && source !== 'prompt') {
+        return assigned;
+    }
     const minted = readHandlerMintedApplicationIds(operation, argumentsValue).filter(
         (entry) => !assigned.some((existing) => existing.argument === entry.argument)
     );
@@ -499,7 +503,8 @@ export function createExecutionCommandEnvelope(input: CreateExecutionCommandEnve
         applicationAssignedIds: withCompiledMintedIds(
             materialized.action.type,
             argumentsValue,
-            identityMaterialized.applicationAssignedIds
+            identityMaterialized.applicationAssignedIds,
+            source
         ),
         availableDeviceVersions: commandDeviceVersionsPort.capture({
             argumentsValue,

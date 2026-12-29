@@ -7,6 +7,7 @@ import { getNotesForClip } from '../midiNoteCrud/getNotesForClip';
 import { removeMidiNote } from '../midiNoteCrud/removeMidiNote';
 import { setNotesForClip } from '../midiNoteCrud/setNotesForClip';
 
+import { getStepLengthBeats } from './getStepLengthBeats';
 import { refuseStepRecordingOnFrozenTrack } from './refuseStepRecordingOnFrozenTrack';
 
 /** Same history label the mouse step-entry path registers for one step note. */
@@ -34,11 +35,11 @@ export function stepRecordNoteOn(pitch: number, velocity?: number): void {
     const finalVelocity = velocity ?? state.velocity;
 
     // Add note to current beat
-    const note = addMidiNote(clipId, pitch, state.currentBeat, state.stepSize, finalVelocity);
+    const note = addMidiNote(clipId, pitch, state.currentBeat, getStepLengthBeats(), finalVelocity);
 
     // Register the same undo unit the mouse step-entry path registers, so a
     // hardware step note has coherent history regardless of input device. The
-    // note is final at creation (fixed stepSize length); note-off only moves
+    // note is final at creation (one step long); note-off only moves
     // the step cursor and never amends the note or this entry.
     pushUndoEntry(
         STEP_ENTRY_NOTE_UNDO_LABEL,

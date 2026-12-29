@@ -1,3 +1,4 @@
+export { openAllProjectsDialog } from './dialogs/openAllProjectsDialog';
 export { openExportDialog } from './dialogs/openExportDialog';
 export { openPreferencesDialog } from './dialogs/openPreferencesDialog';
 export { dismissAlphaNotice } from './dismissAlphaNotice';
@@ -9,6 +10,7 @@ export { resetDisplayScaleForStartup } from './resetDisplayScaleForStartup';
 
 export { getScratchPadHandlers } from './getScratchPadHandlers';
 
+export { showBottomDockEditor } from './panels/bottomDock/showBottomDockEditor';
 export { showDevicePanel } from './panels/devicePanels/showDevicePanel';
 export { showDevicePanelForType } from './panels/devicePanels/showDevicePanelForType';
 
@@ -36,6 +38,8 @@ export { toggleCommandPalette } from './togglePanel/panelToggles/toggleCommandPa
 export { toggleInspector } from './togglePanel/panelToggles/toggleInspector';
 export { toggleMixer } from './togglePanel/panelToggles/toggleMixer';
 export { toggleSidebar } from './togglePanel/panelToggles/toggleSidebar';
+export { toggleUndoHistory } from './togglePanel/panelToggles/toggleUndoHistory';
+export { openProjectResource } from './help/openProjectResource';
 export { toggleTrackList } from './togglePanel/panelToggles/toggleTrackList';
 export { toggleVirtualKeyboard } from './togglePanel/panelToggles/toggleVirtualKeyboard';
 export { toggleWorkspaceMode } from './togglePanel/panelToggles/toggleWorkspaceMode';
@@ -68,4 +72,5 @@ export { updateWorkspaceState } from './workspaceState';
 // ── Window Chrome ─────────────────────────────────────────────────────────────
 
 export { windowChromeControls } from './windowChrome';
+export { startWindowVisibilityObservation } from './windowVisibility';
 export { nativeApplicationMenu } from './nativeApplicationMenu';

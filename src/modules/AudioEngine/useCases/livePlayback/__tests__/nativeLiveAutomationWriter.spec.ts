@@ -25,7 +25,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { modulationStore } from '#/modules/Automation/stores';
+import {
+    applyModulationToEngine,
+    clearAppliedModulationValues,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -37,6 +49,7 @@ import {
     type AudioGraphWriteParameterCommand,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeEnginePlayheadFeed, pollNativeEnginePlayheadOnce } from '../nativeEnginePlayheadFeedState';
@@ -53,6 +66,7 @@ import {
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { sendNativeDeviceParameters } from '../sendNativeDeviceParameters';
 import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 const SAMPLE_RATE = 48_000;
@@ -291,10 +305,14 @@ function engineQueueBackend(): { apply: (batch: AudioGraphCommandBatch) => Promi
                     continue;
                 }
                 const { target, write } = command;
-                const key =
-                    target.kind === 'track-send-level'
-                        ? `${target.kind}:${target.trackId}:${target.busId}`
-                        : `${target.kind}:${target.trackId}`;
+                let key: string;
+                if (target.kind === 'track-send-level') {
+                    key = `${target.kind}:${target.trackId}:${target.busId}`;
+                } else if (target.kind === 'vca-fader') {
+                    key = `${target.kind}:${target.vcaId}`;
+                } else {
+                    key = `${target.kind}:${target.trackId}`;
+                }
                 const startFrame = Math.round((write.shape === 'ramp-to' ? write.startTime : write.time) * SAMPLE_RATE);
                 const landFrame = Math.round((write.shape === 'ramp-to' ? write.landTime : write.time) * SAMPLE_RATE);
                 const queued = charged.get(key) ?? [];
@@ -338,9 +356,16 @@ let engineEchoBatchesApplied: number | null = null;
 
 afterEach(() => {
     disarmNativeLiveAutomationWriter();
+    clearAppliedModulationValues();
+    nativeEnginePlayheadFeed.running = false;
+    modulationStore.set({ modulators: [] });
+    setTrackStoreState(structuredClone(defaultTrackState));
+    nativeLiveGraphSession.carriedStripIds = new Set();
 });
 
 beforeEach(() => {
+    setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    registerCompoundModulationRestore();
     fillAudioEngineToken();
     disarmNativeLiveAutomationWriter();
     mocks.apply.mockReset();
@@ -1068,6 +1093,254 @@ describe('the live automation writer', () => {
 
             expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.9)]);
         });
+
+        it('splits a ramp heard from 3.8 s to 4.2 s at the loop end and folds its overhang behind a step at the cut value', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.2, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const loopWrites = nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes ?? [];
+            const entryWrites = nativeLiveAutomationWriter.pass?.targets[0]?.writes ?? [];
+            expect(loopWrites).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.425, 12) }),
+                ramp(2 + FRAME, 2.2, 0.3),
+                step(2.5, 0.55),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.425, 12),
+                }),
+            ]);
+            expect(entryWrites).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.55),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.425, 12),
+                }),
+            ]);
+            // Pre-seam landing and post-seam anchor carry the exact same value.
+            const anchor = loopWrites[0];
+            const preSeam = loopWrites[3];
+            expect(anchor?.shape === 'step' ? anchor.value : undefined).toBe(
+                preSeam?.shape === 'ramp-to' ? preSeam.value : undefined
+            );
+
+            await pump(2.45, 0);
+            await pump(3.75, 0);
+            engineEchoSeconds = 2;
+            await pump(2, 1);
+            expect(
+                writeBatches()
+                    .at(-1)
+                    ?.map((command) => command.write)
+            ).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.425, 12) }),
+                ramp(2 + FRAME, 2.2, 0.3),
+            ]);
+        });
+
+        it('keeps a ramp crossing the loop end dropped when the strip is uncompensated', async () => {
+            loopCompensatedBy(0);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.2, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+        });
+
+        it('keeps a ramp landing on or past the delayed loop end dropped', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.5, 0.3), ramp(3.8, 4.6, 0.25), ramp(4.1, 4.5, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2.5, 0.55)]);
+        });
+
+        it('does not let a dropped ramp poison the starting value of a later split ramp', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.8), ramp(3.0, 4.6, 0.2), ramp(3.8, 4.2, 0.6)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.7, 12) }),
+                ramp(2 + FRAME, 2.2, 0.6),
+                step(2.5, 0.8),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.7, 12),
+                }),
+            ]);
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.8),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.7, 12),
+                }),
+            ]);
+        });
+
+        it('folds a 1-frame ramp overhang onto a single step at the loop start plus one frame', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4 + FRAME, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const expectedCut =
+                0.55 + ((0.3 - 0.55) * Math.round(0.2 * SAMPLE_RATE)) / (Math.round(0.2 * SAMPLE_RATE) + 1);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2, expectedCut),
+                step(2 + FRAME, 0.3),
+                step(2.5, 0.55),
+                ramp(3.8, 4, expectedCut),
+            ]);
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.55),
+                ramp(3.8, 4, expectedCut),
+            ]);
+        });
+
+        it('keeps two writes sharing loopStart + delay in order without adding an opening value', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.9), step(2.5, 0.7)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2.5, 0.9), step(2.5, 0.7)]);
+        });
+
+        it('folds three overhang writes ahead of a write at loopStart + delay in order', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.9), step(4.1, 0.4), step(4.3, 0.2), step(4.45, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.1, 0.4),
+                step(2.3, 0.2),
+                step(2.45, 0.1),
+                step(2.5, 0.9),
+            ]);
+        });
+
+        it('folds a ramp completely inside the overhang onto whole frames after the loop start', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(4.1, 4.4, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                ramp(2.1, 2.4, 0.2),
+                step(2.5, 0.55),
+            ]);
+        });
+
+        it('lands the opening value on the loop start when the delay equals the loop length', async () => {
+            loopCompensatedBy(2);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(4, 0.55), step(4.5, 0.9), step(5.5, 0.6), step(5.9, 0.4), step(6, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.9),
+                step(3.5, 0.6),
+                step(3.9, 0.4),
+            ]);
+        });
+
+        it('folds an overhang write heard exactly on the loop end onto the loop start', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), step(4.0, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.2), step(2.5, 0.55)]);
+        });
     });
 
     it('anchors a boundary stamp only at a batch admission, and releases it exactly two seams later', async () => {
@@ -1560,6 +1833,183 @@ describe('the live automation writer — hosted device parameters', () => {
             (slot) => JSON.stringify(slot.target) === JSON.stringify(target)
         );
     }
+
+    it('holds queued Gluten Threshold before an immediate modulated write', async () => {
+        const threshold = {
+            kind: 'device-parameter',
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            parameterId: 'threshold',
+        } as const;
+        const sibling = { ...threshold, parameterId: 'ratio' };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }),
+                    devices: [
+                        {
+                            id: 'gluten-1',
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { threshold: -18, ratio: 4 },
+                        },
+                    ],
+                },
+            ],
+        });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['track-a', ['gluten-1']]]);
+        nativeLiveGraphSession.carriedStripIds = new Set(['track-a']);
+        mocks.curve = [
+            { target: threshold, writes: [step(1, -18)] },
+            { target: sibling, writes: [step(1, 4)] },
+        ];
+        arm(0);
+        await flush();
+        slotFor(threshold)!.queued = [heldStamp(48_000)];
+        slotFor(sibling)!.queued = [heldStamp(48_000)];
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'LFO',
+                    trackId: 'track-a',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-a',
+                            targetDeviceId: 'gluten-1',
+                            targetParamId: 'threshold',
+                            amount: 0.5,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        mocks.apply.mockResolvedValueOnce(DEVICE_QUEUE_FULL);
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
+        const delayed = deferApply();
+        const staleWrite = sendNativeDeviceParameters({
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            values: { threshold: -12 },
+        });
+        await flush();
+        nativeLiveGraphSession.rearmEpoch += 1;
+        delayed.settle(APPLIED);
+        await staleWrite;
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toEqual([
+            { kind: 'write-device-parameter', target: threshold, write: { shape: 'hold', time: 0 } },
+            {
+                kind: 'set-device-parameters',
+                target: { trackId: 'track-a', deviceId: 'gluten-1' },
+                values: { threshold: -12 },
+            },
+        ]);
+        expect(slotFor(sibling)?.queued).toHaveLength(1);
+        expect(slotFor(threshold)?.queued).toHaveLength(0);
+        modulationStore.set({ modulators: [] });
+        await pump(0.95, 0);
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toContainEqual({
+            kind: 'write-device-parameter',
+            target: threshold,
+            write: step(1, -18),
+        });
+    });
+
+    it('redelivers a refused Gluten modulation after native callbacks resume', async () => {
+        registerDeviceEnginePorts();
+        const device = {
+            id: 'gluten-1',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -18 },
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [{ ...createTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }), devices: [device] }],
+        });
+        setModulationDependencies({
+            updateDeviceParam,
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['track-a', [device.id]]]);
+        nativeLiveGraphSession.carriedStripIds = new Set(['track-a']);
+        nativeEnginePlayheadFeed.running = true;
+        const reading: EngineTransportPosition = {
+            running: false,
+            playing: true,
+            positionSeconds: 0.1,
+            playheadFrame: 4800,
+            loopWraps: 0,
+            batchesApplied: 32,
+            tempo: 120,
+            timeSigNum: 4,
+            timeSigDenom: 4,
+            masterPeak: 0,
+            stripPeaks: {},
+            tunerTelemetry: {},
+            engineId: 'engine-1',
+            engineIncarnation: 'instance-1',
+        };
+        mocks.readPosition.mockResolvedValueOnce(reading);
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.reading?.batchesApplied).toBe(32));
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-recovery',
+                    name: 'LFO',
+                    trackId: 'track-a',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-a',
+                            targetDeviceId: device.id,
+                            targetParamId: 'threshold',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        mocks.apply.mockResolvedValueOnce(ENGINE_NOT_RENDERING);
+        applyModulationToEngine(1, 100);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.apply).toHaveBeenCalledTimes(1);
+        expect(mocks.apply.mock.calls[0]?.[0].commands).toContainEqual({
+            kind: 'set-device-parameters',
+            target: { trackId: 'track-a', deviceId: 'gluten-1' },
+            values: { threshold: -12 },
+        });
+        mocks.readPosition.mockResolvedValueOnce({ ...reading, running: true });
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(mocks.readPosition).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+        applyModulationToEngine(1, 100);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.apply).toHaveBeenCalledTimes(2);
+        expect(mocks.apply.mock.calls[1]?.[0].commands).toContainEqual({
+            kind: 'set-device-parameters',
+            target: { trackId: 'track-a', deviceId: 'gluten-1' },
+            values: { threshold: -12 },
+        });
+    });
 
     it('sends a device parameter as write-device-parameter and a fader as write-parameter, in one batch', async () => {
         mocks.curve = [

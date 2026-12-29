@@ -4,7 +4,8 @@ For checks, `scripts/runLint.ts` runs the existing native `.oxlintrc.json` pass,
 plugins in `.oxlint-plugins.json`, then the retained `eslint.config.mjs` pass and the
 read-only quality pass in `.oxlint-quality.json`. The plugin
 and final ESLint passes retain the previous ESLint targets and ignore set, with
-`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The native pass
+`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The final ESLint pass also
+names `releasingTypeScriptParser.mjs` and `reportPeakHeap.mjs` from that directory. The native pass
 excludes some JavaScript tooling and existing TypeScript debt that still needs these checks.
 The native phase permits an unmatched selection so an intentionally ignored focused
 target can reach those enforcing passes. The plugin phase still rejects an empty
@@ -187,9 +188,10 @@ migration must update actual directives and ledger entries together with its con
 The controlled compatibility probes deliberately show both IDs' behavior rather than
 treating the alias as an upstream API failure. Core rules retain their ESLint implementations
 for the remaining gaps. Native `id-length` rejects a lowercase one-character TypeScript
-type alias that ESLint's core rule accepts. Native `typescript/consistent-return` exempts
-void-valued returns that the configured core rule treats as value returns, even with
-type-aware checking enabled. Native `no-invalid-this` and the configured
+type alias that ESLint's core rule accepts. Native `typescript/consistent-return` now
+flags void-valued returns with type-aware checking enabled, matching the configured
+core rule on that probe; ESLint retains `consistent-return` so dependency bumps do not
+also migrate lint rules. Native `no-invalid-this` and the configured
 selector-based `no-restricted-syntax` have no equivalent in the installed rule schema.
 The redundant `no-octal` rule is omitted: the configured module parser rejects legacy
 numeric octals before rules run for every extension in its former glob

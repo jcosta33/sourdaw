@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-## ws 8.23.0
+## ws 8.23.4
 
 Declared license: MIT
 

@@ -14,6 +14,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isSetYeastProcessorBypassSessionEntry } from './yeastSessionEntryValidators';
 
 type BypassAction = Extract<AppAction, { type: 'setYeastProcessorBypass' }>;
 
@@ -69,11 +70,17 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
         }
-        const grooveChanged = setYeastProcessorBypass(
-            rack.deviceId,
-            action.payload.processorId,
-            action.payload.bypassed
-        );
+        let grooveChanged: boolean;
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = setYeastProcessorBypass(
+                rack.deviceId,
+                action.payload.processorId,
+                action.payload.bypassed,
+                { deferRuntime: true }
+            );
+        } else {
+            grooveChanged = setYeastProcessorBypass(rack.deviceId, action.payload.processorId, action.payload.bypassed);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -126,5 +133,6 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastProcessorBypassSessionEntry,
     undoable: true,
 });

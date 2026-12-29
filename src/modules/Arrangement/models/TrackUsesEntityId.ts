@@ -1,15 +1,38 @@
-import { type Track, type TrackAlternative } from './Track';
+import { type Track } from './Track';
+import { getHeldClips } from './TrackAlternativeClips';
 
-function alternativeUsesEntityId(alt: Partial<TrackAlternative>, id: string): boolean {
-    return Boolean(alt.id === id || alt.clips?.some((clip) => clip.id === id));
+/**
+ * Every entity id a track holds for the project-wide namespace: its own id,
+ * device and MIDI effect ids, held clip ids, every alternative id and each
+ * inactive alternative's clip ids. The active alternative's stored `clips`
+ * array is a stale snapshot (its live contents are `track.clips`), so its
+ * stored clip ids are deliberately not counted.
+ */
+export function trackEntityIds(track: Partial<Track>): string[] {
+    const ids: string[] = [];
+    if (track.id !== undefined) {
+        ids.push(track.id);
+    }
+    for (const fx of track.midiFx ?? []) {
+        ids.push(fx.id);
+    }
+    for (const device of track.devices ?? []) {
+        ids.push(device.id);
+    }
+    const heldClips = getHeldClips({
+        activeAlternativeId: track.activeAlternativeId ?? '',
+        clips: track.clips ?? [],
+        alternatives: track.alternatives ?? [],
+    });
+    for (const clip of heldClips) {
+        ids.push(clip.id);
+    }
+    for (const alternative of track.alternatives ?? []) {
+        ids.push(alternative.id);
+    }
+    return ids;
 }
 
 export function trackUsesEntityId(track: Partial<Track>, id: string): boolean {
-    return Boolean(
-        track.id === id ||
-        track.midiFx?.some((fx) => fx.id === id) ||
-        track.devices?.some((device) => device.id === id) ||
-        track.clips?.some((clip) => clip.id === id) ||
-        track.alternatives?.some((alt) => alternativeUsesEntityId(alt, id))
-    );
+    return trackEntityIds(track).includes(id);
 }

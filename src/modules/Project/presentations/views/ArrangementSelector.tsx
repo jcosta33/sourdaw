@@ -19,6 +19,13 @@ import { duplicateArrangement } from '../../useCases/arrangement/duplicateArrang
 import { renameArrangement } from '../../useCases/arrangement/renameArrangement';
 import { switchArrangement } from '../../useCases/arrangement/switchArrangement';
 
+/** The current arrangement's name, cut short in a narrow header, with the whole name in its title. */
+const CurrentArrangementName = ({ name }: { name: string | undefined }): ReactElement => (
+    <span className="max-w-[120px] truncate text-foreground/70" title={name}>
+        {name ?? 'Arrangement'}
+    </span>
+);
+
 export const ArrangementSelector = (): ReactElement | null => {
     const [open, setOpen] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -121,7 +128,7 @@ export const ArrangementSelector = (): ReactElement | null => {
     };
 
     return (
-        <div className="relative">
+        <div className="relative min-w-0" data-arrangement-selector>
             <Popover
                 open={open}
                 onOpenChange={(nextOpen) => {
@@ -141,13 +148,11 @@ export const ArrangementSelector = (): ReactElement | null => {
                                 variant="bare"
                                 size="bare"
                                 type="button"
-                                className="daw-readout-well flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
+                                className="daw-readout-well flex h-6 max-w-full min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
                                 aria-label="Arrangement selector"
                             >
                                 <ListTree className="size-3 text-muted-foreground/60" />
-                                <span className="max-w-[120px] truncate text-foreground/70">
-                                    {currentArrangement?.name ?? 'Arrangement'}
-                                </span>
+                                <CurrentArrangementName name={currentArrangement?.name} />
                                 <ChevronDown className="size-2.5 text-muted-foreground/40" />
                             </Button>
                         </PopoverTrigger>
@@ -159,7 +164,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                     sideOffset={4}
                     role="menu"
                     aria-label="Arrangement menu"
-                    className="daw-floating-surface w-56 rounded-md border border-border bg-surface-overlay py-1 select-none"
+                    className="daw-floating-surface w-56 py-1 select-none"
                     onOpenAutoFocus={(event) => {
                         event.preventDefault();
                         const openingRadioId = activeRadioId ?? navigableArrangements[0]?.id;
@@ -212,7 +217,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                             ref={inputRef}
                                             type="text"
                                             size="micro"
-                                            className="mx-2 my-1 h-5 min-w-0 flex-1 border-primary/50 bg-background/50 px-1"
+                                            className="mx-2 my-1 h-5 min-w-0 flex-1 bg-background/50 px-1"
                                             value={editName}
                                             onChange={(event) => setEditName(event.target.value)}
                                             onKeyDown={(event) => {
@@ -241,9 +246,9 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 aria-checked={isActive}
                                                 tabIndex={arr.id === radioTabStopId ? 0 : -1}
                                                 className={cn(
-                                                    'flex-1 cursor-pointer rounded-sm px-2 py-1',
+                                                    'min-w-0 flex-1 cursor-pointer rounded-sm px-2 py-1',
                                                     isActive
-                                                        ? 'bg-primary/10 text-primary font-medium'
+                                                        ? 'bg-lit/10 text-lit font-medium'
                                                         : 'hover:bg-accent/50 text-foreground transition-colors'
                                                 )}
                                                 onClick={() => handleSwitch(arr.id, arr.name)}
@@ -261,6 +266,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 }}
                                             >
                                                 <DawPickerRow
+                                                    selection="pick-one"
                                                     heading={arr.name}
                                                     active={isActive}
                                                     compact
@@ -306,26 +312,16 @@ export const ArrangementSelector = (): ReactElement | null => {
 
                     <DawMenuSeparator role="separator" />
 
-                    <Button
-                        ref={newArrangementRef}
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
-                        role="menuitem"
-                        onClick={handleCreate}
-                    >
+                    <Button ref={newArrangementRef} variant="row" type="button" role="menuitem" onClick={handleCreate}>
                         <Plus className="size-3 text-muted-foreground shrink-0" />
                         <span>New Arrangement</span>
                     </Button>
 
                     <Button
                         ref={duplicateArrangementRef}
-                        variant="bare"
-                        size="bare"
+                        variant="row"
                         type="button"
                         disabled={!currentArrangement}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
                         role="menuitem"
                         onClick={handleDuplicate}
                     >

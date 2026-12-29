@@ -73,6 +73,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { fillCrdtDocumentRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { DEFAULT_CRDT_ROOT_LINEAGE } from '../../models/CrdtRootLineage';
 import { advancePersistenceAuthority } from '../../repositories/crdtPersistence/advancePersistenceAuthority';
+import { EMPTY_PERSISTENCE_AUTHORITY } from '../../repositories/crdtPersistence/persistenceAuthorityModel';
 import { crdtPersistenceQueueCoordinator } from '../crdtPersistenceQueueCoordinator';
 import { sessionUndoWitnessStampPort } from '../sessionUndoWitnessStampPort';
 
@@ -588,5 +589,548 @@ describe('crdtPersistenceQueueCoordinator / an HMR state migration replaces no p
 
         expect(migrated.currentReplacement()).toBe(4);
         expect(stale.persistenceGeneration).toBe(12);
+    });
+});
+
+describe('crdtPersistenceQueueCoordinator / preserving lineage across withdrawn or failed loads (#9148)', () => {
+    beforeEach(() => {
+        mockAutomergeRepo.getDocIds.mockReturnValue(['root']);
+        mockAutomergeRepo.capturePersistenceIncrementals.mockReset();
+        mockAutomergeRepo.capturePersistenceIncrementals.mockResolvedValue([]);
+        mockAutomergeRepo.capturePersistenceBundle.mockReset();
+        mockAutomergeRepo.capturePersistenceBundle.mockResolvedValue({
+            bundle: new Map([['root', new Uint8Array([1])]]),
+            headsByDoc: new Map(),
+        });
+        mockSaveAllToIdb.mockReset();
+        mockSaveIncrementals.mockReset();
+        mockLoadSnapshot.mockReset();
+        mockLoadSnapshot.mockResolvedValue(null);
+    });
+
+    it('preserves heldRootLineage, authority, replacementEpoch, pendingRelabelFrom, and detachedTarget when runLoad returns unloaded or throws', async () => {
+        const featureAuthority = { epoch: 'epoch-feature', revision: 2, rootLineage: 'feature' };
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: featureAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+            rootLineage: 'relabelled-feature',
+        }));
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('relabelled-feature');
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+
+        await expect(
+            crdtPersistenceQueueCoordinator.runLoad(async () => ({ loaded: false, snapshot: null }))
+        ).resolves.toBe(false);
+
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('relabelled-feature');
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+
+        await expect(
+            crdtPersistenceQueueCoordinator.runLoad(async () => {
+                throw new Error('read failed');
+            })
+        ).rejects.toThrow('read failed');
+
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('relabelled-feature');
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+        // Cached authority was preserved so loadSnapshot is not re-read on save.
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-feature', revision: 3, rootLineage: 'relabelled-feature' },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockLoadSnapshot).not.toHaveBeenCalled();
+        expect(mockSaveAllToIdb).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                expectedAuthority: featureAuthority,
+                nextRootLineage: 'relabelled-feature',
+            })
+        );
+
+        // Also preserves detachedTarget across unloaded/failed loads.
+        const detachedTarget = {
+            branchId: 'detached-branch',
+            docId: 'branch_detached-branch',
+            branchName: 'Detached',
+            needsListRegistration: false,
+            wasCreated: false,
+            notifiedDurableLineage: 'main',
+        };
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-feature', revision: 4, rootLineage: 'main' },
+                bundle: new Map([['root', new Uint8Array([1])]]),
+            },
+            detachedRecovery: detachedTarget,
+        }));
+        expect(crdtPersistenceQueueCoordinator.isDetachedFromDurableRoot()).toBe(true);
+
+        await expect(
+            crdtPersistenceQueueCoordinator.runLoad(async () => ({ loaded: false, snapshot: null }))
+        ).resolves.toBe(false);
+        expect(crdtPersistenceQueueCoordinator.isDetachedFromDurableRoot()).toBe(true);
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('detached-branch');
+
+        // Also preserves replacementEpoch across unloaded/failed loads.
+        crdtPersistenceQueueCoordinator.beginReplacement({ epoch: 'epoch-new', old: featureAuthority });
+        await expect(
+            crdtPersistenceQueueCoordinator.runLoad(async () => ({ loaded: false, snapshot: null }))
+        ).resolves.toBe(false);
+        await expect(
+            crdtPersistenceQueueCoordinator.runLoad(async () => {
+                throw new Error('read failed');
+            })
+        ).rejects.toThrow('read failed');
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-new', revision: 3, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                expectedAuthority: featureAuthority,
+                nextEpoch: 'epoch-new',
+            })
+        );
+    });
+
+    it('adoptInstalledSnapshot updates heldRootLineage immediately and becomes a no-op once superseded', async () => {
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-1', revision: 1, rootLineage: 'main' },
+                bundle: new Map([['root', new Uint8Array([1])]]),
+            },
+        }));
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('main');
+
+        let capturedAdopt:
+            | ((input: { snapshot: CrdtPersistenceSnapshot; durableHeadsByDoc?: Map<string, string[]> }) => void)
+            | undefined;
+        let observedLineageDuringLoad: string | undefined;
+
+        await crdtPersistenceQueueCoordinator.runLoad(async ({ adoptInstalledSnapshot }) => {
+            capturedAdopt = adoptInstalledSnapshot;
+            adoptInstalledSnapshot({
+                snapshot: {
+                    authority: { epoch: 'epoch-1', revision: 2, rootLineage: 'feature' },
+                    bundle: new Map([['root', new Uint8Array([2])]]),
+                },
+                durableHeadsByDoc: new Map([['root', ['head-2']]]),
+            });
+            observedLineageDuringLoad = crdtPersistenceQueueCoordinator.heldRootLineage();
+            return { loaded: false, snapshot: null };
+        });
+
+        expect(observedLineageDuringLoad).toBe('feature');
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('feature');
+
+        // exportFrontiers was updated to durableHeadsByDoc synchronously inside runLoad.
+        mockAutomergeRepo.capturePersistenceIncrementals.mockResolvedValueOnce([]);
+        await crdtPersistenceQueueCoordinator.runOperation('incremental');
+        expect(mockAutomergeRepo.capturePersistenceIncrementals).toHaveBeenCalledWith(
+            new Map([['root', ['head-2']]]),
+            expect.any(AbortSignal)
+        );
+
+        // Start a newer generation; invoking the stale adopt callback must be a no-op.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-2', revision: 1, rootLineage: 'other' },
+                bundle: new Map([['root', new Uint8Array([3])]]),
+            },
+        }));
+        capturedAdopt?.({
+            snapshot: {
+                authority: { epoch: 'epoch-1', revision: 9, rootLineage: 'stale' },
+                bundle: new Map([['root', new Uint8Array([9])]]),
+            },
+        });
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('other');
+    });
+
+    it('adoptEmptyPersistenceSnapshot guards detached, replacement, conflict, and foreign non-empty authorities', async () => {
+        const featureAuthority = { epoch: 'epoch-feature', revision: 2, rootLineage: 'feature' };
+
+        // 1. Preserves detachedTarget across empty snapshot load.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-feature', revision: 3, rootLineage: 'main' },
+                bundle: new Map([['root', new Uint8Array([1])]]),
+            },
+            detachedRecovery: {
+                branchId: 'detached-id',
+                docId: 'branch_detached-id',
+                branchName: 'Detached',
+                needsListRegistration: false,
+                wasCreated: false,
+                notifiedDurableLineage: 'main',
+            },
+        }));
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: { authority: EMPTY_PERSISTENCE_AUTHORITY, bundle: null },
+        }));
+        expect(crdtPersistenceQueueCoordinator.isDetachedFromDurableRoot()).toBe(true);
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('detached-id');
+
+        // 2. Preserves replacementEpoch and old authority across empty snapshot load.
+        crdtPersistenceQueueCoordinator.beginReplacement({ epoch: 'epoch-pending', old: featureAuthority });
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: { authority: EMPTY_PERSISTENCE_AUTHORITY, bundle: null },
+        }));
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-pending', revision: 3, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                expectedAuthority: featureAuthority,
+                nextEpoch: 'epoch-pending',
+            })
+        );
+
+        // 3. Preserves poisoned rootLineageConflict across empty snapshot load.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: featureAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+        }));
+        expect(() =>
+            crdtPersistenceQueueCoordinator.runOperation({
+                type: 'root-lineage-transition',
+                from: 'wrong-lineage',
+                to: 'main',
+            })
+        ).toThrow(/lineage/i);
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: { authority: EMPTY_PERSISTENCE_AUTHORITY, bundle: null },
+        }));
+        await expect(crdtPersistenceQueueCoordinator.runOperation('incremental')).rejects.toThrow(/lineage/i);
+
+        // 4. Does not adopt a foreign non-empty authority over an open project.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: featureAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+        }));
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: {
+                authority: { epoch: 'E2', revision: 9, rootLineage: 'other' },
+                bundle: null,
+            },
+        }));
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('feature');
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-feature', revision: 3, rootLineage: 'feature' },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ expectedAuthority: featureAuthority })
+        );
+
+        // 5. Adopts cold-boot non-empty matching authority when queue authority is null.
+        const queueStateKey = 'crdtDocument.persistenceQueue';
+        const savedQueueState = hmrPersistentState.get(queueStateKey);
+        try {
+            hmrPersistentState.delete(queueStateKey);
+            vi.resetModules();
+            const [{ fillCrdtDocumentRegisteredPorts: fillFresh }, { crdtPersistenceQueueCoordinator: freshQueue }] =
+                await Promise.all([
+                    import('../../__tests__/fillRegisteredPorts'),
+                    import('../crdtPersistenceQueueCoordinator'),
+                ]);
+            fillFresh();
+            const coldAuthority = { epoch: 'cold-epoch', revision: 4, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE };
+            await freshQueue.runLoad(async () => ({
+                loaded: false,
+                snapshot: { authority: coldAuthority, bundle: null },
+            }));
+            expect(freshQueue.heldRootLineage()).toBe(DEFAULT_CRDT_ROOT_LINEAGE);
+            mockSaveAllToIdb.mockResolvedValueOnce({
+                status: 'committed',
+                authority: { ...coldAuthority, revision: 5 },
+            });
+            await freshQueue.runOperation('compact');
+            expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+                expect.anything(),
+                expect.objectContaining({ expectedAuthority: coldAuthority })
+            );
+        } finally {
+            if (savedQueueState === undefined) {
+                hmrPersistentState.delete(queueStateKey);
+            } else {
+                hmrPersistentState.set(queueStateKey, savedQueueState);
+            }
+            vi.resetModules();
+        }
+    });
+
+    it('restoreRollbackPersistenceContext respects expectedGeneration, preserves empty-authority relabel, clears transition/conflict, and keeps rootOwnerId for replacementEpoch', async () => {
+        const storedMainAuthority = { epoch: 'epoch-feature', revision: 2, rootLineage: 'main' };
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: storedMainAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+            rootLineage: 'feature',
+        }));
+        const detachedTarget = {
+            branchId: 'feature',
+            docId: 'branch_feature',
+            branchName: 'Feature',
+            needsListRegistration: false,
+            wasCreated: false,
+            notifiedDurableLineage: 'main',
+        };
+        const context = {
+            rootOwnerId: 'feature',
+            pendingRelabelFrom: 'main',
+            detachedTarget,
+        };
+
+        // Transition mutates active lineage and sets rootLineageTransitionFrom.
+        await crdtPersistenceQueueCoordinator.runOperation({
+            type: 'root-lineage-transition',
+            from: 'feature',
+            to: 'main',
+        });
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('main');
+
+        // Stale expectedGeneration is a no-op.
+        const currentGen = crdtPersistenceQueueCoordinator.currentGeneration();
+        crdtPersistenceQueueCoordinator.restoreRollbackPersistenceContext(context, currentGen - 1);
+        expect(crdtPersistenceQueueCoordinator.currentGeneration()).toBe(currentGen);
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('main');
+
+        // Matching expectedGeneration advances generation and restores context.
+        crdtPersistenceQueueCoordinator.restoreRollbackPersistenceContext(context, currentGen);
+        expect(crdtPersistenceQueueCoordinator.currentGeneration()).toBe(currentGen + 1);
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('feature');
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+        expect(crdtPersistenceQueueCoordinator.isDetachedFromDurableRoot()).toBe(true);
+
+        // When durable authority is EMPTY (persistedBaseDocIds empty) and rootOwnerId is 'feature',
+        // pendingRelabelFrom is derived as 'main' so the next compact writes nextRootLineage: 'feature'.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-feature', revision: 3, rootLineage: 'feature' },
+                bundle: new Map([['root', new Uint8Array([1])]]),
+            },
+        }));
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: { authority: EMPTY_PERSISTENCE_AUTHORITY, bundle: null },
+        }));
+        crdtPersistenceQueueCoordinator.restoreRollbackPersistenceContext({
+            rootOwnerId: 'feature',
+            pendingRelabelFrom: null,
+            detachedTarget: null,
+        });
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-feature', revision: 1, rootLineage: 'feature' },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ nextRootLineage: 'feature' })
+        );
+
+        // When replacementEpoch is set and pendingRelabelFrom is null, replacementEpoch survives,
+        // poisoned rootLineageConflict is cleared, and nextRootLineage uses context.rootOwnerId.
+        const featureAuthority = { epoch: 'epoch-feature', revision: 2, rootLineage: 'feature' };
+        crdtPersistenceQueueCoordinator.beginReplacement({ epoch: 'epoch-replace', old: featureAuthority });
+        expect(() =>
+            crdtPersistenceQueueCoordinator.runOperation({
+                type: 'root-lineage-transition',
+                from: 'wrong-source',
+                to: 'main',
+            })
+        ).toThrow(/lineage/i);
+        crdtPersistenceQueueCoordinator.restoreRollbackPersistenceContext({
+            rootOwnerId: 'feature',
+            pendingRelabelFrom: null,
+            detachedTarget: null,
+        });
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('feature');
+        expect(crdtPersistenceQueueCoordinator.isDetachedFromDurableRoot()).toBe(false);
+        expect(() =>
+            crdtPersistenceQueueCoordinator.runOperation({
+                type: 'root-lineage-transition',
+                from: 'feature',
+                to: 'feature',
+            })
+        ).not.toThrow();
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-replace', revision: 3, rootLineage: 'feature' },
+        });
+        await crdtPersistenceQueueCoordinator.runOperation('compact');
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                expectedAuthority: featureAuthority,
+                nextEpoch: 'epoch-replace',
+                nextRootLineage: 'feature',
+            })
+        );
+    });
+
+    it('observeSupersededPersistenceCommit adopts a pending relabel commit superseded by a withdrawn load', async () => {
+        const storedMainAuthority = { epoch: 'epoch-relabel', revision: 2, rootLineage: 'main' };
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: storedMainAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+            rootLineage: 'feature',
+        }));
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
+
+        const saveStarted = Promise.withResolvers<void>();
+        const releaseSave = Promise.withResolvers<SaveAllToIdbResult>();
+        mockSaveAllToIdb.mockImplementationOnce(() => {
+            saveStarted.resolve();
+            return releaseSave.promise;
+        });
+
+        const compacting = crdtPersistenceQueueCoordinator.runOperation('compact');
+        await saveStarted.promise;
+        const withdrawnLoad = crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: null,
+        }));
+        const committedRelabel = { epoch: 'epoch-relabel', revision: 3, rootLineage: 'feature' };
+        releaseSave.resolve({ status: 'committed', authority: committedRelabel });
+        await Promise.all([compacting, withdrawnLoad]);
+
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(false);
+        expect(crdtPersistenceQueueCoordinator.heldRootLineage()).toBe('feature');
+        mockSaveAllToIdb.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-relabel', revision: 4, rootLineage: 'feature' },
+        });
+        await expect(crdtPersistenceQueueCoordinator.runOperation('compact')).resolves.toBeUndefined();
+        expect(mockSaveAllToIdb).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ expectedAuthority: committedRelabel })
+        );
+    });
+
+    it('observeSupersededPersistenceCommit clears replacementEpoch when a replacement commit is superseded by a withdrawn load', async () => {
+        const outgoingAuthority = { epoch: 'epoch-old', revision: 5, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE };
+        crdtPersistenceQueueCoordinator.beginReplacement({ epoch: 'epoch-new', old: outgoingAuthority });
+
+        const saveStarted = Promise.withResolvers<void>();
+        const releaseSave = Promise.withResolvers<SaveAllToIdbResult>();
+        mockSaveAllToIdb.mockImplementationOnce(() => {
+            saveStarted.resolve();
+            return releaseSave.promise;
+        });
+
+        const replacing = crdtPersistenceQueueCoordinator.runOperation('compact');
+        await saveStarted.promise;
+        const withdrawnLoad = crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: null,
+        }));
+        const committedReplacement = { epoch: 'epoch-new', revision: 6, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE };
+        releaseSave.resolve({ status: 'committed', authority: committedReplacement });
+        await Promise.all([replacing, withdrawnLoad]);
+
+        // Prove replacementEpoch is null: an incremental save with a real chunk must use
+        // saveIncrementalsToIdb (not route back to saveAllToIdb).
+        const compactCallCountAfterSupersede = mockSaveAllToIdb.mock.calls.length;
+        mockAutomergeRepo.capturePersistenceIncrementals.mockResolvedValueOnce([
+            { id: 'root', chunk: new Uint8Array([7, 8]), heads: ['h-inc'] },
+        ]);
+        mockSaveIncrementals.mockResolvedValueOnce({
+            status: 'committed',
+            authority: { epoch: 'epoch-new', revision: 7, rootLineage: DEFAULT_CRDT_ROOT_LINEAGE },
+        });
+        await expect(crdtPersistenceQueueCoordinator.runOperation('incremental')).resolves.toBeUndefined();
+        expect(mockSaveAllToIdb).toHaveBeenCalledTimes(compactCallCountAfterSupersede);
+        expect(mockSaveIncrementals).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ expectedAuthority: committedReplacement })
+        );
+    });
+
+    it('observeSupersededPersistenceCommit preserves poisoned rootLineageConflict and ignores stale revisions', async () => {
+        // 1. Poisoned rootLineageConflict must survive a superseded pending relabel commit.
+        const storedMainAuthority = { epoch: 'epoch-poison', revision: 2, rootLineage: 'main' };
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: { authority: storedMainAuthority, bundle: new Map([['root', new Uint8Array([1])]]) },
+            rootLineage: 'feature',
+        }));
+
+        const saveStarted = Promise.withResolvers<void>();
+        const releaseSave = Promise.withResolvers<SaveAllToIdbResult>();
+        mockSaveAllToIdb.mockImplementationOnce(() => {
+            saveStarted.resolve();
+            return releaseSave.promise;
+        });
+
+        const compacting = crdtPersistenceQueueCoordinator.runOperation('compact');
+        await saveStarted.promise;
+        // Poison rootLineageConflict and revoke the generation before the commit resolves.
+        expect(() =>
+            crdtPersistenceQueueCoordinator.runOperation({
+                type: 'root-lineage-transition',
+                from: 'wrong-source',
+                to: 'main',
+            })
+        ).toThrow(/lineage/i);
+        const withdrawnLoad = crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: null,
+        }));
+        releaseSave.resolve({
+            status: 'committed',
+            authority: { epoch: 'epoch-poison', revision: 3, rootLineage: 'feature' },
+        });
+        await Promise.all([compacting, withdrawnLoad]);
+
+        await expect(crdtPersistenceQueueCoordinator.runOperation('incremental')).rejects.toMatchObject({
+            _tag: 'CrdtPersistenceRootLineageConflict',
+        });
+
+        // 2. Stale lower/equal revision commit must be ignored for pending relabel.
+        await crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: true,
+            snapshot: {
+                authority: { epoch: 'epoch-stale', revision: 5, rootLineage: 'main' },
+                bundle: new Map([['root', new Uint8Array([1])]]),
+            },
+            rootLineage: 'feature',
+        }));
+        const staleSaveStarted = Promise.withResolvers<void>();
+        const releaseStaleSave = Promise.withResolvers<SaveAllToIdbResult>();
+        mockSaveAllToIdb.mockImplementationOnce(() => {
+            staleSaveStarted.resolve();
+            return releaseStaleSave.promise;
+        });
+        const staleCompacting = crdtPersistenceQueueCoordinator.runOperation('compact');
+        await staleSaveStarted.promise;
+        const staleWithdraw = crdtPersistenceQueueCoordinator.runLoad(async () => ({
+            loaded: false,
+            snapshot: null,
+        }));
+        releaseStaleSave.resolve({
+            status: 'committed',
+            authority: { epoch: 'epoch-stale', revision: 5, rootLineage: 'feature' },
+        });
+        await Promise.all([staleCompacting, staleWithdraw]);
+        expect(crdtPersistenceQueueCoordinator.hasPendingRootLineage()).toBe(true);
     });
 });

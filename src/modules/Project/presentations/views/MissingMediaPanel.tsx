@@ -68,7 +68,7 @@ const MissingMediaRowControls = ({
         locateButton = (
             <Button
                 size="sm"
-                variant="outline"
+                variant="default"
                 disabled={locatingBufferId !== null}
                 onClick={() => {
                     void onLocate(item);
@@ -144,7 +144,8 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     // file the user has to find, not two. The row count can exceed it, so the
     // detail view states both when they diverge.
     const fileCount = new Set(items.map((item) => item.bufferId)).size;
-    const summary = `${String(fileCount)} missing ${fileCount === 1 ? 'file' : 'files'}`;
+    const words = ` missing ${fileCount === 1 ? 'file' : 'files'}`;
+    const summary = `${String(fileCount)}${words}`;
     const referenceNote =
         items.length === fileCount
             ? null
@@ -153,17 +154,22 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
         <div className="relative">
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
-                    <Button aria-label={`${summary} — show details`} size="sm" variant="ghost">
+                    <Button
+                        aria-label={`${summary} — show details`}
+                        title={summary}
+                        data-missing-media="key"
+                        size="sm"
+                        variant="ghost"
+                    >
                         <AlertTriangle aria-hidden="true" size={14} />
-                        <span>{summary}</span>
+                        {/* Split so that a tight title row can drop the words, or the whole label. */}
+                        <span data-missing-media="label">
+                            {fileCount}
+                            <span data-missing-media="words">{words}</span>
+                        </span>
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent
-                    align="start"
-                    sideOffset={6}
-                    aria-label="Missing media"
-                    className="w-80 rounded-md border border-border-hairline bg-surface-raised p-2 shadow-lg"
-                >
+                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-2">
                     <p className="px-2 py-1 text-xs text-muted-foreground">
                         The project opened without this audio. Playback is silent where it is referenced.
                     </p>

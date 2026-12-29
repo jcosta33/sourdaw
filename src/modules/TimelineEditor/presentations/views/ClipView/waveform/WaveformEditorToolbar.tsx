@@ -35,13 +35,10 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
     return (
         <>
             <Button
-                variant={warpState.enabled ? 'secondary' : 'ghost'}
+                variant={warpState.enabled ? 'default' : 'ghost'}
                 size="xs"
                 onClick={handleToggleWarp}
-                className={cn(
-                    'text-[10px] px-2',
-                    warpState.enabled && 'text-[var(--color-accent-peach)] border-[var(--color-accent-peach)]/30'
-                )}
+                className={cn('px-2', warpState.enabled && 'text-[var(--color-accent-peach)]')}
                 aria-pressed={warpState.enabled}
                 aria-label="Toggle warp mode"
             >
@@ -54,10 +51,10 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                             {AVAILABLE_STRETCH_MODES.map((mode) => (
                                 <Button
                                     key={mode}
-                                    variant={warpState.stretchMode === mode ? 'secondary' : 'ghost'}
+                                    variant={warpState.stretchMode === mode ? 'default' : 'ghost'}
                                     size="icon-xs"
                                     onClick={() => handleStretchMode(mode)}
-                                    className="text-[9px] w-auto px-1.5 h-5"
+                                    className="text-[11px] w-auto px-1.5 h-5"
                                     aria-pressed={warpState.stretchMode === mode}
                                 >
                                     {getStretchModeInfo(mode).name}

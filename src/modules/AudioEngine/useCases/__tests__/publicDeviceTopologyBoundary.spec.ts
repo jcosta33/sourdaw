@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,14 +16,27 @@ const handleRemoveDevice = readFileSync(
     join(modulesDirectory, 'Arrangement', 'handlers', 'device', 'handleRemoveDevice.ts'),
     'utf8'
 );
-const instrumentsTab = readFileSync(
-    join(modulesDirectory, 'ContentBrowser', 'presentations', 'views', 'Sidebar', 'InstrumentsTab.tsx'),
-    'utf8'
+const instrumentsTabDirectory = join(
+    modulesDirectory,
+    'ContentBrowser',
+    'presentations',
+    'views',
+    'Sidebar',
+    'instrumentsTab'
 );
-const nebulaDriftDemo = readFileSync(
-    join(modulesDirectory, 'Project', 'useCases', 'demoProjects', 'nebulaDrift', 'createNebulaDriftDemo.ts'),
-    'utf8'
-);
+const instrumentsTabFiles = readdirSync(instrumentsTabDirectory)
+    .filter((file) => file.endsWith('.ts') || file.endsWith('.tsx'))
+    .sort();
+const instrumentsTab = instrumentsTabFiles
+    .map((file) => readFileSync(join(instrumentsTabDirectory, file), 'utf8'))
+    .join('\n');
+const nebulaDriftDirectory = join(modulesDirectory, 'Project', 'useCases', 'demoProjects', 'nebulaDrift');
+const nebulaDriftFiles = readdirSync(nebulaDriftDirectory)
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
+    .sort();
+const nebulaDriftDemo = nebulaDriftFiles
+    .map((file) => readFileSync(join(nebulaDriftDirectory, file), 'utf8'))
+    .join('\n');
 
 describe('public device topology boundary', () => {
     it('does not expose raw topology device writers through the engine contract', () => {

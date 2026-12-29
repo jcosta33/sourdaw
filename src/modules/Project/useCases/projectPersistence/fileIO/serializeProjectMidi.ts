@@ -18,6 +18,9 @@ function serializeProjectMidiPitchBend(pb: RuntimePitchBend): ProjectMidiPitchBe
     if (pb.channelScoped === true) {
         serialized.channelScoped = true;
     }
+    if (pb.noteStartOnly === true) {
+        serialized.noteStartOnly = true;
+    }
     return serialized;
 }
 

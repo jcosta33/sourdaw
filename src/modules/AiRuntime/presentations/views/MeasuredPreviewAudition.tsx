@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
@@ -73,6 +74,21 @@ function useAuditionControls(input: AuditionProps) {
     };
 }
 
+/** What the selected comparison is matched at and, for an excerpt, how much of the part it plays. */
+function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionControls>['selected'] }) {
+    if (target?.available !== true) {
+        return null;
+    }
+    return (
+        <>
+            <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
+            {target.excerptSeconds === null ? null : (
+                <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
+            )}
+        </>
+    );
+}
+
 /** The shared approval's only audible comparison; Confirm remains with its existing owner. */
 export function MeasuredPreviewAudition(input: AuditionProps) {
     const { view, selected, notice, available, stop, play, selectTarget } = useAuditionControls(input);
@@ -92,11 +108,12 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             <p>Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
-                <select
+                <DawCompactSelect
                     aria-label="Audition target"
                     value={selected?.targetId ?? ''}
                     disabled={view.targets.length === 0}
                     onChange={(event) => selectTarget(event.currentTarget.value)}
+                    className="min-w-0 max-w-full"
                 >
                     {view.targets.length === 0 ? <option value="">No retained audio</option> : null}
                     {view.targets.map((target) => (
@@ -104,28 +121,20 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                             {target.targetName}
                         </option>
                     ))}
-                </select>
+                </DawCompactSelect>
             </label>
-            {selected?.available === true ? (
-                <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>
-            ) : null}
+            <ComparisonNotes target={selected} />
             <div className="flex gap-1">
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     disabled={!available}
                     onClick={() => play('baseline')}
                 >
                     Baseline
                 </Button>
-                <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={!available}
-                    onClick={() => play('preview')}
-                >
+                <Button type="button" size="xs" variant="default" disabled={!available} onClick={() => play('preview')}>
                     Proposal
                 </Button>
                 <Button type="button" size="xs" variant="ghost" disabled={view.phase === 'idle'} onClick={stop}>

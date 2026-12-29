@@ -57,11 +57,11 @@ beforeEach(() => {
     fillCrdtDocumentRegisteredPorts();
 });
 
-type Line = { x: number; y: number; endX: number; endY: number };
 type Paint = {
     labels: { text: string; x: number; y: number }[];
-    lines: Line[];
-    rectangles: { x: number; width: number; style: string | CanvasGradient | CanvasPattern }[];
+    rectangles: { x: number; y: number; width: number; height: number }[];
+    /** The calls that draw by another route than the ruler's two: the path and outline ones. */
+    otherMarks: ('stroke' | 'fill' | 'strokeRect')[];
 };
 type Project = {
     tracks: NonNullable<typeof trackStore.value>;
@@ -78,33 +78,28 @@ function recordCanvas(): void {
     if (!context) {
         throw new Error('The canvas platform fixture must provide a 2D context');
     }
-    const gradient = context.createLinearGradient(0, 0, 0, 18);
-    let path: Line[] = [];
-    let point = { x: 0, y: 0 };
-    vi.spyOn(context, 'createLinearGradient').mockReturnValue(gradient);
+    // The face sits 10px above and 3px below its baseline, which puts the baseline at 17.5.
+    vi.spyOn(context, 'measureText').mockReturnValue({
+        width: 0,
+        fontBoundingBoxAscent: 10,
+        fontBoundingBoxDescent: 3,
+    } as TextMetrics);
     vi.spyOn(context, 'fillRect').mockImplementation((x, y, width, height) => {
-        if (context.fillStyle === gradient && x === 0 && y === 0 && width === canvasWidth && height === 18) {
-            paints.push({ labels: [], lines: [], rectangles: [] });
+        // The ground is the one fill that covers the whole ruler, so it opens each paint.
+        if (x === 0 && y === 0 && width === canvasWidth && height === 22) {
+            paints.push({ labels: [], rectangles: [], otherMarks: [] });
         } else {
-            paints.at(-1)?.rectangles.push({ x, width, style: context.fillStyle });
+            paints.at(-1)?.rectangles.push({ x, y, width, height });
         }
     });
     vi.spyOn(context, 'fillText').mockImplementation((text, x, y) => {
         paints.at(-1)?.labels.push({ text, x, y });
     });
-    vi.spyOn(context, 'beginPath').mockImplementation(() => {
-        path = [];
-    });
-    vi.spyOn(context, 'moveTo').mockImplementation((x, y) => {
-        point = { x, y };
-    });
-    vi.spyOn(context, 'lineTo').mockImplementation((endX, endY) => {
-        path.push({ ...point, endX, endY });
-        point = { x: endX, y: endY };
-    });
-    vi.spyOn(context, 'stroke').mockImplementation(() => {
-        paints.at(-1)?.lines.push(...path);
-    });
+    for (const mark of ['stroke', 'fill', 'strokeRect'] as const) {
+        vi.spyOn(context, mark).mockImplementation(() => {
+            paints.at(-1)?.otherMarks.push(mark);
+        });
+    }
     vi.spyOn(context, 'setTransform');
 }
 
@@ -130,14 +125,36 @@ function mountRuler(): HTMLCanvasElement {
     return canvas;
 }
 
+/** A bar line stands the ruler's full height. */
+const barLineAt = (x: number) => ({ x, y: 0, width: 1, height: 22 });
+
+/** A bar's number stands 5px right of its line, on the shared baseline. */
+const barNumberAt = (bar: number, lineX: number) => ({ text: String(bar), x: lineX + 5, y: 17.5 });
+
+/** A number by where it starts; one that starts left of the canvas is not judged here. */
+const isLabelInView = ({ x }: { x: number }): boolean => x >= 0 && x < canvasWidth;
+
+/** A rectangle is in view when any part of it is. */
+const isRectangleInView = ({ x, width }: { x: number; width: number }): boolean => x + width > 0 && x < canvasWidth;
+
+/** Everything the latest paint put inside the canvas, over the ground, none of it stroked or path-filled. */
+function drawnInView(): Pick<Paint, 'labels' | 'rectangles'> {
+    const paint = paints.at(-1);
+    if (!paint) {
+        throw new Error('The ruler has not painted');
+    }
+    expect(paint.otherMarks).toEqual([]);
+    return { labels: paint.labels.filter(isLabelInView), rectangles: paint.rectangles.filter(isRectangleInView) };
+}
+
 async function expectFreshBar(cursor: number, bar: number, beat: number): Promise<void> {
     const view = timelineViewStore.value!;
     const x = beat * view.pixelsPerBeat - view.scrollX;
     await waitFor(() => {
         expect(paints.length).toBeGreaterThan(cursor);
         const paint = paints.at(-1)!;
-        expect(paint.labels).toContainEqual({ text: String(bar), x: x + 3, y: 11 });
-        expect(paint.lines).toContainEqual({ x, y: 0, endX: x, endY: 18 });
+        expect(paint.labels).toContainEqual({ text: String(bar), x: x + 5, y: 17.5 });
+        expect(paint.rectangles).toContainEqual(barLineAt(x));
     });
 }
 
@@ -219,6 +236,8 @@ describe('the mounted ruler follows committed meter-map history', () => {
         timelineViewStore.set({ scrollX: 320, scrollY: 0, pixelsPerBeat: 80, autoScrollEnabled: true });
         mountRuler();
         await expectFreshBar(0, 2, 4);
+        // 4/4 at 80px a beat, scrolled to beat 4: bar 2 stands at the left edge and bar 3 is past the right one.
+        expect(drawnInView()).toEqual({ labels: [barNumberAt(2, 0)], rectangles: [barLineAt(0)] });
         const cursor = paints.length;
 
         act(() => {
@@ -231,8 +250,11 @@ describe('the mounted ruler follows committed meter-map history', () => {
         });
 
         await expectFreshBar(cursor, 2, 5.5);
-        expect(paints.at(-1)?.lines).toContainEqual({ x: 120, y: 0, endX: 120, endY: 18 });
-        expect(paints.at(-1)?.lines).toContainEqual({ x: 80, y: 14, endX: 80, endY: 18 });
+        // The seam at beat 5.5 is 120px in; the short bar before it and the 3/4 bar after it are both numbered 2.
+        expect(drawnInView()).toEqual({
+            labels: [barNumberAt(2, 0), barNumberAt(2, 120)],
+            rectangles: [barLineAt(0), barLineAt(120)],
+        });
         act(() => {
             const project = owners();
             expect(project.raw.timeSignatureMap).toEqual(project.projected.timeSignatureMap);
@@ -258,7 +280,7 @@ describe('the mounted ruler follows committed meter-map history', () => {
         ]);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         await expectFreshBar(insertCursor, 3, 10);
-        expect(paints.at(-1)?.labels).not.toContainEqual({ text: '3', x: 99, y: 11 });
+        expect(paints.at(-1)?.labels).not.toContainEqual({ text: '3', x: 101, y: 17.5 });
 
         const undoCursor = paints.length;
         await act(async () => {
@@ -287,6 +309,8 @@ describe('the mounted ruler follows committed meter-map history', () => {
             ],
         });
         const original = owners();
+        // At 20px a beat every bar here is wide enough to be numbered.
+        timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 20, autoScrollEnabled: true });
         mountRuler();
         const cursor = paints.length;
         await act(async () => {
@@ -302,7 +326,10 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(inserted.raw.tracks.tracks[0]?.clips[0]?.startBeat).toBe(10);
         expect(inserted.projected.tracks?.tracks[0]?.clips[0]?.startBeat).toBe(10);
         await expectFreshBar(cursor, 3, 12);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: 48, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
+        // The bar the insert opens: its number, and a full-height line at each end of the inserted span.
+        expect(paints.at(-1)?.labels).toContainEqual({ text: '2', x: 85, y: 17.5 });
+        expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(80));
+        expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(120));
         const undoCursor = paints.length;
         await act(async () => {
             await undo();
@@ -317,12 +344,14 @@ describe('the mounted ruler follows committed meter-map history', () => {
         await expectFreshBar(redoCursor, 3, 12);
     });
 
+    // At 12px a beat a 6/8 bar is 36px and a 7/8 bar 42px, so every other bar is numbered: two bars
+    // apart, 72px and 84px. The 600px canvas holds bar 1 to bar 17, and bar 1 to bar 15.
     it.each([
-        { numerator: 6, thirdBar: 6 },
-        { numerator: 7, thirdBar: 7 },
+        { numerator: 6, thirdBar: 6, linePitch: 72, lines: 9 },
+        { numerator: 7, thirdBar: 7, linePitch: 84, lines: 8 },
     ])(
         'paints authored $numerator/8 while stopped with the transport default still 4/4',
-        async ({ numerator, thirdBar }) => {
+        async ({ numerator, thirdBar, linePitch, lines }) => {
             mountRuler();
             const beforeTransport = transportStore.value;
             const beforeView = timelineViewStore.value;
@@ -332,11 +361,15 @@ describe('the mounted ruler follows committed meter-map history', () => {
                 timeSignatureMapStore.set({ changes: [{ id: 'eighths', beat: 0, numerator, denominator: 8 }] });
             });
             await expectFreshBar(cursor, 3, thirdBar);
+            const lineXs = Array.from({ length: lines }, (_, index) => index * linePitch);
+            expect(drawnInView()).toEqual({
+                labels: lineXs.map((x, index) => barNumberAt(2 * index + 1, x)),
+                rectangles: lineXs.map(barLineAt),
+            });
             expect(transportStore.value).toBe(beforeTransport);
             expect(timelineViewStore.value).toBe(beforeView);
             expect(trackStore.value).toBe(beforeTracks);
             expect(transportStore.value?.timeSignatureDenominator).toBe(4);
-            expect(paints.at(-1)?.lines).toContainEqual({ x: 6, y: 14, endX: 6, endY: 18 });
         }
     );
 
@@ -354,23 +387,26 @@ describe('the mounted ruler follows committed meter-map history', () => {
         timelineViewStore.set({ scrollX: 8, scrollY: 0, pixelsPerBeat: 2, autoScrollEnabled: true });
         const canvas = mountRuler();
         const context = canvas.getContext('2d')!;
-        expect(canvas.height).toBe(36);
+        expect(canvas.height).toBe(44);
         expect(context.setTransform).toHaveBeenCalledTimes(1);
-        expect(paints.at(-1)?.labels).toContainEqual({ text: '6', x: 35, y: 11 });
-        expect(paints.at(-1)?.labels.some(({ text }) => text.startsWith('Drag'))).toBe(false);
-        expect(paints.at(-1)?.lines.filter(({ y }) => y === 11 || y === 14)).toEqual([]);
+        // 4/4 at 2px a beat makes 8px bars, so every eighth is numbered: bars 9 and 17 start at beats 32 and
+        // 64, which the 8px scroll puts at 56px and 120px. Bar 25 would stand at 184px, past the canvas.
+        expect(drawnInView()).toEqual({
+            labels: [barNumberAt(9, 56), barNumberAt(17, 120)],
+            rectangles: [barLineAt(56), barLineAt(120)],
+        });
         const cursor = paints.length;
         act(() => {
             timelineViewStore.set({ scrollX: 640, scrollY: 0, pixelsPerBeat: 80, autoScrollEnabled: true });
         });
         await expectFreshBar(cursor, 3, 8);
+        // 320px bars from beat 8, which the scroll puts at the left edge; bar 4 is past the right one.
+        expect(drawnInView()).toEqual({ labels: [barNumberAt(3, 0)], rectangles: [barLineAt(0)] });
         expect(context.setTransform).toHaveBeenCalledTimes(1);
-        expect(paints.at(-1)?.lines).toContainEqual({ x: 80, y: 14, endX: 80, endY: 18 });
-        expect(paints.at(-1)?.lines).toContainEqual({ x: 160, y: 11, endX: 160, endY: 18 });
     });
 
-    it('keeps the wide hint and left-clipped bar shading in CSS coordinates', async () => {
-        timelineViewStore.set({ scrollX: 66, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true });
+    it('draws left-clipped bar lines in CSS coordinates and no hint text', async () => {
+        timelineViewStore.set({ scrollX: 77, scrollY: 0, pixelsPerBeat: 14, autoScrollEnabled: true });
         timeSignatureMapStore.set({
             changes: [
                 { id: 'original-meter', beat: 0, numerator: 4, denominator: 4 },
@@ -379,11 +415,8 @@ describe('the mounted ruler follows committed meter-map history', () => {
         });
         mountRuler();
         await expectFreshBar(0, 3, 10);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: -18, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
-        expect(paints.at(-1)?.labels).toContainEqual({
-            text: 'Drag to set loop region · Click to move playhead',
-            x: 210,
-            y: 14,
-        });
+        expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(-21));
+        expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(7));
+        expect(paints.at(-1)?.labels.every(({ text }) => /^\d+$/.test(text))).toBe(true);
     });
 });

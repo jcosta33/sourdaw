@@ -1,5 +1,9 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, render as renderWithTestingLibrary, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -84,6 +88,8 @@ const probabilityFx: MidiFx = {
     parameterValues: {},
 };
 
+const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: TooltipProvider });
+
 describe('TrackMidiFxSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -166,10 +172,24 @@ describe('TrackMidiFxSection', () => {
 
         expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
         expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
         expect(screen.getByRole('button', { name: 'Remove Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 2 mode' })).toBeInTheDocument();
+    });
+
+    it('labels the mode selector through its visible label', () => {
+        render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
+
+        expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBe(screen.getByLabelText('Mode'));
     });
 
     it('should toggle bypass with the inverse of the current state', () => {

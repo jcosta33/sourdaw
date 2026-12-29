@@ -190,9 +190,9 @@ async function readPlacement(page: Page) {
 }
 
 async function setProjectTempo(page: Page): Promise<void> {
-    const tempoToggle = page.getByRole('button', { name: 'Toggle tempo map' });
+    const tempoToggle = page.getByTestId('transport-tempo');
     await tempoToggle.click();
-    const tempo = page.getByRole('dialog', { name: 'Tempo map editor' });
+    const tempo = page.getByRole('region', { name: 'Tempo map editor' });
     await tempo.getByRole('spinbutton', { name: 'New tempo change beat' }).fill('0');
     await tempo.getByRole('spinbutton', { name: 'New tempo change BPM' }).fill(String(PROJECT_BPM));
     await tempo.getByRole('button', { name: 'Add tempo change', exact: true }).click();
@@ -402,7 +402,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
         throw new Error('Placed clip has no owning track');
     }
     expect(placed.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
-    expect(placed.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(placed.buffer?.maxError).toBe(0);
     const track = page
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[role="row"][draggable="true"]')
@@ -455,7 +455,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     expect(restored.projected).toEqual(placed.projected);
     expect(restored.ownerId).toBe(placed.ownerId);
     expect(restored.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
-    expect(restored.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(restored.buffer?.maxError).toBe(0);
     await captureRestoredAudio(page);
     await page.getByTestId('transport-play').click();
     await expect.poll(async () => (await readColdState(page)).position, { timeout: 25_000 }).toBeGreaterThanOrEqual(21);
@@ -512,7 +512,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     const final = await readColdState(page, clip.audioBufferId, wav);
     expect(final.projected).toEqual(placed.projected);
     expect(final.ownerId).toBe(placed.ownerId);
-    expect(final.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(final.buffer?.maxError).toBe(0);
 });
 
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
@@ -759,8 +759,7 @@ test.describe('connected peer Sync placement', () => {
             expect(clip.audioBufferId).toBeTruthy();
             expect(placed.wavDigest).toBe(assetDigest);
             expect(placed.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
-            // Browser decoders may normalize positive PCM by 32767 instead of 32768.
-            expect(placed.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
+            expect(placed.pcm?.maxError).toBe(0);
             await expect
                 .poll(
                     async () => {
@@ -786,7 +785,7 @@ test.describe('connected peer Sync placement', () => {
             const played = await readPeerState(peer, assetHash, clip.audioBufferId, true);
             expect(played.wavDigest).toBe(assetDigest);
             expect(played.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
-            expect(played.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
+            expect(played.pcm?.maxError).toBe(0);
             expect(played.pcm?.digest).toBe(placed.pcm?.digest);
             expect(played.rawClips).toEqual(placed.rawClips);
             expect(played.projectedClips).toEqual(placed.projectedClips);

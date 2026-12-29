@@ -41,8 +41,15 @@ let latencyFollowsParams = false;
 let inputDb = -12;
 let outputDb = -6;
 let processShouldThrow = false;
+const constructorChoices: Array<{ choice: string; sampleRate: number }> = [];
 
 class BacteriaInstanceMock {
+    constructor(sampleRate: number, choice = 'legacy') {
+        constructorChoices.push({ choice, sampleRate });
+    }
+    static with_corrected_linear_crossover(sampleRate: number): BacteriaInstanceMock {
+        return new BacteriaInstanceMock(sampleRate, 'corrected');
+    }
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
         // Touching `oversampling` changes latency to exercise the latency-changed path.
@@ -104,13 +111,13 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-async function loadProcessor(): Promise<BacteriaProcessorLike> {
+async function loadProcessor(correctedLinearCrossover: unknown = false): Promise<BacteriaProcessorLike> {
     await import('../bacteriaProcessor');
     const Ctor = registry.get('bacteria-processor');
     if (!Ctor) {
         throw new Error('bacteria-processor was not registered');
     }
-    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE } });
+    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE, correctedLinearCrossover } });
 }
 
 function send(proc: BacteriaProcessorLike, data: unknown): void {
@@ -162,12 +169,27 @@ function resetRecording(): void {
     inputDb = -12;
     outputDb = -6;
     processShouldThrow = false;
+    constructorChoices.length = 0;
 }
 
 describe('BacteriaProcessor message handling', () => {
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
+    });
+
+    it('constructs the selected engine at init before processing and ignores non-boolean flags', async () => {
+        for (const flag of [true, false, 2, undefined]) {
+            const proc = await loadProcessor(flag);
+            send(proc, { type: 'init' });
+            send(proc, { type: 'init' });
+        }
+        expect(constructorChoices).toEqual([
+            { choice: 'corrected', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+        ]);
     });
 
     it('posts ready with the initial latency on init and ignores a second init', async () => {

@@ -1,8 +1,8 @@
 /**
  * Arrangement-local view shapes of MIDI's note and controller-event models
- * (AGENTS.md §95 — model isolation). Arrangement stores clipboard /
- * duplication records containing these shapes; it does not import MIDI's
- * model.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Arrangement stores clipboard / duplication records containing these shapes;
+ * it does not import MIDI's model.
  */
 
 export type MidiNote = {
@@ -46,4 +46,5 @@ export type MidiPitchBend = {
     channel: number;
     /** Captured from a channel's wheel; the lane keeps it when a removed point is restored. */
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };

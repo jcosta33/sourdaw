@@ -70,17 +70,14 @@ describe('saveMixerSnapshot', () => {
         expect(next.snapshots[1]).toBe(snapshot);
     });
 
-    it('returns the snapshot without persisting when the snapshot store holds no state', () => {
+    it('returns no snapshot when the collection is not available', () => {
         mocks.trackHolder.value = {
             tracks: [{ id: 't1', gain: 1, pan: 0, muted: false, soloed: false }],
             selectedTrackId: null,
         };
         mocks.snapshotHolder.value = null;
 
-        const snapshot = saveMixerSnapshot('Solo');
-
-        expect(snapshot).toMatchObject({ name: 'Solo' });
-        // No prior state to append into — the snapshot is returned as-is.
+        expect(saveMixerSnapshot('Solo')).toBeNull();
         expect(mocks.mixerSnapshotStoreSet).not.toHaveBeenCalled();
     });
 });

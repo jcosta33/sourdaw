@@ -16,11 +16,3 @@ Public surface: `useCases/index.ts` (`resetTunerForProject`, the project-switch 
 
 - Telemetry pushes are high-frequency real-time signals — never route tuner telemetry through undo/redo stacks or CRDT document sync.
 - Concert-A calibration must be written through device parameter mutation use cases, never stored as local panel state in `tunerStore`.
-
-## Verification
-
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm test:run <changed-spec>
-```

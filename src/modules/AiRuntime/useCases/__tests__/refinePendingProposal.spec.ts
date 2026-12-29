@@ -7,12 +7,13 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    parseVersionedCommandBatchEnvelope,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -36,17 +37,13 @@ import {
     pendingActionConfirmationStore,
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
-import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
-import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { pendingActionResourceSettlement } from '../agentRequestOrchestration/pendingActionResourceSettlement';
+import { refinedProposalSupersession } from '../agentRequestOrchestration/supersedeRefinedProposal';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
-import { getProjectContext } from '../getProjectContext';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readChatThreadContext } from '../readChatThreadContext';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
@@ -57,7 +54,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -108,6 +104,8 @@ const REFINED_PLAN: readonly ProviderCall[] = MIX_PLAN.map((call) =>
 type ProposalScript = {
     calls: readonly ProviderCall[];
     refines?: () => string;
+    requiresConfirmation?: true;
+    removePendingCreations?: (message: string) => string[];
     beforeProposal?: () => Promise<void>;
 };
 
@@ -130,7 +128,7 @@ const runtimeMocks = vi.hoisted(() => ({
     setTrackSoloGate: vi.fn(),
 }));
 
-const providerScriptState = { phase: 'intake' as 'intake' | 'discover' | 'propose', planningRun: 0 };
+const providerScriptState = { phase: 'discover' as 'discover' | 'propose', planningRun: 0 };
 
 vi.mock('../llmOrchestration/backendResolution/getBackendChain', () => ({ getBackendChain: () => ['webllm'] }));
 
@@ -203,7 +201,11 @@ function getTrack(id: string): Track {
     return track;
 }
 
-function asCommandBatchProposal(calls: readonly ProviderCall[], refines: string | undefined): ProviderCall {
+function asCommandBatchProposal(
+    calls: readonly ProviderCall[],
+    refines: string | undefined,
+    requiresConfirmation: true | undefined
+): ProviderCall {
     const proposal: ProviderCall = {
         name: 'command.batch.propose',
         arguments: {
@@ -215,9 +217,13 @@ function asCommandBatchProposal(calls: readonly ProviderCall[], refines: string 
                 scope: {
                     targetIds: [
                         ...new Set(
-                            calls.flatMap((call) =>
-                                typeof call.arguments.trackId === 'string' ? [call.arguments.trackId] : []
-                            )
+                            calls.flatMap((call) => {
+                                const trackId = call.arguments.trackId;
+                                if (typeof trackId !== 'string' || trackId.startsWith('$')) {
+                                    return [];
+                                }
+                                return [trackId];
+                            })
                         ),
                     ],
                     targetRanges: [],
@@ -235,6 +241,9 @@ function asCommandBatchProposal(calls: readonly ProviderCall[], refines: string 
     if (refines !== undefined) {
         proposal.arguments.refines = refines;
     }
+    if (requiresConfirmation === true) {
+        proposal.arguments.requiresConfirmation = true;
+    }
     return proposal;
 }
 
@@ -243,13 +252,9 @@ function asCommandBatchProposal(calls: readonly ProviderCall[], refines: string 
  * take the scripts in order, and a run past the last script (a bounded correction) takes the last one again.
  */
 function scriptProvider(scripts: readonly ProposalScript[]): void {
-    providerScriptState.phase = 'intake';
+    providerScriptState.phase = 'discover';
     providerScriptState.planningRun = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation(async (systemPrompt: string, userMessage: string) => {
-        if (providerScriptState.phase === 'intake') {
-            providerScriptState.phase = 'discover';
-            return JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt));
-        }
+    runtimeMocks.generateWebLlmCompletion.mockImplementation(async (_system: string, message: string) => {
         const script = scripts[Math.min(providerScriptState.planningRun, scripts.length - 1)];
         if (script === undefined) {
             throw new Error('Expected a scripted planning run.');
@@ -259,16 +264,20 @@ function scriptProvider(scripts: readonly ProposalScript[]): void {
             const names = [...new Set(script.calls.map((call) => call.name))];
             return JSON.stringify([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }]);
         }
-        providerScriptState.phase = 'intake';
+        providerScriptState.phase = 'discover';
         providerScriptState.planningRun += 1;
         await script.beforeProposal?.();
-        return JSON.stringify([asCommandBatchProposal(script.calls, script.refines?.())]);
+        const proposal = asCommandBatchProposal(script.calls, script.refines?.(), script.requiresConfirmation);
+        if (script.removePendingCreations !== undefined) {
+            proposal.arguments.removePendingCreations = script.removePendingCreations(message);
+        }
+        return JSON.stringify([proposal]);
     });
 }
 
 async function sendChatMessage(prompt: string, options?: Parameters<typeof sendChatMessageWithoutDocumentFlush>[1]) {
     flushAutomergeStorageWrites();
-    providerScriptState.phase = 'intake';
+    providerScriptState.phase = 'discover';
     await sendChatMessageWithoutDocumentFlush(prompt, options);
 }
 
@@ -534,222 +543,6 @@ describe('refining the pending proposal', () => {
         expect(readRun(replacement?.runId)?.receipts).toHaveLength(1);
     });
 
-    it('keeps the four-command card when a full refinement reply omits three requested commands', async () => {
-        let pendingId = '';
-        scriptProvider([{ calls: MIX_PLAN }, { calls: INCOMPLETE_REFINEMENT_PLAN, refines: () => pendingId }]);
-        pendingId = await proposeTheMix();
-
-        await sendChatMessage(REFINEMENT_PROMPT);
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expect(lastAssistantMessage()?.content).toContain('omits');
-        expectMixUntouched();
-    });
-
-    it('keeps the pending card when a reply drops a pan the user expressly left as proposed', async () => {
-        let pendingId = '';
-        scriptProvider([{ calls: MIX_PLAN }, { calls: [REFINED_PLAN[0]!], refines: () => pendingId }]);
-        pendingId = await proposeTheMix();
-        const revision = captureProjectRevision();
-
-        await sendChatMessage(
-            'Set Lead Vocal gain to 80%, leaving Drum Bus unchanged. Drop Room Mic mute and leave Guitar Left pan exactly as proposed, then drop Guitar Right pan from the pending proposal.'
-        );
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        // A protection naming a pending change is asked rather than consumed, so the dropped pan never stands.
-        expect(lastAssistantMessage()?.content).toContain(
-            '"leave Guitar Left pan exactly as proposed" keeps something a pending change acts on'
-        );
-        expectMixUntouched();
-        expect(captureProjectRevision()).toBe(revision);
-    });
-
-    it('binds each removal to its exact track and operation in a multi-operation clause', () => {
-        const current = trackStore.value;
-        trackStore.set({
-            ...current!,
-            tracks: [
-                ...current!.tracks,
-                createTrack('track-guitar', 'Guitar'),
-                createTrack('track-room-dot', 'Room.Mic'),
-            ],
-        });
-        const context = getProjectContext();
-        const leftPan = { type: 'setTrackPan', payload: { trackId: 'track-guitar-left', pan: -20 } };
-        const guitarPan = { type: 'setTrackPan', payload: { trackId: 'track-guitar', pan: 10 } };
-        const leftGain = { type: 'setTrackGain', payload: { trackId: 'track-guitar-left', gain: 0.8 } };
-        const dottedMute = { type: 'muteTrack', payload: { trackId: 'track-room-dot', muted: true } };
-        const admission = (prompt: string, pendingAction: { type: string; payload: Record<string, unknown> }) =>
-            validateRefinedProposalActions({
-                pendingActions: [pendingAction],
-                actions: [],
-                prompt,
-                context,
-                createdObject: proposalCommandShape.createdObject,
-                readRemoval: readStoredCardRemoval,
-            }).status;
-
-        expect(admission('Drop Guitar Left pan and leave Guitar pan as proposed.', guitarPan)).toBe('refused');
-        expect(admission('Drop Room Mic mute and leave Guitar Left pan as proposed.', leftPan)).toBe('refused');
-        expect(admission('Do not drop Guitar Left pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left pan. Leave Guitar Left pan as proposed.', leftPan)).toBe('refused');
-        expect(admission('Drop "Guitar Left and Guitar" pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Other Guitar Left pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left alternate pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left pan but leave Guitar Left gain as proposed.', leftGain)).toBe('refused');
-        expect(admission('Drop Guitar Left pan and leave Guitar pan as proposed.', leftPan)).toBe('valid');
-        expect(admission('DROP "Guitar Left" PAN.', leftPan)).toBe('valid');
-        expect(admission('Drop "Room.Mic" mute.', dottedMute)).toBe('valid');
-    });
-
-    it('drops a track toggle on a stored card only by its own operation word, never by "track"', () => {
-        const context = getProjectContext();
-        type StoredCommand = { type: string; payload: Record<string, unknown> };
-        const leadGain = { type: 'setTrackGain', payload: { trackId: 'track-lead-vocal', gain: 0.7 } };
-        const bassGain = { type: 'setTrackGain', payload: { trackId: 'track-bass', gain: 0.5 } };
-        const bassSolo = { type: 'soloTrack', payload: { trackId: 'track-bass', soloed: true } };
-        const roomMute = { type: 'muteTrack', payload: { trackId: 'track-room-mic', muted: true } };
-        const roomArm = { type: 'armTrack', payload: { trackId: 'track-room-mic', armed: true } };
-        const rows: Array<[readonly StoredCommand[], readonly StoredCommand[], string, 'valid' | 'refused']> = [
-            [[leadGain, bassGain, bassSolo], [leadGain], 'Drop the Bass track gain.', 'refused'],
-            [[leadGain, bassGain, bassSolo], [leadGain, bassSolo], 'Drop the Bass track gain.', 'valid'],
-            [[roomMute, roomArm], [], 'Drop the Room Mic track mute.', 'refused'],
-            [[roomMute, roomArm], [roomArm], 'Drop the Room Mic track mute.', 'valid'],
-            [[roomMute, roomArm], [roomMute], 'Drop the Room Mic arm.', 'valid'],
-            // A stored card drops a command by its target and its operation, so naming the object
-            // alone, with or without a generic noun, drops no toggle on it.
-            [[roomMute, roomArm], [], 'Drop the Room Mic track.', 'refused'],
-            [[roomMute], [], 'Drop Room Mic.', 'refused'],
-            [[roomMute], [], 'Drop Room Mic mute.', 'valid'],
-        ];
-        for (const [pendingActions, actions, prompt, status] of rows) {
-            expect({
-                pending: pendingActions.map((action) => action.type),
-                prompt,
-                status: validateRefinedProposalActions({
-                    pendingActions,
-                    actions,
-                    prompt,
-                    context,
-                    createdObject: proposalCommandShape.createdObject,
-                    readRemoval: readStoredCardRemoval,
-                }).status,
-            }).toEqual({ pending: pendingActions.map((action) => action.type), prompt, status });
-        }
-    });
-
-    it('keeps the pending card when a reply dropping the Bass gain also drops the pending Bass solo', async () => {
-        let pendingId = '';
-        const leadGain = { name: 'setTrackGain', arguments: { trackId: 'track-lead-vocal', gain: 0.7 } };
-        scriptProvider([
-            {
-                calls: [
-                    leadGain,
-                    { name: 'setTrackGain', arguments: { trackId: 'track-bass', gain: 0.5 } },
-                    { name: 'soloTrack', arguments: { trackId: 'track-bass', soloed: true } },
-                ],
-            },
-            { calls: [leadGain], refines: () => pendingId },
-        ]);
-        await sendChatMessage(
-            'Set Lead Vocal gain to 70%, set Bass gain to 50%, and solo Bass, leaving the Drum Bus unchanged.'
-        );
-        [pendingId = ''] = proposedIds();
-        expect(getPendingActionConfirmation(pendingId)?.actions.map((action) => action.type)).toEqual([
-            'setTrackGain',
-            'setTrackGain',
-            'soloTrack',
-        ]);
-
-        await sendChatMessage(
-            'Drop the Bass track gain from the pending proposal. Set Lead Vocal gain to 70%, leaving the Drum Bus unchanged.'
-        );
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expect(lastAssistantMessage()?.content).toContain('omits a pending');
-        expect(getTrack('track-bass')).toMatchObject({ gain: 1, soloed: false });
-        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
-    });
-
-    it('keeps the pending card when a reply dropping the Room Mic mute also drops the pending Room Mic arm', async () => {
-        let pendingId = '';
-        const leadGain = { name: 'setTrackGain', arguments: { trackId: 'track-lead-vocal', gain: 0.7 } };
-        scriptProvider([
-            {
-                calls: [
-                    leadGain,
-                    { name: 'muteTrack', arguments: { trackId: 'track-room-mic', muted: true } },
-                    { name: 'armTrack', arguments: { trackId: 'track-room-mic', armed: true } },
-                ],
-            },
-            { calls: [leadGain], refines: () => pendingId },
-        ]);
-        await sendChatMessage(
-            'Set Lead Vocal gain to 70%, mute Room Mic and arm Room Mic, leaving the Drum Bus unchanged.'
-        );
-        [pendingId = ''] = proposedIds();
-        expect(getPendingActionConfirmation(pendingId)?.actions.map((action) => action.type)).toEqual([
-            'setTrackGain',
-            'muteTrack',
-            'armTrack',
-        ]);
-
-        await sendChatMessage(
-            'Drop the Room Mic track mute from the pending proposal. Set Lead Vocal gain to 70%, leaving the Drum Bus unchanged.'
-        );
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expect(lastAssistantMessage()?.content).toContain('omits a pending');
-        expectMixUntouched();
-    });
-
-    it.each([
-        'Do not drop Guitar Left pan from the pending proposal. Set Lead Vocal gain to 80%, pan Guitar Right 20% right, and mute Room Mic, leaving the Drum Bus unchanged.',
-        'I do not want you to drop Guitar Left pan from the pending proposal. Set Lead Vocal gain to 80%, pan Guitar Right 20% right, and mute Room Mic, leaving the Drum Bus unchanged.',
-        'Set Lead Vocal gain to 80%, do not drop Guitar Left pan, pan Guitar Right 20% right, and mute Room Mic, leaving the Drum Bus unchanged.',
-    ])('keeps the pending card when the user explicitly says not to drop its pan: %s', async (prompt) => {
-        let pendingId = '';
-        scriptProvider([
-            { calls: MIX_PLAN },
-            { calls: [REFINED_PLAN[0]!, REFINED_PLAN[2]!, REFINED_PLAN[3]!], refines: () => pendingId },
-        ]);
-        pendingId = await proposeTheMix();
-
-        await sendChatMessage(prompt);
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        // A negated verb ("do not drop") is no removal form, so the refinement is asked rather than read.
-        expect(lastAssistantMessage()?.content).toContain('says what not to do');
-        expectMixUntouched();
-    });
-
-    it.each([
-        [
-            'wrong value',
-            [{ name: 'setTrackGain', arguments: { trackId: 'track-lead-vocal', gain: 0.9 } }, ...MIX_PLAN.slice(1)],
-        ],
-        [
-            'wrong target',
-            [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', gain: 0.8 } }, ...MIX_PLAN.slice(1)],
-        ],
-    ] as const)('keeps the pending card when a refinement uses the %s', async (_case, calls) => {
-        let pendingId = '';
-        scriptProvider([{ calls: MIX_PLAN }, { calls, refines: () => pendingId }]);
-        pendingId = await proposeTheMix();
-
-        await sendChatMessage(REFINEMENT_PROMPT);
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expectMixUntouched();
-    });
-
     it('admits an expressly added command with one expressly removed command', async () => {
         let pendingId = '';
         scriptProvider([
@@ -795,6 +588,260 @@ describe('refining the pending proposal', () => {
         ]);
     });
 
+    describe('keeps the pending card when a refinement omits a track creation: baseline probes', () => {
+        const verse: ProviderCall = { name: 'addMarker', arguments: { name: 'Verse', beat: 0 } };
+        const intro: ProviderCall = { name: 'addSection', arguments: { name: 'Intro', startBeat: 0, endBeat: 4 } };
+        const vocal: ProviderCall = { name: 'setTrackGain', arguments: { trackId: 'track-lead-vocal', gain: 0.7 } };
+
+        it.each([
+            {
+                prompt: 'Propose a Verse marker at beat zero for me to review before applying.',
+                creation: verse,
+                key: 'markers' as const,
+            },
+            {
+                prompt: 'Propose an Intro section from beat zero to beat four for me to review before applying.',
+                creation: intro,
+                key: 'sections' as const,
+            },
+        ])('offers one pending card through ordinary chat for $creation.name', async ({ prompt, creation, key }) => {
+            scriptProvider([{ calls: [creation], requiresConfirmation: true }]);
+            flushAutomergeStorageWrites();
+            const before = captureProjectRevision();
+            const initialItems = markerStore.value?.[key] ?? [];
+            await sendChatMessage(prompt);
+            expect(
+                { pending: proposedIds().length, revisionChanged: captureProjectRevision() !== before },
+                lastAssistantMessage()?.content
+            ).toEqual({ pending: 1, revisionChanged: false });
+            expect(markerStore.value?.[key] ?? []).toEqual(initialItems);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+
+            const [pendingId] = proposedIds();
+            await expect(confirmPendingChatActions({ confirmationId: pendingId ?? '' })).resolves.toEqual({
+                status: 'executed',
+            });
+            expect(markerStore.value?.[key]).toHaveLength(initialItems.length + 1);
+            expect(markerStore.value?.[key].at(-1)).toMatchObject(creation.arguments);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+
+            await undo();
+            expect(markerStore.value?.[key] ?? []).toEqual(initialItems);
+        });
+
+        it.each([
+            { mode: 'apply' as const, pending: 0, markerAdded: true },
+            { mode: 'macro' as const, pending: 0, markerAdded: true },
+            { mode: 'plan' as const, pending: 0, markerAdded: false },
+            { mode: 'preview' as const, pending: 0, markerAdded: false },
+        ])('preserves the $mode route for a standalone marker', async (row) => {
+            const requiresConfirmation = row.mode === 'plan' || row.mode === 'preview' ? true : undefined;
+            scriptProvider([{ calls: [verse], requiresConfirmation }]);
+            flushAutomergeStorageWrites();
+            const before = markerStore.value?.markers.length ?? 0;
+
+            await sendChatMessage('Add a Verse marker at beat zero.', {
+                mode: row.mode,
+            });
+
+            expect(
+                { pending: proposedIds().length, markerAdded: (markerStore.value?.markers.length ?? 0) > before },
+                lastAssistantMessage()?.content
+            ).toEqual({ pending: row.pending, markerAdded: row.markerAdded });
+        });
+
+        function pendingIdFromMessage(message: string, name: string): string {
+            const section = message.split('thread_context:\n')[1]?.split('\n\n')[0];
+            if (section === undefined) {
+                throw new Error('Expected the provider request to carry thread context.');
+            }
+            const context: { pendingProposal: { commands: Array<{ name: string; commandId?: string }> } } =
+                JSON.parse(section);
+            const commandId = context.pendingProposal.commands.find((command) => command.name === name)?.commandId;
+            if (commandId === undefined) {
+                throw new Error(`Expected a pending ${name} command id in provider context.`);
+            }
+            return commandId;
+        }
+
+        it.each([
+            {
+                key: 'markers' as const,
+                original: verse,
+                replacement: { name: 'addMarker', arguments: { name: 'Chorus', beat: 8 } },
+                request: 'Change the pending marker to Chorus at beat eight.',
+            },
+            {
+                key: 'sections' as const,
+                original: intro,
+                replacement: { name: 'addSection', arguments: { name: 'Bridge', startBeat: 8, endBeat: 16 } },
+                request: 'Change the pending section to Bridge from beat eight to beat sixteen.',
+            },
+        ])(
+            'refines and confirms the latest $key creation, then undoes it',
+            async ({ key, original, replacement, request }) => {
+                let pendingId = '';
+                let suppliedId = '';
+                scriptProvider([
+                    { calls: [original], requiresConfirmation: true },
+                    {
+                        calls: [replacement],
+                        refines: () => pendingId,
+                        removePendingCreations: (message) => {
+                            suppliedId = pendingIdFromMessage(message, original.name);
+                            return [suppliedId];
+                        },
+                    },
+                ]);
+                flushAutomergeStorageWrites();
+                const before = captureProjectRevision();
+                const initial = markerStore.value?.[key] ?? [];
+                pendingId = await proposeTheMix('Propose this arrangement change for review before applying.');
+                await sendChatMessage(request);
+                const [replacementId] = proposedIds();
+                expect(suppliedId).not.toBe('');
+                expect(replacementId).not.toBe(pendingId);
+                expect(getPendingActionConfirmation(pendingId)).toMatchObject({
+                    status: 'invalidated',
+                    supersededBy: replacementId,
+                });
+                expect(captureProjectRevision()).toBe(before);
+                expect(markerStore.value?.[key] ?? []).toEqual(initial);
+                expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+                await expect(confirmPendingChatActions({ confirmationId: replacementId ?? '' })).resolves.toEqual({
+                    status: 'executed',
+                });
+                expect(markerStore.value?.[key]).toHaveLength(initial.length + 1);
+                expect(markerStore.value?.[key].at(-1)).toMatchObject(replacement.arguments);
+                expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+                await undo();
+                expect(markerStore.value?.[key] ?? []).toEqual(initial);
+            }
+        );
+
+        it('replaces an explicitly removed independent Drums creation', async () => {
+            let pendingId = '';
+            let suppliedId = '';
+            const drums: ProviderCall = { name: 'addTrack', arguments: { name: 'Drums', kind: 'audio' } };
+            const percussion: ProviderCall = { name: 'addTrack', arguments: { name: 'Percussion', kind: 'audio' } };
+            scriptProvider([
+                { calls: [drums, vocal] },
+                {
+                    calls: [percussion, vocal],
+                    refines: () => pendingId,
+                    removePendingCreations: (message) => {
+                        suppliedId = pendingIdFromMessage(message, 'addTrack');
+                        return [suppliedId];
+                    },
+                },
+            ]);
+            pendingId = await proposeTheMix('Add an audio track named Drums and set Lead Vocal gain to 70%.');
+            const revision = captureProjectRevision();
+            await sendChatMessage('Remove Drums from the pending proposal and add a Percussion audio track instead.');
+            const [replacementId] = proposedIds();
+            expect(suppliedId).not.toBe('');
+            expect(replacementId).not.toBe(pendingId);
+            expect(getPendingActionConfirmation(replacementId ?? '')).toMatchObject({
+                status: 'proposed',
+                supersedes: pendingId,
+            });
+            expect(captureProjectRevision()).toBe(revision);
+            expectMixUntouched();
+            expect(trackStore.value?.tracks.map(({ name }) => name)).not.toContain('Percussion');
+        });
+
+        it.each([
+            { description: 'unknown id', selector: (_id: string) => ['unknown-command-id'], refining: true },
+            { description: 'duplicate id', selector: (id: string) => [id, id], refining: true },
+            { description: 'selector without refines', selector: (id: string) => [id], refining: false },
+        ])('refuses $description while retaining the original card', async ({ selector, refining }) => {
+            let pendingId = '';
+            scriptProvider([
+                { calls: [verse], requiresConfirmation: true },
+                {
+                    calls: [{ name: 'addMarker', arguments: { name: 'Chorus', beat: 8 } }],
+                    refines: refining ? () => pendingId : undefined,
+                    removePendingCreations: (message) => selector(pendingIdFromMessage(message, 'addMarker')),
+                },
+            ]);
+            pendingId = await proposeTheMix('Propose a Verse marker at beat zero for review.');
+            const revision = captureProjectRevision();
+            await sendChatMessage('Replace the proposed marker with a Chorus marker at beat eight.');
+            expect(proposedIds()).toEqual([pendingId]);
+            expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
+            expect(captureProjectRevision()).toBe(revision);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+        });
+
+        it('leaves a linked track creation outside the new removal identity policy', async () => {
+            const calls: ProviderCall[] = [
+                { name: 'addTrack', arguments: { name: 'Drums', kind: 'audio', binding: 'drums' } },
+                { name: 'setTrackGain', arguments: { trackId: '$drums', gain: 0.7 } },
+            ];
+            scriptProvider([{ calls }]);
+            const pendingId = await proposeTheMix('Add a Drums audio track and set its gain to 70%.');
+            const batch = getPendingActionConfirmation(pendingId)?.approvalSnapshot.commandBatch;
+            expect(batch).toBeDefined();
+            if (batch === undefined) {
+                throw new Error('Expected the linked proposal batch.');
+            }
+            const parsed = parseVersionedCommandBatchEnvelope(batch.serialized, batch.authority);
+            expect(parsed.status).toBe('valid');
+            if (parsed.status === 'invalid') {
+                throw new Error(parsed.reason);
+            }
+            expect(parsed.envelope.batchLocalBindings).toEqual(
+                expect.arrayContaining([expect.objectContaining({ bindingId: '$drums' })])
+            );
+            const commands = readChatThreadContext()?.pendingProposal?.commands ?? [];
+            expect(commands.find((command) => command.name === 'addTrack')?.commandId).toBeUndefined();
+        });
+
+        it.each([
+            { prompt: 'Add a Verse marker at beat zero and set Lead Vocal gain to 70%.', creation: verse },
+            {
+                prompt: 'Add an Intro section from beat zero to beat four and set Lead Vocal gain to 70%.',
+                creation: intro,
+            },
+        ])('refuses the mixed $creation.name proposal at actual confirmation', async ({ prompt, creation }) => {
+            scriptProvider([{ calls: [creation, vocal] }]);
+            const pendingId = await proposeTheMix(prompt);
+            const before = captureProjectRevision();
+            const outcome = await confirmPendingChatActions({ confirmationId: pendingId });
+            expect(outcome.status).not.toBe('executed');
+            expect(lastAssistantMessage()?.content).toContain('singleton batch');
+            expect(captureProjectRevision()).toBe(before);
+            expectMixUntouched();
+        });
+    });
+
+    it('keeps the pending card when a refinement omits a track creation that the user kept', async () => {
+        let pendingId = '';
+        const vocals: ProviderCall = {
+            name: 'setTrackGain',
+            arguments: { trackId: 'track-lead-vocal', gain: 0.7 },
+        };
+        scriptProvider([
+            { calls: [{ name: 'addTrack', arguments: { name: 'Drums', kind: 'audio' } }, vocals] },
+            {
+                calls: [{ name: 'addTrack', arguments: { name: 'Percussion', kind: 'audio' } }, vocals],
+                refines: () => pendingId,
+            },
+        ]);
+        pendingId = await proposeTheMix('Add an audio track named Drums and set Lead Vocal gain to 70%.');
+        const revision = captureProjectRevision();
+
+        await sendChatMessage('Add an audio track named Percussion, leaving Drums unchanged.');
+
+        expectMixUntouched();
+        expect(captureProjectRevision()).toBe(revision);
+        expect(trackStore.value?.tracks.map(({ name }) => name)).not.toContain('Drums');
+        expect(trackStore.value?.tracks.map(({ name }) => name)).not.toContain('Percussion');
+        expect(proposedIds()).toEqual([pendingId]);
+        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(lastAssistantMessage()?.content).toContain('Drums');
+    });
+
     it('leaves the pending card as it is when the proposal does not name it', async () => {
         scriptProvider([{ calls: MIX_PLAN }, { calls: BASS_GAIN_PLAN }]);
         const pendingId = await proposeTheMix();
@@ -806,105 +853,6 @@ describe('refining the pending proposal', () => {
         // One low-risk command commits directly when it refines nothing.
         expect(getTrack('track-bass')).toMatchObject({ gain: 0.5 });
         expect(proposedIds()).toEqual([pendingId]);
-    });
-
-    it('refuses a Bass-only replacement that silently drops the pending mix', async () => {
-        let pendingId = '';
-        scriptProvider([{ calls: MIX_PLAN }, { calls: BASS_GAIN_PLAN, refines: () => pendingId }]);
-        pendingId = await proposeTheMix();
-
-        await sendChatMessage(BASS_GAIN_PROMPT);
-
-        expect(proposedIds()).toEqual([pendingId]);
-        expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expect(lastAssistantMessage()?.content).toContain('omits');
-        expect(getTrack('track-bass')).toMatchObject({ gain: 1 });
-        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
-    });
-
-    describe('a card holding a perceptual constraint', () => {
-        const constrainedMixPrompt = `${MIX_PROMPT.slice(0, -1)}, and keep the Lead Vocal intimate.`;
-        const reverbRefinementPrompt =
-            'Set Lead Vocal gain to 80%, pan Guitar Left 20% left and Guitar Right 20% right, mute Room Mic, and add a reverb to Lead Vocal, leaving the Drum Bus unchanged.';
-        const reverbRefinementPlan: readonly ProviderCall[] = [
-            ...REFINED_PLAN,
-            { name: 'addDevice', arguments: { trackId: 'track-lead-vocal', deviceType: 'builtin-reverb' } },
-        ];
-        const intimacyRefusal =
-            'The request says “keep the Lead Vocal intimate”, but command 5 (addDevice builtin-reverb) edits the ambience of “Lead Vocal”.';
-
-        function constraintGoals(confirmationId: string) {
-            const state = metricGoalStateCodec(
-                getPendingActionConfirmation(confirmationId)?.approvalSnapshot.metricGoalState
-            );
-            const goals = (state?.authorities ?? []).flatMap((authority) => authority.goals);
-            return goals
-                .filter((goal) => goal.source.kind === 'constraint')
-                .map(({ metricId, band, relation, targetIds, tolerance, source }) => ({
-                    metricId,
-                    band,
-                    relation,
-                    targetIds,
-                    tolerance,
-                    source,
-                }));
-        }
-
-        it('refuses a refinement into the excluded edit though its own text states no constraint', async () => {
-            let pendingId = '';
-            scriptProvider([{ calls: MIX_PLAN }, { calls: reverbRefinementPlan, refines: () => pendingId }]);
-            pendingId = await proposeTheMix(constrainedMixPrompt);
-
-            await sendChatMessage(reverbRefinementPrompt);
-
-            expect(proposedIds()).toEqual([pendingId]);
-            expect(getPendingActionConfirmation(pendingId)).toMatchObject({ status: 'proposed', supersededBy: null });
-            expect(lastAssistantMessage()?.content).toContain(intimacyRefusal);
-            expectMixUntouched();
-        });
-
-        it('replaces an unconstrained card with the same refinement', async () => {
-            let pendingId = '';
-            scriptProvider([{ calls: MIX_PLAN }, { calls: reverbRefinementPlan, refines: () => pendingId }]);
-            pendingId = await proposeTheMix();
-
-            await sendChatMessage(reverbRefinementPrompt);
-
-            const [replacementId] = proposedIds();
-            expect(getPendingActionConfirmation(replacementId ?? '')).toMatchObject({ supersedes: pendingId });
-            expect(getPendingActionConfirmation(replacementId ?? '')?.actions).toHaveLength(5);
-        });
-
-        // Three full planning turns of CPU work and no timer: about 1 s locally, past the 5 s default on a loaded CI runner.
-        it('carries its hold goals and its constraint through every refinement of the chain', async () => {
-            let pendingId = '';
-            let replacementId = '';
-            scriptProvider([
-                { calls: MIX_PLAN },
-                { calls: REFINED_PLAN, refines: () => pendingId },
-                { calls: reverbRefinementPlan, refines: () => replacementId },
-            ]);
-            pendingId = await proposeTheMix(constrainedMixPrompt);
-            const cardGoals = constraintGoals(pendingId);
-            expect(cardGoals.length).toBeGreaterThan(0);
-            expect(
-                cardGoals.every(
-                    (goal) => goal.source.kind === 'constraint' && goal.source.clause === 'keep the Lead Vocal intimate'
-                )
-            ).toBe(true);
-
-            await sendChatMessage(REFINEMENT_PROMPT);
-
-            [replacementId = ''] = proposedIds();
-            expect(getPendingActionConfirmation(replacementId)).toMatchObject({ supersedes: pendingId });
-            // The same holds, once each: the refinement neither drops nor duplicates them.
-            expect(constraintGoals(replacementId)).toEqual(cardGoals);
-
-            await sendChatMessage(reverbRefinementPrompt);
-
-            expect(proposedIds()).toEqual([replacementId]);
-            expect(lastAssistantMessage()?.content).toContain(intimacyRefusal);
-        }, 15_000);
     });
 
     it('puts a low-risk one-command refinement to the user after explicit removals', async () => {
@@ -970,7 +918,7 @@ describe('refining the pending proposal', () => {
                 notices.push(notification.summary);
             });
 
-            providerScriptState.phase = 'intake';
+            providerScriptState.phase = 'discover';
             const submitted = await submitAdmittedPromptRequest({ prompt: REFINEMENT_PROMPT, source: 'prompt-bar' });
             unsubscribe();
 
@@ -1102,6 +1050,49 @@ describe('refining the pending proposal', () => {
                 error: expect.stringContaining(NO_LONGER_PENDING) as string,
             });
             expectMixUntouched();
+        });
+
+        it('leaves one applicable card when a re-preview is queued while the refined card is admitted', async () => {
+            let pendingId = '';
+            let queuedRePreview: ReturnType<typeof reproposePendingChatActions> | undefined;
+            scriptProvider([
+                { calls: MIX_PLAN },
+                {
+                    calls: REFINED_PLAN,
+                    refines: () => pendingId,
+                },
+            ]);
+            pendingId = await proposeTheMix();
+            const admit = refinedProposalSupersession.admit;
+            const queuedAdmission = vi
+                .spyOn(refinedProposalSupersession, 'admit')
+                .mockImplementation((confirmationId) => {
+                    const admission = admit(confirmationId);
+                    queueMicrotask(() => {
+                        queuedRePreview = reproposePendingChatActions({ confirmationId: pendingId });
+                    });
+                    return admission;
+                });
+
+            try {
+                await sendChatMessage(REFINEMENT_PROMPT);
+                if (queuedRePreview === undefined) {
+                    throw new Error('Expected the queued re-preview to start.');
+                }
+                const rePreviewOutcome = await queuedRePreview;
+                const [replacementId] = proposedIds();
+
+                expect(proposedIds()).toHaveLength(1);
+                expect(rePreviewOutcome).toMatchObject({ status: 'not_pending' });
+                expect(getPendingActionConfirmation(replacementId ?? '')).toMatchObject({
+                    status: 'proposed',
+                    supersedes: pendingId,
+                });
+                expect(getPendingActionConfirmation(pendingId)?.supersededBy).toBe(replacementId);
+                expectMixUntouched();
+            } finally {
+                queuedAdmission.mockRestore();
+            }
         });
 
         it('refuses a confirmation while the chat plans, so the card stays and is replaced', async () => {

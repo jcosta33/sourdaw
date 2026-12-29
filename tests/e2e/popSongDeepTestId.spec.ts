@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { open_tempo_popover, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Pop Song template deep', () => {
     test.beforeEach(async ({ page }) => {
@@ -12,6 +12,7 @@ test.describe('Pop Song template deep', () => {
     });
 
     test('Pop Song shows BPM readout', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm');
         await expect(bpm).toBeVisible({ timeout: 15_000 });
         const spinbutton = bpm.getByRole('spinbutton');
@@ -32,7 +33,7 @@ test.describe('Pop Song template deep', () => {
         await expect(rows.first()).toBeVisible({ timeout: 15_000 });
 
         // Click first track.
-        await rows.first().click();
+        await rows.first().click({ position: { x: 8, y: 8 } });
         await page.waitForTimeout(300);
 
         // Selection may use a different attribute — verify the click didn't crash.

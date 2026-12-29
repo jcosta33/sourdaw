@@ -31,19 +31,19 @@ away from the paths this script reads. See Cargo's
 [build options](https://doc.rust-lang.org/cargo/commands/cargo-build.html) and
 [verbose version query](https://doc.rust-lang.org/cargo/commands/cargo-version.html).
 
-To check the producer on a native runner, invoke it from the repository root with
-`CARGO_TARGET_DIR` set to a path containing spaces, then inspect the two staged
-files. For example, in a POSIX shell:
+To check the producer on a native runner as optional diagnostics, never a required
+PR or delivery gate, invoke it from the repository root with `CARGO_TARGET_DIR`
+set to a path containing spaces, then inspect the two staged files. For example, in a POSIX shell:
 
 ```sh
-CARGO_TARGET_DIR="target/native desktop" pnpm guard --profile broad -- node scripts/buildNativeAddon.ts
+CARGO_TARGET_DIR="target/native desktop" node scripts/buildNativeAddon.ts
 ```
 
 Setting `CARGO_BUILD_TARGET=wasm32-unknown-unknown` on that invocation must exit
 nonzero with `CARGO_BUILD_TARGET must be the native Cargo host ... or host-tuple`
 before compilation. Process-boundary doubles cover output routing and staging;
 they do not establish actual Windows or Linux compilation, loadability, or package
-acceptance. The CI native-parity job invokes this same CLI and requires the staged
+acceptance. The Nightly `native-parity` job invokes this same CLI and requires the staged
 addon before loading it for parity checks. The `Desktop package smoke` workflow
 exercises `desktop:build` on native runners and verifies the finished packages.
 

@@ -1,4 +1,9 @@
-import { collaborationAssetTransfer, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import {
+    collaborationAssetTransfer,
+    findClipWriteRefusal,
+    updateKneadClipAudio,
+    updateKneadClipState,
+} from '#/modules/Arrangement/useCases';
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
@@ -15,9 +20,19 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
+import { yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
 import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
+import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
+import { loopStationCapturePort } from '#/modules/Transport/ports';
+import {
+    isSameYeastProcessorSnapshot,
+    isYeastScalarControlValue,
+    parseYeastArpPattern,
+    readYeastDeviceGrounding,
+    readYeastDeviceScalarControls,
+} from '#/modules/Yeast/useCases';
 
 type SupportingServicePorts = {
     collaborationAssetTransfer: Parameters<typeof collaborationAssetTransfer.configure>[0];
@@ -27,6 +42,7 @@ type SupportingServicePorts = {
     midiNoteEditSource: Parameters<typeof midiNoteEditSource.configure>[0];
     onboardingTourLauncher: Parameters<typeof onboardingTourLauncher.configure>[0];
     sampleDiscoverySource: Parameters<typeof sampleDiscoverySource.configure>[0];
+    loopStationCapture: Parameters<typeof loopStationCapturePort.configure>[0];
 };
 
 let productionPorts: SupportingServicePorts | null = null;
@@ -50,6 +66,7 @@ function buildProductionPorts(): SupportingServicePorts {
             readLibrary: () => libraryStore.value,
             searchCatalog: searchAgentCatalog,
         },
+        loopStationCapture: { isRecordingEngaged: readLoopStationRecordingEngaged },
     };
 }
 
@@ -59,7 +76,8 @@ function buildProductionPorts(): SupportingServicePorts {
  * mappings, the saved CV/gate outputs, the MIDI note edits rendered phrases go
  * stale on, the onboarding tour and the sample catalog reach them through
  * ports this composition root fills. ElasticAudio's transient and sensitivity
- * paths read the project root identity the same way. Called by
+ * paths read the project root identity the same way, and Transport asks through
+ * a port whether the Loop Station is recording before a seek. Called by
  * `bootstrapApplication` and by `main.tsx` before it first renders `App`,
  * beside `registerDeviceEnginePorts`, because `main.tsx` loads the two
  * independently; registering the same ports twice is a no-op.
@@ -69,6 +87,7 @@ export function registerSupportingServicePorts(): void {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     collaborationAssetTransfer.configure(productionPorts.collaborationAssetTransfer);
@@ -78,6 +97,14 @@ export function registerSupportingServicePorts(): void {
     midiNoteEditSource.configure(productionPorts.midiNoteEditSource);
     onboardingTourLauncher.configure(productionPorts.onboardingTourLauncher);
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
+    loopStationCapturePort.configure(productionPorts.loopStationCapture);
+    yeastScalarReadPort.configure(readYeastDeviceScalarControls);
+    yeastGroundingPort.configure({
+        read: readYeastDeviceGrounding,
+        sameSnapshot: isSameYeastProcessorSnapshot,
+        parsePattern: parseYeastArpPattern,
+        validateScalar: isYeastScalarControlValue,
+    });
     setElasticRootIdentityProvider(captureProjectRootIdentity);
     setElasticSensitivityRootIdentityCapture(captureProjectRootIdentity);
 }

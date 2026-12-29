@@ -1,6 +1,7 @@
 import { type LoopAudioScheduleLifetime } from '../../models/LoopAudioScheduleLifetime';
 import { type SourceWithFade } from '../../models/SourceWithFade';
 import { type TempoChange } from '../../stores/tempoMapStore';
+import { scheduledAudioPartKeys } from '../scheduling/scheduledAudioPartKeys';
 
 import { cutSource } from './cutSource';
 
@@ -85,6 +86,10 @@ export const schedulerSession = {
     accumulatedPosition: 0,
     lastScheduledBeat: -1,
     scheduledAudioClips: new Set<string>(),
+    clearScheduledAudioClips(): void {
+        this.scheduledAudioClips.clear();
+        scheduledAudioPartKeys.clearScheduledPartMetadata(this.scheduledAudioClips);
+    },
     scheduledFrozenTracks: new Set<string>(),
     activeAudioSources: [] as AudioBufferSourceNode[],
     // Loop-seam fences whose stop instant is still ahead of the clock (#4784).
@@ -139,10 +144,12 @@ export const schedulerSession = {
     pendingSeam: null as {
         seamAudioTime: number;
         destinationBeat: number;
+        endBeat: number;
         /** Song time from the map that emitted this seam, retained until it sounds. */
         destinationSongSeconds?: number;
         anchorAudioTime: number;
         anchorPosition: number;
+        stagedAudioClipIds?: Set<string>;
     } | null,
     // The audio-clock instant the most recent loop wrap pivoted on (#4784), or
     // `null` when no wrap has happened in this session. For one compensation
