@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { countJavaScriptSourceLines, evaluateFileGrowth, productionFileLimits } from '../fileSizeRatchet';
 import { GENERATED_SIZE_EXEMPTIONS } from '../lintSizeCeilings';
-import { classifySizePath } from '../prSizeMeasurement';
+import { classifySizePath, measure } from '../prSizeMeasurement';
 import { countRustSourceLines } from '../rustSourceLineCount';
 
 describe('production line counting', () => {
@@ -121,13 +121,17 @@ describe('Rust source line counting', () => {
 describe('test support classification', () => {
     it.each([
         'tests/production-e2e/productionFaustProbe.ts',
-        'src/modules/Command/testing/helper.ts',
-        'src/setupTests.ts',
-        'src/helpers/audio.mock.ts',
         'crates/example/tests/integration.rs',
     ])('classifies %s as test', (path) => {
         expect(classifySizePath(path)).toBe('test');
     });
+
+    it.each(['src/modules/Command/testing/helper.ts', 'src/setupTests.ts', 'src/helpers/audio.mock.ts'])(
+        'keeps %s in the default production category',
+        (path) => {
+            expect(classifySizePath(path)).toBe('production');
+        }
+    );
 
     it('keeps similarly named production sources separate', () => {
         expect(classifySizePath('src/modules/Command/testingTools.ts')).toBe('production');
@@ -248,6 +252,7 @@ describe('file growth advisory CLI', () => {
             write('src/Upper.TS', 'export {};\n'.repeat(301));
             write('scripts/Task.ts', 'export {};\n'.repeat(401));
             write('scripts/task.sh', '#!/bin/sh\necho hello\n');
+            write('src/modules/Command/testing/helper.ts', 'export {};\n'.repeat(501));
             write('src/__tests__/ignored.ts', 'export {};\n'.repeat(401));
             write('tests/production-e2e/new.ts', 'export {};\n'.repeat(701));
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
@@ -286,6 +291,10 @@ describe('file growth advisory CLI', () => {
                 copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
             }
             symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(dir, 'node_modules'), 'junction');
+            const candidateHead = git('rev-parse', 'HEAD').trim();
+            const measurement = measure(base, candidateHead, dir);
+            const supportRow = measurement.rows.find((row) => row.path === 'src/modules/Command/testing/helper.ts');
+            expect(supportRow?.category).toBe('production');
             const ordinary = run();
             expect(ordinary.status).toBe(0);
             expect(ordinary.stdout).toBe('Size and lint quality baselines only shrink against the merge base.\n');
@@ -296,6 +305,9 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
+            const supportWarning =
+                'warning "src/modules/Command/testing/helper.ts": 501 source lines; warning limit 500; previous absent';
+            expect(warning.stdout).toContain(supportWarning);
             const e2eAdvice =
                 'growth advice "tests/production-e2e/new.ts": 701 source lines; size limit 700; previous absent';
             expect(warning.stdout).toContain(e2eAdvice);

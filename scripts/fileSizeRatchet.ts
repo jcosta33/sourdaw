@@ -83,6 +83,20 @@ function isMemberSource(path: string, workspace: Workspace): boolean {
     return workspace.members.has('Cargo.toml');
 }
 
+function isAdvisoryTestSource(entry: SizeEntry): boolean {
+    if (!/\.(?:[cm]?[jt]sx?)$/iu.test(entry.path)) {
+        return false;
+    }
+    if (entry.category === 'test') {
+        return true;
+    }
+    if (entry.category !== 'production') {
+        return false;
+    }
+    const testingSupport = /^(?:src\/(?:[^/]+\/)*testing\/|src\/setupTests\.ts$)/u.test(entry.path);
+    return testingSupport || /\.mock\.[cm]?[jt]sx?$/iu.test(entry.path);
+}
+
 function filePolicy(entry: SizeEntry, workspace: Workspace): FilePolicy | undefined {
     if (!entry.source || entry.generated) {
         return undefined;
@@ -92,7 +106,7 @@ function filePolicy(entry: SizeEntry, workspace: Workspace): FilePolicy | undefi
         return { language: 'rust', limits: RUST_LIMITS };
     }
 
-    if (entry.category === 'test' && /\.(?:[cm]?[jt]sx?)$/iu.test(entry.path)) {
+    if (isAdvisoryTestSource(entry)) {
         return { language: 'javascript', limits: TEST_LIMITS };
     }
 
