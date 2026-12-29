@@ -18,5 +18,5 @@ export const FULL_ESLINT_PASS_TARGETS = {
 
 export const FULL_ESLINT_TARGETS: readonly string[] = [
     ...FULL_ESLINT_PASS_TARGETS.general,
-    ...FULL_ESLINT_PASS_TARGETS.e2eServer,
+    ...FULL_ESLINT_PASS_TARGETS.e2e,
 ];
