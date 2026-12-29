@@ -120,46 +120,55 @@ function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
  */
 export const useGlobalKeyboardShortcuts = (): void => {
     useEffect(() => {
-        // Only a button that took focus because the pointer pressed it is
-        // mouse-focused. `:focus-visible` cannot tell that from script focus,
-        // autofocus, or focus restoration, which all keep native activation.
+        // Track pointer focus separately from a trigger that opens a portaled surface.
+        // Focus restoration alone does not identify how the surface was opened.
         let pointerPressedButton: HTMLButtonElement | null = null;
         let pointerFocusedButton: Element | null = null;
-        let popupOwner: HTMLButtonElement | null = null;
-        let ownedPopupId: string | null = null;
+        let pendingTrigger: HTMLButtonElement | null = null;
+        let popup: { trigger: HTMLButtonElement; id: string } | null = null;
         let restoredPointerOwner: HTMLButtonElement | null = null;
         const pointerdownHandler = (event: PointerEvent) => {
             pointerPressedButton = closestButton(event.target);
+            pendingTrigger = pointerPressedButton;
             if (pointerPressedButton === restoredPointerOwner) {
                 restoredPointerOwner = null;
             }
         };
         const focusinHandler = (event: FocusEvent) => {
             const target = event.target;
-            const pressedButton = pointerPressedButton ?? (pointerFocusedButton instanceof HTMLButtonElement ? pointerFocusedButton : null);
-            pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
+            pointerFocusedButton = target instanceof Element && target === pointerPressedButton ? target : null;
             pointerPressedButton = null;
 
-            const controlledId = pressedButton?.getAttribute('aria-controls');
+            if (pendingTrigger && target === pendingTrigger) {
+                return;
+            }
+
+            const controlledId = pendingTrigger?.getAttribute('aria-controls');
             const controlledPopup = controlledId ? document.getElementById(controlledId) : null;
-            if (pressedButton?.getAttribute('aria-expanded') === 'true' && target instanceof Node && controlledPopup?.contains(target)) {
-                popupOwner = pressedButton;
-                ownedPopupId = controlledId;
+            if (
+                pendingTrigger?.getAttribute('aria-expanded') === 'true' &&
+                controlledId &&
+                target instanceof Node &&
+                controlledPopup?.contains(target)
+            ) {
+                popup = { trigger: pendingTrigger, id: controlledId };
+                pendingTrigger = null;
                 restoredPointerOwner = null;
                 return;
             }
-            if (popupOwner && target === popupOwner && popupOwner.getAttribute('aria-expanded') !== 'true') {
-                pointerFocusedButton = popupOwner;
-                restoredPointerOwner = popupOwner;
-                popupOwner = null;
-                ownedPopupId = null;
+            if (popup && target === popup.trigger && popup.trigger.getAttribute('aria-expanded') !== 'true') {
+                pointerFocusedButton = popup.trigger;
+                restoredPointerOwner = popup.trigger;
+                popup = null;
+                pendingTrigger = null;
                 return;
             }
-            if (ownedPopupId && target instanceof Node && document.getElementById(ownedPopupId)?.contains(target)) {
+            if (popup && target instanceof Node && document.getElementById(popup.id)?.contains(target)) {
+                pendingTrigger = null;
                 return;
             }
-            popupOwner = null;
-            ownedPopupId = null;
+            pendingTrigger = null;
+            popup = null;
             restoredPointerOwner = null;
         };
         const focusoutHandler = (event: FocusEvent) => {
@@ -172,10 +181,10 @@ export const useGlobalKeyboardShortcuts = (): void => {
         };
         const handler = (event: KeyboardEvent) => {
             pointerPressedButton = null;
+            pendingTrigger = null;
             if (event.key === 'Tab') {
                 pointerFocusedButton = null;
-                popupOwner = null;
-                ownedPopupId = null;
+                popup = null;
                 restoredPointerOwner = null;
             }
             if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerFocusedButton)) {
