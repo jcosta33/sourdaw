@@ -609,8 +609,8 @@ function scriptDistortionProcessing(
 
 describe('high-level intent execution', () => {
     beforeEach(async () => {
-        // Dependency resolutions are cached per invoker for the process lifetime (src/infra/di/
-        // inject.ts); without a clear, an earlier test's arrangement event bus registration stays
+        // Dependency resolutions are cached per invoker for the process lifetime;
+        // without a clear, an earlier test's arrangement event bus registration stays
         // resolved and this suite's per-test setArrangementEventBus calls below are silently ignored.
         Container.clear();
         configureAiWorkflowCommandPreflightFixture();

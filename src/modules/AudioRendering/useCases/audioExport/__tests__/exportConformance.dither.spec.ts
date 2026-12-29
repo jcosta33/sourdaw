@@ -4,12 +4,9 @@
  *
  * PR CI must not run it: it exports and measures several million samples, and a statistical
  * conformance claim does not belong on the merge-blocking path. The gate is off by default,
- * so a normal `pnpm test:run` collects zero cases here and loads no product code (the
- * product is imported inside `beforeAll`, behind the gate). The nightly job sets
- * `SOURDAW_EXPORT_CONFORMANCE=1`. To run it locally:
- *
- *   SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *       pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.dither.spec.ts
+ * so a normal test run collects zero cases here and loads no product code (the product is
+ * imported inside `beforeAll`, behind the gate). The nightly job sets
+ * `SOURDAW_EXPORT_CONFORMANCE=1`.
  *
  * Every measurement is taken from the bytes `streamExport` wrote for a WAV target, decoded
  * with the shipped symphonia decoder. The decoder reads an integer sample as `int / 2^(b-1)`

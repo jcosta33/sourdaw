@@ -10,6 +10,9 @@ import { rebaseProcessors } from './rebasePendingYeastState';
  * - `active` is a write of the view: `deviceId` is the device the view reflected when the `set` ran
  *   (`null` when none), and `processors` is the value that `set` stored.
  * - `device` is a write to a device that need not be the one the view reflects.
+ * - `remove` drops the racks stored under these device ids from the document slot: the maintenance
+ *   write that retires a removed device's rack once no undo entry can restore it. It writes no
+ *   processors and is not a device edit.
  *
  * The storage's pending value is only a view of the last write. A device switch replaces it
  * (`setProjected`), so a commit that read it would write the newly viewed device's rack under the key of
@@ -33,6 +36,11 @@ export type RackWriteIntent =
           readonly deviceId: string;
           readonly processors: readonly YeastProcessorInfo[];
           readonly baseProcessors: readonly YeastProcessorInfo[];
+      }
+    | {
+          readonly kind: 'remove';
+          readonly sequence: number;
+          readonly deviceIds: readonly string[];
       };
 
 /**
@@ -47,6 +55,9 @@ export function rebaseRackWriteIntents(
 ): RackWriteIntent[] {
     const projectedByDevice = new Map<string, readonly YeastProcessorInfo[]>();
     return intents.map((intent) => {
+        if (intent.kind === 'remove') {
+            return intent;
+        }
         if (intent.deviceId === null) {
             return intent;
         }
@@ -65,6 +76,9 @@ export function rebaseRackWriteIntents(
 export function writtenRackDeviceIds(intents: readonly RackWriteIntent[] | null): string[] {
     const deviceIds = new Set<string>();
     for (const intent of intents ?? []) {
+        if (intent.kind === 'remove') {
+            continue;
+        }
         if (intent.deviceId !== null) {
             deviceIds.add(intent.deviceId);
         }
@@ -77,15 +91,24 @@ export function lastDeviceRackWrite(
     intents: readonly RackWriteIntent[] | null,
     deviceId: string
 ): readonly YeastProcessorInfo[] | undefined {
-    return (intents ?? []).findLast((intent) => intent.deviceId === deviceId)?.processors;
+    const match = (intents ?? []).findLast((intent) => intent.kind !== 'remove' && intent.deviceId === deviceId);
+    return match === undefined || match.kind === 'remove' ? undefined : match.processors;
 }
 
-/** Writes each intent's own rack through `writeRack`. An `active` intent with no device writes nothing. */
+/**
+ * Writes each intent's own rack through `writeRack` and each removal through `removeRacks`, in the order
+ * authored. An `active` intent with no device writes nothing.
+ */
 export function applyRackWriteIntents(
     intents: readonly RackWriteIntent[],
-    writeRack: (deviceId: string, processors: readonly YeastProcessorInfo[]) => void
+    writeRack: (deviceId: string, processors: readonly YeastProcessorInfo[]) => void,
+    removeRacks?: (deviceIds: readonly string[]) => void
 ): void {
     for (const intent of intents) {
+        if (intent.kind === 'remove') {
+            removeRacks?.(intent.deviceIds);
+            continue;
+        }
         if (intent.deviceId !== null) {
             writeRack(intent.deviceId, intent.processors);
         }

@@ -1,9 +1,8 @@
 /**
- * The published-evidence value-safety rules (#2999, spec #2995 AC-009), extracted from
- * `reviewDossier.ts` so every evidence-carrying module shares the one refusal set. Every value a
- * record persists is published evidence: single-line, trimmed, byte-bounded, and refused when it
- * carries a credential-shaped value, a private-key header, a JWT, a bearer token, or raw
- * session-transcript markers.
+ * Published-evidence value-safety rules shared by every evidence-carrying module. Every value a
+ * record persists is single-line, trimmed and byte-bounded, and refused when it carries a
+ * credential-shaped value, a private-key header, a JWT, a bearer token, or raw session-transcript
+ * markers.
  */
 
 import { fail } from './prContract.ts';

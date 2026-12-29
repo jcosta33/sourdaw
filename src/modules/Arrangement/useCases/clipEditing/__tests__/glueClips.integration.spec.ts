@@ -134,7 +134,7 @@ describe('glueClips MIDI state integration', () => {
             })),
         });
         // A source's gain envelope no longer disqualifies the pair: it migrates
-        // onto the glued clip rather than blocking the glue (ledger #2108).
+        // onto the glued clip rather than blocking the glue.
         setEnvelope('clip-a', { clipId: 'clip-a', points: [], enabled: true });
         expect(getGlueEligibleClipPairs()).toEqual([['clip-a', 'clip-b']]);
     });
@@ -516,8 +516,8 @@ describe('glueClips MIDI state integration', () => {
             })
         ).toBe(true);
 
-        // `hasClipGlueDependencies` (clipEditing/hasClipGlueDependencies.ts)
-        // must not treat the duplicate as carrying warp state it never had.
+        // `hasClipGlueDependencies` must not treat the duplicate as carrying
+        // warp state it never had.
         expect(hasClipGlueDependencies(['clip-b-copy'])).toBe(false);
 
         // And the production surface the UI uses to offer gluing must list the
@@ -564,8 +564,8 @@ describe('glueClips MIDI state integration', () => {
 
         // `hasClipGlueDependencies` deliberately does not check any of these —
         // gluing migrates the first source's warp state onto the glued clip
-        // and retires the rest (ledger #2108), so their presence never blocks
-        // the glue. `isGeneratedMidiStateCurrent` guards a different question
+        // and retires the rest, so their presence never blocks the glue.
+        // `isGeneratedMidiStateCurrent` guards a different question
         // (is a previously generated MIDI snapshot still fresh) and keeps
         // treating real warp state as disqualifying it.
         seedWarpMarker('clip-a', 1);
@@ -616,19 +616,18 @@ describe('glueClips MIDI state integration', () => {
 
         // Undo: `restoreClipGlueState` validates the live satellite state for
         // every id the plan touches against the snapshot it captured BEFORE
-        // writing anything (see its own docstring) — so it moves the glued
-        // clip's migrated entry back onto clip-a and clears the glued id,
-        // reproducing exactly what `previous` recorded.
+        // writing anything — so it moves the glued clip's migrated entry back
+        // onto clip-a and clears the glued id, reproducing exactly what
+        // `previous` recorded.
         expect(restoreClipGlueState({ expected: next, replacement: previous })).toBe(true);
         expect(warpStates.has(gluedId)).toBe(false);
         expect(warpStates.has('clip-a')).toBe(true);
         expect(warpStates.has('clip-b')).toBe(false);
 
         // Redo reuses the very `previous`/`next` objects from the original
-        // `prepareClipGlue` call (never a freshly recomputed snapshot — see
-        // `handleGlueClips.describe`), and the live state undo just restored
-        // matches `previous` exactly, so redo migrates clip-a's entry onto
-        // the glued clip again.
+        // `prepareClipGlue` call, and the live state undo just restored
+        // matches `previous` exactly, so redo migrates clip-a's entry onto the
+        // glued clip again.
         expect(restoreClipGlueState({ expected: previous, replacement: next })).toBe(true);
         expect(warpStates.has(gluedId)).toBe(true);
         expect(warpStates.has('clip-a')).toBe(false);

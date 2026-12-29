@@ -68,13 +68,13 @@ fn init_panic_hook() {
 // Algorithm enum
 // ---------------------------------------------------------------------------
 
-// Wire values of the `algorithm` parameter. This dispatch is a wire format —
-// the value is written into project files and replayed verbatim, and the
-// TypeScript side holds the same ids in `ALGORITHM_MAP` in
-// `src/modules/ProofChamber/models/ProofChamberState.ts` (TS↔Rust lockstep
-// pair: neither side can import the other). 4 and 5 stay assigned to the
-// reserved convolution/hybrid engines, so the selectable ids are 0, 1, 2, 3,
-// and 6.
+// Wire values of the `algorithm` parameter.
+// This dispatch is a wire format — the value is written into
+// project files and replayed verbatim, and the TypeScript side
+// holds the same ids (neither side can import the other).
+// 4 and 5 stay assigned to the reserved convolution/hybrid
+// engines, so the selectable ids are
+// 0, 1, 2, 3, and 6.
 
 /// Wire id selecting the Dattorro plate.
 const ALGORITHM_PLATE: u8 = 0;

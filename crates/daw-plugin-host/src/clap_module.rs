@@ -1,4 +1,4 @@
-//! Shared in-process CLAP module (`.clap` DSO) loading and `clap_entry.init` /
+//! Shared in-process CLAP module (CLAP DSO) loading and `clap_entry.init` /
 //! `deinit` lifecycle cache.
 //!
 //! CLAP specifies that `clap_entry.init(plugin_path)` initializes the shared
@@ -12,7 +12,7 @@
 //!
 //! [`ClapModule`] owns the DSO handle and pairs `clap_entry.init` / `deinit`
 //! one-to-one with a reference-counted `Arc<ClapModule>` keyed by canonical
-//! library path, with file-fingerprint checking matching [`crate::vst3_module`].
+//! library path, with the same file-fingerprint checking the VST3 module cache uses.
 //! Concurrent `open` and `Drop` operations on the same key are serialized via
 //! per-key `Initializing` / `Loaded` / `Deinitializing` transitions so `init`
 //! and `deinit` never overlap and a concurrent `open` never runs `init` before
@@ -29,9 +29,7 @@ use std::ptr;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::SystemTime;
 
-// ── Errors ──────────────────────────────────────────────────────────────
-
-/// Why a `.clap` bundle could not be resolved, fingerprinted, loaded, or shared.
+/// Why a CLAP bundle could not be resolved, fingerprinted, loaded, or shared.
 ///
 /// Built only on the control/scan path; never on an audio thread.
 #[derive(Debug)]
@@ -101,8 +99,6 @@ impl From<ScanError> for ClapModuleError {
     }
 }
 
-// ── File fingerprint ────────────────────────────────────────────────────
-
 /// What a CLAP binary file was when it was loaded: enough to detect when the
 /// file at a path has been replaced while an older image is still resident.
 ///
@@ -138,8 +134,6 @@ fn file_identity(metadata: &fs::Metadata) -> Option<(u64, u64)> {
 fn file_identity(_metadata: &fs::Metadata) -> Option<(u64, u64)> {
     None
 }
-
-// ── Synchronized per-key module cache ───────────────────────────────────
 
 /// Per-key lifecycle state inside [`SharedModuleCache`].
 enum EntryState<Module, Fingerprint> {
@@ -388,8 +382,6 @@ impl<Module, Fingerprint> Drop for FinishDeinitGuard<Module, Fingerprint> {
     }
 }
 
-// ── Loaded CLAP DSO handle ──────────────────────────────────────────────
-
 /// Owns an initialized `clap_plugin_entry` and the `Library` that backs it.
 ///
 /// `Drop::drop` runs `clap_entry.deinit()` strictly BEFORE `_library` drops
@@ -483,8 +475,6 @@ impl Drop for LoadedClapLibrary {
         }
     }
 }
-
-// ── Public shared CLAP module ───────────────────────────────────────────
 
 /// Every CLAP module currently open in this process, keyed by canonical
 /// dynamic library path.
@@ -643,8 +633,6 @@ mod tests {
         })
     }
 
-    // ── Basic sharing and refcounting ───────────────────────────────────
-
     #[test]
     fn a_second_instance_of_one_bundle_shares_the_module_the_first_loaded() {
         let cache = SharedModuleCache::<FakeModule<()>, ()>::new();
@@ -793,8 +781,6 @@ mod tests {
         drop(recovered);
         assert_eq!(deinits.load(Ordering::SeqCst), 1);
     }
-
-    // ── Concurrency and drop-vs-open serialization ──────────────────────
 
     /// A concurrent `open` arriving while the last holder is mid-`deinit` must
     /// wait until `deinit` and `Library` unload finish before running `init`.
@@ -1092,8 +1078,6 @@ mod tests {
         assert!(total_inits.load(Ordering::SeqCst) > 0);
         assert!(cache.lock().entries.is_empty());
     }
-
-    // ── File fingerprint semantics (matching vst3_module.rs) ────────────
 
     struct FixtureDirectory(PathBuf);
 
