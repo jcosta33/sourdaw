@@ -286,6 +286,82 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         });
     });
 
+    it('lints a normally skipped target when a nested oxlint config exists', () => {
+        const nested = 'src/modules/Example/.oxlintrc.json';
+        const fixture = integrationFixture(
+            { [nested]: '{"ignorePatterns":[]}\n', [ROUTE_TREE]: 'export const routes = 1;\n' },
+            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: ROUTE_TREE, status: 'M' }],
+            files: [ROUTE_TREE],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+    });
+
+    it('lints a normally skipped target when a root oxlint config uses extends', () => {
+        const extended = `${JSON.stringify(
+            { extends: ['./.oxlintrc.json'], ignorePatterns: [ROUTE_TREE] },
+            null,
+            4
+        )}\n`;
+        const fixture = integrationFixture(
+            { '.oxlintrc.json': extended, [ROUTE_TREE]: 'export const routes = 1;\n' },
+            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: ROUTE_TREE, status: 'M' }],
+            files: [ROUTE_TREE],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+    });
+
+    it.each([
+        ['.oxlintrc', '{"ignorePatterns":[]}\n'],
+        ['.oxlintrc.jsonc', '{"ignorePatterns":[]}\n'],
+        ['oxlint.config.ts', 'export default {};\n'],
+    ])('lints a normally skipped target when the root %s config exists', (config, content) => {
+        const fixture = integrationFixture(
+            { [config]: content, [ROUTE_TREE]: 'export const routes = 1;\n' },
+            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: ROUTE_TREE, status: 'M' }],
+            files: [ROUTE_TREE],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+    });
+
     it.each([
         ['the native oxlint config', KEPT_BY_RC],
         ['the public plugins config', KEPT_BY_PLUGINS],
@@ -366,36 +442,21 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(result.stdout).not.toContain('lint:full');
     });
 
-    it('keeps prettier ignore and editor config as declared non-lint skips', () => {
-        const ignore = '.prettierignore';
-        const editor = '.editorconfig';
-        const fixture = integrationFixture(
-            { [ignore]: 'dist/\n', [editor]: 'root = true\n' },
-            { [ignore]: 'build/\n', [editor]: 'root = true\n\n' }
-        );
+    it.each([
+        ['the prettier ignore file', '.prettierignore', 'dist/\n', 'build/\n'],
+        ['the editor config', '.editorconfig', 'root = true\n', 'root = true\n\n'],
+    ])('requires the explicit full-lint exception for %s', (_label, path, before, after) => {
+        const fixture = integrationFixture({ [path]: before }, { [path]: after });
         const plan = fixture.plan();
 
-        expect(plan).toEqual({
-            mode: 'skipped',
-            checkout: fixture.checkout,
-            diff: fixture.integration().diff,
-            changes: sortByPath([
-                { path: ignore, status: 'M' },
-                { path: editor, status: 'M' },
-            ]),
-            skipped: sortByPath([
-                { path: ignore, reason: 'not-a-lint-target' },
-                { path: editor, reason: 'not-a-lint-target' },
-            ]),
-        });
+        expect(plan).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
 
         const run = pnpmRunner(fixture);
         const result = run(plan, fixture.checkout);
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.invoked).toBe('');
-        expect(result.stdout).toContain(`lint: skip ${ignore} (not-a-lint-target)`);
-        expect(result.stdout).toContain(`lint: skip ${editor} (not-a-lint-target)`);
-        expect(result.stdout).toContain('lint: no changed or added lint targets');
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint: skip');
+        expect(result.stdout).not.toContain('lint: no changed or added lint targets');
     });
 
     it('treats a rename source as deleted and lints the renamed target', () => {
@@ -513,6 +574,30 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['the oxlint quality baseline', 'oxlint-quality-baseline.json', '{"rules":[]}\n', '{"rules":["x"]}\n'],
         ['the eslint suppressions', 'eslint-suppressions.json', '{}\n', '{"rule":1}\n'],
         ['the oxlint suppressions', 'oxlint-suppressions.json', '{}\n', '{"rule":1}\n'],
+        [
+            'the alternate JSONC oxlint config',
+            '.oxlintrc.jsonc',
+            '{"ignorePatterns":[]}\n',
+            '{"ignorePatterns":["src/extra.ts"]}\n',
+        ],
+        [
+            'the alternate oxlint config',
+            '.oxlintrc',
+            '{"ignorePatterns":[]}\n',
+            '{"ignorePatterns":["src/extra.ts"]}\n',
+        ],
+        [
+            'an oxlint config module',
+            'oxlint.config.ts',
+            'export default {};\n',
+            'export default { ignorePatterns: [] };\n',
+        ],
+        [
+            'a nested oxlint config module',
+            'src/modules/Example/oxlint.config.mjs',
+            'export default {};\n',
+            'export default { ignorePatterns: [] };\n',
+        ],
         ['the prettier config', '.prettierrc', '{"singleQuote":true}\n', '{"singleQuote":false}\n'],
         ['a prettier config file', '.prettierrc.json', '{"singleQuote":true}\n', '{"singleQuote":false}\n'],
         [

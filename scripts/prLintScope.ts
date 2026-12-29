@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-import { isIgnoredByPattern, readIgnorePatterns } from './runLint.ts';
+import { isIgnoredByPattern, readOxlintConfig } from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 export const LINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
@@ -39,9 +39,13 @@ const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
 const LINT_CONFIG_BASENAMES = new Set([
     'tsconfig.json',
     '.oxlintrc.json',
+    '.oxlintrc.jsonc',
+    '.oxlintrc',
     '.oxlint-plugins.json',
     '.oxlint-quality.json',
+    '.editorconfig',
     '.prettierrc',
+    '.prettierignore',
 ]);
 const LINT_CONFIG_BASENAME_PATTERNS = [
     /^tsconfig\..+\.json$/u,
@@ -49,6 +53,7 @@ const LINT_CONFIG_BASENAME_PATTERNS = [
     /^eslint\.config\..+$/u,
     /^\.prettierrc\..+$/u,
     /^prettier\.config\..+$/u,
+    /^oxlint\.config\..+$/u,
 ];
 
 function isLintConfigBasename(path: string): boolean {
@@ -100,6 +105,27 @@ export function isUnsafeLintTargetPath(path: string): boolean {
 }
 
 const ignorePatternsByRoot = new Map<string, readonly (readonly string[])[] | undefined>();
+const UNMODELED_ROOT_OXLINT_CONFIGS = ['.oxlintrc', '.oxlintrc.jsonc'] as const;
+const OXLINT_CONFIG_MODULE_BASENAME = /^oxlint\.config\..+$/u;
+const UNMODELED_OXLINT_CONFIG_BASENAME = /^(?:\.oxlintrc(?:\.jsonc?)?|oxlint\.config\..+)$/u;
+
+function hasUnmodeledRootOxlintConfig(root: string): boolean {
+    return (
+        UNMODELED_ROOT_OXLINT_CONFIGS.some((config) => existsSync(resolve(root, config))) ||
+        readdirSync(root).some((name) => OXLINT_CONFIG_MODULE_BASENAME.test(name))
+    );
+}
+
+function hasTrackedNestedOxlintConfig(root: string): boolean {
+    const listed = execFileSync('git', ['ls-files', '-z', '--', ...FULL_OXLINT_TARGETS], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+    });
+    return listed
+        .split('\0')
+        .some((path) => path !== '' && UNMODELED_OXLINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1)));
+}
 
 function lintIgnorePatterns(root: string): readonly (readonly string[])[] | undefined {
     const key = resolve(root);
@@ -109,7 +135,15 @@ function lintIgnorePatterns(root: string): readonly (readonly string[])[] | unde
     const configsPresent = LINT_IGNORE_CONFIGS.every((config) => existsSync(resolve(root, config)));
     let passes: readonly (readonly string[])[] | undefined;
     if (configsPresent) {
-        passes = LINT_IGNORE_CONFIGS.map((config) => readIgnorePatterns(root, config));
+        const configs = LINT_IGNORE_CONFIGS.map((config) => readOxlintConfig(root, config));
+        passes = configs.map(({ ignorePatterns }) => ignorePatterns);
+        if (
+            configs.some(({ hasExtends }) => hasExtends) ||
+            hasUnmodeledRootOxlintConfig(root) ||
+            hasTrackedNestedOxlintConfig(root)
+        ) {
+            passes = undefined;
+        }
     }
     ignorePatternsByRoot.set(key, passes);
     return passes;

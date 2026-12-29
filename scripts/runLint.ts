@@ -319,18 +319,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+export type OxlintConfig = { ignorePatterns: string[]; hasExtends: boolean };
+
+export function readOxlintConfig(rootDir: string, configFile: string): OxlintConfig {
     // The unit-isolation bootstrap imports this module through the PR lint scope before the
-    // workspace has dependencies; load the JSONC parser only when ignore patterns are read.
+    // workspace has dependencies; load the JSONC parser only when the config is read.
     const load = createRequire(import.meta.url);
     const ts = load('typescript') as typeof import('typescript');
     const parsed = ts.parseConfigFileTextToJson(configFile, readFileSync(resolve(rootDir, configFile), 'utf8'));
     const config: unknown = parsed.config;
-    const patterns: unknown = isRecord(config) ? config.ignorePatterns : undefined;
-    if (parsed.error !== undefined || !Array.isArray(patterns) || !patterns.every((p) => typeof p === 'string')) {
+    const record = isRecord(config) ? config : undefined;
+    const patterns: unknown = record?.ignorePatterns;
+    if (
+        parsed.error !== undefined ||
+        record === undefined ||
+        !Array.isArray(patterns) ||
+        !patterns.every((p) => typeof p === 'string')
+    ) {
         throw new Error(`${configFile} has no readable ignorePatterns list`);
     }
-    return patterns;
+    return { ignorePatterns: patterns, hasExtends: Object.hasOwn(record, 'extends') };
+}
+
+export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+    return readOxlintConfig(rootDir, configFile).ignorePatterns;
 }
 
 /**
