@@ -1,10 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import {
-    yeastRuntimeSession as session,
-    type ActiveOutputNote,
-    type YeastRuntimeSession,
-} from './yeastRuntimeSession';
+import { yeastRuntimeSession as session, type ActiveOutputNote, type YeastRuntimeSession } from './yeastRuntimeSession';
 
 import type { YeastNotesOffPayload } from '../events/YeastNotesOffPayload';
 import type { MidiEvent } from '../models/MidiEvent';

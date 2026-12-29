@@ -19,7 +19,6 @@ import {
     isLiveRuntime,
     yeastRuntimeSession as session,
     type BrowserPlayStartup,
-    type PendingAllNotesOff,
     type PreparedWorker,
     type ProcessYeastRuntimeBlockInput,
 } from './yeastRuntimeSession';
@@ -250,19 +249,6 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
             logger.warn('[Yeast] Preview capture failed:', error);
         }
     });
-}
-
-function takePendingAllNotesOff(input: YeastRuntimeNodeInput, generation: number): PendingAllNotesOff | null {
-    const pendingAllNotesOff = session.pendingAllNotesOff;
-    session.pendingAllNotesOff = null;
-    if (
-        !pendingAllNotesOff ||
-        pendingAllNotesOff.context !== input.context ||
-        pendingAllNotesOff.generation !== generation
-    ) {
-        return null;
-    }
-    return pendingAllNotesOff;
 }
 
 function markRuntimeReady(nodePromise: Promise<YeastWorkerResult | null>): void {
@@ -505,10 +491,7 @@ async function prepareRawWorker(
     }
 }
 
-function usesExtendedStartup(
-    ticket: BrowserPlayStartup,
-    projection: readonly YeastProcessorProjectionItem[]
-): boolean {
+function usesExtendedStartup(ticket: BrowserPlayStartup, projection: readonly YeastProcessorProjectionItem[]): boolean {
     return ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed);
 }
 
