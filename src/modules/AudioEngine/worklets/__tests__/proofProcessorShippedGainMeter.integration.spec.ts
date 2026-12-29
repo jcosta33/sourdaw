@@ -3,13 +3,24 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createSettledTelemetryReader, PROOF_IDX, telemetryAllocator } from '../../engine/telemetryAllocator';
+import { createProofNode, type ProofMeterData } from '../../engine/ProofNode';
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
 type ProofProcessor = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
+
+vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>();
+    return {
+        ...actual,
+        ensureWorkletRegistered: () => Promise.resolve(),
+        fetchWasmModule: () => Promise.resolve({ module: wasmModule, commit: () => {}, release: () => {} }),
+    };
+});
+
+vi.mock('../proofProcessor.ts?worker&url', () => ({ default: 'proof-processor-url' }));
 
 const SAMPLE_RATE = 48_000;
 const QUANTUM = 128;
@@ -25,6 +36,7 @@ function send(processor: ProofProcessor, data: unknown): void {
 }
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.resetModules();
 });
@@ -39,23 +51,33 @@ describe('shipped Proof gain and metering', () => {
         }
 
         const processor = new Processor({ processorOptions: { wasmModule } });
-        const slot = telemetryAllocator.allocateSlot();
-        if (!slot) {
-            throw new Error('No Proof telemetry slot available');
+        class ConnectedWorkletNode {
+            port = {
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                postMessage: (data: unknown) => send(processor, data),
+                close: () => {},
+            };
+            connect() {}
+            disconnect() {}
+
+            constructor() {
+                processor.port.postMessage.mockImplementation((data: unknown) => {
+                    this.port.onmessage?.(new MessageEvent('message', { data }));
+                });
+            }
         }
 
+        vi.stubGlobal('AudioWorkletNode', ConnectedWorkletNode);
+        vi.useFakeTimers();
+        const context = { state: 'running', sampleRate: SAMPLE_RATE } as BaseAudioContext;
+        const node = await createProofNode(context);
+        const meters: ProofMeterData[] = [];
+        node.onMeterData((meter) => meters.push(meter));
+
         try {
-            const readMeter = createSettledTelemetryReader({
-                slot,
-                project: (view) => ({
-                    input: view[PROOF_IDX.inputLufs]!,
-                    output: view[PROOF_IDX.outputLufs]!,
-                }),
-            });
-            expect(readMeter()).toBeNull();
-            send(processor, { type: 'init' });
+            vi.advanceTimersByTime(16);
+            expect(meters).toHaveLength(0);
             expect(processor.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'ready' }));
-            send(processor, { type: 'init-sab', sab: slot.sab, byteOffset: slot.byteOffset });
 
             let frame = 0;
             function renderPhase() {
@@ -82,15 +104,16 @@ describe('shipped Proof gain and metering', () => {
                     }
                     frame += QUANTUM;
                 }
-                const meter = readMeter();
+                vi.advanceTimersByTime(16);
+                const meter = meters[meters.length - 1];
                 if (!meter) {
-                    throw new Error('The production Proof processor did not publish settled telemetry');
+                    throw new Error('The production Proof node did not deliver settled telemetry');
                 }
                 return { inputEnergy, outputEnergy, meter };
             }
 
             const baseline = renderPhase();
-            send(processor, { type: 'param', name: 'output_gain', value: -6 });
+            node.setParam('output_gain', -6);
             const attenuated = renderPhase();
 
             for (let channel = 0; channel < 2; channel++) {
@@ -102,15 +125,15 @@ describe('shipped Proof gain and metering', () => {
                 expect(Math.abs(gainDb + 6)).toBeLessThan(0.25);
             }
 
-            expect(baseline.meter.input).toBeGreaterThan(-60);
-            expect(baseline.meter.output).toBeGreaterThan(-60);
-            expect(Math.abs(attenuated.meter.input - baseline.meter.input)).toBeLessThan(0.1);
+            expect(baseline.meter.inputLufs).toBeGreaterThan(-60);
+            expect(baseline.meter.outputLufs).toBeGreaterThan(-60);
+            expect(Math.abs(attenuated.meter.inputLufs - baseline.meter.inputLufs)).toBeLessThan(0.1);
             const meterGainChange =
-                attenuated.meter.output - attenuated.meter.input - (baseline.meter.output - baseline.meter.input);
+                attenuated.meter.outputLufs - attenuated.meter.inputLufs - (baseline.meter.outputLufs - baseline.meter.inputLufs);
             expect(Math.abs(meterGainChange + 6)).toBeLessThan(0.4);
             expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
         } finally {
-            telemetryAllocator.releaseSlot(slot.byteOffset);
+            node.destroy();
         }
     }, 30_000);
 });
