@@ -634,6 +634,7 @@ jobs:
         run: pnpm test:health-gates
 
       - name: Adoption guard receipt diagnostics
+        timeout-minutes: 5
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -647,8 +648,15 @@ jobs:
             scripts/__tests__/adoptedLanePublication.spec.ts \
             scripts/prContract.ts scripts/publishLane.ts)
           if [ -n "$changed" ]; then
-            pnpm test:run scripts/__tests__/laneAdoption.spec.ts scripts/__tests__/adoptedLanePublication.spec.ts \
-              -t 'adoption guard receipt diagnostics:' --maxWorkers=1 --reporter=verbose
+            adoption_status=0
+            timeout 120s pnpm test:run scripts/__tests__/laneAdoption.spec.ts \
+              -t 'adoption guard receipt diagnostics:' --maxWorkers=1 --reporter=verbose || adoption_status=$?
+            publication_status=0
+            timeout 120s pnpm test:run scripts/__tests__/adoptedLanePublication.spec.ts \
+              -t 'adoption guard receipt diagnostics:' --maxWorkers=1 --reporter=verbose || publication_status=$?
+            if [ "$adoption_status" -ne 0 ] || [ "$publication_status" -ne 0 ]; then
+              exit 1
+            fi
           fi
 
       # The runner's post-job orphan-process cleanup has stalled this job after

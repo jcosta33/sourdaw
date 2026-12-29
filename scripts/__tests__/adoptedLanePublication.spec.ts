@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { guardFailureReceiptPath, writeGuardFailureReceipt } from '../guardFailureReceipt.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -13,6 +12,7 @@ import {
     AUTHOR_LOCK_REASON,
     REQUIRED_REPOSITORY,
 } from '../githubAppIdentity.ts';
+import { guardFailureReceiptPath, writeGuardFailureReceipt } from '../guardFailureReceipt.ts';
 import {
     composePublishBody,
     laneAdoptionPath,
