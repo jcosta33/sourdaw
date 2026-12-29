@@ -208,8 +208,8 @@ export const handleArmTrack = createHandler<'armTrack'>({
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
-    // Arming is the mixer control that records, so a user seeing "Arm track" in
-    // the history panel must not read it as evidence that the rest of the strip
-    // is covered; if arming stops recording, that reading becomes wrong.
+    // Arming is recorded, but seeing "Arm track" in the history panel does not
+    // prove the rest of the strip is covered. If arming stops recording, that
+    // history example disappears.
     undoable: true,
 });
