@@ -163,6 +163,7 @@ export const AutomationAddLaneControl = ({
     className,
 }: AutomationAddLaneControlProps): ReactElement => {
     const [open, setOpen] = useState(false);
+    const availableCount = params.filter((param) => !param.unavailableReason).length;
 
     return (
         <div className={cn('relative flex items-center gap-2', className)}>
@@ -179,7 +180,7 @@ export const AutomationAddLaneControl = ({
                 Add Lane
             </Button>
             {showAvailableCount && params.length > 0 ? (
-                <span className="ml-auto text-[9px] text-muted-foreground">{params.length} available</span>
+                <span className="ml-auto text-[9px] text-muted-foreground">{availableCount} available</span>
             ) : null}
 
             {open ? (

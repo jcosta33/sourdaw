@@ -138,6 +138,28 @@ describe('AutomationAddLaneControl', () => {
         expect(screen.getByRole('button', { name: 'Add Lane' })).toHaveAttribute('data-size', 'xs');
     });
 
+    it.each([
+        [false, '0 available'],
+        [true, '1 available'],
+    ])('counts only selectable parameters when a selectable option is present: %s', (selectable, count) => {
+        const params = [
+            { id: 'channel', name: 'Channel', unavailableReason: 'Latency changes' },
+            { id: 'engineMode', name: 'Engine Mode', unavailableReason: 'Latency changes' },
+            ...(selectable ? [{ id: 'gain', name: 'Gain' }] : []),
+        ];
+        render(<AutomationAddLaneControl params={params} onAdd={defaultProps.onAdd} showAvailableCount />);
+
+        expect(screen.getByText(count)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        const channel = screen.getByRole('button', { name: /Channel.*Unavailable: Latency changes/ });
+        expect(channel).toBeDisabled();
+        fireEvent.click(channel);
+        expect(defaultProps.onAdd).not.toHaveBeenCalled();
+        if (selectable) {
+            expect(screen.getByRole('button', { name: 'Gain' })).toBeEnabled();
+        }
+    });
+
     it('should call onAdd when parameter is selected', () => {
         render(<AutomationAddLaneControl {...defaultProps} />);
         const addButton = screen.getByText('Add Lane');
