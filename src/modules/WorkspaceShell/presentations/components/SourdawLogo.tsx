@@ -84,6 +84,7 @@ const CANVAS_W = 480;
 const CANVAS_H = 480;
 
 export const SourdawLogo = ({ className, paused }: SourdawLogoProps): ReactElement => {
+    // Generate unique animation names once per render (React Compiler memoizes automatically)
     const styleBlock = paused
         ? ''
         : PARTICLES.map((_, index) => {

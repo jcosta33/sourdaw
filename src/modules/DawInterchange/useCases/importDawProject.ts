@@ -194,7 +194,7 @@ async function applyAndNotifyDawProject(input: ApplyAndNotifyInput): Promise<boo
         input;
     try {
         // The decoded PCM travels beside the project data rather than inside
-        // it: `projectData.audioBuffers` is the base64 shape a project file
+        // it: `projectData.audioBuffers` is the base64 shape a `.sourdaw` file
         // carries, and nothing here needs to survive JSON.
         const ok = await applyImportedProjectData({
             data: projectData,
