@@ -34,6 +34,7 @@ const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
     'tsconfig.eslint-config.json',
     'scripts/lintTargets.ts',
     'scripts/lintQualityBudget.ts',
+    'scripts/lintSizeCeilings.json',
 ]);
 const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
 const LINT_CONFIG_BASENAMES = new Set([
@@ -45,6 +46,7 @@ const LINT_CONFIG_BASENAMES = new Set([
     '.oxlint-quality.json',
     '.editorconfig',
     '.eslintignore',
+    '.gitignore',
     '.prettierrc',
     '.prettierignore',
 ]);

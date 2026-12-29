@@ -283,6 +283,7 @@ export function buildPublicPluginsArgv(
         // files, which have their own burn-down ratchet; without --quiet every run
         // would print the known baseline warnings.
         '--quiet',
+        '--no-error-on-unmatched-pattern',
         `--threads=${lintThreads(env)}`,
         `--format=${format}`,
         ...targets,

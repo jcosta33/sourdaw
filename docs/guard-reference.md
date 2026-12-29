@@ -356,16 +356,18 @@ recorded cwd and receipt ownership still come from the stopped lane.
 The lint job reads the plan for the tested GitHub merge commit and re-verifies it against the
 checked-out commit. A focused plan carries its checkout, the source diff evidence it was derived
 from, the canonical change records, and the selected files or declared skips. Changed and added
-lint-target files are linted, deletions need no lint, and an edit does not need to be isolated to
-a function body. Skips are valid only for deleted files or declared non-lint targets.
+lint-target files are selected for linting; deletions need no lint, and an edit does not need to
+be isolated to a function body. Selection is not a claim that an engine linted a file: only files
+a lint engine actually targets are guaranteed to be linted when modified. Skips are valid only
+for deleted files or declared non-lint targets.
 
 The predicate marks a lint rule, configuration or baseline change as the only ordinary full-lint
 exception. The configuration categories include type-resolution, Oxlint, ESLint and Prettier
-configuration, their formatting and ignore inputs, suppression and quality baselines, and the
-lint rule and target sources; the predicate classifies by category rather than by an exhaustive
-inventory. Such a change requires an explicit full lint whose result decides the check. The
-runner independently applies the same classification to verified diff evidence, so a focused
-plan that hides one of these changes still runs full lint.
+configuration, their formatting and ignore inputs, repository ignore files, suppression, size
+and quality baselines, and the lint rule and target sources; the predicate classifies by
+category rather than by an exhaustive inventory. Such a change requires an explicit full lint
+whose result decides the check. The runner independently applies the same classification to
+verified diff evidence, so a focused plan that hides one of these changes still runs full lint.
 
 The runner recomputes the expected files and skips from the diff evidence and refuses any plan
 that differs from it, targets another checkout, or is malformed or unverifiable; the job then
@@ -374,8 +376,9 @@ configuration that extends another, a tracked `.eslintignore`, or a negated Oxli
 leaves the Oxlint ignore resolution unverifiable, so every source file under the lint roots is
 treated as a target; malformed configuration instead fails to full lint. ESLint's effective
 ignores are not modelled, so a path in ESLint's full target scope is always selected even when
-every Oxlint pass ignores it; this can select extra files that ESLint itself ignores. A lint
-configuration change remains the explicit full-lint exception. Nightly owns full lint.
+every Oxlint pass ignores it; an ESLint-ignored file in that scope can therefore be selected
+conservatively and passed to the engines. If no engine processes it, the check still passes. A
+lint configuration change remains the explicit full-lint exception. Nightly owns full lint.
 
 ### Nightly unit coverage shard sequencing
 
