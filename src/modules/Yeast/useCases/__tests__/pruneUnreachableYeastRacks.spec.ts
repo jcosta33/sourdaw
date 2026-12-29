@@ -393,11 +393,11 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
         };
         expect(slot.schemaVersion).toBe(2);
         expect(Object.keys(slot.racks)).toEqual([LEGACY_SHARED_RACK_DEVICE_ID]);
-        const parkedRack = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
-        if (!parkedRack) {
+        const storedParkedRack = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
+        if (!storedParkedRack) {
             throw new Error('Expected the parked legacy rack');
         }
-        expect(Object.keys(parkedRack.processors)).toEqual([LEGACY_GROOVE_ID]);
+        expect(Object.keys(storedParkedRack.processors)).toEqual([LEGACY_GROOVE_ID]);
     });
 
     it('keeps the rack and groove assignment of an inactive stored arrangement', async () => {
