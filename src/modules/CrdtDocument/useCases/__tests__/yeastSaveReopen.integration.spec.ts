@@ -1,6 +1,5 @@
 import { change, clone, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     flushAutomergeStorageWrites,
@@ -8,8 +7,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-
-import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { readYeastRack, setActiveYeastDevice, yeastStore, type YeastProcessorInfo } from '#/modules/Yeast/stores';
 import { setYeastProcessorParam } from '#/modules/Yeast/useCases';
 
