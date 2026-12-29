@@ -1,3 +1,5 @@
+// Re-exports only from files within this folder.
+
 export { playheadPositionRef } from './playheadPositionRef';
 export { playheadClockRef } from './playheadClockRef';
 export { playheadWrapCountRef } from './playheadWrapCountRef';

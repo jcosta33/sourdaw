@@ -1,3 +1,5 @@
+// Re-exports only from files within this folder.
+
 export { ensureTrackStrips } from './ensureTrackStrips';
 export { reconcileRuntimeStripsFromProject } from './reconcileRuntimeStripsFromProject';
 export { repairRuntimeGraphFromProject } from './repairRuntimeGraphFromProject';
