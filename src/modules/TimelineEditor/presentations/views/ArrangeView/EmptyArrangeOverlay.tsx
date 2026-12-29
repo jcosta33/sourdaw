@@ -1,9 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 
 import { Headphones, Piano, Upload } from 'lucide-react';
 
 import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { Grid, Row } from '#/components/layout';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
 
@@ -13,6 +14,26 @@ import { useArrangeEmptyDrop } from './arrangeEmptyDrop';
 
 export const EmptyArrangeOverlay = (): ReactElement => {
     const { isDragOver, handleDrop, handleDragOver, handleDragLeave } = useArrangeEmptyDrop();
+    const addRequestedRef = useRef(false);
+
+    useEffect(() => {
+        return () => {
+            if (!addRequestedRef.current) {
+                return;
+            }
+            const active = document.activeElement;
+            if (active !== null && active !== document.body && active.isConnected) {
+                return;
+            }
+            const row = document.querySelector<HTMLElement>('[role="grid"][aria-label="Track list"] [data-track-id]');
+            if (row) {
+                row.focus({ preventScroll: true });
+                return;
+            }
+            focusLandmarkIfUnfocused();
+        };
+    }, []);
+
     return (
         <Row
             justify="center"
@@ -29,6 +50,7 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         title="Audio"
                         description="Record or import"
                         onClick={() => {
+                            addRequestedRef.current = true;
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'audio' } });
                         }}
                     />
@@ -37,6 +59,7 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         title="MIDI"
                         description="Keys & synths"
                         onClick={() => {
+                            addRequestedRef.current = true;
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
                         }}
                     />

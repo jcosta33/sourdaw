@@ -1,6 +1,9 @@
+import { type ReactElement, useEffect, useState } from 'react';
+
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
@@ -70,27 +73,71 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 
+const confirmDialogControl: { open: ((resolve: (confirmed: boolean) => void) => void) | null } = { open: null };
+
+function ConfirmDialogHarness(): ReactElement {
+    const [pending, setPending] = useState<((confirmed: boolean) => void) | null>(null);
+
+    useEffect(() => {
+        confirmDialogControl.open = (resolve) => setPending(() => resolve);
+        return () => {
+            confirmDialogControl.open = null;
+        };
+    }, []);
+
+    const settle = (confirmed: boolean) => {
+        pending?.(confirmed);
+        setPending(null);
+    };
+
+    return (
+        <Dialog
+            open={pending !== null}
+            onOpenChange={(open) => {
+                if (!open) {
+                    settle(false);
+                }
+            }}
+        >
+            <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                <DialogTitle>Confirm track action</DialogTitle>
+                <button type="button" onClick={() => settle(true)}>
+                    Confirm
+                </button>
+                <button type="button" onClick={() => settle(false)}>
+                    Cancel
+                </button>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 const makeTrack = (id: string, overrides: Partial<Track> = {}): Track =>
     TrackDummy.create({ id, name: `Track ${id}`, kind: 'audio', height: 64, ...overrides });
 
 let currentTracks: Track[] = [];
 
-const renderList = (tracks: Track[]): { rerender: () => void } => {
+const renderList = (tracks: Track[], options: { confirmDialog?: boolean } = {}): { rerender: () => void } => {
     currentTracks = tracks;
     vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
-    const view = render(
+    const renderUi = () => (
         <TooltipProvider>
             <TrackListView />
+            {options.confirmDialog ? <ConfirmDialogHarness /> : null}
         </TooltipProvider>
     );
-    return {
-        rerender: () =>
-            view.rerender(
-                <TooltipProvider>
-                    <TrackListView />
-                </TooltipProvider>
-            ),
-    };
+    const view = render(renderUi());
+    return { rerender: () => view.rerender(renderUi()) };
+};
+
+const answerConfirmWithDialog = (): void => {
+    vi.mocked(confirmUser).mockImplementation(() => {
+        const open = confirmDialogControl.open;
+        if (!open) {
+            return Promise.reject(new Error('The confirmation dialog harness is not mounted'));
+        }
+        return new Promise<boolean>((resolve) => open(resolve));
+    });
 };
 
 const getRow = (trackId: string): HTMLElement => {
@@ -262,6 +309,8 @@ describe('TrackListView focus after a header menu removes its row', () => {
         fireEvent.keyDown(menu, { key: 'Escape' });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(document.activeElement).toBe(row);
+        fireEvent.keyDown(row, { key: 'ArrowDown' });
+        expect(selectTrack).toHaveBeenCalledWith('a');
     });
 
     it('opens the track menu from a folder row, without selecting the folder', () => {
@@ -294,6 +343,113 @@ describe('TrackListView focus after a header menu removes its row', () => {
         finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
         expect(document.activeElement).toBe(outside);
         outside.remove();
+    });
+
+    it('moves among row-menu entries with the arrows without selecting the list behind', () => {
+        renderList(threeTracks());
+        press(moreOf('b'));
+        const menu = screen.getByRole('menu');
+        expect(menu).toContainElement(document.activeElement as HTMLElement);
+
+        fireEvent.keyDown(menu, { key: 'ArrowDown' });
+        const addClip = screen.getByRole('menuitem', { name: 'Add Clip' });
+        expect(addClip).toHaveFocus();
+
+        fireEvent.keyDown(addClip, { key: 'ArrowDown' });
+        const importAudio = screen.getByRole('menuitem', { name: 'Import Audio...' });
+        expect(importAudio).toHaveFocus();
+
+        fireEvent.keyDown(importAudio, { key: 'ArrowUp' });
+        expect(addClip).toHaveFocus();
+
+        fireEvent.keyDown(addClip, { key: 'ArrowUp' });
+        const deleteTrack = screen.getByRole('menuitem', { name: 'Delete Track' });
+        expect(deleteTrack).toHaveFocus();
+
+        fireEvent.keyDown(deleteTrack, { key: 'ArrowDown' });
+        expect(addClip).toHaveFocus();
+        expect(selectTrack).not.toHaveBeenCalled();
+    });
+
+    it('leaves the menu rename field its arrow keys', () => {
+        renderList(threeTracks());
+        press(moreOf('b'));
+        press(screen.getByRole('menuitem', { name: 'Rename' }));
+        const input = screen.getByRole('textbox', { name: 'Rename Track' });
+        expect(input).toHaveFocus();
+
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+        expect(input).toHaveFocus();
+        expect(selectTrack).not.toHaveBeenCalled();
+    });
+
+    it('focuses the row when an outside press closes a row menu with focus adrift on the body', () => {
+        renderList(threeTracks());
+        const row = getRow('b');
+        fireEvent.contextMenu(within(row).getByText('Track b'));
+        expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+        expect(document.activeElement).not.toBe(row);
+
+        fireEvent.mouseDown(screen.getByRole('button', { name: 'Close context menu' }));
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(row);
+    });
+
+    it('returns focus to the row after closing the Bounce dialog, and the next arrow changes tracks', async () => {
+        renderList(threeTracks());
+        chooseFromMenu('b', 'Bounce...');
+        const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
+
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() => expect(getRow('b')).toHaveFocus());
+        fireEvent.keyDown(getRow('b'), { key: 'ArrowDown' });
+        expect(selectTrack).toHaveBeenCalledWith('a');
+    });
+
+    it('focuses the surviving row after confirming Delete, before the next key', async () => {
+        const { rerender } = renderList(threeTracks(), { confirmDialog: true });
+        answerConfirmWithDialog();
+        chooseFromMenu('b', 'Delete Track');
+        const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+        await waitFor(() => {
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 'b' } });
+        });
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() => expect(getRow('b')).toHaveFocus());
+        finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
+        expect(document.activeElement).toBe(getRow('c'));
+        fireEvent.keyDown(getRow('c'), { key: 'ArrowDown' });
+        expect(selectTrack).toHaveBeenCalledWith('a');
+    });
+
+    it('returns focus to the row when the Flatten confirmation is dismissed', async () => {
+        renderList(
+            [
+                makeTrack('a'),
+                makeTrack('b', {
+                    frozen: true,
+                    freezeState: { status: 'frozen', freezeId: 'take', frozenBufferId: 'buffer', renderedAt: 1 },
+                }),
+                makeTrack('c'),
+            ],
+            { confirmDialog: true }
+        );
+        answerConfirmWithDialog();
+        chooseFromMenu('b', 'Flatten Track');
+        const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() => expect(getRow('b')).toHaveFocus());
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });
 
