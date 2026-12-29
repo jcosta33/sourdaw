@@ -608,7 +608,6 @@
                 "src/modules/Gluten/useCases/glutenParamBridge/hydrateGlutenPatchFromProject.ts",
                 "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx",
                 "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
                 "src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts",
                 "src/modules/Levain/models/LevainPatch.ts",
                 "src/modules/Levain/presentations/components/ExpressionPanel.tsx",

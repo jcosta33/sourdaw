@@ -1670,7 +1670,7 @@
                 "src/modules/Gluten/models/GlutenTopologyGating.ts",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
@@ -1690,6 +1690,7 @@
                 "src/modules/Project/useCases/projectTemplates/templateFiles/rockBand.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/singerSongwriter.ts",
                 "src/modules/Synth/useCases/proSynthInstruments.ts",
+                "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/BuiltinSynthLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx",
@@ -2719,6 +2720,7 @@
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
+                "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx"
             ]
         },
@@ -2734,7 +2736,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]
@@ -2777,7 +2779,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]
