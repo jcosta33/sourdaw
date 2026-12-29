@@ -77,9 +77,9 @@ describe('clampDeviceParameterValue', () => {
     it('keeps Grinder latency-moving controls writable by hand but out of automation', () => {
         const reasons = {
             channel:
-                'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.',
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.',
             engineMode:
-                'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.',
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.',
         };
         for (const paramId of ['channel', 'engineMode'] as const) {
             expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId })).toBe(false);

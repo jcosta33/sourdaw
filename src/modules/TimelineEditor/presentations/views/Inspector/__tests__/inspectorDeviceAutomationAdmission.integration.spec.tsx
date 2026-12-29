@@ -573,9 +573,9 @@ describe('Inspector device automation target admission', () => {
             }
 
             const channelReason =
-                'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
             const engineReason =
-                'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
             for (const name of ['First Grinder', 'Second Grinder']) {
                 expect(
                     screen.getByRole('button', { name: `${name} → Channel Unavailable: ${channelReason}` })
@@ -590,9 +590,9 @@ describe('Inspector device automation target admission', () => {
 
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
-            'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
         const engineReason =
-            'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
         const targetId = 'grinder-1:channel';
         const retainedLane: AutomationLane = {
             id: 'legacy-grinder-channel',

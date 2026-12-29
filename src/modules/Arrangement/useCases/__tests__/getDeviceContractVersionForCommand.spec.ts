@@ -35,7 +35,7 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
 // implicit pedal-chain order defaults (writing an absent order key can now undo
 // back to absence).
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:a7678d10',
+    grinder: 'descriptor-v1:d80d2669',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
