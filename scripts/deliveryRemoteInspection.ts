@@ -21,8 +21,7 @@ import type { PullRequestRemoteMutationBoundary } from './pullRequestMutationLoc
 
 export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
 type DeliveryClassification =
-    | { kind: 'open'; pair: DeliveryPair; workflow: boolean }
-    | { kind: 'recovery'; workflow: false };
+    { kind: 'open'; pair: DeliveryPair; workflow: boolean } | { kind: 'recovery'; workflow: false };
 
 class DeliveryClassificationDrift extends Error {
     readonly pair: DeliveryPair | undefined;
