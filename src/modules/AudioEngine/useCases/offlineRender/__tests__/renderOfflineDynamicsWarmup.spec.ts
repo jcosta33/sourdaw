@@ -15,6 +15,7 @@ import { configureOfflineDeviceParameterLaw } from '../../configureOfflineDevice
 import { renderOffline } from '../../renderOffline';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { executeOfflineRender } from '../executeOfflineRender';
+import { cancelExport } from '../exportCancellation';
 import { type OfflineRenderContext } from '../resolveRenderContext';
 import { type OfflineTrackStrip } from '../types';
 
@@ -546,6 +547,42 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         expect(scheduled.getChannelData(0)).toEqual(samples);
         expect(sourceToneDb(scheduled, 23_000)).toBeGreaterThan(-0.02);
         expect(mocks.buffers.get('pcm')).toBe(pcm);
+    });
+
+    it.each(['caller', 'export'])('stops PCM preparation on %s cancellation', async (stop) => {
+        const track = makeClipTrack([]);
+        mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, t: Track) =>
+            Promise.resolve(makeStrip(t.id))
+        );
+        const caller = new AbortController();
+        const allocation = vi
+            .spyOn(RecordingOfflineAudioContext.prototype, 'createBuffer')
+            .mockImplementation((channels, length, sampleRate) => {
+                if (stop === 'caller') {
+                    caller.abort();
+                } else {
+                    cancelExport();
+                }
+                return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
+            });
+        const onRendered = vi.fn(async () => {});
+        try {
+            await expect(
+                renderOffline({
+                    ...exportOptions,
+                    sampleRate: 44_100,
+                    bandLimitUnityAudioClips: true,
+                    abortSignal: caller.signal,
+                    onRendered,
+                })
+            ).rejects.toThrow(/abort|cancel/i);
+            expect(allocation).toHaveBeenCalledWith(1, 44_100, 44_100);
+            expect(startedSources).toHaveLength(0);
+            expect(onRendered).not.toHaveBeenCalled();
+        } finally {
+            allocation.mockRestore();
+        }
     });
 
     it('adds 100 ms warmup frames, primes attack/release on main and twin, shifts clips, and crops the head', async () => {

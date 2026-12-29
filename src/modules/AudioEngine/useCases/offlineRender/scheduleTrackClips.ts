@@ -209,6 +209,7 @@ export type ScheduleTrackClipsInput = {
      * bounce scheduling beside a cancelled export must not read it (#4782).
      */
     abortSignal?: AbortSignal;
+    prepareUnityAudioClip?: (buffer: AudioBuffer) => Promise<AudioBuffer>;
     /**
      * The render's frame scheduler for its `offlineCtx`, handed down so every
      * frame-addressed lane in the render writes through the context's one
@@ -274,6 +275,7 @@ export async function scheduleTrackClips({
     tallyStartSeconds = 0,
     warmupDelaySeconds,
     abortSignal,
+    prepareUnityAudioClip,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
     function checkCallerAbort(): void {
@@ -1112,10 +1114,19 @@ export async function scheduleTrackClips({
             });
             for (const playback of playbacks) {
                 checkCallerAbort();
+                let scheduledBuffer = buffer;
+                if (
+                    prepareUnityAudioClip &&
+                    playback.playbackRate === 1 &&
+                    buffer.sampleRate !== offlineCtx.sampleRate
+                ) {
+                    scheduledBuffer = await prepareUnityAudioClip(buffer);
+                    checkCallerAbort();
+                }
                 scheduleOfflineClipSource({
                     context: offlineCtx,
                     destinationNode: trackInputNode,
-                    buffer,
+                    buffer: scheduledBuffer,
                     startSec: playback.startSec,
                     bufferOffsetSec: playback.bufferOffsetSec,
                     playDuration: playback.playDuration,
