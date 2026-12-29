@@ -9,10 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { playwrightExtensionPattern, playwrightTestDir } from '../vitestCollectionPatterns';
 
 /**
- * Every E2E file takes `test` and `expect` from tests/e2e/e2eTest.ts, so a
+ * Every E2E file takes `test` and `expect` from the shared E2E fixture, so a
  * per-test fixture added there reaches every test. A file that reaches either
- * value from `@playwright/test` bypasses that module. Lint does not cover
- * tests/e2e in CI, so this spec reads the source and fails on any such access.
+ * value from `@playwright/test` bypasses that module. The full lint has no rule
+ * requiring this shared-fixture import, so this spec reads the source and fails
+ * on any such access.
  */
 
 const root = resolve(import.meta.dirname, '../..');
