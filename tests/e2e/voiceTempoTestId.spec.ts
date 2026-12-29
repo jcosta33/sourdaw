@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_tempo_popover, setupWorkspace } from './e2eUtils';
 
 test.describe('Transport tempo and time signature', () => {
     test.beforeEach(async ({ page }) => {
@@ -9,6 +9,7 @@ test.describe('Transport tempo and time signature', () => {
     });
 
     test('Tempo BPM steps from 120 to 121 on ArrowUp', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByRole('spinbutton', { name: 'Tempo BPM', exact: true });
         await expect(bpm).toHaveAttribute('aria-valuenow', '120');
         await bpm.focus();
@@ -23,6 +24,11 @@ test.describe('Transport tempo and time signature', () => {
 
         const numerator = page.getByRole('spinbutton', { name: 'Time signature numerator', exact: true });
         await expect(numerator).toBeVisible();
+        // The field has no spinner; the arrow keys still step it.
+        await numerator.press('ArrowUp');
+        await expect(numerator).toHaveValue('5');
+        await numerator.press('ArrowDown');
+        await expect(numerator).toHaveValue('4');
         await numerator.fill('3');
         await numerator.press('Enter');
 
@@ -33,8 +39,8 @@ test.describe('Transport tempo and time signature', () => {
     });
 
     test('tempo map adds a 140 BPM change at beat 0 and closes', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle tempo map', exact: true });
-        const editor = page.getByRole('dialog', { name: 'Tempo map editor', exact: true });
+        const toggle = page.getByTestId('transport-tempo');
+        const editor = page.getByRole('region', { name: 'Tempo map editor', exact: true });
 
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await expect(editor).toHaveCount(0);

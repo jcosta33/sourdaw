@@ -6,6 +6,7 @@
 //! slow (>300ms) → full transition, medium (100-300ms) → standard,
 //! fast (<100ms) → abbreviated.
 
+use super::mic::MAX_MIC_POSITIONS;
 use super::types::*;
 
 // ---------------------------------------------------------------------------
@@ -72,16 +73,19 @@ impl LegatoTransitionStore {
         }
     }
 
-    /// Find the best matching transition for an interval and dynamic.
-    pub fn find(
+    /// Find the best matching recording carrying `mic` as its microphone
+    /// identity, with the historical exact-then-looser fallback order.
+    fn find_matching(
         &self,
         interval: i8,
         dynamic: Dynamic,
         transition_type: TransitionType,
+        mic: Option<MicId>,
     ) -> Option<&LegatoTransition> {
         // Exact match first.
         let exact = self.transitions.iter().find(|t| {
-            t.interval == interval
+            t.mic == mic
+                && t.interval == interval
                 && t.dynamic as u8 == dynamic as u8
                 && t.transition_type as u8 == transition_type as u8
         });
@@ -90,16 +94,34 @@ impl LegatoTransitionStore {
         }
 
         // Fallback: same interval, any dynamic, same type.
-        let any_dyn = self
-            .transitions
-            .iter()
-            .find(|t| t.interval == interval && t.transition_type as u8 == transition_type as u8);
+        let any_dyn = self.transitions.iter().find(|t| {
+            t.mic == mic
+                && t.interval == interval
+                && t.transition_type as u8 == transition_type as u8
+        });
         if any_dyn.is_some() {
             return any_dyn;
         }
 
         // Fallback: same interval, any type.
-        self.transitions.iter().find(|t| t.interval == interval)
+        self.transitions
+            .iter()
+            .find(|t| t.mic == mic && t.interval == interval)
+    }
+
+    /// The recording one microphone channel plays: its own position-tagged
+    /// transition when authored, otherwise the shared position-less one. A
+    /// recording tagged for another position is never a match, and a channel
+    /// with neither has no recorded transition (the caller keeps its sustain).
+    pub fn find_for_mic(
+        &self,
+        mic: MicId,
+        interval: i8,
+        dynamic: Dynamic,
+        transition_type: TransitionType,
+    ) -> Option<&LegatoTransition> {
+        self.find_matching(interval, dynamic, transition_type, Some(mic))
+            .or_else(|| self.find_matching(interval, dynamic, transition_type, None))
     }
 
     pub fn len(&self) -> usize {
@@ -132,13 +154,15 @@ pub enum LegatoSpeed {
 pub enum LegatoResult {
     /// No legato: normal attack.
     Normal,
-    /// True legato: transition sample available.
+    /// True legato: at least one sounding microphone has a transition
+    /// recording. Each channel's recording, if any, is looked up for that
+    /// channel alone; a channel without one sounds its sustain unchanged.
     TrueTransition {
         from_note: u8,
         from_voice: usize,
-        transition: LegatoTransition,
+        transitions: [Option<LegatoTransition>; MAX_MIC_POSITIONS],
         crossfade_in: f32,
-        crossfade_out: f32,
+        crossfade_out: [f32; MAX_MIC_POSITIONS],
     },
     /// Synthetic legato fallback: pitch glide.
     SyntheticGlide {
@@ -204,6 +228,7 @@ impl LegatoEngine {
         velocity: u8,
         voice_index: usize,
         current_dynamic: Dynamic,
+        sounding_mics: &[bool; MAX_MIC_POSITIONS],
     ) -> LegatoResult {
         if !self.enabled {
             self.register_held(note, voice_index);
@@ -229,12 +254,27 @@ impl LegatoEngine {
                 TransitionType::Slurred
             };
 
-            // Try to find a recorded transition sample.
-            if let Some(trans) = self
-                .transitions
-                .find(interval, current_dynamic, transition_type)
-            {
-                let (cf_in, cf_out) = crossfade_times(speed);
+            // Pick each sounding channel's own recording. A position without
+            // one keeps its sustain: it neither borrows a neighbouring
+            // position's recording nor fades against a shared global ramp.
+            let (cf_in, cf_out) = crossfade_times(speed);
+            let mut transitions: [Option<LegatoTransition>; MAX_MIC_POSITIONS] =
+                [None; MAX_MIC_POSITIONS];
+            let mut crossfade_out = [0.0_f32; MAX_MIC_POSITIONS];
+            let mut any_recorded = false;
+            for (mic, sounding) in sounding_mics.iter().copied().enumerate() {
+                if !sounding {
+                    continue;
+                }
+                let Some(transition) = self.transitions.find_for_mic(
+                    mic as MicId,
+                    interval,
+                    current_dynamic,
+                    transition_type,
+                ) else {
+                    continue;
+                };
+                transitions[mic] = Some(*transition);
                 // An authored `crossfadeOutMs` wins over the speed-derived
                 // default: the bank knows how long its own recording takes to
                 // hand over to the sustain, and note spacing does not. `0.0`
@@ -242,15 +282,18 @@ impl LegatoEngine {
                 // registers no transitions at all, and one that registers a
                 // transition without a crossfade time still gets exactly the
                 // adaptive behaviour it would have got before.
-                let crossfade_out = if trans.crossfade_out_ms > 0.0 {
-                    trans.crossfade_out_ms / 1000.0
+                crossfade_out[mic] = if transition.crossfade_out_ms > 0.0 {
+                    transition.crossfade_out_ms / 1000.0
                 } else {
                     cf_out
                 };
+                any_recorded = true;
+            }
+            if any_recorded {
                 LegatoResult::TrueTransition {
                     from_note: held.note,
                     from_voice: held.voice_index,
-                    transition: *trans,
+                    transitions,
                     crossfade_in: cf_in,
                     crossfade_out,
                 }
@@ -383,5 +426,76 @@ fn crossfade_times(speed: LegatoSpeed) -> (f32, f32) {
         LegatoSpeed::Slow => (SLOW_CROSSFADE_IN, SLOW_CROSSFADE_OUT),
         LegatoSpeed::Medium => (MEDIUM_CROSSFADE_IN, MEDIUM_CROSSFADE_OUT),
         LegatoSpeed::Fast => (FAST_CROSSFADE_IN, FAST_CROSSFADE_OUT),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recording(mic: Option<MicId>, sample_id: SampleId) -> LegatoTransition {
+        LegatoTransition {
+            interval: 2,
+            transition_type: TransitionType::Slurred,
+            dynamic: Dynamic::MF,
+            sample_id,
+            mic,
+            crossfade_out_ms: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_channel_prefers_its_own_recording_then_shared_and_never_another_channels() {
+        let mut store = LegatoTransitionStore::new();
+        store.add(recording(None, 1));
+        store.add(recording(Some(0), 2));
+        store.add(recording(Some(1), 3));
+
+        let find = |mic: MicId| {
+            store
+                .find_for_mic(mic, 2, Dynamic::MF, TransitionType::Slurred)
+                .map(|transition| transition.sample_id)
+        };
+
+        assert_eq!(
+            find(0),
+            Some(2),
+            "mic 0 plays its own position-tagged recording"
+        );
+        assert_eq!(
+            find(1),
+            Some(3),
+            "mic 1 plays its own position-tagged recording"
+        );
+        assert_eq!(find(2), Some(1), "mic 2 falls back to the shared recording");
+    }
+
+    #[test]
+    fn a_channel_with_neither_its_own_nor_a_shared_recording_gets_none() {
+        let mut store = LegatoTransitionStore::new();
+        store.add(recording(Some(0), 2));
+        store.add(recording(Some(1), 3));
+
+        assert!(
+            store
+                .find_for_mic(2, 2, Dynamic::MF, TransitionType::Slurred)
+                .is_none(),
+            "a channel must not borrow another channel's recording"
+        );
+    }
+
+    #[test]
+    fn legacy_untagged_recordings_still_serve_every_channel() {
+        let mut store = LegatoTransitionStore::new();
+        store.add(recording(None, 1));
+
+        for mic in 0..MAX_MIC_POSITIONS as MicId {
+            assert_eq!(
+                store
+                    .find_for_mic(mic, 2, Dynamic::MF, TransitionType::Slurred)
+                    .map(|transition| transition.sample_id),
+                Some(1)
+            );
+        }
     }
 }

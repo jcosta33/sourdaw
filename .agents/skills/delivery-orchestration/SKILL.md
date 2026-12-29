@@ -85,6 +85,9 @@ Satisfy the native PR requirements in [step d](#d-publish).
 
 - Read the complete lane diff against the brief. In an ordinary lane use
   `git diff origin/main...HEAD`. For a stack use the resolved parent as base.
+- Measure production additions and deletions across the full diff. Review tests separately,
+  keep them with their behavior, and inspect resulting file sizes and direct folder counts.
+  Split proposed changes by responsibility when necessary for review, preserving existing rules.
 - Run the exact affected specs and format only changed files in the lane under root
   [Checks](../../../AGENTS.md#checks).
 - Commit affected generated outputs before publishing. Check the

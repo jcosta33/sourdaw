@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { createElement, type ReactElement } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -273,6 +276,19 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
         const key = segment(false);
 
         expect(shortfalls(theme, labelColor(theme, key), grounds(), 4.5)).toEqual([]);
+    });
+});
+
+describe.each(THEMES)('armed Record edge in %s', (theme) => {
+    it('holds 3:1 against the key face at rest and under the pointer', () => {
+        const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+        const rule = /\[data-armed\] \{\s*outline: 1px solid var\((--color-[\w-]+)\);/u.exec(stylesheet)?.[1];
+        if (rule === undefined) {
+            throw new Error('main.css draws no edge on an armed Record key');
+        }
+        const faces = [...gradientSurfaces(theme, 'daw-key'), ...gradientSurfaces(theme, 'daw-key-hover')];
+
+        expect(shortfalls(theme, tokenColor(theme, rule), faces, 3)).toEqual([]);
     });
 });
 

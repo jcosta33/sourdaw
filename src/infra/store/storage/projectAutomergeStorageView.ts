@@ -1,12 +1,12 @@
+import type { StorageHydrateOptions } from './types';
+
 type PendingCandidate<TData, TWriteMetadata> = {
     value: TData | null;
     revision: number;
-    viewActivation?: object | undefined;
     metadata: TWriteMetadata | null;
 };
 
 export type PendingViewProjector<TData, TWriteMetadata> = {
-    readActivation(): object | undefined;
     project(metadata: readonly TWriteMetadata[]): TData;
 };
 
@@ -34,7 +34,8 @@ export function collectPendingViewMetadata<TData, TWriteMetadata>(
 export function projectAutomergeStorageView<TData, TWriteMetadata>(
     committed: { value: TData | null; revision: number },
     pending: ReadonlyMap<object, PendingCandidate<TData, TWriteMetadata>>,
-    projector?: PendingViewProjector<TData, TWriteMetadata>
+    projector?: PendingViewProjector<TData, TWriteMetadata>,
+    scope?: { readonly owner: object | undefined; readonly unscopedOwner: object | undefined }
 ): { value: TData | null; revision: number } {
     let winner: PendingCandidate<TData, TWriteMetadata> | undefined;
     let revision = committed.revision;
@@ -47,8 +48,54 @@ export function projectAutomergeStorageView<TData, TWriteMetadata>(
     if (!winner) {
         return committed;
     }
-    if (!projector || winner.value === null || winner.viewActivation === projector.readActivation()) {
+    if (!projector || winner.value === null || winner.metadata === null) {
         return { value: winner.value, revision };
     }
-    return { value: projector.project(collectPendingViewMetadata(pending)), revision };
+    // Rebuild from the journals on every recompute: a hydrate, abort or commit can change the
+    // authority a pending edit is laid over without changing the viewed device, and the pending
+    // value captured at its last set is not that authority. `owner` limits the journals to the
+    // owners this reader may see.
+    return {
+        value: projector.project(collectPendingViewMetadata(pending, scope?.owner, scope?.unscopedOwner)),
+        revision,
+    };
+}
+
+export function createAuthorityProjectors<TData>(
+    hasToCrdt: boolean,
+    projectCommittedLocalState?: (input: {
+        authorityValue: TData;
+        localValue: TData;
+        previousLocalValue?: TData;
+    }) => TData
+) {
+    const mergePartialAuthority = (localValue: TData | null, authorityValue: TData): TData => {
+        if (hasToCrdt && localValue !== null && typeof localValue === 'object' && typeof authorityValue === 'object') {
+            return { ...localValue, ...authorityValue };
+        }
+        return authorityValue;
+    };
+
+    const projectCommitLocalState = (authorityValue: TData | null, localValue: TData | null): TData | null => {
+        if (!projectCommittedLocalState || authorityValue === null || localValue === null) {
+            return authorityValue;
+        }
+        return projectCommittedLocalState({ authorityValue, localValue });
+    };
+
+    const keepLocalRuntimeState = (
+        authorityValue: TData | null,
+        localValue: TData | null,
+        options: StorageHydrateOptions | undefined
+    ): TData | null => {
+        if (!options?.keepLocalRuntimeState || !projectCommittedLocalState) {
+            return authorityValue;
+        }
+        if (authorityValue === null || localValue === null) {
+            return authorityValue;
+        }
+        return projectCommittedLocalState({ authorityValue, localValue });
+    };
+
+    return { mergePartialAuthority, projectCommitLocalState, keepLocalRuntimeState };
 }

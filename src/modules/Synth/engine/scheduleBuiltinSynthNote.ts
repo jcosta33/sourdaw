@@ -15,6 +15,7 @@ import {
 import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { createBuiltinSynthVoiceFollower } from './builtinSynthVoiceFollower';
+import { completeBuiltinSynthVoice, type BuiltinSynthSource } from './completeBuiltinSynthVoice';
 import {
     DEFAULT_VIBRATO_DELAY_SECONDS,
     NOISE_BURST_SECONDS,
@@ -58,59 +59,36 @@ type ScheduleBuiltinSynthNoteInput = {
     connectSum?: OfflineSumConnector;
     /** Set when automation drives the synth; `advance` then writes the followed AudioParams. */
     automation?: BuiltinSynthVoiceAutomation;
+    monitoredPitchBend?: { initialCents: number };
 };
-
-type BuiltinSynthSource = OscillatorNode & { _env: GainNode };
 
 type AutomatedBuiltinSynthNote = {
     source: BuiltinSynthSource;
     advance: BuiltinSynthAdvance;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
-// Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
-// callbacks fire at a varying render quantum while the offline render thread
-// advances, mutating the live graph mid-render. Offline contexts and all their
-// nodes are discarded after `startRendering()`.
-function disconnectOnEnded(
-    ctx: BaseAudioContext,
-    source: AudioScheduledSourceNode,
-    nodes: AudioNode[],
-    onEnded?: () => void
-): void {
-    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
-        return;
-    }
-    source.onended = () => {
-        onEnded?.();
-        for (const node of nodes) {
-            try {
-                node.disconnect();
-            } catch {
-                /* already disconnected */
-            }
-        }
-    };
-}
+type MonitoredBuiltinSynthNote = AutomatedBuiltinSynthNote & {
+    setPitchBend: (cents: number, audioTime: number) => void;
+};
 
+export function scheduleBuiltinSynthNote(
+    input: ScheduleBuiltinSynthNoteInput & {
+        automation: BuiltinSynthVoiceAutomation;
+        monitoredPitchBend: { initialCents: number };
+    }
+): MonitoredBuiltinSynthNote;
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation: BuiltinSynthVoiceAutomation }
 ): AutomatedBuiltinSynthNote;
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation?: undefined }
 ): BuiltinSynthSource;
-export function scheduleBuiltinSynthNote({
-    ctx,
-    destination,
-    pitch,
-    startTime,
-    duration,
-    velocity,
-    params,
-    mpe,
-    clipGain,
-    connectSum,
-    automation,
-}: ScheduleBuiltinSynthNoteInput): BuiltinSynthSource | AutomatedBuiltinSynthNote {
+export function scheduleBuiltinSynthNote(
+    input: ScheduleBuiltinSynthNoteInput
+): BuiltinSynthSource | AutomatedBuiltinSynthNote | MonitoredBuiltinSynthNote {
+    const { ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain, connectSum, automation } =
+        input;
     // Clamp velocity to MIDI range before it drives any timing/gain math. An
     // out-of-range value would make velAttack negative (velocity > 190.5),
     // scheduling envelope/filter events in the past. Mirrors the clamp in
@@ -382,12 +360,8 @@ export function scheduleBuiltinSynthNote({
         });
     }
 
-    disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
-
-    // Expose the amplitude-envelope GainNode on the returned oscillator so
-    // note-off handlers (audition, live MIDI, MIDI reset) can apply the
-    // exponential smooth release instead of hard-stopping the oscillator.
+    // Expose the amplitude-envelope GainNode for live note-off handling.
     const result = osc1 as BuiltinSynthSource;
     result._env = env;
-    return follower ? { source: result, advance: follower.advance } : result;
+    return completeBuiltinSynthVoice(input, result, cleanupNodes, follower);
 }

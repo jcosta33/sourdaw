@@ -56,6 +56,42 @@ function writeHeldEnvelope({ envelope, last, previousPoint, releaseStart, corner
     return { cancelFrom: Math.min(releaseStart, ...corners.map((corner) => corner.time)), kept };
 }
 
+function holdTarget(audioParam: AudioParam, currentTime: number, holdTime: number): void {
+    if (typeof audioParam.cancelAndHoldAtTime === 'function') {
+        audioParam.cancelAndHoldAtTime(holdTime);
+        return;
+    }
+    const value = audioParam.value;
+    audioParam.cancelScheduledValues(currentTime);
+    audioParam.setValueAtTime(value, holdTime);
+}
+
+function holdWrittenTargets({
+    targets,
+    written,
+    currentTime,
+    audioTime,
+}: {
+    targets: ReadonlyMap<BuiltinSynthVoiceTarget, AudioParam>;
+    written: ReadonlyMap<BuiltinSynthVoiceTarget, WrittenValue>;
+    currentTime: number;
+    audioTime: number;
+}): boolean {
+    const holdTime = Math.max(currentTime, audioTime);
+    let envelopeHeld = false;
+    for (const target of written.keys()) {
+        const audioParam = targets.get(target);
+        if (!audioParam) {
+            continue;
+        }
+        holdTarget(audioParam, currentTime, holdTime);
+        if (target === 'envelope') {
+            envelopeHeld = true;
+        }
+    }
+    return envelopeHeld;
+}
+
 type CreateBuiltinSynthVoiceWriterInput = {
     targets: ReadonlyMap<BuiltinSynthVoiceTarget, AudioParam>;
     stages: BuiltinSynthVoiceStages;
@@ -73,6 +109,7 @@ type BuiltinSynthVoiceWriter = {
     writeProvisionalEnding: (previousPoint: number | null, read: BuiltinSynthRead) => void;
     /** Removes the provisional ending, or returns its release if the audio is already playing it. */
     takeBackProvisionalEnding: () => number | null;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
 export function createBuiltinSynthVoiceWriter({
@@ -146,5 +183,9 @@ export function createBuiltinSynthVoiceWriter({
         return release;
     }
 
-    return { write, writeProvisionalEnding, takeBackProvisionalEnding };
+    function retireAutomation(audioTime: number): boolean {
+        return holdWrittenTargets({ targets, written, currentTime: now(), audioTime });
+    }
+
+    return { write, writeProvisionalEnding, takeBackProvisionalEnding, retireAutomation };
 }
