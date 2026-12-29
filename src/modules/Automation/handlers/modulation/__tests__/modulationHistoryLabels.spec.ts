@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, getPlannedDisplayTrackState } from '#/modules/Arrangement/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type Modulator } from '../../../models/Modulator';
 import { modulationStore } from '../../../stores/modulationStore';
+import { setModulationDisplayDependencies } from '../../../services/modulationDisplayDependencies';
 import { handleAddMapping } from '../handleAddMapping';
 import { handleRemoveMapping } from '../handleRemoveMapping';
 
@@ -33,6 +34,15 @@ const modulator: Modulator = {
 };
 
 beforeEach(() => {
+    setModulationDisplayDependencies({
+        getPlannedDisplayTrackState,
+        getParameterName: (type, id) => {
+            if (type !== 'builtin-filter' || id !== 'filter-cutoff') {
+                return undefined;
+            }
+            return 'Cutoff';
+        },
+    });
     const track = createTrack({ name: 'Bass', kind: 'audio' });
     trackStore.set({
         tracks: [

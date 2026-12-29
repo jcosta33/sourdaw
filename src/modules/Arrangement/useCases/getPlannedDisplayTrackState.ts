@@ -28,8 +28,7 @@ function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
 
 export function getPlannedDisplayTrackState(context: HandlerValidationContext, trackId: string): Track | null {
     const prior = context.actions.slice(0, context.actionIndex);
-    const unsupported = prior.some((action) => affectsDisplayTrack(action, trackId));
-    if (unsupported) {
+    if (prior.some((action) => affectsDisplayTrack(action, trackId))) {
         return null;
     }
     return getPlannedTrackState(context, trackId);

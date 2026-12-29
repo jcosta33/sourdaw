@@ -1,7 +1,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
-import { getPluginById } from '#/modules/Arrangement/useCases';
 
 import { type ModulatorMapping } from '../models/Modulator';
+import { readModulationDisplayDependencies } from './modulationDisplayDependencies';
 
 export type ModulationDestination = {
     trackName: string;
@@ -17,11 +17,11 @@ export function describeModulationDestination(tracks: Track[], mapping: MappingT
     if (!track || !device) {
         return null;
     }
-    const param = getPluginById(device.type)?.parameters.find((candidate) => candidate.id === mapping.targetParamId);
-    if (!param) {
+    const paramName = readModulationDisplayDependencies().getParameterName(device.type, mapping.targetParamId);
+    if (!paramName) {
         return null;
     }
-    return { trackName: track.name, deviceName: device.name, paramName: param.name };
+    return { trackName: track.name, deviceName: device.name, paramName };
 }
 
 export function formatModulationDestination(mapping: MappingTarget, destination: ModulationDestination | null): string {

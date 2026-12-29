@@ -22,6 +22,7 @@ import {
     getAutomationParameterRange,
     getDeviceParameterRange,
     getPluginById,
+    getPlannedDisplayTrackState,
     getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
@@ -59,6 +60,7 @@ import {
     setAutomationRecordingDependencies,
     setAutomationParameterRangeResolver,
     setModulationDependencies,
+    setModulationDisplayDependencies,
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
@@ -400,6 +402,11 @@ function configureDeviceControlDependencies(): void {
 
     registerCompoundModulationRestore();
 
+    setModulationDisplayDependencies({
+        getPlannedDisplayTrackState,
+        getParameterName: (deviceType, parameterId) =>
+            getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,
+    });
     setModulationDependencies({
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {

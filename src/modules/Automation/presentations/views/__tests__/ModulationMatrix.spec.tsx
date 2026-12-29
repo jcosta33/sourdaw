@@ -5,6 +5,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
+import { setModulationDisplayDependencies } from '../../../services/modulationDisplayDependencies';
 import { ModulationMatrix } from '../ModulationMatrix';
 
 type StoreValue = {
@@ -147,6 +148,16 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 describe('ModulationMatrix', () => {
     beforeEach(() => {
+        setModulationDisplayDependencies({
+            getPlannedDisplayTrackState: () => {
+                throw new Error('Unexpected planned display read');
+            },
+            getParameterName: (_type, id) => {
+                if (id === 'cutoff') return 'Cutoff';
+                if (id === 'resonance') return 'Resonance';
+                return undefined;
+            },
+        });
         vi.clearAllMocks();
         mocks.modState = { modulators: [] };
         mocks.trackState = { tracks: [] };
