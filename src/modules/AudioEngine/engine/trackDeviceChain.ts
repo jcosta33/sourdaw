@@ -424,6 +424,10 @@ export class TrackDeviceChainOwner {
         return devices.map((device) => () => this.announceDeviceLeftProject(device));
     }
 
+    public disconnectRetiredDeviceNode(device: BuiltinDeviceNode): void {
+        this.disconnectDeviceNode(device);
+    }
+
     private disconnectDeviceNode(device: BuiltinDeviceNode): void {
         for (const node of device.nodes) {
             try {

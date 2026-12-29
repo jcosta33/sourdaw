@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { isCrumbsDevice } from './CrumbsNode';
 import {
     drainPendingPromotionReceipts,
     drainPendingPromotionWrites,
@@ -13,10 +14,25 @@ import type { DeviceParameterWriteReceipt as WriteReceipt } from '../models/Engi
 import type { RuntimeGrinderPresetInput } from '../models/RuntimeGrinderPreset';
 import type {
     createDeviceReadinessDiagnostics,
-    DeviceContentLoadOutcome,
     DeviceReadinessFailureStage,
     DeviceReadinessToken as ReadinessToken,
 } from './deviceReadinessDiagnostics';
+import type {
+    BeginDeviceReadinessInput,
+    CompletePendingDeviceLoadInput,
+    ContentProgressInput,
+    CreatePendingLoadInput,
+    FailInput,
+    InvalidatePendingDeviceLoadInput,
+    PendingBypassInput,
+    PendingGrinderPresetInput,
+    PendingLoadReference,
+    PendingParameterReceiptInput,
+    PendingPatchInput,
+    RegisterPendingDeviceLoadInput,
+    ScheduleFailedDeviceRecoveryInput,
+    SettleContentLoadInput,
+} from './trackDeviceLoadState';
 
 export type DeviceLoadState = 'ready' | 'pending' | 'failed';
 
@@ -50,45 +66,6 @@ export type TrackDeviceLoadsHost = Readonly<{
     destroyPublishedDeviceNode: (device: BuiltinDeviceNode) => void;
 }>;
 
-type InvalidatePendingDeviceLoadInput = {
-    deviceId: string;
-    expectedPendingLoad?: PendingDeviceLoad;
-    failureStage?: DeviceReadinessFailureStage;
-    abortPublished?: boolean;
-    clearFailure?: boolean;
-};
-
-type PendingLoadReference = Readonly<{ deviceId: string; pendingLoad: PendingDeviceLoad }>;
-
-type PendingDeviceReference = Readonly<{ deviceId: string; device: BuiltinDeviceNode }>;
-
-type CompletePendingDeviceLoadInput = PendingLoadReference & Readonly<{ finalDn: BuiltinDeviceNode }>;
-
-type FailInput = Readonly<{ deviceId: string; failedDn: BuiltinDeviceNode; replacementDn: BuiltinDeviceNode }>;
-
-type ScheduleFailedDeviceRecoveryInput = Readonly<{ deviceId: string; replacementDn: BuiltinDeviceNode }>;
-
-type SettleContentLoadInput = Readonly<{ deviceId: string; token: ReadinessToken; outcome: DeviceContentLoadOutcome }>;
-
-type ContentProgressInput = PendingLoadReference &
-    Readonly<{ token: ReadinessToken; epoch: number; progress: number | { type: 'activity' } }>;
-
-type CreatePendingLoadInput = Readonly<{ parameterIds: readonly string[]; readinessToken: ReadinessToken }>;
-
-type PendingParameterReceiptInput = PendingDeviceReference & Readonly<{ paramId: string; receipt: WriteReceipt }>;
-
-type PendingPatchInput = PendingDeviceReference & Readonly<{ patch: Record<string, unknown> }>;
-
-type PresetPayload = Readonly<{ input: RuntimeGrinderPresetInput; receipts: readonly WriteReceipt[] }>;
-
-type PendingGrinderPresetInput = PendingDeviceReference & PresetPayload;
-
-type PendingBypassInput = PendingDeviceReference & Readonly<{ bypassed: boolean }>;
-
-type BeginDeviceReadinessInput = Readonly<{ deviceId: string; deviceType: string; requiresContent: boolean }>;
-
-type RegisterPendingDeviceLoadInput = PendingLoadReference & Readonly<{ loadPromise: Promise<unknown> }>;
-
 export class TrackDeviceLoadsOwner {
     private readonly _host: TrackDeviceLoadsHost;
     private readonly _deviceReadinessTokens = new Map<string, ReadinessToken>();
@@ -99,6 +76,15 @@ export class TrackDeviceLoadsOwner {
 
     constructor(host: TrackDeviceLoadsHost) {
         this._host = host;
+    }
+
+    public crumbsRetirementState() {
+        return {
+            readinessTokens: this._deviceReadinessTokens,
+            graphReadinessTokens: this._pendingGraphReadinessTokens,
+            pendingLoads: this._pendingDeviceLoads,
+            failedLoads: this._failedDeviceLoads,
+        };
     }
 
     public beginDeviceReadiness(input: BeginDeviceReadinessInput): ReadinessToken {
@@ -462,6 +448,13 @@ export class TrackDeviceLoadsOwner {
         this._failedDeviceLoads.add(deviceId);
     }
     public settleContentLoad(input: SettleContentLoadInput): void {
+        if (
+            isCrumbsDevice(input.deviceType) &&
+            (this._deviceReadinessTokens.get(input.deviceId) !== input.token ||
+                input.pendingLoad.abortController.signal.aborted)
+        ) {
+            return;
+        }
         if (input.outcome === 'failed') {
             this._failedDeviceLoads.add(input.deviceId);
         }

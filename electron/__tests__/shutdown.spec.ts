@@ -1,15 +1,11 @@
 /**
- * The quit path (REQ-012, AC-024).
+ * The quit path.
  *
- * AC-024 asks for a live quit during playback with a plugin editor open, which
- * needs a packaged app and a real plugin — not automatable in this packet. What
- * is automatable is the logic that decides the outcome, and that is what is
- * driven here through the seams `main.ts` wires to Electron: the cascade runs,
- * the deadline is armed, the force-quit fires at it, and `app.exit` is reached
- * exactly once on every path.
- *
- * The residue is recorded in the pull request rather than hidden behind these
- * assertions.
+ * A live quit during playback with a plugin editor open needs a packaged app and
+ * a real plugin, which is not automatable here. What is automatable is the logic
+ * that decides the outcome, and that is what is driven here through the seams the
+ * main process wires to Electron: the cascade runs, the deadline is armed, the
+ * force-quit fires at it, and `app.exit` is reached exactly once on every path.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
@@ -358,7 +354,7 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
         expect(elapsedMs).toBeLessThan(2_000);
     }, 10_000);
 
-    // Natural exit does not distinguish unref from termination; the boundary spec checks delegation.
+    // Natural exit does not distinguish unref from termination.
     it('exits cleanly with code 0 when shutdown completes normally in a subprocess', async () => {
         const { exitPromise } = spawnIsolatedShutdownProcess('return "ok";', 300);
         const { code, signal, stderr, stdout } = await exitPromise;
