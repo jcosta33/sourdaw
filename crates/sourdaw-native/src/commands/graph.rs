@@ -8139,31 +8139,63 @@ pub async fn apply_graph_commands(
         .map_err(|refusal| refusal.to_string())
 }
 
+enum LiveBatchAdmission {
+    Completed(Value),
+    AwaitingHostedTouch {
+        applied: Box<GraphApplyResultPayload>,
+        receipts: Vec<hosted_parameter_touch::PendingHostedTouch>,
+    },
+}
+
+fn batch_reply(payload: &GraphApplyResultPayload) -> Result<LiveBatchAdmission, GraphRefusal> {
+    result_json(payload).map(LiveBatchAdmission::Completed)
+}
+
 pub(super) async fn apply_live_batch(
     batch: Value,
     state: &AppState,
     crumbs: &CrumbsState,
     detector_ui: Option<&dyn UiThread>,
 ) -> Result<Value, GraphRefusal> {
+    let (mut applied, receipts) = match admit_live_batch(batch, state, crumbs, detector_ui)? {
+        LiveBatchAdmission::Completed(result) => return Ok(result),
+        LiveBatchAdmission::AwaitingHostedTouch { applied, receipts } => (applied, receipts),
+    };
+    let mut replies = hosted_parameter_touch::observe_receipts(receipts).await;
+    state
+        .graph
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?
+        .finish_hosted_touch_receipts(applied.engine_incarnation.as_deref(), &mut replies);
+    applied.hosted_parameter_touches = Some(replies);
+    result_json(&applied)
+}
+
+fn admit_live_batch(
+    batch: Value,
+    state: &AppState,
+    crumbs: &CrumbsState,
+    detector_ui: Option<&dyn UiThread>,
+) -> Result<LiveBatchAdmission, GraphRefusal> {
     // A batch that does not even deserialize is a refusal, not a transport
     // error: the contract's one failure vocabulary is the `rejected` result,
     // and a thrown error beside it would be a second vocabulary for the same
     // fact. The serde message is the reason.
     let batch = match parse_batch(batch) {
         Ok(batch) => batch,
-        Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
+        Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
     let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
     if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             GraphRefusal::ProjectClapDetectorStandalone.to_string(),
         ));
     }
 
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             GraphRefusal::ClapAuxStandalone.to_string(),
         ));
     }
@@ -8176,7 +8208,7 @@ pub(super) async fn apply_live_batch(
             extra,
         }) => {
             if !extra.is_empty() {
-                return result_json(&GraphApplyResultPayload::rejected(
+                return batch_reply(&GraphApplyResultPayload::rejected(
                     GraphRefusal::ClapAuxDisconnectScope.to_string(),
                 ));
             }
@@ -8190,7 +8222,7 @@ pub(super) async fn apply_live_batch(
         _ => None,
     });
     if vst3_setup.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             GraphRefusal::DetectorVst3Standalone.to_string(),
         ));
     }
@@ -8200,14 +8232,14 @@ pub(super) async fn apply_live_batch(
     // blocking the UI thread needed by the activation.
     let (_setup, _batch) = if vst3_setup.is_some() {
         let Ok(setup) = state.detector_setup.try_write() else {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorVst3Busy.to_string(),
             ));
         };
         (Some(setup), None)
     } else {
         let Ok(batch) = state.detector_setup.try_read() else {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorVst3Busy.to_string(),
             ));
         };
@@ -8216,10 +8248,10 @@ pub(super) async fn apply_live_batch(
 
     let native_inputs = match native_grinder_inputs(&batch) {
         Ok(inputs) => inputs,
-        Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
+        Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
     if !native_inputs.is_empty() && batch.schema_version != 2 {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native NAM payload requires schemaVersion 2".into(),
         ));
     }
@@ -8233,7 +8265,7 @@ pub(super) async fn apply_live_batch(
         match NativeNamTransaction::begin(bytes, native_inputs.len()) {
             Ok(transaction) => Some(transaction),
             Err(reason) => {
-                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
             }
         }
     };
@@ -8249,7 +8281,7 @@ pub(super) async fn apply_live_batch(
             {
                 Ok(plan) => Some(plan),
                 Err(reason) => {
-                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                    return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
                 }
             },
         };
@@ -8271,13 +8303,13 @@ pub(super) async fn apply_live_batch(
     if let Err(reason) =
         validate_correlation(batch.correlation.as_ref(), registry_guard.runtime_revision)
     {
-        return result_json(&GraphApplyResultPayload::rejected(reason.to_string()));
+        return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()));
     }
 
     let mut preview_count = 0;
     for target in grand_boule_preview_addresses(&batch.commands) {
         if let Err(reason) = target.resolve(&registry_guard) {
-            return result_json(&GraphApplyResultPayload::rejected(reason.to_string()));
+            return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()));
         }
         preview_count += 1;
     }
@@ -8292,10 +8324,10 @@ pub(super) async fn apply_live_batch(
             })?;
         if let Some(lease) = &batch.timeline_lease {
             if let Err(reason) = samples.timeline_lease_owner(lease) {
-                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()));
+                return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()));
             }
         } else if samples.residency.fenced() {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 "Graph batch requires a timeline material lease".into(),
             ));
         }
@@ -8308,7 +8340,7 @@ pub(super) async fn apply_live_batch(
                     lock: "engine",
                     cause,
                 }),
-                SlotStartFailure::Start(error) => result_json(&GraphApplyResultPayload::rejected(
+                SlotStartFailure::Start(error) => batch_reply(&GraphApplyResultPayload::rejected(
                     format!("engine-not-running: {error}"),
                 )),
             };
@@ -8339,16 +8371,16 @@ pub(super) async fn apply_live_batch(
                     Some(kind) => format!(" after reporting {kind:?}"),
                     None => String::new(),
                 };
-                return result_json(&GraphApplyResultPayload::rejected(
+                return batch_reply(&GraphApplyResultPayload::rejected(
                     EngineNotRendering::StreamStalled { fault }.to_string(),
                 ));
             }
         } else if preview_count > 0 {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 "engine-not-running: Grand Boule preview needs its live engine".into(),
             ));
         } else if rolling_aux.is_some() {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::ClapAuxUnavailable.to_string(),
             ));
         }
@@ -8425,7 +8457,7 @@ pub(super) async fn apply_live_batch(
                 .map(|endpoint| (target, endpoint))
         }) {
             let Some(instance) = instances.get(&target.instance_id) else {
-                return result_json(&GraphApplyResultPayload::rejected(
+                return batch_reply(&GraphApplyResultPayload::rejected(
                     GraphRefusal::DetectorEndpoint.to_string(),
                 ));
             };
@@ -8434,7 +8466,7 @@ pub(super) async fn apply_live_batch(
                 || endpoint.descriptor_id.is_empty()
                 || entry.descriptor_id != endpoint.descriptor_id
             {
-                return result_json(&GraphApplyResultPayload::rejected(
+                return batch_reply(&GraphApplyResultPayload::rejected(
                     GraphRefusal::DetectorStale.to_string(),
                 ));
             }
@@ -8461,7 +8493,7 @@ pub(super) async fn apply_live_batch(
     // The engine is installed above and only the quit cascade releases one, so
     // an empty slot here means the process is shutting down under this batch.
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(
+        return batch_reply(
             &GraphApplyResultPayload::rejected(
                 "engine-not-running: the engine was released while this batch was admitted"
                     .to_string(),
@@ -8493,7 +8525,7 @@ pub(super) async fn apply_live_batch(
     let baseline_revision = registry_guard.runtime_revision;
     let baseline_fence = registry_guard.batches_sent;
     if !native_inputs.is_empty() && baseline_fence >= 9_007_199_254_740_991 {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native NAM fence exceeds JSON safe integer range".into(),
         ));
     }
@@ -8508,7 +8540,7 @@ pub(super) async fn apply_live_batch(
                 .and_then(|target| target.project_endpoint.as_ref())
                 .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
         {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
         }
@@ -8516,7 +8548,7 @@ pub(super) async fn apply_live_batch(
     if let Some((bus_id, engine_incarnation, connected_batch)) = rolling_aux {
         let position = engine.transport_position_snapshot();
         if !position.playing || position.batches_applied != baseline_fence {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::ClapAuxRequiresPlaying.to_string(),
             ));
         }
@@ -8528,21 +8560,21 @@ pub(super) async fn apply_live_batch(
         ) {
             Ok((_, bus)) => bus,
             Err(reason) => {
-                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
             }
         };
         if !position
             .clap_aux_return_readiness
             .contains(&Some((bus, ClapAuxReturnReadiness::Ready)))
         {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::ClapAuxUnavailable.to_string(),
             ));
         }
     } else if has_aux_edit {
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::ClapAuxRequiresStopped.to_string(),
             ));
         }
@@ -8562,7 +8594,7 @@ pub(super) async fn apply_live_batch(
         // Past the attach, so the refusal carries what the attach took: the
         // instance is engine-owned from here on whatever this batch answers.
         Err(reason) => {
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
@@ -8595,7 +8627,7 @@ pub(super) async fn apply_live_batch(
             let preparation_target = match hosted.detector_runtime(&target.into()) {
                 Ok(runtime) => runtime,
                 Err(reason) => {
-                    return result_json(
+                    return batch_reply(
                         &GraphApplyResultPayload::rejected(reason.to_string())
                             .reporting_attached_crumbs(
                                 attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -8612,7 +8644,7 @@ pub(super) async fn apply_live_batch(
             prepared_detector = match preparation {
                 Ok(admission) => Some(admission),
                 Err(reason) => {
-                    return result_json(
+                    return batch_reply(
                         &GraphApplyResultPayload::rejected(reason.to_string())
                             .reporting_attached_crumbs(
                                 attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -8634,7 +8666,7 @@ pub(super) async fn apply_live_batch(
             ) {
                 Ok(receipts) => receipts,
                 Err(reason) => {
-                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                    return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
                 }
             },
         };
@@ -8655,7 +8687,7 @@ pub(super) async fn apply_live_batch(
         receipts
     };
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native engine retired during model preparation".into(),
         ));
     };
@@ -8664,7 +8696,7 @@ pub(super) async fn apply_live_batch(
         || registry_guard.runtime_revision != baseline_revision
         || registry_guard.batches_sent != baseline_fence
     {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native graph/engine generation changed during preparation".into(),
         ));
     }
@@ -8673,7 +8705,7 @@ pub(super) async fn apply_live_batch(
     // A mixed batch also has to keep that exact body in its committed graph.
     for target in grand_boule_preview_addresses(&batch.commands) {
         if let Err(reason) = target.resolve(&working) {
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
@@ -8686,7 +8718,7 @@ pub(super) async fn apply_live_batch(
         // Revalidate the actual stopped callback and the still live binding.
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
         }
@@ -8698,7 +8730,7 @@ pub(super) async fn apply_live_batch(
             let port = match binding {
                 Ok(port) => port,
                 Err(reason) => {
-                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                    return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
                 }
             };
             for op in mapped.ops.iter_mut().rev() {
@@ -8735,7 +8767,7 @@ pub(super) async fn apply_live_batch(
         Ok(())
     };
     if let Err(reason) = material_admission {
-        return result_json(
+        return batch_reply(
             &GraphApplyResultPayload::rejected(reason.to_string())
                 .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
         );
@@ -8779,7 +8811,7 @@ pub(super) async fn apply_live_batch(
             // Nothing of *this batch* was pushed: a refusal here is a clean
             // rejection. The attach's own registration went onto the ring
             // ahead of it, so the report still belongs to this answer.
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
@@ -8799,7 +8831,7 @@ pub(super) async fn apply_live_batch(
             // commands that will never all arrive, so the engine drains
             // nothing further from this ring. A state that broken must never
             // report itself as whole.
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::needs_reconcile(
                     format!(
                         "the engine refused command {pushed} of {total} after {pushed} were \
@@ -8914,16 +8946,13 @@ pub(super) async fn apply_live_batch(
     drop(native_transaction);
     drop(_setup);
     drop(_batch);
-    if !hosted_touch_receipts.is_empty() {
-        let mut replies = hosted_parameter_touch::observe_receipts(hosted_touch_receipts).await;
-        state
-            .graph
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?
-            .finish_hosted_touch_receipts(applied.engine_incarnation.as_deref(), &mut replies);
-        applied.hosted_parameter_touches = Some(replies);
+    if hosted_touch_receipts.is_empty() {
+        return batch_reply(&applied);
     }
-    result_json(&applied)
+    Ok(LiveBatchAdmission::AwaitingHostedTouch {
+        applied: Box::new(applied),
+        receipts: hosted_touch_receipts,
+    })
 }
 
 /// How many offline mapping sessions this process keeps alive at once.

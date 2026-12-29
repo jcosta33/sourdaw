@@ -2,6 +2,17 @@ use super::*;
 use daw_engine::plugin_slot::NativePlugin;
 use daw_engine::transport_map::{TempoMap, TimeSignatureMap, TransportMaps};
 
+#[test]
+fn live_graph_command_future_is_send_without_polling() {
+    fn require_send<T: Send>(future: T) {
+        drop(future);
+    }
+
+    let state = AppState::default();
+    let crumbs = CrumbsState::default();
+    require_send(apply_graph_commands(Value::Null, &state, &crumbs));
+}
+
 struct HostedTouchProbe;
 
 impl NativePlugin for HostedTouchProbe {
