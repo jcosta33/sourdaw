@@ -136,6 +136,27 @@ function administration(path: string, runtime: ResumeRuntime, git: ResumeGit): s
     return admin;
 }
 
+function directBranchHead(branch: string, git: ResumeGit): string {
+    const reference = `refs/heads/${branch}`;
+    const rows = git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', reference])
+        .split('\n')
+        .map((row) => row.split('\0'))
+        .filter((row) => row[0] === reference);
+    const row = rows[0];
+    const [name, symbolicTarget, head] = row ?? [];
+    if (
+        rows.length !== 1 ||
+        row?.length !== 3 ||
+        name !== reference ||
+        symbolicTarget !== '' ||
+        head === undefined ||
+        !/^[0-9a-f]{40}$/.test(head)
+    ) {
+        fail('lane:resume requires a direct branch ref with its retained commit');
+    }
+    return head;
+}
+
 function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: ResumeGit) {
     const commonDir = runtime.commonDir;
     const parent = join(runtime.primaryRoot, '.agents', 'worktrees');
@@ -162,8 +183,8 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
         fail('lane:resume refuses retained stack provenance');
     }
     const adminGit = [`--git-dir=${admin}`];
+    const localSha = directBranchHead(branch, git);
     const sha = git([...adminGit, 'rev-parse', '--verify', 'HEAD^{commit}']);
-    const localSha = git(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
     if (sha !== localSha || !/^[0-9a-f]{40}$/.test(sha)) {
         fail('lane:resume branch moved away from its retained head');
     }

@@ -99,6 +99,7 @@ function setup(root: string) {
         status: 'In progress',
         timeline: [comment],
         published: false,
+        publishedBranch: '',
         history: false,
         raceAt: 0,
         reads: 0,
@@ -136,7 +137,7 @@ if (args.at(-1).includes('/timeline?')) {
 if (!args.includes('GET')) throw Error('non-GET remote operation refused');
 if (args.at(-1).includes('/matching-refs/')) {
     const branch = decodeURIComponent(args.at(-1).split('/heads/')[1]);
-    out([state.published ? [{ref:'refs/heads/'+branch}] : []]); process.exit(0);
+    out([state.published || state.publishedBranch === branch ? [{ref:'refs/heads/'+branch}] : []]); process.exit(0);
 }
 if (args.at(-1).includes('/pulls?')) { out([state.history ? [{number:12}] : []]); process.exit(0); }
 throw Error('unexpected GitHub request '+JSON.stringify(args));
@@ -321,6 +322,32 @@ describe('native missing unpublished lane admission', () => {
                 const result = f.invoke();
                 expect(result.status).toBe(1);
                 expect(existsSync(f.receipts)).toBe(false);
+                expect(f.preserved()).toEqual(before);
+            });
+        }
+    );
+
+    it.each(['source', 'destination'] as const)(
+        'refuses a symbolic %s branch at the unchanged expected commit',
+        { timeout: caseTimeout(1) },
+        (subject) => {
+            fixture((f) => {
+                const branch = subject === 'source' ? 'fix/7/original' : 'fix/7/successor';
+                const head = subject === 'source' ? f.head : f.base;
+                const targetBranch = `fix/7/published-${subject}`;
+                const target = `refs/heads/${targetBranch}`;
+                f.update({ publishedBranch: targetBranch });
+                f.git(['update-ref', target, head]);
+                f.git(['symbolic-ref', `refs/heads/${branch}`, target]);
+                const observeRef = () =>
+                    f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', `refs/heads/${branch}`]);
+                const alias = observeRef();
+                const before = f.preserved();
+                const result = f.invoke();
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('requires a direct branch ref with its retained commit');
+                expect(existsSync(f.receipts)).toBe(false);
+                expect(observeRef()).toBe(alias);
                 expect(f.preserved()).toEqual(before);
             });
         }
