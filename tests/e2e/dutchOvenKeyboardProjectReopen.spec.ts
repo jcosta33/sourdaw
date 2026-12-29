@@ -2,7 +2,13 @@ import { type Page } from '@playwright/test';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import {
+    add_midi_track,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_launch_first_paint,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const PROJECT_NAME = 'Dutch Oven keyboard round trip';
@@ -201,9 +207,13 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
         await tracks.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
         await openDutchOven(reopened);
         const restoredPanel = reopened.getByRole('region', { name: 'Dutch Oven controls' });
-        const restoredFdn = restoredPanel.getByRole('group', { name: 'Reverb algorithm' }).getByRole('button', { name: 'FDN 8' });
+        const restoredFdn = restoredPanel
+            .getByRole('group', { name: 'Reverb algorithm' })
+            .getByRole('button', { name: 'FDN 8' });
         await expect(restoredFdn).toHaveAttribute('aria-pressed', 'true');
-        const restoredDecay = restoredPanel.getByRole('navigation', { name: 'Dutch Oven sections' }).getByRole('button', { name: 'Decay EQ' });
+        const restoredDecay = restoredPanel
+            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('button', { name: 'Decay EQ' });
         await restoredDecay.focus();
         await reopened.keyboard.press('Space');
         await expect(restoredPanel.getByRole('button', { name: 'Freeze' })).toHaveAttribute('aria-pressed', 'true');
