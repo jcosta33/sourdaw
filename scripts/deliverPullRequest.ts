@@ -4615,85 +4615,76 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(
-        primaryRoot,
-        number,
-        (boundary) => {
-            async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
-                let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
-                let trackerAuth: DeliveryAuthentication | undefined;
-                try {
-                    const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
-                    assertRequiredRepository(repository);
-                    const classificationPort = dependencies.deliveryPort(
-                        repository,
-                        authorAuth,
+    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
+            let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
+            let trackerAuth: DeliveryAuthentication | undefined;
+            try {
+                const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
+                assertRequiredRepository(repository);
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
+                classificationPort.fetch();
+                const mergeSnapshot = classificationPort.pullRequest(number);
+                const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
+                if (classification.workflow) {
+                    const ordinary = authorAuth;
+                    authorAuth = await dependencies.authenticateAuthor(
                         primaryRoot,
-                        markAttempt
+                        DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS
                     );
-                    classificationPort.fetch();
-                    const mergeSnapshot = classificationPort.pullRequest(number);
-                    const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
-                    if (classification.workflow) {
-                        const ordinary = authorAuth;
-                        authorAuth = await dependencies.authenticateAuthor(
-                            primaryRoot,
-                            DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS
-                        );
-                        ordinary.session.dispose();
-                    }
-                    if (!isAuthorBotNodeId(authorAuth.minted.actorNodeId)) {
-                        fail(`minted actor ${authorAuth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
-                    }
-                    const authenticatedTracker = await dependencies.authenticateTracker(primaryRoot);
-                    trackerAuth = authenticatedTracker;
-                    const trackerPort = markTrackerMutationAttempts(
-                        dependencies.trackerPort(authenticatedTracker.session),
-                        markAttempt
-                    );
-                    let verifiedHead: string;
-                    try {
-                        verifiedHead = dependencies.deliver(
-                            number,
-                            classifiedDeliveryPort(
-                                number,
-                                primaryRoot,
-                                classification,
-                                dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
-                            ),
-                            {
-                                complete: (issueNumber) =>
-                                    dependencies.completeIssue(
-                                        issueNumber,
-                                        authenticatedTracker.minted.actorNodeId,
-                                        trackerPort
-                                    ),
-                            },
-                            boundary.markRemoteMutationKnownAbsent
-                        );
-                    } catch (error) {
-                        if (!(error instanceof LedgerMeasurementDispatchRequired)) {
-                            throw error;
-                        }
-                        return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
-                    }
-                    sweepLedgerMeasurementRefsAfterDelivery(
-                        verifiedHead,
-                        repository,
-                        authorAuth,
-                        primaryRoot,
-                        dependencies
-                    );
-                    return verifiedHead;
-                } finally {
-                    trackerAuth?.session.dispose();
-                    authorAuth.session.dispose();
+                    ordinary.session.dispose();
                 }
+                if (!isAuthorBotNodeId(authorAuth.minted.actorNodeId)) {
+                    fail(`minted actor ${authorAuth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
+                }
+                const authenticatedTracker = await dependencies.authenticateTracker(primaryRoot);
+                trackerAuth = authenticatedTracker;
+                const trackerPort = markTrackerMutationAttempts(
+                    dependencies.trackerPort(authenticatedTracker.session),
+                    markAttempt
+                );
+                let verifiedHead: string;
+                try {
+                    verifiedHead = dependencies.deliver(
+                        number,
+                        classifiedDeliveryPort(
+                            number,
+                            primaryRoot,
+                            classification,
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                        ),
+                        {
+                            complete: (issueNumber) =>
+                                dependencies.completeIssue(
+                                    issueNumber,
+                                    authenticatedTracker.minted.actorNodeId,
+                                    trackerPort
+                                ),
+                        },
+                        boundary.markRemoteMutationKnownAbsent
+                    );
+                } catch (error) {
+                    if (!(error instanceof LedgerMeasurementDispatchRequired)) {
+                        throw error;
+                    }
+                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
+                }
+                sweepLedgerMeasurementRefsAfterDelivery(
+                    verifiedHead,
+                    repository,
+                    authorAuth,
+                    primaryRoot,
+                    dependencies
+                );
+                return verifiedHead;
+            } finally {
+                trackerAuth?.session.dispose();
+                authorAuth.session.dispose();
             }
-
-            return retryDeliveryClassification(deliverAttempt, boundary, number);
         }
-    );
+
+        return retryDeliveryClassification(deliverAttempt, boundary, number);
+    });
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
