@@ -237,6 +237,15 @@ type NativeHostAddon = {
         pcm: Uint8Array
     ) => Promise<unknown>;
     renderGraphOffline: (batch: unknown, frames: number, sampleRate: number) => Promise<Uint8Array>;
+    beginGraphOffline: (
+        batch: unknown,
+        frames: number,
+        sampleRate: number,
+        renderId: string,
+        printsCompensationHead?: boolean
+    ) => Promise<unknown>;
+    nextGraphOfflineSection: (renderId: string) => Promise<Uint8Array>;
+    cancelGraphOffline: (renderId: string) => Promise<unknown>;
     mapGraphBatch: (prior: unknown, batch: unknown, sampleRate: number, session: unknown) => Promise<unknown>;
 };
 
@@ -300,6 +309,21 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
         },
         async renderGraphOffline(input) {
             return host.renderGraphOffline(input.batch, input.frames, input.sampleRate);
+        },
+        async beginGraphOffline(input) {
+            return host.beginGraphOffline(
+                input.batch,
+                input.frames,
+                input.sampleRate,
+                input.renderId,
+                input.printsCompensationHead ?? false
+            );
+        },
+        async nextGraphOfflineSection(input) {
+            return host.nextGraphOfflineSection(input.renderId);
+        },
+        async cancelGraphOfflineRender(renderId) {
+            await host.cancelGraphOffline(renderId);
         },
         async mapGraphBatch(input) {
             return host.mapGraphBatch(input.prior, input.batch, input.sampleRate, input.session ?? null);
@@ -1048,6 +1072,8 @@ function boundedTransport(maxFrames = MAX_WINDOW_FRAMES) {
         commitLevainBank: vi.fn(),
         releaseLevainBank: vi.fn(),
         renderGraphOffline: vi.fn(),
+        beginGraphOffline: vi.fn(),
+        nextGraphOfflineSection: vi.fn(),
         mapGraphBatch: vi.fn(),
     });
     const descriptors: NativeTimelineMaterialDescriptor[][] = [];

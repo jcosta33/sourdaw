@@ -13,7 +13,9 @@ import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { type ZeroCrossingPosition } from '../../services/snapSplitBeatToZeroCrossing';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip, type Track } from '../../stores/trackStore';
+import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroCrossing';
@@ -82,6 +84,21 @@ type PrepareClipSplitInput = {
         readonly timeline: TempoTimeline;
     };
 };
+
+function snapshotSourceAutomationLanes(
+    clipId: string,
+    owners?: PrepareClipSplitInput['owners']
+): readonly ClipAutomationLaneSnapshot[] {
+    if (owners) {
+        return structuredClone(owners.automationLanes.filter((lane) => lane.clipId === clipId));
+    }
+    return structuredClone(readClipScopedAutomationLanes([clipId]));
+}
+
+function snapshotSourceTakeLanes(trackId: string, owners?: PrepareClipSplitInput['owners']): readonly TakeLane[] {
+    const lanes = owners?.takeLanes ?? takeLaneStore.value?.lanes ?? [];
+    return structuredClone(lanes.filter((lane) => lane.trackId === trackId));
+}
 
 export function prepareClipSplit({
     clipId,
@@ -308,6 +325,8 @@ export function prepareClipSplit({
         next,
         rightClipId: effectiveRightClipId,
         targetNoteIds: midiPlan.targetNoteIds,
+        sourceAutomationLanes: snapshotSourceAutomationLanes(clipId, owners),
+        sourceTakeLanes: snapshotSourceTakeLanes(track.id, owners),
         takeReKeyTransitions: snapshotTakeReKeyTransitions(
             captureClipSplitTakeReKeyTransitions({
                 sourceClip: structuredClone(clip),
