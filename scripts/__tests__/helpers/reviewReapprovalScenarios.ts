@@ -508,7 +508,10 @@ export function registerReviewReapprovalScenarios(): void {
                         const success = run.attempts[0]!;
                         run.runAttempt = 2;
                         if (scenario === 'failed-attempt') {
-                            run.attempts = [{ ...success, conclusion: 'failure' }, { ...success, attempt: 2 }];
+                            run.attempts = [
+                                { ...success, conclusion: 'failure' },
+                                { ...success, attempt: 2 },
+                            ];
                         } else {
                             run.attempts = [success, { ...success, attempt: 2, conclusion: 'cancelled' }];
                         }
