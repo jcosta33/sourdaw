@@ -79,10 +79,23 @@ function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionCont
     if (target?.available !== true) {
         return null;
     }
+    const range = target.measuredRange;
+    let rangeNote: string | null = null;
+    if (range !== null) {
+        const bounds = `beats ${String(range.startBeat)}–${String(range.endBeat)}`;
+        const label = range.sectionName ?? 'measured range';
+        if (target.excerptSeconds === null) {
+            const extent = range.sectionName === null ? 'full' : 'complete';
+            rangeNote = `Plays the ${extent} ${label} (${bounds})`;
+        } else {
+            rangeNote = `Plays an excerpt of ${label} (${bounds})`;
+        }
+    }
     return (
         <>
             <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
-            {target.excerptSeconds === null ? null : (
+            {rangeNote !== null ? <p>{rangeNote}</p> : null}
+            {rangeNote !== null || target.excerptSeconds === null ? null : (
                 <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
             )}
         </>

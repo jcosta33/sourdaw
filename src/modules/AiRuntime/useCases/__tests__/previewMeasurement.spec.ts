@@ -44,6 +44,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
@@ -358,13 +359,18 @@ function scriptMeasureThenAdoptTurns(
     revision: string,
     proposal: Proposal,
     metrics?: readonly string[],
-    plan?: Record<string, unknown>
+    plan?: Record<string, unknown>,
+    range: typeof RANGE | { sectionId: string } = RANGE
 ): void {
     const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
     if (plan !== undefined) {
         proposalArgs.plan = plan;
     }
-    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
+    const call = {
+        ...measureCallFor('measure-1', proposal, metrics),
+        arguments: { ...previewArgs(proposal, metrics), range },
+    };
+    scriptTurns(revision, [[call], [proposeCall(proposalArgs)]]);
 }
 
 function previewPlanFor(targetIds: readonly string[]) {
@@ -937,12 +943,13 @@ function keepAsExcerpt(input: { confirmationId: string; targetId: string }, seco
     });
 }
 
-async function proposeAuditionedDrums(level = -6) {
+async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectionId: string } = RANGE) {
     scriptMeasureThenAdoptTurns(
         captureProjectRevision(),
         proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
         undefined,
-        previewPlanFor([DRUMS_GAIN_ID])
+        previewPlanFor([DRUMS_GAIN_ID]),
+        range
     );
     const result = await submitAdmittedPromptRequest({
         prompt: PROMPT,
@@ -977,12 +984,137 @@ function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: numb
     agentMeasurementArtifactStore.set({ artifacts: cut });
 }
 
+function rewriteAuditionRange(
+    input: { confirmationId: string },
+    range: { startBeat: number; endBeat: number; sectionId: string | null },
+    changeReceipt: boolean
+): void {
+    const confirmation = getPendingActionConfirmation(input.confirmationId);
+    const goals = metricGoalStateCodec(confirmation?.approvalSnapshot.metricGoalState);
+    const run = confirmation === null ? null : agentRunLifecycle.get(confirmation.runId);
+    if (confirmation === null || goals === null || run?.plan === null || run?.plan === undefined) {
+        throw new Error('Missing genuinely admitted measurement.');
+    }
+    const plan = run.plan;
+    if (plan.applicationToolReceipts === undefined) {
+        throw new Error('Missing admitted measurement receipts.');
+    }
+    const receipts = plan.applicationToolReceipts.map((receipt) => {
+        if (!changeReceipt || receipt.toolName !== 'analysis.measure') {
+            return receipt;
+        }
+        if (typeof receipt.data !== 'object' || receipt.data === null || Array.isArray(receipt.data)) {
+            throw new Error('Expected an actual preview receipt payload.');
+        }
+        return { ...receipt, data: { ...receipt.data, range } };
+    });
+    agentRunStore.update((state) => {
+        if (state === null) {
+            throw new Error('Missing admitted run store.');
+        }
+        return {
+            ...state,
+            runs: state.runs.map((entry) => {
+                if (entry.runId !== run.runId) {
+                    return entry;
+                }
+                return { ...entry, plan: { ...plan, applicationToolReceipts: receipts } };
+            }),
+        };
+    });
+    const updated = {
+        ...goals,
+        proofs: goals.proofs.map((proof) => {
+            const receipt = receipts.find((entry) => entry.callId === proof.preview.provenance?.callId);
+            if (receipt === undefined) {
+                throw new Error('Missing canonical receipt for the admitted proof.');
+            }
+            return { ...proof, preview: { ...proof.preview, range }, receiptDigest: digest(receipt) };
+        }),
+    };
+    pendingActionConfirmationStore.update((state) => {
+        if (state === null) {
+            throw new Error('Missing admitted confirmation store.');
+        }
+        return {
+            ...state,
+            confirmations: state.confirmations.map((entry) => {
+                if (entry.id !== confirmation.id) {
+                    return entry;
+                }
+                return {
+                    ...entry,
+                    approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(updated) },
+                };
+            }),
+        };
+    });
+}
+
 describe('what a measured comparison can still play', () => {
     beforeEach(() => {
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('projects a genuinely admitted section and the full or retained excerpt without changing its bounds', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums(-6, { sectionId: 'chorus' });
+        const measuredRange = { startBeat: 4, endBeat: 8, sectionId: 'chorus', sectionName: 'Chorus' };
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: null,
+        });
+
+        keepAsExcerpt(input, 1);
+
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('projects exact unnamed beats without inventing a section', async () => {
+        const input = await proposeAuditionedDrums();
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: { ...RANGE, sectionId: null, sectionName: null },
+        });
+    });
+
+    it.each([
+        { startBeat: 1, endBeat: 8, sectionId: null },
+        { startBeat: 0, endBeat: 7, sectionId: null },
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+    ])('keeps playback but suppresses context when the proof disagrees with its receipt: %j', async (range) => {
+        const input = await proposeAuditionedDrums();
+        const original = keptPair(input);
+        rewriteAuditionRange(input, range, false);
+        expect(keptPair(input).identity).toBe(original.identity);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({ available: true, measuredRange: null });
+    });
+
+    it.each([
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+        { startBeat: 1, endBeat: 8, sectionId: 'chorus' },
+        { startBeat: 0, endBeat: 7, sectionId: 'chorus' },
+    ])('does not name absent or moved sections from an otherwise playable stored proof: %j', async (range) => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', ...RANGE, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums();
+        rewriteAuditionRange(input, range, true);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({ available: true, measuredRange: null });
     });
 
     it('refuses a malformed persisted audition without throwing', async () => {
