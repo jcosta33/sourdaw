@@ -56,6 +56,7 @@ export const REVIEW_TOOLING = new Set([
     'reviewDiffSummary',
     'reviewCommentDiffPreflight',
     'reviewBundleLocator',
+    'reviewBundleRecovery',
     'reviewApprovalContext',
     'reviewPolicyMarker',
     'reviewGeneralDossier',

@@ -3,6 +3,7 @@ import {
     getSidechainTargetCapability,
     hostsPadOutputs,
     initializeTrackStripFromSnapshot,
+    initializeRetiredCrumbsFromSnapshot,
     isMidiTransformDevice,
     reportLatency,
     setTrackGain,
@@ -44,6 +45,8 @@ type ProjectDeviceControlsInput = {
     activateDormantExternalPlugins?: boolean;
     onExternalPluginActivation?: ProjectTrackToLiveStripInput['onExternalPluginActivation'];
 };
+
+type ProjectRetiredCrumbsInput = { mode: 'retired-crumbs'; trackId: string; token: symbol };
 
 type ProjectTrackSendsInput = {
     mode: 'sends';
@@ -171,21 +174,64 @@ function hasPersistedLiveRoutingCycle(tracks: readonly Track[], owners: TrackOwn
     });
 }
 
+type ProjectionInput =
+    ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput | ProjectRetiredCrumbsInput;
+function retiredRefusal(
+    input: ProjectionInput,
+    reason: string,
+    disposition: 'retry' | 'discarded' = 'discarded'
+): ReturnType<typeof initializeRetiredCrumbsFromSnapshot> | undefined {
+    if (input.mode !== 'retired-crumbs') {
+        return undefined;
+    }
+    return {
+        status: disposition,
+        graph: { acceptance: 'rejected', application: 'not-applied', reason },
+    };
+}
+function routingRefusal(
+    input: ProjectionInput,
+    reason: string
+):
+    | ProjectTrackSendsResult
+    | ReturnType<typeof initializeRetiredCrumbsFromSnapshot>
+    | ReturnType<typeof initializeTrackStripFromSnapshot> {
+    if (input.mode === 'sends') {
+        return { status: 'rejected', reason };
+    }
+    return retiredRefusal(input, reason) ?? { acceptance: 'rejected', application: 'not-applied', reason };
+}
+
+function hasUniqueEligibleDeviceOwners(track: Track, audioDevices: readonly Device[]): boolean {
+    return audioDevices.every((device) => {
+        const target = resolveEligibleDeviceWriteTarget(device.id);
+        return target.status === 'eligible' && target.trackId === track.id && target.deviceId === device.id;
+    });
+}
+
 export function projectTrackToLiveStrip(input: ProjectTrackSendsInput): ProjectTrackSendsResult;
 export function projectTrackToLiveStrip(input: ProjectDeviceControlsInput): void;
+export function projectTrackToLiveStrip(
+    input: ProjectRetiredCrumbsInput
+): ReturnType<typeof initializeRetiredCrumbsFromSnapshot>;
 export function projectTrackToLiveStrip(
     input: ProjectTrackToLiveStripInput
 ): ReturnType<typeof initializeTrackStripFromSnapshot> | undefined;
 export function projectTrackToLiveStrip(
-    input: ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput
-): ReturnType<typeof initializeTrackStripFromSnapshot> | ProjectTrackSendsResult | undefined {
+    input:
+        ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput | ProjectRetiredCrumbsInput
+):
+    | ReturnType<typeof initializeTrackStripFromSnapshot>
+    | ReturnType<typeof initializeRetiredCrumbsFromSnapshot>
+    | ProjectTrackSendsResult
+    | undefined {
     const { trackId } = input;
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
         if (input.mode === 'sends') {
             return { status: 'rejected', reason: 'Project tracks are unavailable' };
         }
-        return undefined;
+        return retiredRefusal(input, 'Project tracks are unavailable', 'retry');
     }
     const owners = indexTrackOwners(tracks);
     const track = owners.get(trackId);
@@ -193,25 +239,21 @@ export function projectTrackToLiveStrip(
         if (input.mode === 'sends') {
             return { status: 'rejected', reason: `Track ${trackId} has no unique eligible routing owner` };
         }
-        return undefined;
+        return retiredRefusal(input, 'Track has no unique eligible owner');
     }
     // Check the complete admitted relation before the first strip can publish
     // an output, and again before sends-only replay. Stored snapshots can carry
     // cycles that the output/send/sidechain mutation guards would reject.
     if (input.mode !== 'device-controls' && hasPersistedLiveRoutingCycle(tracks, owners)) {
         const reason = 'Persisted live routing contains a routing cycle';
-        if (input.mode === 'sends') {
-            return { status: 'rejected', reason };
-        }
-        return { acceptance: 'rejected', application: 'not-applied', reason };
+        return routingRefusal(input, reason);
     }
     if (input.mode === 'sends') {
         replayTrackSends(track, owners);
         return { status: 'projected' };
     }
-    const { activateDormantExternalPlugins = false, onExternalPluginActivation } = input;
-
     if (input.mode === 'device-controls') {
+        const { activateDormantExternalPlugins = false, onExternalPluginActivation } = input;
         const target = resolveEligibleDeviceWriteTarget(input.deviceId);
         const device = track.devices.find((candidate) => candidate.id === input.deviceId);
         if (
@@ -232,22 +274,34 @@ export function projectTrackToLiveStrip(
         });
         return undefined;
     }
-    const { deferSidechainWiring = false, deferSends = false } = input;
-
     const audioDevices = track.devices.filter((device) => !isMidiTransformDevice(device.type));
-    for (const device of audioDevices) {
-        const target = resolveEligibleDeviceWriteTarget(device.id);
-        if (target.status !== 'eligible' || target.trackId !== track.id || target.deviceId !== device.id) {
-            return undefined;
-        }
+    if (!hasUniqueEligibleDeviceOwners(track, audioDevices)) {
+        return retiredRefusal(input, 'Device has no unique eligible owner');
     }
     if (!acceptsRoutingEndpoint(owners, track.outputId)) {
-        return undefined;
+        return retiredRefusal(input, 'Output is ineligible');
     }
     const snapshot = compileTrackStripInitializationSnapshot(track, tracks);
     if (!snapshot) {
-        return undefined;
+        return retiredRefusal(input, 'Strip snapshot is unavailable');
     }
+    if (input.mode === 'retired-crumbs') {
+        const initialization = initializeRetiredCrumbsFromSnapshot(snapshot, input.token);
+        if (initialization.status !== 'rehydrated') {
+            return initialization;
+        }
+        for (const device of audioDevices.filter((candidate) => initialization.deviceIds.includes(candidate.id))) {
+            replayDeviceToLiveStrip({ trackId, device, projectId: undefined });
+        }
+        return initialization;
+    }
+
+    const {
+        activateDormantExternalPlugins = false,
+        onExternalPluginActivation,
+        deferSidechainWiring = false,
+        deferSends = false,
+    } = input;
     const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, audioDevices);
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {

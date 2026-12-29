@@ -1,3 +1,5 @@
+import { getPluginById } from '#/modules/Arrangement/useCases';
+
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
@@ -156,6 +158,14 @@ function createPlanningContextBuilder(state: {
     getPlanningSystemPrompt: () => string;
 }): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
     const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
+    let crustUsage: Parameters<typeof buildAgentContext>[0]['crustUsage'];
+    if (readonly && input.context.availableDeviceTypes?.some((device) => device.id === 'crust')) {
+        const crust = getPluginById('crust');
+        if (crust?.guidance) {
+            crustUsage = { name: crust.name, usage: crust.guidance.usage };
+        }
+    }
+
     return (receiptContext: string | null) => {
         const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
         const run = agentRun && !readonly ? { grants: agentRun.grants, budgets: agentRun.budgets } : undefined;
@@ -191,6 +201,7 @@ function createPlanningContextBuilder(state: {
             receipts,
             capabilitySchemas,
             capabilityData,
+            crustUsage,
             validationFailures: agentRun?.errors.map((error) => ({ code: error.code })),
             rejectionEvidence: input.correction?.rejectionEvidence,
             priorEvidence: agentRun?.contextEvidence,

@@ -188,7 +188,7 @@ const reviewPublicationVerificationSources = [
     ...['scripts/reviewPublicationBinding.ts', 'scripts/reviewApprovalAuthorization.ts'],
     'scripts/reviewFreshAdmission.ts',
     'scripts/reviewGeneralPublication.ts',
-    'scripts/prepareReview.ts',
+    ...['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts'],
     'scripts/reviewBundleLocator.ts',
     'scripts/pullRequestMutationLock.ts',
     'scripts/githubAppIdentity.ts',

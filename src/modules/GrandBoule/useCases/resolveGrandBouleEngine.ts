@@ -74,10 +74,9 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
-    // Scope to the addressed piano. `input.deviceId` located the owning track
-    // above and was then discarded here, so on a track hosting two GrandBoules
-    // the whole returned handle — noteOn, setParam, setSustain
-    // — drove the first instance.
+    // Scope to the addressed piano: on a track hosting two GrandBoules, the
+    // whole returned handle — noteOn, setParam, setSustain — must drive the
+    // addressed instance, not the first.
     const controls = strip?.deviceNodes.find(
         (candidateNode) =>
             candidateNode.deviceId === input.deviceId &&
@@ -125,9 +124,9 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             });
         },
         // Both carriers on every pedal, exactly as a physical pedal reaches
-        // both (`routePedalToBodies.ts`): the panel's own pedals are the same
-        // foot, and a body that took only one half of a press stays latched
-        // until something unrelated moves that pedal again.
+        // both: the panel's own pedals are the same foot, and a body that took
+        // only one half of a press stays latched until something unrelated moves
+        // that pedal again.
         setSustain: (pedalInput) => {
             const wire = wirePosition(pedalInput.position);
             controls.setSustain(wire / CONTROLLER_FULL_SCALE);
@@ -141,7 +140,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             controls.setSostenuto(pedalInput.engaged);
             sendPedalToNativeBody(track.id, input.deviceId, CC_SOSTENUTO_PEDAL, wireSwitch(pedalInput.engaged));
         },
-        // Both carriers on every temperament pick (#4727), the same reason the
+        // Both carriers on every temperament pick, the same reason the
         // calibration write above takes both: a native body (re)built at Play
         // starts on the DSP's Equal default, and a body already carried keeps
         // whatever it was last told, so a temperament that only reached the

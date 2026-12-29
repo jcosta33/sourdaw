@@ -21,9 +21,9 @@ pub const MAX_COMPENSATION_FRAMES: usize = 16_384;
 /// reaches a summing point with the same latency as every other contributor.
 ///
 /// Built on the control thread, because the ring is its whole heap and the
-/// audio thread may neither allocate it nor free it (ADR 0020). Everything
-/// after construction runs in place, and the only branch per sample is the
-/// ring's own wrap.
+/// audio thread may neither allocate it nor free it. Everything after
+/// construction runs in place, and the only branch per sample is the ring's
+/// own wrap.
 ///
 /// A caller outside the engine builds a line and hands it over, which is why
 /// construction is the whole of the published surface. Aiming or running one

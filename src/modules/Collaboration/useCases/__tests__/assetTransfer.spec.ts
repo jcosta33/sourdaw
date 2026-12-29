@@ -66,7 +66,6 @@ async function captureTransferMessages(blob: Blob, name: string): Promise<{ hash
     );
     const hash = await host.addLocalAsset(blob, name);
 
-    // Simulate the requester's `asset.request` arriving at the host.
     await host.handleMessage('requester', {
         type: 'crdt-sync',
         docId: DOC_ID_ASSET,
@@ -173,7 +172,6 @@ describe('AssetTransfer', () => {
         // guard, so the real flow always issues requestAsset first.
         await request(hash);
 
-        // Sanity: the host emitted one manifest followed by >1 chunk.
         const manifestCount = messages.filter(
             (m) => m.type === 'crdt-sync' && m.data.includes('asset.manifest')
         ).length;
@@ -192,7 +190,6 @@ describe('AssetTransfer', () => {
         // rather than asserting synchronously on the next tick.
         await vi.waitFor(() => expect(onAssetAvailable).toHaveBeenCalledWith(hash));
         expect(transfer.hasAsset(hash)).toBe(true);
-        // Progress is reported once per received chunk, ending at total === total.
         expect(onProgress).toHaveBeenCalledTimes(chunkCount);
         const lastProgress = onProgress.mock.calls.at(-1);
         expect(lastProgress?.[1]).toBe(chunkCount);
@@ -211,13 +208,11 @@ describe('AssetTransfer', () => {
 
         await transfer.handleMessage('host', chunkMessage!);
 
-        // No manifest registered → chunk is dropped, no progress, no availability.
         expect(onProgress).not.toHaveBeenCalled();
         expect(onAssetAvailable).not.toHaveBeenCalled();
     });
 
     it('does not re-register an asset it already holds when a manifest arrives', async () => {
-        // Receiver already owns the asset locally.
         const blob = new Blob(['owned'], { type: 'text/plain' });
         const hash = await transfer.addLocalAsset(blob, 'owned.txt');
 
@@ -231,7 +226,6 @@ describe('AssetTransfer', () => {
         await transfer.handleMessage('host', chunk!);
 
         expect(onProgress).not.toHaveBeenCalled();
-        // The already-held asset is untouched.
         expect(transfer.getAsset(hash)).toBe(blob);
     });
 
@@ -264,12 +258,9 @@ describe('AssetTransfer', () => {
             await transfer.handleMessage('host', message);
         }
 
-        // Integrity check fails → asset rejected, transfer discarded, no callback.
         expect(transfer.hasAsset(hash)).toBe(false);
         expect(onAssetAvailable).not.toHaveBeenCalled();
     });
-
-    // --- DoS guards: solicited-manifest, first-responder-wins, chunk validation ---
 
     const HASH = 'sha256:guarded';
 
@@ -304,7 +295,6 @@ describe('AssetTransfer', () => {
         // No requestAsset call → the manifest must not open a transfer slot.
         await transfer.handleMessage('peer-1', manifestMessage());
 
-        // A chunk for that hash is therefore dropped (no in-flight transfer).
         await transfer.handleMessage('peer-1', chunkMessage(0, btoa('data')));
         expect(onProgress).not.toHaveBeenCalled();
     });
@@ -313,14 +303,12 @@ describe('AssetTransfer', () => {
         await request(HASH);
         await transfer.handleMessage('peer-1', manifestMessage());
 
-        // A valid chunk is now accepted and progress is reported.
         await transfer.handleMessage('peer-1', chunkMessage(0, btoa('1234567890')));
         expect(onProgress).toHaveBeenCalledWith(HASH, 1, 1);
     });
 
     it('first-responder-wins: a late manifest does not reset an in-flight transfer', async () => {
         await request(HASH);
-        // First responder opens a consistent 2-chunk transfer and delivers chunk 0.
         const twoChunk = {
             size: MIN_ASSET_CHUNK_SIZE * 2,
             chunkSize: MIN_ASSET_CHUNK_SIZE,
@@ -331,7 +319,6 @@ describe('AssetTransfer', () => {
         await transfer.handleMessage('peer-1', chunkMessage(0, fullChunk));
         onProgress.mockClear();
 
-        // A late manifest from a second peer must be ignored (no slot reset).
         await transfer.handleMessage('peer-2', manifestMessage(twoChunk));
         // The losing peer cannot contribute chunks. The selected peer still
         // completes the original bitmap at 2/2 without losing chunk 0.
@@ -346,7 +333,6 @@ describe('AssetTransfer', () => {
         await request(HASH);
         await transfer.handleMessage('peer-1', manifestMessage());
 
-        // index 1 is >= chunkCount (1) → rejected, transfer aborted.
         await transfer.handleMessage('peer-1', chunkMessage(1, btoa('x')));
         expect(onProgress).not.toHaveBeenCalled();
 
@@ -357,7 +343,6 @@ describe('AssetTransfer', () => {
 
     it('rejects a chunk whose decoded size exceeds the declared chunk size', async () => {
         await request(HASH);
-        // Declare the smallest legal chunkSize so an oversized chunk trips the bound.
         await transfer.handleMessage(
             'peer-1',
             manifestMessage({ size: MIN_ASSET_CHUNK_SIZE, chunkSize: MIN_ASSET_CHUNK_SIZE, chunkCount: 1 })
@@ -376,12 +361,9 @@ describe('AssetTransfer', () => {
             manifestMessage({ size: 10, chunkSize: ASSET_CHUNK_SIZE, chunkCount: 99 })
         );
 
-        // No transfer opened → a chunk for it is dropped.
         await transfer.handleMessage('peer-1', chunkMessage(0, btoa('data')));
         expect(onProgress).not.toHaveBeenCalled();
     });
-
-    // --- F7: manifest dimension bounds -------------------------------------
 
     it('rejects a manifest whose chunk size is below the accepted floor', async () => {
         await request(HASH);
@@ -466,15 +448,12 @@ describe('AssetTransfer', () => {
         host.dispose();
     });
 
-    // --- F6: abort recovery -------------------------------------------------
-
     it('reports a failure and re-opens the hash when a chunk is rejected', async () => {
         vi.useFakeTimers();
         await request(HASH);
         await transfer.handleMessage('peer-1', manifestMessage());
         vi.mocked(peer.broadcastCrdtSync).mockClear();
 
-        // Out-of-range chunk aborts the transfer.
         await transfer.handleMessage('peer-1', chunkMessage(1, btoa('x')));
 
         expect(onTransferFailed).toHaveBeenCalledTimes(1);
@@ -504,7 +483,6 @@ describe('AssetTransfer', () => {
         await transfer.handleMessage('peer-1', chunkMessage(0, btoa('a'.repeat(MIN_ASSET_CHUNK_SIZE))));
         expect(onProgress).toHaveBeenLastCalledWith(HASH, 1, 2);
 
-        // The sender dies mid-stream: chunk 1 never arrives.
         vi.advanceTimersByTime(ASSET_TRANSFER_STALL_TIMEOUT_MS + 1);
 
         expect(onTransferFailed).toHaveBeenCalledTimes(1);
@@ -554,8 +532,6 @@ describe('AssetTransfer', () => {
         expect(peer.broadcastCrdtSync).toHaveBeenCalledTimes(1);
     });
 
-    // --- Stall clock: only real progress re-arms it --------------------------
-
     it('a replayed chunk is not progress: the stall deadline still fires', async () => {
         vi.useFakeTimers();
         const twoChunk = {
@@ -581,8 +557,6 @@ describe('AssetTransfer', () => {
         expect(onTransferFailed).toHaveBeenCalledTimes(1);
         expect(onTransferFailed.mock.calls[0]?.[0]).toBe(HASH);
     });
-
-    // --- Completion is single-shot and every exit is reported ---------------
 
     it('assembles once when the completing chunk is delivered repeatedly', async () => {
         const { hash, messages } = await captureTransferMessages(new Blob(['dup-me'], { type: 'audio/wav' }), 'd.wav');
@@ -612,8 +586,8 @@ describe('AssetTransfer', () => {
         await transfer.handleMessage('host', manifest!);
 
         // The digest runs over a blob that may be half a gigabyte; a rejection
-        // here is a plausible allocation failure, and it used to escape under
-        // the caller's `void` leaving the hash outstanding with no timer armed.
+        // here is a plausible allocation failure, and leaving it unhandled
+        // would strand the hash outstanding with no timer armed.
         const digestSpy = vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('allocation failed'));
         await transfer.handleMessage('host', chunk!);
         await vi.waitFor(() => expect(onTransferFailed).toHaveBeenCalled());
@@ -623,8 +597,6 @@ describe('AssetTransfer', () => {
         expect(transfer.hasAsset(hash)).toBe(false);
         digestSpy.mockRestore();
     });
-
-    // --- Chunk payload is bounded before it is decoded ----------------------
 
     it('rejects a chunk whose payload is not a string', async () => {
         await request(HASH);
@@ -658,8 +630,6 @@ describe('AssetTransfer', () => {
         expect(onProgress).not.toHaveBeenCalled();
     });
 
-    // --- Empty manifests ----------------------------------------------------
-
     it('refuses a manifest that declares an empty asset', async () => {
         await request(HASH);
         // `chunkCount: 0` is internally consistent, but completion is only ever
@@ -673,8 +643,6 @@ describe('AssetTransfer', () => {
         await transfer.handleMessage('peer-2', chunkMessage(0, btoa('1234567890')));
         expect(onProgress).toHaveBeenCalledWith(HASH, 1, 1);
     });
-
-    // --- Retry policy: cooldown and give-up ---------------------------------
 
     it('holds a cooldown at least as long as the deadline the transfer just failed', () => {
         expect(ASSET_REQUEST_RETRY_COOLDOWN_MS).toBeGreaterThanOrEqual(ASSET_TRANSFER_STALL_TIMEOUT_MS);
@@ -723,8 +691,6 @@ describe('AssetTransfer', () => {
         }
         expect(peer.broadcastCrdtSync).not.toHaveBeenCalled();
     });
-
-    // --- Responder: request repetition and per-peer concurrency -------------
 
     it('serves one response pass for a burst of identical requests', async () => {
         const { host, sent, dispose } = makeCapturingHost();
@@ -779,11 +745,11 @@ describe('AssetTransfer', () => {
         for (let index = 0; index < 50_000; index++) {
             const kind = index % 3;
             if (kind === 0) {
-                hostile.push(0); // duplicate of the only valid index
+                hostile.push(0);
             } else if (kind === 1) {
-                hostile.push(index + 1); // far past chunkCount
+                hostile.push(index + 1);
             } else {
-                hostile.push(-index); // negative
+                hostile.push(-index);
             }
         }
 
@@ -793,7 +759,6 @@ describe('AssetTransfer', () => {
             data: JSON.stringify({ type: 'asset.request', hash, missingChunks: hostile }),
         });
 
-        // One manifest plus the asset's single chunk, once.
         expect(sent).toHaveLength(2);
         dispose();
     });

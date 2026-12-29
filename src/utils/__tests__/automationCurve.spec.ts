@@ -8,17 +8,13 @@ import {
 } from '../automationCurve';
 
 /**
- * Golden-value lock for the shared automation curve kernel (finding AU-1).
+ * Golden-value lock for the shared automation curve kernel.
  *
  * This is the canonical behaviour BOTH runtimes are pinned to: the live apply
  * path (Automation `interpolateAutomationPointValue`) and the offline compile
  * path (AudioEngine `compileAutomationEvents`) evaluate every curve through
- * `evaluateAutomationCurve`. The two former hand-maintained copies had drifted
- * on `stairs` clamping; these values encode the converged golden standard
- * (clamped, defended). The per-runtime conformance specs assert each side still
- * matches this kernel — see:
- *   - src/modules/Automation/services/__tests__/automationCurveConformance.spec.ts
- *   - src/modules/AudioEngine/repositories/offlineScheduler/__tests__/automationCurveConformance.spec.ts
+ * `evaluateAutomationCurve`. These values encode the golden standard for
+ * `stairs` clamping (clamped, defended).
  */
 
 function point(overrides: Partial<AutomationCurvePoint> = {}): AutomationCurvePoint {
@@ -253,8 +249,7 @@ describe('subdivideBezierRightHalf', () => {
      * trajectories, leaving up to ~tolerance × segment slope (≤ ~3 for
      * in-range quads) of value disagreement. Measured worst case over dense
      * sweeps of representative quads and cuts: 1.3e-6. A wrong or missing
-     * continuation (the #4044 defect) shifts values by 1e-2 and up — four
-     * orders above this bound.
+     * continuation shifts values by 1e-2 and up — four orders above this bound.
      */
     const SUBDIVISION_EXACTNESS_EPSILON = 5e-6;
 
@@ -307,9 +302,9 @@ describe('subdivideBezierRightHalf', () => {
     });
 
     it('stays finite when the cut sits at or beyond the segment end', () => {
-        // #4044's degenerate guard: the x renormalization divides by
-        // 1 − X(s); clamping the subdivision parameter (MAX_BEZIER_CUT_FRACTION)
-        // must keep every emitted number finite rather than mint Infinities.
+        // Degenerate-cut guard: the x renormalization divides by 1 − X(s);
+        // clamping the subdivision parameter (`MAX_BEZIER_CUT_FRACTION`) must keep
+        // every emitted number finite rather than mint Infinities.
         const base = { cx1: 0.33, cx2: 0.66, cy1: 0.1, cy2: 0.9, y0: 0, y3: 1 };
         for (const cutFraction of [1, 1.5, 12]) {
             const right = subdivideBezierRightHalf({ ...base, cutFraction });

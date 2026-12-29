@@ -49,7 +49,7 @@ function sizeBaseline(...paths: string[]): string {
     return `export const sizeBaselineFiles = [\n${paths.map((path) => `    '${path}',\n`).join('')}];\n`;
 }
 
-/** `.oxlint-plugins.json` shape: top-level rules plus the size-warning override listing `files`. */
+/** Shape of the oxlint plugin config: top-level rules plus the size-warning override listing `files`. */
 function pluginSizeWarnings(files: string[], rule: unknown = 'warn'): string {
     return JSON.stringify({ rules: { eqeqeq: 'error' }, overrides: [{ files, rules: { 'max-lines': rule } }] });
 }
@@ -601,7 +601,7 @@ describe('dependency-boundary baseline crossing', () => {
         };
     }
 
-    // Spelled out, not read from the module, so removing one from the module fails its cases.
+    // Spelled out rather than imported, so a baseline missing from the production list fails these cases.
     const BASELINES = [
         '.dependency-cruiser-known-violations.json',
         '.dependency-cruiser-known-violations-contract-reexports.json',
@@ -638,7 +638,7 @@ describe('dependency-boundary baseline crossing', () => {
         }
     );
 
-    // The reachability baseline is transitive and binds its whole cruised scope; see the next describe.
+    // The reachability baseline is transitive and binds its whole cruised scope rather than named rows.
     it.each(BASELINES.filter((name) => !TRANSITIVE_BOUNDARY_BASELINE_FILES.includes(name)))(
         '%s: main changing a row does not cross a pull request editing a file no row names',
         (name) => {
@@ -847,7 +847,7 @@ describe('lint ledger crossing over a real repository', () => {
 
         git(['switch', '--quiet', 'b']);
         // The identical prunes merge cleanly into a recorded 1 against 0 violations: the combination
-        // a fresh Gate on the merged head now measures.
+        // a fresh measurement on the merged head now measures.
         git(['merge', '--quiet', '--no-edit', 'main']);
 
         expect(readLintLedgerCrossing(git, 'main', 'b')).toEqual({
