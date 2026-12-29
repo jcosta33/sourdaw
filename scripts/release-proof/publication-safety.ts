@@ -62,7 +62,7 @@ export function validateTrustedSystemInterpreter(
         throw new Error('trusted interpreter real path is not a root-owned non-writable file');
     }
     let ancestor = dirname(realPath);
-    while (true) {
+    for (;;) {
         if (!isTrustedRootOwnedDirectory(reader.lstat(ancestor))) {
             throw new Error(`trusted interpreter ancestor is not a root-owned non-writable directory: ${ancestor}`);
         }

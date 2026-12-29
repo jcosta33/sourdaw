@@ -140,7 +140,7 @@ export function readHeadCheckRuns(
     let page = readPage(null);
     let cursor: string | null = null;
     const expectedTotalCount = page.totalCount;
-    while (true) {
+    for (;;) {
         if (page.totalCount !== expectedTotalCount) {
             fail(`cannot read all ${expectedTotalCount} checks on PR #${pullRequestNumber}: rollup totalCount drifted`);
         }
@@ -405,7 +405,7 @@ function collectDeliveryReceiptProofPages(
     const seenCommentIds = new Set<string>();
     const emittedCursors = new Set<string>();
     let cursor: string | null = null;
-    while (true) {
+    for (;;) {
         if (page.totalCount !== expectedTotalCount) {
             fail(`cannot inspect delivery receipts for PR #${number}`);
         }

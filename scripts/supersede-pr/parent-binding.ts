@@ -94,7 +94,7 @@ function assertParentBindingChain(binding: CompletedParentBinding): void {
     const originals = new Set<number>();
     const replacements = new Map<number, ReplacementBinding>();
     let current = binding;
-    while (true) {
+    for (;;) {
         if (originals.has(current.child.number)) {
             fail('supersession parent binding contains a cycle');
         }

@@ -130,7 +130,7 @@ function retargetAllRemainingDependents(
     alreadyRetargeted: Iterable<number> = []
 ): void {
     const retargeted = new Set<number>(alreadyRetargeted);
-    while (true) {
+    for (;;) {
         const remaining = port
             .dependents(headRefName)
             .filter((candidate) => candidate.number !== deliveringNumber && !retargeted.has(candidate.number));

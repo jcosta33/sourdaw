@@ -153,7 +153,7 @@ export function digestCandidateDescriptor(
     const hash = createHash('sha256');
     const chunk = Buffer.alloc(HASH_CHUNK_BYTES);
     let position = 0;
-    while (true) {
+    for (;;) {
         if (position >= observedSize) {
             observedSize = fstatSync(descriptor).size;
             if (observedSize > maxBytes) {
@@ -291,7 +291,7 @@ export function readBoundedFile(
                 const chunks: Buffer[] = [];
                 const chunk = Buffer.alloc(Math.max(1, Math.min(HASH_CHUNK_BYTES, maxBytes)));
                 let position = 0;
-                while (true) {
+                for (;;) {
                     assertBoundedReadSize(descriptor, maxBytes, budget, position);
                     const remainingFileBytes = maxBytes - position;
                     const remainingBudgetBytes = budget?.remaining ?? remainingFileBytes;
