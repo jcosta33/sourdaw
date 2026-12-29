@@ -77,6 +77,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:static:Checkout',
     'validation.yml:boundaries:Checkout',
     'validation.yml:wasm-freshness:Checkout',
+    'validation.yml:native-windows-crate:Checkout',
     'validation.yml:static:List surviving processes',
     'validation.yml:lint:Checkout',
     'validation.yml:lint:Start checkout observation',
@@ -4801,6 +4802,505 @@ print('fixture passed')
                     })
                 )
             ).toThrow('persist-credentials');
+        });
+    });
+
+    describe('Native crate (Windows) checkout bounds', () => {
+        const NATIVE_WINDOWS_CRATE_CHECKOUT_ID = 'native-windows-crate-checkout';
+        const NATIVE_WINDOWS_CRATE_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const NATIVE_WINDOWS_CRATE_RETRY_CONDITION = `steps.${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}.outcome == 'failure'`;
+        const NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME = 'Install the pinned Rust toolchain';
+
+        const assertNativeWindowsCrateCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'native-windows-crate');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout !== 60) {
+                throw new Error('Native crate (Windows) job must keep timeout-minutes: 60');
+            }
+            const steps = toArray(job.steps, 'native windows crate steps').map((step) =>
+                toObject(step, 'native windows crate step')
+            );
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml native-windows-crate must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml native-windows-crate must define Checkout');
+            }
+            if (checkout.uses !== NATIVE_WINDOWS_CRATE_CHECKOUT_USES) {
+                throw new Error('Native crate (Windows) Checkout must keep the pinned actions/checkout SHA');
+            }
+            if (checkout.id !== NATIVE_WINDOWS_CRATE_CHECKOUT_ID) {
+                throw new Error(
+                    `Native crate (Windows) Checkout must set id: ${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}`
+                );
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Native crate (Windows) Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Native crate (Windows) Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 4) {
+                throw new Error('Native crate (Windows) Checkout must keep timeout-minutes: 4');
+            }
+            const checkoutWith = toObject(checkout.with, 'Native crate (Windows) Checkout with');
+            if (!isDeepStrictEqual(checkoutWith, { 'persist-credentials': false })) {
+                throw new Error(
+                    'Native crate (Windows) Checkout must keep only persist-credentials: false in with'
+                );
+            }
+            if (checkout.env !== undefined) {
+                throw new Error('Native crate (Windows) Checkout must keep its pre-existing env (none)');
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(
+                    `validation.yml native-windows-crate must define ${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME}`
+                );
+            }
+            const firstLaterStepIndex = steps.findIndex(
+                (step) => step.name === NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME
+            );
+            if (firstLaterStepIndex < 0) {
+                throw new Error(
+                    `validation.yml native-windows-crate must define ${NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME}`
+                );
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < firstLaterStepIndex)) {
+                throw new Error(
+                    `validation.yml native-windows-crate ${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must follow Checkout and precede ${NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME}`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(
+                    `validation.yml native-windows-crate ${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must run immediately after Checkout`
+                );
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(
+                    `validation.yml native-windows-crate must define ${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME}`
+                );
+            }
+            if (retry.if !== NATIVE_WINDOWS_CRATE_RETRY_CONDITION) {
+                throw new Error(
+                    `${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must run only when ${NATIVE_WINDOWS_CRATE_RETRY_CONDITION}`
+                );
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(
+                    `${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must use the same pinned action as Checkout`
+                );
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml native-windows-crate ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout'])) {
+                throw new Error('validation.yml native-windows-crate may soft-fail only Checkout');
+            }
+
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml native-windows-crate declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (declaredStepTimeouts !== 8) {
+                throw new Error(
+                    `validation.yml native-windows-crate declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 = 8`
+                );
+            }
+        };
+
+        const mutateNativeWindowsCrateSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'native-windows-crate');
+            const steps = toArray(job.steps, 'native windows crate steps').map((step) =>
+                toObject(step, 'native windows crate step')
+            );
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'native-windows-crate', job);
+            return cloned;
+        };
+
+        const nativeWindowsCrateStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateNativeWindowsCrateCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateNativeWindowsCrateSteps((steps) => {
+                mutate(nativeWindowsCrateStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateNativeWindowsCrateRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateNativeWindowsCrateSteps((steps) => {
+                mutate(nativeWindowsCrateStepNamed(steps, NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME));
+            });
+
+        const mutateNativeWindowsCrateJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'native-windows-crate');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'native-windows-crate', job);
+            return cloned;
+        };
+
+        it('bounds Native crate (Windows) Checkout and retries a stalled checkout before the toolchain', () => {
+            expect(() => assertNativeWindowsCrateCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects missing or widened timeout-minutes, a changed pinned action, or an added Checkout env', () => {
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        delete step['timeout-minutes'];
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step['timeout-minutes'] = 5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step['timeout-minutes'] = 1.5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.uses = 'actions/checkout@v7';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.env = { GIT_CONFIG_COUNT: '2' };
+                    })
+                )
+            ).toThrow('env');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.env = {};
+                    })
+                )
+            ).toThrow('env');
+        });
+
+        it('rejects a first Checkout with false or missing continue-on-error, wrong or missing id, or an if condition', () => {
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step['continue-on-error'] = false;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        delete step['continue-on-error'];
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        delete step.id;
+                    })
+                )
+            ).toThrow(`id: ${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}`);
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.id = 'wrong-checkout';
+                    })
+                )
+            ).toThrow(`id: ${NATIVE_WINDOWS_CRATE_CHECKOUT_ID}`);
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        step.if = 'failure()';
+                    })
+                )
+            ).toThrow('unconditional');
+        });
+
+        it('rejects a missing retry or a retry that does not immediately follow Checkout before the toolchain', () => {
+            const missingRetry = mutateNativeWindowsCrateSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(missingRetry)).toThrow(
+                NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME
+            );
+
+            const movedRetry = mutateNativeWindowsCrateSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === NATIVE_WINDOWS_CRATE_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const toolchainIndex = steps.findIndex(
+                    (step) => step.name === NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME
+                );
+                if (toolchainIndex < 0) {
+                    throw new Error('missing toolchain step');
+                }
+                steps.splice(toolchainIndex + 1, 0, retry);
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(movedRetry)).toThrow(
+                `precede ${NATIVE_WINDOWS_CRATE_FIRST_LATER_STEP_NAME}`
+            );
+
+            const separatedRetry = mutateNativeWindowsCrateSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(separatedRetry)).toThrow(
+                'immediately after Checkout'
+            );
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateNativeWindowsCrateRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(removedIf)).toThrow(
+                NATIVE_WINDOWS_CRATE_RETRY_CONDITION
+            );
+
+            const unconditional = mutateNativeWindowsCrateRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(unconditional)).toThrow(
+                NATIVE_WINDOWS_CRATE_RETRY_CONDITION
+            );
+
+            const wrongStepCondition = mutateNativeWindowsCrateRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(wrongStepCondition)).toThrow(
+                NATIVE_WINDOWS_CRATE_RETRY_CONDITION
+            );
+
+            const successCondition = mutateNativeWindowsCrateRetry((retry) => {
+                retry.if = "${{ steps.native-windows-crate-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(successCondition)).toThrow(
+                NATIVE_WINDOWS_CRATE_RETRY_CONDITION
+            );
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateNativeWindowsCrateRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertNativeWindowsCrateCheckoutBounds(softenedRetry)).toThrow(
+                'must not set continue-on-error'
+            );
+
+            const missingTimeout = mutateNativeWindowsCrateRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateNativeWindowsCrateRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes');
+
+            const fractionalTimeout = mutateNativeWindowsCrateRetry((retry) => {
+                retry['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(fractionalTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a retry that changes action, inputs, or environment or adds run or working-directory', () => {
+            const changedUses = mutateNativeWindowsCrateRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(changedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateNativeWindowsCrateRetry((retry) => {
+                retry.env = { GIT_CONFIG_COUNT: '2' };
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const changedPersistCredentials = mutateNativeWindowsCrateRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), 'persist-credentials': true };
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(changedPersistCredentials)).toThrow(
+                'deep-equal Checkout with'
+            );
+
+            const changedFetchDepth = mutateNativeWindowsCrateRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), 'fetch-depth': 1 };
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(changedFetchDepth)).toThrow(
+                'deep-equal Checkout with'
+            );
+
+            const addedRun = mutateNativeWindowsCrateRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateNativeWindowsCrateRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects a second soft Native crate (Windows) step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateNativeWindowsCrateSteps((steps) => {
+                nativeWindowsCrateStepNamed(steps, 'Install the pinned Rust toolchain')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertNativeWindowsCrateCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
+
+        it('rejects downstream conditional steps so a failed retry skips lint and test', () => {
+            for (const stepName of ['Lint the native crate', 'Test the native crate']) {
+                for (const condition of ['always()', 'failure()']) {
+                    const conditionedStep = mutateNativeWindowsCrateSteps((steps) => {
+                        nativeWindowsCrateStepNamed(steps, stepName).if = condition;
+                    });
+                    expect(
+                        () => assertNativeWindowsCrateCheckoutBounds(conditionedStep),
+                        `${stepName} ${condition}`
+                    ).toThrow(
+                        `validation.yml native-windows-crate ${stepName} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+        });
+
+        it('rejects a missing or changed job timeout and a declared step budget other than 4 + 4 = 8', () => {
+            const missingJobTimeout = mutateNativeWindowsCrateJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(missingJobTimeout)).toThrow('timeout-minutes');
+
+            for (const jobTimeout of [30, 59, 61, 1.5]) {
+                const alteredJobTimeout = mutateNativeWindowsCrateJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertNativeWindowsCrateCheckoutBounds(alteredJobTimeout), String(jobTimeout)).toThrow(
+                    'timeout-minutes'
+                );
+            }
+
+            const addedStepTimeout = mutateNativeWindowsCrateSteps((steps) => {
+                nativeWindowsCrateStepNamed(steps, 'Test the native crate')['timeout-minutes'] = 1;
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(addedStepTimeout)).toThrow('must be 4 + 4 = 8');
+
+            const oversizedStepTimeout = mutateNativeWindowsCrateSteps((steps) => {
+                nativeWindowsCrateStepNamed(steps, 'Test the native crate')['timeout-minutes'] = 61;
+            });
+            expect(() => assertNativeWindowsCrateCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects altered first Checkout provenance inputs', () => {
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith['persist-credentials'] = true;
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('only persist-credentials: false');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        delete checkoutWith['persist-credentials'];
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('only persist-credentials: false');
+
+            expect(() =>
+                assertNativeWindowsCrateCheckoutBounds(
+                    mutateNativeWindowsCrateCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith['fetch-depth'] = 0;
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('only persist-credentials: false');
         });
     });
 
