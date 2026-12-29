@@ -369,7 +369,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     listCursor={listCursor}
                     auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
-                    folderView={activeRoot !== undefined && !searchQuery.trim()}
+                    folderView={!searchQuery.trim()}
                     showMap={showMap}
                     showBrowserDecodeWarnings={!nativeRuntimeAvailable}
                     preview={preview}
