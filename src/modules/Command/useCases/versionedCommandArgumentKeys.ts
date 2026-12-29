@@ -7276,6 +7276,7 @@ const schemaDefinitions = [
             expectedValuePresent: 44,
             linkedValues: 881,
             paramId: 1,
+            skipLinkedParameters: 44,
             value: 0,
             valueUnit: 888,
         },
