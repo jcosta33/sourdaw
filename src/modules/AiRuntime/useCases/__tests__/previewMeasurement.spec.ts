@@ -1063,7 +1063,7 @@ describe('what a measured comparison can still play', () => {
         vi.unstubAllGlobals();
     });
 
-    it('renders a genuinely admitted section, its excerpt and the fallback when context or selection disagrees', async () => {
+    it('renders a genuinely admitted section, its excerpt and the fallback until the project changes', async () => {
         markerStore.set({
             markers: [],
             sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
@@ -1084,7 +1084,7 @@ describe('what a measured comparison can still play', () => {
         const selectedIntentGroupIds = approval.intentGroups.map((group) => group.id);
         expect(selectedIntentGroupIds.length).toBeGreaterThan(0);
         const props = { confirmationId: input.confirmationId, selectedIntentGroupIds, surface: 'chat' as const };
-        const view = render(createElement(MeasuredPreviewAudition, props));
+        render(createElement(MeasuredPreviewAudition, props));
         const complete = 'Plays the complete Chorus (beats 4–8)';
         expect(screen.getByText(complete)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
@@ -1114,13 +1114,20 @@ describe('what a measured comparison can still play', () => {
         expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
 
-        view.rerender(createElement(MeasuredPreviewAudition, { ...props, selectedIntentGroupIds: [] }));
+        await act(async () => {
+            rewriteAuditionRange(input, { startBeat: 4, endBeat: 8, sectionId: 'chorus' }, false);
+        });
+        expect(screen.getByText(excerpt)).toBeInTheDocument();
+
+        await act(async () => {
+            moveTrackFader('bass', 0.5);
+        });
 
         expect(screen.queryByText(complete)).toBeNull();
         expect(screen.queryByText(excerpt)).toBeNull();
         expect(screen.queryByText(fallback)).toBeNull();
         expect(
-            screen.getByText('Re-preview the selected actions to obtain their exact measured audio.')
+            screen.getByText('Measure the exact current proposal before auditioning it.')
         ).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
