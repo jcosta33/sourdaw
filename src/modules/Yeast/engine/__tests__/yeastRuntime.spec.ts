@@ -333,6 +333,27 @@ describe('yeastRuntime', () => {
         expect(createNode.mock.calls[0]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
     });
 
+    it('applies a projection recorded while the prepared Worker is pending after adoption', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const pending = deferred<YeastWorkerResult>();
+        const node = makeNode(context);
+        createNode.mockReturnValueOnce(pending.promise);
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        const prepared = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: ticket,
+        });
+
+        runtime.setYeastRuntimeProjection(projectionB);
+        pending.resolve(node);
+
+        await expect(prepared).resolves.toEqual([]);
+        expect(node.setProjection).toHaveBeenCalledTimes(1);
+        expect(node.setProjection).toHaveBeenCalledWith(projectionB);
+        expect(node.processBlock).toHaveBeenCalledTimes(1);
+    });
+
     it('returns ordinary fallback while a prepared raw Worker is pending', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;

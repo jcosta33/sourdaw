@@ -822,7 +822,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
         expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
     });
 
-    it('accepts no prepared output for a Faust placeholder controller that is not ready', async () => {
+    it('dispatches to a not-ready Faust placeholder without accepting its prepared output', async () => {
         liveDeviceNodes.value = [
             {
                 type: FAUST_INSTRUMENT_TYPE,
@@ -849,12 +849,13 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
 
         await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
 
-        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(scheduleFaustNote).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(scheduleFaustNote).mock.calls.map((call) => call[2])).toEqual([60, 64]);
         expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
         expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
     });
 
-    it('accepts no prepared output for a missing Faust receiver node', async () => {
+    it('dispatches to a missing Faust receiver node without accepting its prepared output', async () => {
         const track = midiTrack({
             clips: [midiClip()],
             devices: [
@@ -874,12 +875,12 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
 
         await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
 
-        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(scheduleFaustNote).toHaveBeenCalledTimes(2);
         expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
         expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
     });
 
-    it('accepts no prepared output for a ready Faust receiver without a real keyOn', async () => {
+    it('dispatches to a ready Faust receiver without a real keyOn without accepting its prepared output', async () => {
         liveDeviceNodes.value = [
             {
                 type: FAUST_INSTRUMENT_TYPE,
@@ -906,12 +907,12 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
 
         await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
 
-        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(scheduleFaustNote).toHaveBeenCalledTimes(2);
         expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
         expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
     });
 
-    it('accepts no prepared output for a withheld Faust instrument', async () => {
+    it('dispatches to a withheld Faust instrument without accepting its prepared output', async () => {
         injectedWithheldDeviceTypes.add(FAUST_INSTRUMENT_TYPE);
         liveDeviceNodes.value = [
             {
@@ -939,7 +940,7 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
 
         await scheduleMidiNotes(0, 2, 0, new Set(), [], defaultTransportState, 120, cancellation, false, prepared);
 
-        expect(scheduleFaustNote).not.toHaveBeenCalled();
+        expect(scheduleFaustNote).toHaveBeenCalledTimes(2);
         expect(acceptPreparedOutputNotes).toHaveBeenCalledOnce();
         expect(acceptPreparedOutputNotes.mock.calls[0]?.[0]).toEqual([]);
     });

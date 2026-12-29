@@ -832,12 +832,30 @@ async function admitColdYeastTransaction(state: {
     return { admitted: true, preparedRaw: raw };
 }
 
+/**
+ * A cold start can wait while newer projections are recorded. Those updates
+ * must win when the prepared worker is adopted; otherwise adopting this
+ * transaction's older input would overwrite them. A wait with no newer
+ * projection still records this transaction's input at the admitted point.
+ */
+function recordColdAdmittedProjection(
+    projection: readonly YeastProcessorProjectionItem[],
+    revisionBeforeAdmission: number
+): ProjectionRecord {
+    if (session.projectionRevision !== revisionBeforeAdmission) {
+        return { projection: session.projection, revision: session.projectionRevision };
+    }
+    return recordProjection(session, projection);
+}
+
 async function runYeastTransactionAttempt(
     state: YeastTransactionState,
     transactionGeneration: number
 ): Promise<YeastTransactionAttemptResult> {
     let preparedRaw: YeastWorkerResult | undefined;
+    let admissionProjectionRevision: number | null = null;
     if (state.ticket && !state.onlyWhileWorkerHolds && !session.node) {
+        admissionProjectionRevision = session.projectionRevision;
         const admission = await admitColdYeastTransaction({
             ticket: state.ticket,
             input: state.input,
@@ -851,6 +869,8 @@ async function runYeastTransactionAttempt(
     let callTimeRecord: ProjectionRecord | null = null;
     if (!state.onlyWhileWorkerHolds && !state.ticket) {
         callTimeRecord = recordProjection(session, state.input.projection);
+    } else if (admissionProjectionRevision !== null) {
+        callTimeRecord = recordColdAdmittedProjection(state.input.projection, admissionProjectionRevision);
     }
     return enqueueRuntimeOperation(() =>
         processQueuedYeastTransaction({

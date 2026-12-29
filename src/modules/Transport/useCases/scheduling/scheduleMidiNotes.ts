@@ -985,7 +985,8 @@ export async function scheduleMidiNotes(
                 toasterRoute || drumKitDef || drumKit || workletSynthControls
                     ? null
                     : (findReceiverOfKind(track.devices, 'faust') ?? null);
-            // A Faust note sounds only through a loaded, admitted node's keyOn.
+            // Dispatch reaches the receiver even while its node loads; only a
+            // loaded, admitted node with a real keyOn counts the note as voiced.
             const faustVoicingDevice = resolveFaustVoicingDevice(faustDevice, strip.deviceNodes);
 
             // Stored controllers join the window's queue, which posts them ahead
@@ -1445,17 +1446,17 @@ export async function scheduleMidiNotes(
                                 );
                             }
                             voicesNote = true;
-                        } else if (faustVoicingDevice) {
+                        } else if (faustDevice) {
                             scheduleFaustNote(
                                 track.id,
-                                faustVoicingDevice.id,
+                                faustDevice.id,
                                 pitch,
                                 time,
                                 duration,
                                 projectedNote.velocity,
                                 noteGain
                             );
-                            voicesNote = true;
+                            voicesNote = faustVoicingDevice !== null;
                         } else if (shouldUseBuiltinSynthFallback(faustDevice, withheldNoteVoicingDevice)) {
                             // The built-in synth holds no range of its own; it
                             // bends by the depth the note was recorded at
