@@ -399,6 +399,71 @@ describe('DawContextMenuSurface', () => {
         expect(focused_entries).toEqual(['Third']);
     });
 
+    it('keeps the surface focused on open with custom key handling and still moves to the first typeahead match', () => {
+        render(
+            <DawContextMenuSurface
+                role="menu"
+                x={10}
+                y={20}
+                onKeyDown={(event) => {
+                    if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                    }
+                }}
+            >
+                <button role="menuitem" type="button">
+                    Alpha
+                </button>
+                <button role="menuitem" type="button">
+                    Bravo
+                </button>
+                <button role="menuitem" type="button">
+                    Blue
+                </button>
+            </DawContextMenuSurface>
+        );
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toHaveFocus();
+
+        fireEvent.keyDown(menu, { key: 'b' });
+
+        expect(screen.getByRole('menuitem', { name: 'Bravo' })).toHaveFocus();
+    });
+
+    it('moves to the next matching entry from a manually focused entry when a custom handler leaves letters unprevented', () => {
+        render(
+            <DawContextMenuSurface
+                role="menu"
+                x={10}
+                y={20}
+                onKeyDown={(event) => {
+                    if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                    }
+                }}
+            >
+                <button role="menuitem" type="button">
+                    Alpha
+                </button>
+                <button role="menuitem" type="button">
+                    Bravo
+                </button>
+                <button role="menuitem" type="button">
+                    Blue
+                </button>
+            </DawContextMenuSurface>
+        );
+
+        const alpha = screen.getByRole('menuitem', { name: 'Alpha' });
+        const bravo = screen.getByRole('menuitem', { name: 'Bravo' });
+
+        alpha.focus();
+        fireEvent.keyDown(alpha, { key: 'b' });
+
+        expect(bravo).toHaveFocus();
+    });
+
     it('leaves ArrowDown alone inside an embedded control', () => {
         render(
             <DawContextMenuSurface role="menu" x={10} y={20}>
