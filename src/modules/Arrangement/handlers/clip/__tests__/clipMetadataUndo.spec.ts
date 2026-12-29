@@ -488,6 +488,59 @@ describe('clip metadata handler replay', () => {
         ).toBe(false);
     });
 
+    it('rejects mirrored trim loop changes whose inverse adds or redo removes fields', () => {
+        const seededClip = { ...clip, loopEnabled: true, loopLength: 8, loopOriginBeat: 0 };
+        const track = { ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }), clips: [seededClip] };
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        const action = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 12 } } as const;
+        const inverseAddition = {
+            type: 'trimClipEnd',
+            payload: {
+                clipId: clip.id,
+                newEndBeat: 8,
+                expectedEndBeat: 12,
+                loopChange: {
+                    from: { loopLength: null, loopOriginBeat: null },
+                    to: { loopLength: 8, loopOriginBeat: 0 },
+                },
+            },
+        } as const;
+        const redoRemoval = {
+            type: 'trimClipEnd',
+            payload: {
+                clipId: clip.id,
+                newEndBeat: 12,
+                expectedEndBeat: 8,
+                loopChange: {
+                    from: { loopLength: 8, loopOriginBeat: 0 },
+                    to: { loopLength: null, loopOriginBeat: null },
+                },
+            },
+        } as const;
+
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action,
+                inverseAction: inverseAddition,
+                redoAction: redoRemoval,
+            })
+        ).toBe(false);
+        const redoContext = {
+            actions: [redoRemoval],
+            actionIndex: 0,
+            recordedRedo: { inverseAction: inverseAddition, isCurrent: () => true },
+        };
+        expect(handleTrimClipEnd.validate?.(redoRemoval, redoContext)).toBe(false);
+        handleTrimClipEnd.describe(redoRemoval, redoContext);
+        expect(handleTrimClipEnd.execute(redoRemoval)).toEqual({ status: 'conflict' });
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+            endBeat: 8,
+            loopLength: 8,
+            loopOriginBeat: 0,
+            loopEnabled: true,
+        });
+    });
+
     it('accepts a described trim with no planned inverse and rejects a redo without one', () => {
         const action = { type: 'trimClipEnd', payload: { clipId: 'missing', newEndBeat: 16 } } as const;
 

@@ -12,8 +12,10 @@ type TrimClipEndPayload = {
     clipId: string;
     newEndBeat: number;
     expectedEndBeat?: number;
-    loopChange?: { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
+    loopChange?: TrimClipEndLoopChange;
 };
+type TrimClipEndLoopChange = { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
+type TrimClipEndLoopChangeDirection = 'addition' | 'removal';
 type TrimClipEndAction = Extract<AppAction, { type: 'trimClipEnd' }>;
 type TrimClipEndTransition = {
     action: TrimClipEndPayload;
@@ -84,28 +86,33 @@ function removesLoopField(key: LoopFieldKey, from: number | null | undefined, to
  * The end trim writes a loop field only by adding a length it played or an audio
  * head anchor, so its recorded change is a null-to-value transition (or the
  * reverse on undo). Every field moves the same way, and an anchor change always
- * travels with the length that made the trim write the loop at all.
+ * travels with the length that made the trim write the loop at all. The
+ * direction lets each recorded leg require the side it may lawfully perform.
  */
-function isLoopChange(value: unknown): value is {
-    from: ClipLoopFieldsSnapshot;
-    to: ClipLoopFieldsSnapshot;
-} {
+export function readTrimClipEndLoopChangeDirection(value: unknown): TrimClipEndLoopChangeDirection | null {
     if (!isRecord(value) || !hasExactKeys(value, LOOP_CHANGE_KEYS)) {
-        return false;
+        return null;
     }
     const from = value.from;
     const to = value.to;
     if (!isLoopFieldsSnapshot(from) || !isLoopFieldsSnapshot(to)) {
-        return false;
+        return null;
     }
     if (!hasSameLoopFieldKeys(from, to) || hasAnchorOnlyChange(from)) {
-        return false;
+        return null;
     }
     const keys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(from, key));
-    return (
-        keys.every((key) => addsLoopField(key, from[key], to[key])) ||
-        keys.every((key) => removesLoopField(key, from[key], to[key]))
-    );
+    if (keys.every((key) => addsLoopField(key, from[key], to[key]))) {
+        return 'addition';
+    }
+    if (keys.every((key) => removesLoopField(key, from[key], to[key]))) {
+        return 'removal';
+    }
+    return null;
+}
+
+function isLoopChange(value: unknown): value is TrimClipEndLoopChange {
+    return readTrimClipEndLoopChangeDirection(value) !== null;
 }
 
 function isTrimClipEndPayload(value: unknown, allowLoopChange: boolean): value is TrimClipEndPayload {
@@ -165,6 +172,12 @@ function readLoopChangeState(
         return 'none';
     }
     if (redo === undefined || inverseChange === undefined || redoChange === undefined) {
+        return 'invalid';
+    }
+    if (
+        readTrimClipEndLoopChangeDirection(inverseChange) !== 'removal' ||
+        readTrimClipEndLoopChangeDirection(redoChange) !== 'addition'
+    ) {
         return 'invalid';
     }
     return valuesEqual(inverseChange.from, redoChange.to) && valuesEqual(inverseChange.to, redoChange.from)

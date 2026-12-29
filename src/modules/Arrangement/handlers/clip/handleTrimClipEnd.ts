@@ -8,10 +8,11 @@ import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
-import { isTrimClipEndSessionEntry } from './isTrimClipEndSessionEntry';
+import { isTrimClipEndSessionEntry, readTrimClipEndLoopChangeDirection } from './isTrimClipEndSessionEntry';
 import { readPlannedClip } from './readPlannedClip';
 
 type TrimClipEndPayload = Extract<AppAction, { type: 'trimClipEnd' }>['payload'];
+const refusedRecordedRedoActions = new WeakSet<object>();
 
 /**
  * A recorded trim without a loop change replays without writing loop fields,
@@ -28,14 +29,29 @@ function readTrimEndLoopWrite(
     return readEndTrimLoopWrite(payload);
 }
 
+function refusesRecordedRedoLoopChange(
+    payload: TrimClipEndPayload,
+    context: HandlerValidationContext | undefined
+): boolean {
+    return (
+        context?.recordedRedo !== undefined &&
+        payload.loopChange !== undefined &&
+        readTrimClipEndLoopChangeDirection(payload.loopChange) !== 'addition'
+    );
+}
+
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => alpha.payload.expectedEndBeat !== undefined,
     validate: (alpha, context) =>
         admitsBatchClipEdit(alpha, alpha.payload.expectedEndBeat !== undefined, context) &&
         (alpha.payload.expectedEndBeat === undefined ||
-            readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat),
+            readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat) &&
+        !refusesRecordedRedoLoopChange(alpha.payload, context),
     execute: (alpha, context) => {
+        if (refusedRecordedRedoActions.has(alpha) || refusesRecordedRedoLoopChange(alpha.payload, context)) {
+            return { status: 'conflict' };
+        }
         if (
             alpha.payload.expectedEndBeat !== undefined &&
             readPlannedClip(alpha.payload.clipId)?.endBeat !== alpha.payload.expectedEndBeat
@@ -57,6 +73,9 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';
+        if (refusesRecordedRedoLoopChange(alpha.payload, context)) {
+            refusedRecordedRedoActions.add(alpha);
+        }
         try {
             const clip = readPlannedClip(alpha.payload.clipId, context);
             if (!clip) {

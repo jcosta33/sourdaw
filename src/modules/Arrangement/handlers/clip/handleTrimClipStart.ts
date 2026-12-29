@@ -11,11 +11,11 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { audioClipTrimOwner } from '../../useCases/clipEditing/audioClipTrimOwner';
 import { audioClipTrimTakeSources } from '../../useCases/clipEditing/audioClipTrimTakeSources';
+import { clipHasNotesBeforeOffset } from '../../useCases/clipEditing/clipHasNotesBeforeOffset';
+import { planStartTrim } from '../../useCases/clipEditing/planStartTrim';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { prepareLegacyAudioClipStartTrim } from '../../useCases/clipEditing/prepareLegacyAudioClipStartTrim';
 import { trimClipStart } from '../../useCases/clipEditing/trimClipStart';
-import { trimmedLoopOriginBeat } from '../../useCases/clipEditing/trimmedLoopOriginBeat';
-import { trimmedMidiOffset } from '../../useCases/clipEditing/trimmedMidiOffset';
 import { trimmedStartBeat } from '../../useCases/clipEditing/trimmedStartBeat';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -239,15 +239,36 @@ function describeScalarTrim(
     if (clip.type !== 'midi') {
         return { label, inverseAction, redoAction };
     }
+    const anchor = writtenAnchor(alpha, context);
+    const plan = planStartTrim(clip, alpha.payload.newStartBeat, {
+        anchorBeat: anchor,
+        audioOffsetBeats: alpha.payload.audioOffsetBeats,
+        midiOffsetBeats: alpha.payload.midiOffsetBeats,
+        hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, Math.max(0, alpha.payload.newStartBeat)),
+    });
+    const plannedClip = plan !== null && plan !== 'refused' ? plan.clip : undefined;
+    if (plannedClip) {
+        inversePayload.expectedStartBeat = plannedClip.startBeat;
+    }
     // Capture both optional own keys exactly. Null is distinct from zero: undo
     // removes keys the forward trim minted instead of leaving explicit zeros.
     inversePayload.audioOffsetBeats = clip.audioOffsetBeats ?? null;
     inversePayload.midiOffsetBeats = clip.midiOffsetBeats ?? null;
-    inversePayload.expectedMidiOffsetBeats = trimmedMidiOffset(clip, alpha.payload);
+    inversePayload.expectedMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
+    if (plannedClip) {
+        inversePayload.expectedMidiOffsetBeats = plannedClip.midiOffsetBeats ?? 0;
+    }
     redoAction.payload.expectedMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
     // Each leg also guards the loop anchor it writes over, and the redo writes the exact anchor the forward
     // trim left rather than re-deriving it from the loop flag and start the redo finds.
-    const anchorAfter = writtenAnchor(alpha, context) === null ? null : trimmedLoopOriginBeat(clip, alpha.payload);
+    let anchorAfter: number | null = null;
+    if (anchor !== null) {
+        if (plannedClip) {
+            anchorAfter = plannedClip.loopOriginBeat ?? null;
+        } else {
+            anchorAfter = clip.loopOriginBeat ?? null;
+        }
+    }
     inversePayload.expectedLoopOriginBeat = anchorAfter;
     redoAction.payload.expectedLoopOriginBeat = clip.loopOriginBeat ?? null;
     redoAction.payload.appliedLoopOriginBeat = anchorAfter;

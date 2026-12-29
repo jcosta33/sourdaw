@@ -77,52 +77,66 @@ function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | u
         return undefined;
     }
     const midiOffsetBeats = context.midiOffsetBeats ?? 0;
-    const loopLengthBeats = context.loopLength ?? 0;
-    const hasStoredLoop = Number.isFinite(loopLengthBeats) && loopLengthBeats > 0;
-    if (!Number.isFinite(midiOffsetBeats) || !hasStoredLoop) {
+    if (!Number.isFinite(midiOffsetBeats)) {
         return undefined;
     }
     const revealsBeforeContent = midiOffsetBeats + (startBeat - context.startBeat) < 0;
     if (!revealsBeforeContent) {
         return undefined;
     }
+    const configuredLoopLengthBeats = context.loopLength;
+    if (
+        configuredLoopLengthBeats === undefined ||
+        !Number.isFinite(configuredLoopLengthBeats) ||
+        configuredLoopLengthBeats <= 0
+    ) {
+        return undefined;
+    }
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats: context.endBeat - startBeat,
+        configuredLoopLengthBeats,
+        loopEnabled: true,
+    });
+    if (!(loopLengthBeats > 0)) {
+        return undefined;
+    }
     return anchorCoveringRevealedRows(context, startBeat, loopLengthBeats);
 }
 
 /**
- * A fresh leftward reveal shifts every row by the same amount, so an
- * unanchored clip's admitted rows move into the anchored window except for
- * those stored before the content offset: those land just below the default
- * floor and would be excluded. Lower the floor to the earliest row that
- * sounded before the trim when the whole kept span still fits one loop; a
- * span wider than the loop cannot be covered by an anchor alone.
+ * A fresh leftward reveal shifts every row by the same amount. Only the rows
+ * the unanchored post-trim window retains constrain the anchor; rows that
+ * window would drop must not widen the retained span. Keep the default anchor
+ * when it covers those rows, otherwise lower the floor to the earliest
+ * retained row, prioritizing the earliest rows when the retained span exceeds
+ * one effective loop.
  */
 function anchorCoveringRevealedRows(context: Clip, startBeat: number, loopLengthBeats: number): number {
     const midiOffsetBeats = context.midiOffsetBeats ?? 0;
     const defaultAnchor = context.startBeat - midiOffsetBeats;
+    const defaultFloor = defaultAnchor - startBeat;
     const delta = startBeat - context.startBeat;
     let earliest = Number.POSITIVE_INFINITY;
-    let latest = Number.NEGATIVE_INFINITY;
     for (const note of getNotesForClip(context.id)) {
         const relativeBefore = note.startBeat - midiOffsetBeats;
+        if (!Number.isFinite(relativeBefore)) {
+            continue;
+        }
+        const relativeAfter = relativeBefore - delta;
         if (
-            !Number.isFinite(relativeBefore) ||
             !isBeatInClipLoopWindow({
-                relativeBeat: relativeBefore,
-                startBeat: context.startBeat,
-                loopOriginBeat: context.loopOriginBeat,
+                relativeBeat: relativeAfter,
+                startBeat,
+                loopOriginBeat: undefined,
                 loopLengthBeats,
                 loopEnabled: true,
             })
         ) {
             continue;
         }
-        const relativeAfter = relativeBefore - delta;
         earliest = Math.min(earliest, relativeAfter);
-        latest = Math.max(latest, relativeAfter);
     }
-    const defaultFloor = defaultAnchor - startBeat;
-    if (!(earliest < defaultFloor) || !(latest < earliest + loopLengthBeats)) {
+    if (!Number.isFinite(earliest) || earliest >= defaultFloor) {
         return defaultAnchor;
     }
     const anchor = startBeat + earliest;
