@@ -402,7 +402,9 @@ export function registerReviewReapprovalScenarios(): void {
                 reapproveId: 99,
             });
             expect(() => parsePublishReviewArgs(['42', '--reapprove', '99'], 'review:accept')).toThrow(/usage/);
-            expect(() => parsePublishReviewArgs(['42', '--reapprove', '99', '--after-approval', '99'])).toThrow(/usage/);
+
+            const contradictoryArguments = ['42', '--reapprove', '99', '--after-approval', '99'];
+            expect(() => parsePublishReviewArgs(contradictoryArguments)).toThrow(/usage/);
         });
 
         it('refuses a fresh approval with green Desktop package smoke and pending whole Health', () =>

@@ -2722,7 +2722,9 @@ describe('shellPort postReview state verification', () => {
         });
         // The field list is the acquisition path itself: dropping `labels` from it silently
         // disables reviewer-model admission and its advisory while every fake-port test stays green.
-        expect(requests).toEqual([`pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,mergeable,labels,createdAt`]);
+        expect(requests).toEqual([
+            `pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,mergeable,labels,createdAt`,
+        ]);
     });
 
     it('retains the exact shared owner when the production review POST becomes indeterminate', async () => {
