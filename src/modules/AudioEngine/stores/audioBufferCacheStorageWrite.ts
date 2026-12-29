@@ -49,9 +49,14 @@ export function readAudioStorageTransitionRevision(): number {
 }
 
 function beginPreparedAudioStorageAdmission(id: string): PreparedAudioStorageAdmissionTicket {
-    let settle = (): void => undefined;
+    let settleResolve: (() => void) | undefined;
+    function settle(): void {
+        if (settleResolve) {
+            settleResolve();
+        }
+    }
     const settlement = new Promise<void>((resolve) => {
-        settle = resolve;
+        settleResolve = resolve;
     });
     const ticket: PreparedAudioStorageAdmissionTicket = {
         id,
@@ -105,6 +110,26 @@ export function captureAudioStorageWriteAdmission(ids: readonly string[]): Audio
     };
 }
 
+function arePreparedTicketsCurrent(
+    activeTickets: ReadonlySet<PreparedAudioStorageAdmissionTicket>,
+    capturedSequences: ReadonlySet<number>,
+    requireCapturedTicketsSettled: boolean
+): boolean {
+    if (requireCapturedTicketsSettled) {
+        for (const ticket of activeTickets) {
+            if (capturedSequences.has(ticket.sequence)) {
+                return false;
+            }
+        }
+    }
+    for (const ticket of activeTickets) {
+        if (!capturedSequences.has(ticket.sequence)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 export function isAudioStorageWriteAdmissionCurrent(
     witness: AudioStorageWriteAdmissionWitness,
     requireCapturedTicketsSettled = false
@@ -121,17 +146,8 @@ export function isAudioStorageWriteAdmissionCurrent(
         if (!activeTickets) {
             continue;
         }
-        if (requireCapturedTicketsSettled) {
-            for (const ticket of activeTickets) {
-                if (capturedSequences.has(ticket.sequence)) {
-                    return false;
-                }
-            }
-        }
-        for (const ticket of activeTickets) {
-            if (!capturedSequences.has(ticket.sequence)) {
-                return false;
-            }
+        if (!arePreparedTicketsCurrent(activeTickets, capturedSequences, requireCapturedTicketsSettled)) {
+            return false;
         }
     }
     return true;

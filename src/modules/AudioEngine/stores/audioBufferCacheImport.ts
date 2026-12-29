@@ -1,5 +1,3 @@
-import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
-
 import {
     requireCurrentImport,
     type FolderDurabilitySource,
@@ -40,6 +38,7 @@ import {
     type ImportedAudioBufferEntry,
 } from './prepareFolderPcmImport';
 
+import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
 import type { BlobAudioPcm } from '../models/SerializedAudioBuffer';
 
 export type PreparedAudioBuffers = {
@@ -135,35 +134,37 @@ function importedPcmRow(
     return { id, data, metadata };
 }
 
+function isImportEntryCurrent({ id, source }: ImportedDurabilityEntry): boolean {
+    return (
+        getCachedAudioDurabilitySource(id) === source &&
+        source.isAuthoritative() &&
+        !source.folderPcm?.signal?.aborted &&
+        source.folderPcm?.shouldContinue?.() !== false
+    );
+}
+
 function createImportOwnerCurrent(
     entries: readonly ImportedDurabilityEntry[],
     isCurrentImport: () => boolean,
     admission: ReturnType<typeof captureAudioStorageWriteAdmission>,
     folderPersistence: PersistFolderPcm | undefined
 ): () => boolean {
-    return (): boolean => {
+    function isOwnerCurrent(): boolean {
         if (!isCurrentImport()) {
             return false;
         }
         if (folderPersistence && !isAudioStorageWriteAdmissionCurrent(admission)) {
             return false;
         }
-        for (const { id, source } of entries) {
-            if (getCachedAudioDurabilitySource(id) !== source) {
-                return false;
-            }
-            if (!source.isAuthoritative()) {
-                return false;
-            }
-            if (source.folderPcm?.signal?.aborted) {
-                return false;
-            }
-            if (source.folderPcm?.shouldContinue?.() === false) {
+        for (const entry of entries) {
+            if (!isImportEntryCurrent(entry)) {
                 return false;
             }
         }
         return true;
-    };
+    }
+
+    return isOwnerCurrent;
 }
 
 function areImportGenerationsCurrent(generations: ReadonlyMap<string, number>): boolean {
@@ -242,7 +243,11 @@ async function persistImportEntries({
         return false;
     }
     const generations = new Map(entries.map(({ id }) => [id, claimPersistenceGeneration(id)] as const));
-    const isCurrent = (): boolean => isOwnerCurrent() && areImportGenerationsCurrent(generations);
+
+    function isCurrent(): boolean {
+        return isOwnerCurrent() && areImportGenerationsCurrent(generations);
+    }
+
     try {
         const database = await openAudioBufferCacheDatabase();
         requireCurrentImport(isCurrent);
@@ -272,14 +277,16 @@ export function persistImportedAudioSources(
 ): Promise<boolean> {
     const folderPersistence = entries.find(({ source }) => source.folderPcm)?.source.folderPcm?.persist;
     const admission = captureAudioStorageWriteAdmission(entries.map(({ id }) => id));
-    const persist = (): Promise<boolean> =>
-        persistImportEntries({
+
+    function persist(): Promise<boolean> {
+        return persistImportEntries({
             entries,
             candidateId,
             folderPersistence,
             admission,
             isCurrentImport,
         });
+    }
     // The shared Web Lock covers tabs. Nested callers can share a lock scope in
     // this tab, so take a local turn as well and await each staged write before
     // reading another range. At most one 256 KiB range and its Blob copy are

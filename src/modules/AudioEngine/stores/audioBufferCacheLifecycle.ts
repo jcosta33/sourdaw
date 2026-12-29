@@ -39,6 +39,7 @@ import {
     createPreparedAudioBufferLifecycle,
     type PreparedAudioBufferLifecycleHost,
 } from './preparedAudioBufferLifecycle';
+
 import type {
     PreparedPcmInvalidationWitness,
     PreparedPcmPublicationAuthority,
@@ -95,24 +96,6 @@ function acceptsPublicationRead(
     );
 }
 
-function publishPublication(
-    id: string,
-    expected: PublicationExpectation,
-    buffer: AudioBuffer,
-    lastAccessed: number,
-    persistenceRevision: string
-): boolean {
-    if (!isPublicationExpectationCurrent(id, expected)) {
-        return false;
-    }
-    writeAudioCacheEntry(id, buffer, undefined, true);
-    expected.runtime = buffer;
-    expected.source = publishDurableDurabilitySource(id, persistenceRevision);
-    clearWaveformCachesForId(id);
-    seedAccessRefreshStamp(id, lastAccessed);
-    return true;
-}
-
 function invalidatePublication(
     id: string,
     expected: PublicationExpectation,
@@ -144,9 +127,27 @@ function invalidatePublication(
 
 function capturePreparedPcmPublicationAuthority(id: string): PreparedPcmPublicationAuthority {
     const expected = ensurePublicationExpectation(id);
-    const isCurrent = (): boolean => isPublicationExpectationCurrent(id, expected);
-    const acceptsRead = (persistenceRevision: string | undefined): boolean =>
-        acceptsPublicationRead(id, expected, persistenceRevision);
+
+    function isCurrent(): boolean {
+        return isPublicationExpectationCurrent(id, expected);
+    }
+
+    function acceptsRead(persistenceRevision: string | undefined): boolean {
+        return acceptsPublicationRead(id, expected, persistenceRevision);
+    }
+
+    function publishPublication(buffer: AudioBuffer, lastAccessed: number, persistenceRevision: string): boolean {
+        if (!isPublicationExpectationCurrent(id, expected)) {
+            return false;
+        }
+        writeAudioCacheEntry(id, buffer, undefined, true);
+        expected.runtime = buffer;
+        expected.source = publishDurableDurabilitySource(id, persistenceRevision);
+        clearWaveformCachesForId(id);
+        seedAccessRefreshStamp(id, lastAccessed);
+        return true;
+    }
+
     return {
         acceptsRead,
         invalidate: (witness) => invalidatePublication(id, expected, witness),
@@ -155,7 +156,7 @@ function capturePreparedPcmPublicationAuthority(id: string): PreparedPcmPublicat
             if (!isNonEmptyString(persistenceRevision)) {
                 return false;
             }
-            return publishPublication(id, expected, buffer, lastAccessed, persistenceRevision);
+            return publishPublication(buffer, lastAccessed, persistenceRevision);
         },
         publishRead: (buffer, lastAccessed, persistenceRevision) => {
             if (!acceptsRead(persistenceRevision)) {
@@ -164,7 +165,7 @@ function capturePreparedPcmPublicationAuthority(id: string): PreparedPcmPublicat
             if (persistenceRevision === undefined) {
                 return false;
             }
-            return publishPublication(id, expected, buffer, lastAccessed, persistenceRevision);
+            return publishPublication(buffer, lastAccessed, persistenceRevision);
         },
     };
 }

@@ -247,22 +247,7 @@ export class TrackChannelStripOwner {
 
     public rebuildChain(): void {
         const s = this.strip;
-        s.preFaderTap.disconnect();
-        s.gainNode.disconnect();
-        s.faderNode.disconnect();
-        s.vcaGainNode.disconnect();
-        s.postFaderGain.disconnect();
-        s.panNode.disconnect();
-        s.meterNode?.disconnect();
-
-        for (const dn of s.deviceNodes) {
-            try {
-                dn.outputNode.disconnect();
-            } catch (error) {
-                void error;
-                /* ok */
-            }
-        }
+        this.disconnectChainNodes();
 
         let prevs: AudioNode[] = [s.gainNode];
         for (const dn of s.deviceNodes) {
@@ -311,6 +296,26 @@ export class TrackChannelStripOwner {
             this._host.reconnectRoutingForTrack(this._host.trackId);
         } else {
             this.reconnectSends();
+        }
+    }
+
+    private disconnectChainNodes(): void {
+        const s = this.strip;
+        s.preFaderTap.disconnect();
+        s.gainNode.disconnect();
+        s.faderNode.disconnect();
+        s.vcaGainNode.disconnect();
+        s.postFaderGain.disconnect();
+        s.panNode.disconnect();
+        s.meterNode?.disconnect();
+
+        for (const dn of s.deviceNodes) {
+            try {
+                dn.outputNode.disconnect();
+            } catch (error) {
+                void error;
+                /* ok */
+            }
         }
     }
 

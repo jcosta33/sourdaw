@@ -1,5 +1,10 @@
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 
+import {
+    isAudioOwnershipCurrent,
+    readDurableOwnedIdsOrAbort,
+    requireCurrentAudioOwnership,
+} from './audioBufferCacheCollection';
 import { openAudioBufferCacheDatabase } from './audioBufferCacheConnection';
 import {
     getCachedAudioDurabilitySource,
@@ -18,17 +23,12 @@ import {
     seedAccessRefreshStamp,
     serializeBuffer,
 } from './audioBufferCacheResidency';
-import { isAudioBufferBeingRead, whenAudioBufferReadsReleased } from './audioBufferReadHolds';
 import {
     claimPersistenceGeneration,
     isPersistenceGenerationCurrent,
     releasePersistenceGeneration,
 } from './audioBufferCacheStorageWrite';
-import {
-    isAudioOwnershipCurrent,
-    readDurableOwnedIdsOrAbort,
-    requireCurrentAudioOwnership,
-} from './audioBufferCacheCollection';
+import { isAudioBufferBeingRead, whenAudioBufferReadsReleased } from './audioBufferReadHolds';
 
 type AudioBufferCacheSetOptions = {
     freezeProjectId?: number;

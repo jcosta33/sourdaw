@@ -23,8 +23,8 @@ import { openAudioBufferCacheDatabase, RECOVERY_STORE_NAME } from './audioBuffer
 import { getCachedAudioDurabilitySource, type CachedAudioDurabilitySource } from './audioBufferCacheDurability';
 import { cancelAllImportCandidates } from './audioBufferCacheImport';
 import { clearRuntimeCacheState, preparedAudioBufferLifecycle } from './audioBufferCacheLifecycle';
-import { evictCachedBuffer, residentFreezeProjectIds } from './audioBufferCacheResidency';
 import { readCheckpointRetainedBufferIds } from './audioBufferCacheRemoval';
+import { evictCachedBuffer, residentFreezeProjectIds } from './audioBufferCacheResidency';
 import { clearPersistenceGenerations, hasActivePersistenceGeneration } from './audioBufferCacheStorageWrite';
 import { isAudioBufferBeingRead } from './audioBufferReadHolds';
 import {

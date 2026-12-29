@@ -20,8 +20,8 @@ import {
 } from './audioBufferCacheDurability';
 import { startCachedAudioDurabilityAttempt } from './audioBufferCacheDurabilityAttempts';
 import { preparedAudioBufferLifecycle } from './audioBufferCacheLifecycle';
-import { readOrdinaryPcmAndMetadata } from './audioBufferCacheRows';
 import { hasResidentAudioBuffer, readResidentFreezeProjectId } from './audioBufferCacheResidency';
+import { readOrdinaryPcmAndMetadata } from './audioBufferCacheRows';
 import {
     captureAudioStorageWriteAdmission,
     isAudioStorageWriteAdmissionCurrent,
@@ -186,23 +186,30 @@ function createDurableProjectState(
     const { capturedSourceById, runtimeAbsentAtCaptureById } = captureDurableSourceSnapshot(requiredIds);
     const capturedAttempts = captureDurableAttempts(requiredIds, scope);
     const reservations = preparedAudioBufferLifecycle.beginProjectDurabilityReservations(lifecycleWitness);
-    const isCurrent = (): boolean =>
-        isAudioStorageWriteAdmissionCurrent(admissionWitness) &&
-        reservations.isCurrent() &&
-        preparedAudioBufferLifecycle.isProjectDurabilityWitnessCurrent(lifecycleWitness) &&
-        areCapturedDurabilitySourcesCurrent(requiredIds, capturedSourceById);
-    const releaseSuperseded = (): CachedAudioBuffersDurabilityResult => {
+
+    function isCurrent(): boolean {
+        return (
+            isAudioStorageWriteAdmissionCurrent(admissionWitness) &&
+            reservations.isCurrent() &&
+            preparedAudioBufferLifecycle.isProjectDurabilityWitnessCurrent(lifecycleWitness) &&
+            areCapturedDurabilitySourcesCurrent(requiredIds, capturedSourceById)
+        );
+    }
+
+    function releaseSuperseded(): CachedAudioBuffersDurabilityResult {
         reservations.release();
         return supersededDurabilityResult();
-    };
-    const failAndRelease = (failedIds: readonly string[]): CachedAudioBuffersDurabilityResult => {
+    }
+
+    function failAndRelease(failedIds: readonly string[]): CachedAudioBuffersDurabilityResult {
         const wasCurrent = isCurrent();
         reservations.release();
         if (wasCurrent) {
             return { status: 'failed', failedIds };
         }
         return supersededDurabilityResult();
-    };
+    }
+
     return {
         requiredIds,
         admissionWitness,

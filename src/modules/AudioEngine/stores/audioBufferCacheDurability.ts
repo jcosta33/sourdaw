@@ -1,6 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
-import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
 
 import {
     AUDIO_BUFFER_METADATA_STORE as META_STORE_NAME,
@@ -21,6 +20,7 @@ import {
     runAudioStorageWrite,
 } from './audioBufferCacheStorageWrite';
 
+import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
 import type { ImportedAudioBufferEntry } from './prepareFolderPcmImport';
 
 export type SerializedBuffer = PreparedSerializedAudioBuffer;
@@ -155,7 +155,11 @@ export function isCurrentStoredExport(
 
 export function captureStoredExportAuthority(id: string, metadata: BufferMeta | undefined): (() => boolean) | null {
     const source = durabilitySourceById.get(id);
-    const isCurrent = () => isCurrentStoredExport(id, source, metadata);
+
+    function isCurrent(): boolean {
+        return isCurrentStoredExport(id, source, metadata);
+    }
+
     if (!isCurrent()) {
         return null;
     }
@@ -452,13 +456,21 @@ export async function rebuildReadPcm(
     }
 }
 
-export function persistSerializedToIdb(
-    id: string,
-    data: SerializedBuffer,
-    persistenceRevision: string,
-    freezeProjectId?: number,
-    scope?: ProjectAudioStorageLockScope
-): Promise<CachedAudioPersistenceSettlement> {
+type PersistSerializedToIdbInput = {
+    id: string;
+    data: SerializedBuffer;
+    persistenceRevision: string;
+    freezeProjectId?: number;
+    scope?: ProjectAudioStorageLockScope;
+};
+
+export function persistSerializedToIdb({
+    id,
+    data,
+    persistenceRevision,
+    freezeProjectId,
+    scope,
+}: PersistSerializedToIdbInput): Promise<CachedAudioPersistenceSettlement> {
     return runAudioStorageWrite(scope, async () => {
         const generation = claimPersistenceGeneration(id);
         try {

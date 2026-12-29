@@ -169,13 +169,17 @@ export class TrackDeviceLoadsOwner {
         } else if (!pendingLoad.resolved) {
             this._host.readinessDiagnostics.cancel(pendingLoad.readinessToken);
         }
-        discardPendingParameterWrites(pendingLoad.parameterWrites);
-        pendingLoad.parameterReceipts.clear();
-        if (!pendingLoad.resolved || abortPublished) {
-            pendingLoad.abortController.abort();
+        this.releasePendingLoad(pendingLoad, abortPublished, 'abort');
+    }
+
+    private releasePendingLoad(load: PendingDeviceLoad, abortPublished: boolean, mode: 'abort' | 'retain'): void {
+        discardPendingParameterWrites(load.parameterWrites);
+        load.parameterReceipts.clear();
+        if (mode === 'abort' && (!load.resolved || abortPublished)) {
+            load.abortController.abort();
         }
-        if (pendingLoad.loadPromise) {
-            this._host.pendingDevicePromises.delete(pendingLoad.loadPromise);
+        if (load.loadPromise) {
+            this._host.pendingDevicePromises.delete(load.loadPromise);
         }
     }
 
@@ -579,11 +583,7 @@ export class TrackDeviceLoadsOwner {
         this._failedDeviceLoads.clear();
         this._runtimeRecoveryAttempts.clear();
         for (const pendingLoad of pendingLoads) {
-            discardPendingParameterWrites(pendingLoad.parameterWrites);
-            pendingLoad.parameterReceipts.clear();
-            if (pendingLoad.loadPromise) {
-                this._host.pendingDevicePromises.delete(pendingLoad.loadPromise);
-            }
+            this.releasePendingLoad(pendingLoad, false, 'retain');
         }
         return [
             ...pendingLoads.flatMap((pendingLoad) => [

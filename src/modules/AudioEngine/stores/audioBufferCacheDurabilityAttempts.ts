@@ -1,5 +1,3 @@
-import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
-
 import {
     getCachedAudioDurabilitySource,
     materializeCachedAudioDurabilitySource,
@@ -10,6 +8,8 @@ import {
     type SerializedBuffer,
 } from './audioBufferCacheDurability';
 import { persistImportedAudioSources } from './audioBufferCacheImport';
+
+import type { ProjectAudioStorageLockScope } from '#/infra/storage/withProjectAudioStorageLock';
 
 export function startCachedAudioDurabilityAttempt(
     id: string,
@@ -51,6 +51,12 @@ export function startCachedAudioDurabilityAttempt(
     return trackCachedAudioDurabilityAttempt(
         id,
         source,
-        persistSerializedToIdb(id, data, source.identity.revision, source.freezeProjectId, scope)
+        persistSerializedToIdb({
+            id,
+            data,
+            persistenceRevision: source.identity.revision,
+            freezeProjectId: source.freezeProjectId,
+            scope,
+        })
     );
 }

@@ -109,6 +109,56 @@ type ExportStoredAudioBuffersInput = {
     result: Record<string, ExportedAudioBuffer>;
 };
 
+function readExportableStoredBuffer(
+    id: string,
+    storedData: unknown,
+    metadata: BufferMeta | undefined
+): ReturnType<typeof readOrdinaryStoredBuffer> {
+    const data = readOrdinaryStoredBuffer(storedData);
+    const durableOwner = preparedAudioBufferLifecycle.readPreparedOwner(metadata);
+    if (
+        data === null ||
+        !hasMatchingStoredPcmMetadata(data, metadata) ||
+        (metadata !== undefined && !isValidBufferMetadata(metadata, recordSizeInBytes(data))) ||
+        preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, durableOwner)
+    ) {
+        return null;
+    }
+    return data;
+}
+
+async function exportStoredAudioBuffer(
+    db: IDBDatabase,
+    id: string,
+    metadataById: ReadonlyMap<string, BufferMeta>
+): Promise<ExportedAudioBuffer | undefined> {
+    const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
+    const [storedData, metadata] = await readOrdinaryPcmAndMetadata(transaction, id);
+    const data = readExportableStoredBuffer(id, storedData, metadata);
+    if (data === null) {
+        return undefined;
+    }
+    const isCurrent = captureStoredExportAuthority(id, metadata);
+    if (!isCurrent) {
+        return undefined;
+    }
+    refreshAccessTime(id);
+    const channelData = await encodeStoredPcmChannels(data);
+    if (!isCurrent()) {
+        return undefined;
+    }
+    const exported: ExportedAudioBuffer = {
+        sampleRate: data.sampleRate,
+        numberOfChannels: data.numberOfChannels,
+        channelData,
+    };
+    const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
+    if (freezeProjectId !== undefined) {
+        exported.freezeProjectId = freezeProjectId;
+    }
+    return exported;
+}
+
 async function exportStoredAudioBuffers({
     missingIds,
     metadataById,
@@ -117,37 +167,10 @@ async function exportStoredAudioBuffers({
     try {
         const db = await openAudioBufferCacheDatabase();
         for (const id of missingIds) {
-            const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
-            const [storedData, metadata] = await readOrdinaryPcmAndMetadata(transaction, id);
-            const data = readOrdinaryStoredBuffer(storedData);
-            const durableOwner = preparedAudioBufferLifecycle.readPreparedOwner(metadata);
-            if (
-                data === null ||
-                !hasMatchingStoredPcmMetadata(data, metadata) ||
-                (metadata !== undefined && !isValidBufferMetadata(metadata, recordSizeInBytes(data))) ||
-                preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, durableOwner)
-            ) {
-                continue;
+            const exported = await exportStoredAudioBuffer(db, id, metadataById);
+            if (exported !== undefined) {
+                result[id] = exported;
             }
-            const isCurrent = captureStoredExportAuthority(id, metadata);
-            if (!isCurrent) {
-                continue;
-            }
-            refreshAccessTime(id);
-            const channelData = await encodeStoredPcmChannels(data);
-            if (!isCurrent()) {
-                continue;
-            }
-            const exported: ExportedAudioBuffer = {
-                sampleRate: data.sampleRate,
-                numberOfChannels: data.numberOfChannels,
-                channelData,
-            };
-            const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
-            if (freezeProjectId !== undefined) {
-                exported.freezeProjectId = freezeProjectId;
-            }
-            result[id] = exported;
         }
     } catch (error) {
         // IDB unreachable, so every id the LRU had evicted is absent
