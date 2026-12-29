@@ -1,9 +1,23 @@
 #!/usr/bin/env node
 
 /**
- * Builds the native addon and plugin-scan helper the desktop shell ships.
- * Packaging would silently accept missing artifacts, so a failed build must
- * exit non-zero.
+ * Build the Node addon and the plugin-scan leaf helper the desktop shell
+ * ships.
+ *
+ * `electron-builder` packages whatever `crates/sourdaw-native/*.node` exists,
+ * and separately whatever `sourdaw-plugin-scan-helper[.exe]` exists there; a
+ * missing artifact packages silently and ships a DMG with no native surface,
+ * or one whose plugin scan can never complete. This script makes both
+ * artifacts, and its non-zero exit is the loud failure the packaging chain
+ * relies on.
+ *
+ * Both come from the `sourdaw-native` package: the addon is its `cdylib`
+ * (`napi-addon` feature on), and the helper is its `[[bin]]`
+ * (`src/bin/sourdaw-plugin-scan-helper.rs`) — see that file's doc comment
+ * for why the two need different LTO settings and therefore two separate
+ * `cargo build` invocations rather than one. Both artifacts land beside each
+ * other in `crates/sourdaw-native/`, which is what `electron-builder.yml`
+ * and `resolveScanHelperPath()` in `electron/native.ts` both expect.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -123,8 +137,9 @@ function buildNativeAddon(repoRoot: string, env: NodeJS.ProcessEnv, runCargo: Ca
         throw new Error('CARGO_TARGET_DIR must name an output directory');
     }
 
-    // `--lib`: the addon build must never also build the plugin-scan binary;
-    // the two need different LTO settings and therefore separate invocations.
+    // `--lib`: the addon build must never also build the `[[bin]]` declared
+    // in this same package, because that bin cannot share the workspace's
+    // `lto = true` release profile (see the bin's own doc comment).
     const addonFailure = cargoBuild(
         [
             'build',
@@ -157,12 +172,14 @@ function buildNativeAddon(repoRoot: string, env: NodeJS.ProcessEnv, runCargo: Ca
     copyFileSync(addonArtifact, addonDestination);
     console.log(`native addon at ${addonDestination}`);
 
-    // The workspace's global `-Cembed-bitcode=no` is incompatible with
-    // `-C lto` for a final-linked executable, so this binary cannot share the
-    // `lto = true` release profile the addon just built under.
+    // `.cargo/config.toml`'s global `-Cembed-bitcode=no` is incompatible with
+    // `-C lto` for a final-linked executable, so this bin cannot share the
+    // workspace's `lto = true` release profile the addon just built under.
     // `CARGO_PROFILE_RELEASE_LTO=false` is Cargo's documented per-invocation
-    // profile-key override, and a separate `--target-dir` keeps this LTO
-    // setting from invalidating the addon's `release` cache, or vice versa.
+    // profile-key override, and building it under its own `--target-dir`
+    // keeps this LTO setting from invalidating the addon's `release` cache
+    // (or vice versa) — without editing the workspace `Cargo.toml`,
+    // `Cargo.lock`, or the wasm packages' source-hash closure over it.
     const helperTargetDir = join(targetDir, 'scan-helper');
     const helperFailure = cargoBuild(
         [
