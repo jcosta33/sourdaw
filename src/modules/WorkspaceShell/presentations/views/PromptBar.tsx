@@ -107,7 +107,7 @@ type PromptFrameProps = {
     onBlur: (event: FocusEvent) => void;
     onSubmit: (event: FormEvent) => void;
     voiceControl: ReactNode;
-    shortcut: string;
+    shortcut: string | undefined;
     openedWindow: ReactElement | null;
     children: ReactNode;
 };
