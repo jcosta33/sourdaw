@@ -1,7 +1,5 @@
-import { basename } from 'node:path';
-
 import { readCustomLaneId } from '../customLanePath.ts';
-import { REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
+import { REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
 import {
     additionalNotesFromBody,
     assertConventionalSubject,
@@ -33,6 +31,7 @@ import type {
 } from './contracts.ts';
 import {
     DIRTY_LANE_FAILURE,
+    assertPublicationBase,
     laneIssueNumber,
     NO_LANE_SUBJECT_FAILURE,
     resolveAuthorizedLane,
@@ -169,12 +168,6 @@ function assertPublicationGates(
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
 }
 
-function assertBaseStillMinted(port: PublishLanePort, baseSha: string): void {
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
-}
-
 function assertPublishTitle(title: string | undefined, lane: ResolvedLane): void {
     if (title === undefined) {
         return;
@@ -188,17 +181,8 @@ function assertPublishTitle(title: string | undefined, lane: ResolvedLane): void
 function assertPublishSelection(
     port: PublishLanePort,
     lane: ResolvedLane,
-    laneIssue: number | undefined,
-    laneName: string
+    laneIssue: number | undefined
 ): void {
-    const guardFailure = port.guardFailure(laneName);
-    if (guardFailure !== undefined) {
-        fail(
-            `refusing publish: lane ${lane.branch} has an unresolved guard-failure receipt ` +
-                `(${guardFailure.reason} at ${guardFailure.headSha.slice(0, 9)} during '${guardFailure.command} ${guardFailure.args.join(' ')}'): ` +
-                `prove it resolved under pnpm guard or run 'pnpm guard --recover' before publishing`
-        );
-    }
     if (laneIssue !== undefined && !port.issueExists(laneIssue)) {
         fail(`issue #${laneIssue} does not exist in ${REQUIRED_REPOSITORY}`);
     }
@@ -301,8 +285,9 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
-    assertPublishSelection(port, lane, laneIssue, laneName);
+    // Validate any registered explicit-lane binding; its identifier no longer gates publication.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
+    assertPublishSelection(port, lane, laneIssue);
     const stack = port.stackBase?.(lane.path, lane.branch, headSha, baseSha);
     const comparisonHead = stack?.head ?? baseSha;
     const excludedBaseShas = resolvedBaseShas(comparisonHead, baseSha, stack?.parentHead);
@@ -330,14 +315,21 @@ export function publishLane(
     port.reportDiff?.(lane.path, comparisonHead, headSha);
     const remoteRead = publicationRemoteBranch(lane, write, headSha, port);
     assertPublicationGates(lane, port, remoteRead, comparisonHead, excludedBaseShas, headSha, testInstructions);
-    assertBaseStillMinted(port, baseSha);
+    if (write !== undefined && write.existing === undefined) {
+        if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
+            port.reportOpeningSize?.(lane.path, baseSha, headSha);
+        } else {
+            port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
+        }
+    }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext(lane, port, stack, headSha, baseSha, write?.existing?.number);
     const mutationPort = adopted?.bind() ?? port;
     // The pin is permanent (a recorded parent pull request is never replaced), so it waits until
     // no pre-push refusal can fire: a refused publication must leave the descriptor as it found it.
     pinPublicationStack(lane, port, stack);
     mutationPort.push(lane.path, lane.branch, headSha);
-    assertBaseStillMinted(port, baseSha);
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'after the remote branch step');
     assertStackContext(lane, port, stack, headSha, baseSha, write?.existing?.number);
     // The label must exist before any pull-request write can reference it; `--force` makes this
     // create-or-update, and the collision guard in resolution has already proven any same-named

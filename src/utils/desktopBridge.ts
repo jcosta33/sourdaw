@@ -9,9 +9,9 @@
  *
  * Callers pass named records; `window.sourdaw.invoke` takes a positional
  * array in the addon's own parameter order. The seam orders the names by
- * `SOURDAW_COMMAND_ARGUMENTS` — the table `electron/__tests__/
- * commands.spec.ts` proves equal to the addon's `#[napi]` signatures — so a
- * call site never has to know the addon's parameter order.
+ * `SOURDAW_COMMAND_ARGUMENTS` — the table proven equal to the addon's
+ * `#[napi]` signatures — so a call site never has to know the addon's
+ * parameter order.
  */
 
 import { isDesktopRuntime, isSourdawRuntime } from './desktopRuntime';
@@ -32,9 +32,9 @@ const snakeToCamel = (parameter: string): string =>
 
 /**
  * The refusal the main process answers every command with when its native addon
- * never loaded (`electron/router.ts`). The suffix is a wire contract: it is how
- * the renderer tells "this feature's host is absent" — a deployment state to
- * degrade from, like the web platform — apart from a command that ran and failed.
+ * never loaded. The suffix is a wire contract: it is how the renderer tells
+ * "this feature's host is absent" — a deployment state to degrade from, like the
+ * web platform — apart from a command that ran and failed.
  */
 const NATIVE_HOST_UNAVAILABLE_REFUSAL = 'rejected: the native host is not available';
 

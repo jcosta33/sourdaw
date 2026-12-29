@@ -12,7 +12,7 @@ import { LIVE_CAPTURE_LOCK } from './lockFile';
  * What a run must undo, written before it moves the default output to BlackHole and cleared
  * only after a restore that read back ok, or when recovery finds the output already moved.
  * A SIGKILL from the resource guard can cut the cleanup off and leave the output held on
- * BlackHole, silent, with this file as the report (#8651); the next run restores it only after
+ * BlackHole, silent, with the record as the report; the next run restores it only after
  * proving the old app tree gone.
  */
 export const LIVE_CAPTURE_RESTORE = join(dirname(LIVE_CAPTURE_LOCK), '.live-capture.restore.json');
@@ -32,7 +32,7 @@ export type PendingRestore = {
     restoreTo: string;
     /** The default input the run found. The runner never switches the input; recovery only compares it. */
     inputAtStart: string;
-    /** The lane's `electron/out/main.js`: any process whose command line holds it belongs to the app. */
+    /** The lane's Electron entry: any process whose command line holds it belongs to the app. */
     appMarker: string;
     /** Null until the launch's pid is learned. */
     appPid: number | null;

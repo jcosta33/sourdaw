@@ -178,7 +178,7 @@ export function assertLocalRemovalState(target: string, expected: LocatedLane, p
         refuse('worktree identity changed during removal');
     }
     if (
-        port.dirty(target) ||
+        port.dirty(target, expected.head) ||
         port.active(target) ||
         port.operation(target) !== undefined ||
         port.ignored(target).some((path) => !disposableIgnored(path))

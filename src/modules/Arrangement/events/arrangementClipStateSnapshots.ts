@@ -74,8 +74,8 @@ export type ClipSatelliteWarpStateSnapshot = {
     readonly enabled: boolean;
     readonly markers: readonly ClipSatelliteWarpMarkerSnapshot[];
     /**
-     * Wire union: the canonical ADR 0024 ids this build writes, plus the
-     * pre-ADR legacy ids (`complex`, `texture`, `beats`) that versioned
+     * Wire union: the canonical ids this build writes, plus the legacy ids
+     * (`complex`, `texture`, `beats`) that versioned
      * command envelopes recorded by earlier builds still carry. Validation
      * admits the union; the satellite store decodes legacy ids back onto the
      * canonical set at the write boundary (`normalizeWarpState`), so
@@ -95,8 +95,8 @@ export type ClipSatelliteGainEnvelopeSnapshot = {
     readonly enabled: boolean;
 };
 /** A clip's gain envelope and warp state — the per-clip satellites owned by
- *  the `clipSatelliteState` store pair. Kept structural, not the store's model,
- *  because models never cross the module boundary. */
+ *  the per-clip satellite stores. Kept structural, not their model, because
+ *  models never cross the module boundary. */
 export type ClipSatelliteEntrySnapshot = {
     readonly clipId: string;
     readonly gainEnvelope: ClipSatelliteGainEnvelopeSnapshot | null;
@@ -119,11 +119,10 @@ export type ClipAutomationObjectSnapshot = {
  *  (`stripSilence`, `glueClips`, `restoreClip`) whose inverses must be able to
  *  put a retired lane back exactly as it was. Unlike `AutomationLaneSnapshot`
  *  — an id-only reference used where the lane still lives in its own store —
- *  every field of Automation's `AutomationLane` is declared here, because the
- *  generated argument schema closes each object (`additionalProperties: false`)
+ *  every field of `AutomationLane` is declared here, because the
+ *  argument schema closes each object (`additionalProperties: false`)
  *  and an undeclared field makes the whole envelope unallowlisted. Kept
- *  structural (not imported from Automation's models), because models never
- *  cross the module boundary. */
+ *  structural (not imported), because models never cross the module boundary. */
 export type ClipAutomationLaneSnapshot = {
     readonly id: string;
     readonly trackId: string;

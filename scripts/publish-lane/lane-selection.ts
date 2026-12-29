@@ -1,5 +1,4 @@
 import { realpathSync } from 'node:fs';
-import { basename } from 'node:path';
 
 import { readCustomLaneId } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
@@ -256,10 +255,25 @@ export function resolveAuthorizedLane(
     }
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
-    if (currentBaseSha !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, currentBaseSha, 'during authorization');
     return { worktrees, lane, headSha, baseSha };
+}
+
+export function assertPublicationBase(
+    branch: string,
+    head: string,
+    expected: string,
+    observed: string,
+    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step'
+): void {
+    if (observed !== expected) {
+        const target = `${branch} at authorized head ${head}`;
+        const recovery =
+            phase === 'after the remote branch step'
+                ? 'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Retain the evidence and stop on ambiguity or conflict.'
+                : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+        fail(`GitHub main moved ${phase} for ${target}: expected ${expected}, observed ${observed}. ${recovery}`);
+    }
 }
 
 export function readyLanePullRequest(
@@ -271,12 +285,12 @@ export function readyLanePullRequest(
         fail('ready transition requires branch pull-request read and ready-mutation ports');
     }
     const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
+    // Validate any registered explicit-lane binding; its identifier no longer gates readiness.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     return executePullRequestReadyTransition({
         lane,
         headSha,
         baseSha,
-        laneName,
         port,
         dirtyFailureMessage: DIRTY_LANE_FAILURE,
         objectStoreRewritesMessage: objectStoreRewritesRefusal,

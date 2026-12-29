@@ -13,7 +13,7 @@ function readWaiter(caller: string): UndoRecordingSettlementProvider {
 
 /**
  * Command may not import Transport directly, so the composition root
- * (`#/app/registerKernelPorts`) registers the recording settlement waiter here.
+ * registers the recording settlement waiter here.
  */
 export const undoRecordingSettlementPort = {
     setProvider(nextProvider: UndoRecordingSettlementProvider): void {

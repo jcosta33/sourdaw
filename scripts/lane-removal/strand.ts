@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 
 import { AUTHOR_LOCK_REASON } from '../githubAppIdentity.ts';
+import { folderIsAbsent } from '../laneOperationProbe.ts';
 import { PR_STATE } from '../prContract.ts';
 
 import {
@@ -80,7 +81,7 @@ function validateStrand(target: string, expected: Worktree, port: LaneRemovalPor
     ) {
         refuse('worktree identity changed during stranding');
     }
-    if (port.dirty(target)) {
+    if (port.dirty(target, expected.head)) {
         refuse('worktree is dirty');
     }
     if (port.active(target)) {
@@ -104,7 +105,7 @@ function validateStrand(target: string, expected: Worktree, port: LaneRemovalPor
     if (open !== undefined) {
         refuse(`PR #${open.number} is still active`);
     }
-    if (port.dirty(target) || port.active(target)) {
+    if (port.dirty(target, expected.head) || port.active(target)) {
         refuse('worktree changed during stranding');
     }
     return { head: current.head, branch: expected.branch, ignored: [...ignored].sort() };
@@ -179,6 +180,7 @@ function preserveStrandedHead(ref: string, head: string, port: LaneStrandPort): 
 export function strandLane(target: string, reason: string, port: LaneStrandPort): void {
     port.fetch();
     const lane = identifyStrandLane(target, port);
+    const startedAbsent = folderIsAbsent(target);
     const authorLocked = lane.locked && lane.lockReason === AUTHOR_LOCK_REASON;
     if (!authorLocked) {
         port.lock(target);
@@ -211,7 +213,7 @@ export function strandLane(target: string, reason: string, port: LaneStrandPort)
         port.unlock(target);
         releaseOnFailure = false;
         try {
-            if (lane.customLane !== undefined) {
+            if (lane.customLane !== undefined || startedAbsent || folderIsAbsent(target)) {
                 assertLocalRemovalState(target, lane, port);
             }
             port.remove(target);

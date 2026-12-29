@@ -31,6 +31,24 @@ export const GRAND_BOULE_PROVIDER_POLICY_SYMLINK_PATHS = [
     'src/modules/GrandBoule/ZCODE.md',
 ] as const;
 
+const GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS = [
+    'src/modules/AudioEngine/engine/GrandBouleNode.ts',
+    'src/modules/AudioEngine/engine/wasmDeviceRegistry.ts',
+    'src/modules/AudioEngine/models/AudioEngineState.ts',
+    'src/modules/AudioEngine/models/GrandBouleRingProtocol.ts',
+    'src/modules/AudioEngine/repositories/createWebAudioEngine.ts',
+    'src/modules/Transport/useCases/scheduling/createMidiNoteExpressionWindow.ts',
+    'src/modules/Transport/useCases/scheduling/createMidiStoredControllerWindow.ts',
+    'src/modules/Transport/useCases/scheduling/createMidiWindowClock.ts',
+    'src/modules/Transport/useCases/scheduling/createMidiWindowNoteSelection.ts',
+    'src/modules/Transport/useCases/scheduling/emitMidiWindowEvent.ts',
+    'src/modules/Transport/useCases/scheduling/midiWindowTrackPlanTypes.ts',
+    'src/modules/Transport/useCases/scheduling/planMidiWindowTrackEvents.ts',
+    'src/modules/Transport/useCases/scheduling/resolveMidiTrackPlayback.ts',
+    'src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts',
+    'src/modules/Transport/useCases/scheduling/scheduleMidiTrackWindow.ts',
+] as const;
+
 export const GRAND_BOULE_RELEASE_REGISTRY = {
     kind: 'project-source',
     retention: 'keep',
@@ -92,28 +110,20 @@ export const GRAND_BOULE_RELEASE_REGISTRY = {
         },
         {
             paths: [
-                'src/modules/AudioEngine/engine/GrandBouleNode.ts',
-                'src/modules/AudioEngine/engine/wasmDeviceRegistry.ts',
-                'src/modules/AudioEngine/models/AudioEngineState.ts',
-                'src/modules/AudioEngine/models/GrandBouleRingProtocol.ts',
-                'src/modules/AudioEngine/repositories/createWebAudioEngine.ts',
+                ...GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS.slice(0, 5),
                 'src/modules/AudioEngine/repositories/webAudioEngine/**',
                 'src/modules/AudioEngine/workers/grandBouleEngineWorker.ts',
                 'src/modules/AudioEngine/worklets/grandBoule*.ts',
-                'src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts',
+                ...GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS.slice(5),
             ],
             gitPathspecs: [
-                'src/modules/AudioEngine/engine/GrandBouleNode.ts',
-                'src/modules/AudioEngine/engine/wasmDeviceRegistry.ts',
-                'src/modules/AudioEngine/models/AudioEngineState.ts',
-                'src/modules/AudioEngine/models/GrandBouleRingProtocol.ts',
-                'src/modules/AudioEngine/repositories/createWebAudioEngine.ts',
+                ...GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS.slice(0, 5),
                 // The engine's concern units hash with the composer; their specs reach no artifact.
                 'src/modules/AudioEngine/repositories/webAudioEngine',
                 ':(exclude,glob)src/modules/AudioEngine/repositories/webAudioEngine/**/__tests__/**',
                 'src/modules/AudioEngine/workers/grandBouleEngineWorker.ts',
                 ':(glob)src/modules/AudioEngine/worklets/grandBoule*.ts',
-                'src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts',
+                ...GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS.slice(5),
             ],
             digestLabel: 'grand-boule-live-runtime',
         },

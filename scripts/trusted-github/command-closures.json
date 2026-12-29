@@ -74,6 +74,8 @@
             "scripts/stackedLanes.ts",
             "scripts/laneStackForkMarkers.ts",
             "scripts/reviewDiffSummary.ts",
+            "scripts/prSizeMeasurement.ts",
+            "scripts/uniqueKeyJson.ts",
             "scripts/wasm-artifacts.ts",
             "scripts/wasmToolchainPins.ts",
             "scripts/workspaceManifestFingerprint.ts"
@@ -82,7 +84,12 @@
             "scripts/reviewApprovalFormat.ts",
             "scripts/reviewApprovalContext.ts",
             "scripts/reviewPolicyMarker.ts",
-            "@stackSummary"
+            "scripts/stackedLanes.ts",
+            "scripts/laneStackForkMarkers.ts",
+            "scripts/reviewDiffSummary.ts",
+            "scripts/wasm-artifacts.ts",
+            "scripts/wasmToolchainPins.ts",
+            "scripts/workspaceManifestFingerprint.ts"
         ],
         "reviewPublicationVerification": [
             "scripts/reviewPublicationRemoteInspection.ts",
@@ -90,6 +97,7 @@
             "scripts/reviewFreshAdmission.ts",
             "scripts/reviewGeneralPublication.ts",
             "scripts/prepareReview.ts",
+            "scripts/reviewBundleRecovery.ts",
             "scripts/reviewBundleLocator.ts",
             "scripts/pullRequestMutationLock.ts",
             "@githubAppIdentity",

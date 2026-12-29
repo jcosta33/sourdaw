@@ -8,8 +8,8 @@ let registeredLauncher: OnboardingTourLauncher | null = null;
 
 /**
  * CommandInterface may not import Onboarding, a shell module above it, so the
- * composition root (`#/app/registerSupportingServicePorts`) fills this once at
- * boot, before the palette can run a command.
+ * composition root fills this once at boot, before the palette can run a
+ * command.
  */
 export const onboardingTourLauncher = {
     /**

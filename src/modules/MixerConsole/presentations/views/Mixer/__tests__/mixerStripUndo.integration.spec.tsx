@@ -89,7 +89,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),
@@ -277,6 +276,7 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
@@ -312,6 +312,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isToasterDevice: actual.isToasterDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         captureOfflineRenderProjectSource: vi.fn(() => {
@@ -488,6 +489,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,

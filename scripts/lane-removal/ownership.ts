@@ -174,7 +174,7 @@ export function validateOwnership(
     if (current === undefined) {
         refuse('worktree identity changed during removal');
     }
-    if (port.dirty(target)) {
+    if (port.dirty(target, expected.head)) {
         refuse('worktree is dirty');
     }
     if (port.active(target)) {
@@ -196,7 +196,7 @@ export function validateOwnership(
             refuse('worktree ownership is unknown');
         }
         const proof = validateDetachedReviewPullRequestOwnership(target, expected.head, repository, port);
-        if (port.dirty(target) || port.active(target)) {
+        if (port.dirty(target, expected.head) || port.active(target)) {
             refuse('worktree changed during removal');
         }
         return { head: current.head, branch: null, ignored: [...ignored].sort(), ...proof };
@@ -207,7 +207,7 @@ export function validateOwnership(
         refuse('worktree ownership is unknown');
     }
     const proof = validateBranchPullRequestOwnership(branch, expected.head, repository, port);
-    if (port.dirty(target) || port.active(target)) {
+    if (port.dirty(target, expected.head) || port.active(target)) {
         refuse('worktree changed during removal');
     }
     return { head: current.head, branch, ignored: [...ignored].sort(), ...proof };

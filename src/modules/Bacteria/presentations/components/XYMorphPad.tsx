@@ -1,8 +1,7 @@
 /**
  * XY Morph Pad — a draggable crosshair over a gradient background showing the
- * current morph position between the 4 snapshot corners (A/B/C/D). The
- * interpolation between the corners lives in the model
- * (`models/MorphInterpolation.ts`); this component only reports positions.
+ * current morph position between the 4 snapshot corners (A/B/C/D). Interpolation
+ * between the corners lives in the model; this component only reports positions.
  */
 import { type ReactElement, useRef } from 'react';
 
@@ -69,7 +68,6 @@ export const XYMorphPad = ({ x, y, onChange, snapshots, width, height }: XYMorph
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
         >
-            {/* Grid lines */}
             <div
                 className="absolute inset-0 pointer-events-none"
                 style={{
@@ -79,7 +77,6 @@ export const XYMorphPad = ({ x, y, onChange, snapshots, width, height }: XYMorph
                 }}
             />
 
-            {/* Corner labels */}
             {snapshots.slice(0, 4).map((snap, i) => {
                 const corners = [
                     { left: 4, bottom: 4 },
@@ -98,7 +95,6 @@ export const XYMorphPad = ({ x, y, onChange, snapshots, width, height }: XYMorph
                 );
             })}
 
-            {/* Crosshair */}
             <div
                 className="absolute w-3 h-3 rounded-full border-2 border-rose-400 pointer-events-none"
                 style={{
@@ -107,7 +103,6 @@ export const XYMorphPad = ({ x, y, onChange, snapshots, width, height }: XYMorph
                     boxShadow: '0 0 8px rgba(244,63,94,0.4), inset 0 0 4px rgba(244,63,94,0.2)',
                 }}
             />
-            {/* Crosshair lines */}
             <div
                 className="absolute pointer-events-none"
                 style={{ left: x * width, top: 0, width: 1, height, background: 'rgba(244,63,94,0.15)' }}

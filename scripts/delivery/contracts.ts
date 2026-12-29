@@ -1,4 +1,5 @@
 import { type LedgerMeasurementReadPort, type LedgerMeasurementRefPort } from '../deliverLedgerMeasurement.ts';
+import type { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
 import { type MintPermissions } from '../githubAppIdentity.ts';
 import { type LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 import {
@@ -12,6 +13,8 @@ import {
 } from '../recoverDeliveryLock.ts';
 import { type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 import type { RecordedDeliveryAuthorization } from '../reviewDossierViews.ts';
+
+export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
 
 export type HeadCheckRun = {
     name: string;
@@ -96,11 +99,9 @@ export type GateProvenanceFacts = {
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
         fetch: () => void;
-        /**
-         * Read from fetched object data only: the paths a lint ledger binds that the head and the
-         * fetched `origin/main` both changed since their merge base.
-         */
-        lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
+        /** Read the lint ledger crossing from the immutable pair's objects. */
+        lintLedgerCrossing: (pair: DeliveryPair) => LintLedgerCrossing;
+        liveDeliveryTarget: (number: number) => DeliveryPair;
         pullRequest: (number: number) => PullRequestSnapshot;
         reviewState: (number: number, expectedHead: string) => ReviewState;
         reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
@@ -115,7 +116,7 @@ export type DeliveryPort = CheckEvidencePort &
          */
         merge: (
             number: number,
-            expectedHead: string,
+            pair: DeliveryPair,
             hasDependents: boolean,
             expectedTitle?: string,
             expectedMessage?: string

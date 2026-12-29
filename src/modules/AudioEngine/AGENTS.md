@@ -61,5 +61,5 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Verification
 
-- PR CI checks module boundaries; inspect that result after cross-module changes.
+- Nightly checks module boundaries; inspect that result after cross-module changes.
 - **Targeted WASM generation**: use the affected package script when generated artifacts must be updated; PR CI verifies the committed surface.

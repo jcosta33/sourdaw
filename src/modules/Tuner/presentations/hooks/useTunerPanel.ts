@@ -34,8 +34,7 @@ export function selectA4Reference(state: TrackStoreState | null, deviceId: strin
 }
 
 export function useTunerPanel(deviceId: string) {
-    // Keep the extracted hook's derived pitch uncached like the original panel
-    // did for same-reference store snapshots.
+    // Keep the derived pitch uncached for same-reference store snapshots.
     'use no memo';
     // Subscribe to this device's instance only — a whole-record subscription would
     // re-render every mounted TunerPanel on any device's telemetry tick (the

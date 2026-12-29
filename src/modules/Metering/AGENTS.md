@@ -23,4 +23,4 @@ Public surface: `presentations/views/index.ts` only; the module exports no use c
 
 ## Verification
 
-- PR CI checks module boundaries; inspect that result after cross-module changes.
+- Nightly checks module boundaries; inspect that result after cross-module changes.

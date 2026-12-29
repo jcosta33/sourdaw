@@ -12,12 +12,10 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for multiband-compressor.dsp (#2300). The file shipped as
- * `process = dm.compressor_demo;` — one fixed band, no `hslider` — while the
- * device UI exposed three thresholds and two crossovers. Reaching a parameter
- * is not enough: each control has to change what comes out, and the bank has
- * to sum flat when no band is compressing, or the device colours the sound at
- * rest and that is worse than the dead knob.
+ * Behavior proof for the multiband compressor. Reaching a parameter is not
+ * enough: each control has to change what comes out, and the bank has to sum
+ * flat when no band is compressing, or the device colours the sound at rest
+ * and that is worse than the dead knob.
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/multiband-compressor.dsp';

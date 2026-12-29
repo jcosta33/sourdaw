@@ -4,9 +4,9 @@
 //! headset or a device change leaves the slot holding a handle whose render
 //! callback has stopped, and `apply_graph_commands` then refuses every batch
 //! with `engine-not-rendering:` — correctly, because nothing pushed onto that
-//! engine's ring will ever be heard. Nothing used to empty the slot again:
-//! `start_into_empty_slot` fills it once and no path took a handle back out,
-//! so the session stayed deaf until the app was relaunched.
+//! engine's ring will ever be heard. Without a path to empty the slot,
+//! `start_into_empty_slot` fills it once and the session stays deaf until the
+//! app is relaunched.
 //!
 //! ## Why the rebuild is not inside the engine
 //!
@@ -25,13 +25,13 @@
 //! Hosted plugin instances do not survive it. A record in `engine_plugins`
 //! holds its runtime as an `Arc<SharedHostedPlugin>` shared with a scheduler
 //! that is going away, activated at the dead device's rate, and the dormant
-//! record `attach_dormant_plugins` re-attaches from
-//! (`state::PluginInstanceData`) carries a runtime activated at load and nothing
+//! record `attach_dormant_plugins` re-attaches from (`PluginInstanceData`)
+//! carries a runtime activated at load and nothing
 //! naming the plugin binary. So there is no dormant record to write here: the
 //! runtimes are retired for reclamation the way the exit cascade retires
 //! them, and re-instantiating an instance is the load path's business, not
 //! this command's. Crumbs instances do survive, because their engine side is
-//! rebuilt from command-side state (`crumbs::detach_from_retired_engine`).
+//! rebuilt from command-side state (`detach_from_retired_engine`).
 //! What the reply carries instead is which engine-owned records were
 //! drained — `retiredInstanceIds`, the UI instance ids, ascending — so the
 //! renderer knows exactly which plugins it must reload itself.
@@ -55,9 +55,8 @@ const EDITOR_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the retire found, and did.
 ///
-/// Kebab-case on the wire because these are read as tokens by
-/// `src/modules/AudioEngine/repositories/engineLifecycle/retireNativeEngine.ts`,
-/// which is hand-maintained against this enum.
+/// Kebab-case on the wire because the renderer reads these as tokens; its mirror
+/// is hand-maintained against this enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RetireOutcome {
@@ -138,12 +137,12 @@ impl RetireNativeEngineResult {
 ///    what makes a retired runtime free-able.
 ///
 /// The lock order is gate -> registry -> (engine | engine_plugins |
-/// instances), every leg of which the crate already establishes: `graph` takes
-/// registry then engine, `crumbs::create_crumbs` takes registry then instances
-/// then engine, and `plugins::release_then_retire_engine_plugin` takes registry
+/// instances), every leg of which the crate already establishes: graph mapping
+/// takes registry then engine, `create_crumbs` takes registry then instances
+/// then engine, and `release_then_retire_engine_plugin` takes registry
 /// then engine under the same gate a keyed unload holds. One site takes the two
 /// the other way round: `apply_graph_commands` holds the registry and then
-/// calls `plugins::attach_dormant_plugins`, which takes the gate. That
+/// calls `attach_dormant_plugins`, which takes the gate. That
 /// inversion closes no cycle only because the acquisition there is `try_read`
 /// — it refuses, and leaves the instance dormant for the next batch, rather
 /// than waiting on a gate whose holder may be waiting for the registry.
@@ -242,7 +241,7 @@ async fn drain_the_lost_engine(state: &AppState, crumbs: &CrumbsState) -> Draine
 ///
 /// Emptying the map alone does not fence these records, because a control path
 /// clones a runtime's `Arc` out of the map and then works on the clone with the
-/// lock released — `plugin_gui::open_plugin_gui` does exactly that, and rechecks
+/// lock released — `open_plugin_gui` does exactly that, and rechecks
 /// only the lifecycle before it opens an editor. A take that left the lifecycle
 /// `Active` would let such a clone open an editor *after* the drain's own
 /// `close_gui` found nothing to close, leaving a window record naming an
@@ -274,8 +273,8 @@ fn take_engine_owned_plugins(state: &AppState) -> Vec<(String, EnginePluginInsta
 /// third-party code behind a per-instance control wait that runs to its gate
 /// deadline when a hung call holds the instance.
 ///
-/// The editor close comes first, for the reason `shutdown.rs` states as its
-/// own step ordering: the final drop of a retired runtime runs the format's
+/// The editor close comes first, for the reason the process-exit cascade states
+/// as its own step ordering: the final drop of a retired runtime runs the format's
 /// teardown, and for an instance whose editor is still open that teardown
 /// reaches CLAP `gui.destroy` and VST3 `removed` — thread-affine calls that
 /// would then run on whichever worker happened to hold the last `Arc`, which
@@ -284,7 +283,7 @@ fn take_engine_owned_plugins(state: &AppState) -> Vec<(String, EnginePluginInsta
 /// `unload_plugin_runtime`: a record left in `plugin_windows` names a window
 /// for an instance the renderer has been told to reload.
 ///
-/// Then `retire`, retain — the tail of the order `shutdown.rs` keeps
+/// Then `retire`, retain — the tail of the order the exit cascade keeps
 /// (`take_live_plugin_instances`, `retire_for_reclamation`). Its head, the
 /// withdrawal of the intent to process, already ran: `begin_unload` is part of
 /// [`take_engine_owned_plugins`], under the lock that removed the record, so
@@ -377,8 +376,8 @@ mod tests {
     /// proves the thread ran at all.
     const CONTENTION_WINDOW: Duration = Duration::from_millis(50);
 
-    /// How long [`a_retire_holds_no_guard_while_a_plugin_call_waits`] waits for
-    /// the retire to withdraw the intent to process.
+    /// How long the retire test waits for the retire to withdraw the intent to
+    /// process.
     ///
     /// A *positive* claim rests on this one, so it is generous rather than
     /// tight: reaching the deadline means a retire that got as far as its
@@ -1145,7 +1144,7 @@ mod tests {
         let runtime = engine_owned_runtime("Retire Fixture");
         // The clone a control path takes: out of `engine_plugins` before the
         // drain, and worked on with that map's lock released, exactly as
-        // `plugin_gui::open_plugin_gui` does it.
+        // `open_plugin_gui` does it.
         let observed = Arc::clone(&runtime);
         let holding = Arc::clone(&runtime);
         insert_engine_owned_plugin(&state, "engine-instance", runtime);

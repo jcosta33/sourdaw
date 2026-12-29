@@ -7,6 +7,7 @@ import { laneIsActive } from '../laneActivity.ts';
 import { fetchOrAcceptCompletedFetch } from '../laneRemovalFetch.ts';
 import { shellFailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import {
+    absentLaneIndexIsDirty,
     administrationDirectory,
     folderIsAbsent,
     runningOperation,
@@ -275,9 +276,9 @@ function worktreeReaders(shell: ShellRunner, primaryRoot: string) {
                 return error instanceof Error && 'code' in error && error.code !== 'ESRCH';
             }
         },
-        dirty: (path: string) => {
+        dirty: (path: string, head: string) => {
             if (folderIsAbsent(path)) {
-                return false;
+                return absentLaneIndexIsDirty(path, head, shell, primaryRoot);
             }
             assertValidWorktreeCheckout(path, false);
             return shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '';

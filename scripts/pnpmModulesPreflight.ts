@@ -1,33 +1,30 @@
 /**
- * Shared pnpm install-metadata preflight (issues #4118, #4505).
+ * Shared pnpm install-metadata preflight.
  *
- * pnpm records the owning project inside the install itself: `node_modules/.pnpm-workspace-state-v1.json`
- * keeps a `projects` map keyed by absolute project path, and `node_modules/.modules.yaml` keeps the
- * install manifest (older releases record a `projectDir` there; pnpm 11 writes a JSON-shaped document
- * without one, recording a `virtualStoreDir` instead). When a lane's `node_modules` is a symlink into
- * another checkout, every pnpm run through the link resolves into the other checkout's install and
- * rewrites both records with the lane's path. The next pnpm run in the real owner then wants to remove
- * `node_modules` and aborts without a TTY: `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` — observed
- * three times in production, each time killing every trusted delivery script.
+ * pnpm records the owning project inside the install itself: a workspace-state map keyed by
+ * absolute project path, and an install manifest that older releases record a `projectDir` in while
+ * pnpm 11 writes a JSON-shaped document without one, recording a `virtualStoreDir` instead. When a
+ * lane's install directory is a symlink into another checkout, every pnpm run through the link
+ * resolves into the other checkout's install and rewrites both records with the lane's path. The
+ * next pnpm run in the real owner then wants to remove the install directory and aborts without a
+ * TTY: `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` — observed in production, each time killing
+ * every trusted delivery command.
  *
- * Issue #4505 is the same damage class from the clone side: a scratch review clone ran pnpm against a
- * modules dir the primary owns, and the primary's `.modules.yaml` ended up naming the clone's
- * `virtualStoreDir` — a pnpm 11 JSON manifest with no `projectDir`, so the project records above read
- * clean and only the virtual store gives the corruption away. A recorded virtual store outside this
- * checkout's own `node_modules` is refused below with the restore step pnpm's raw abort never prints.
+ * The same damage class comes from the clone side: a scratch review clone ran pnpm against a modules
+ * directory the primary owns, leaving the primary's install manifest naming the clone's virtual
+ * store — a pnpm 11 JSON manifest with no `projectDir`, so the project records read clean and only
+ * the virtual store gives the corruption away. A recorded virtual store outside this checkout's own
+ * install is refused below with the restore step pnpm's raw abort never prints.
  *
- * Who runs this preflight, and why:
- * - `resourceGuard.ts` (`pnpm guard`): every local verification flows through the guard, so this is
- *   the refusal operators hit at the actual corruption route, before a wrapped command can write
- *   through a symlinked `node_modules`. It checks the checkout of the current working directory.
- * - `openLane.ts`: refuses to lock a freshly created lane whose `node_modules` already resolves
- *   outside the lane root (defense in depth; the link can also be created after opening, which the
- *   guard refusal above then catches on the next guarded run).
+ * The guard runs this preflight for every local verification, so it is the refusal operators hit at
+ * the corruption route before a wrapped command can write through a symlinked install, and the lane
+ * opener refuses to lock a freshly created lane whose install already resolves outside the lane
+ * root. The link can also be created after opening, which the guard catches on the next run.
  *
- * `trustedGithubWriteBootstrap.ts` deliberately does NOT take this check: that loader is pinned by
- * `agentDeliveryScripts.spec.ts` as self-contained (no local imports), and in the corrupted-primary
- * scenario it is unreachable anyway — the outer `pnpm deliver` aborts at pnpm's own startup, before
- * node runs the launcher. The refusal lives where it can actually fire and print.
+ * The trusted write bootstrap deliberately does not take this check: that loader is pinned as
+ * self-contained, and in the corrupted-primary scenario it is unreachable anyway — the outer delivery
+ * command aborts at pnpm's own startup, before node runs the launcher. The refusal lives where it
+ * can actually fire and print.
  *
  * The checks fail open when the evidence does not exist (no git checkout, no install, an unparseable
  * record): the preflight refuses the one known corruption signature, and pnpm itself surfaces
@@ -49,10 +46,10 @@ const LANE_INSTALL_ROUTE =
     "`pnpm install` run inside the lane is the sanctioned route to a lane's own dependency tree.";
 
 /**
- * The project directory recorded in `.modules.yaml`, when the record has one. pnpm 11 writes the
- * manifest as a JSON document with no `projectDir`; older releases wrote a plain YAML mapping with
- * one. A successful JSON parse is the whole document, so the line scan below must not run over its
- * string contents — that is what keeps a `"note": "projectDir: /evil"` value from being read.
+ * The project directory recorded in the install manifest, when the record has one. pnpm 11 writes
+ * the manifest as a JSON document with no `projectDir`; older releases wrote a plain YAML mapping
+ * with one. A successful JSON parse is the whole document, so the line scan below must not run over
+ * its string contents — that is what keeps a `"note": "projectDir: /evil"` value from being read.
  */
 export function modulesManifestProjectDir(source: string): string | undefined {
     try {
@@ -74,11 +71,11 @@ export function modulesManifestProjectDir(source: string): string | undefined {
 }
 
 /**
- * The virtual store directory recorded in `.modules.yaml`, when the record has one. pnpm 11 writes
- * the manifest as a JSON document; older releases wrote a plain YAML mapping. The healthy record
- * names this install's own `node_modules/.pnpm`, relative or absolute, because the virtual store is
- * where this project's dependency tree physically lives. `storeDir` is deliberately never read: the
- * shared content-addressable store legitimately lives outside every checkout.
+ * The virtual store directory recorded in the install manifest, when the record has one. pnpm 11
+ * writes the manifest as a JSON document; older releases wrote a plain YAML mapping. The healthy
+ * record names this install's own virtual-store location, relative or absolute, because the virtual
+ * store is where this project's dependency tree physically lives. `storeDir` is deliberately never
+ * read: the shared content-addressable store legitimately lives outside every checkout.
  */
 export function modulesManifestVirtualStoreDir(source: string): string | undefined {
     try {
@@ -100,8 +97,8 @@ export function modulesManifestVirtualStoreDir(source: string): string | undefin
 }
 
 /**
- * The absolute project paths keyed into `.pnpm-workspace-state-v1.json`. Throws on unparseable
- * JSON; the callers own the fail-open decision.
+ * The absolute project paths keyed into the workspace-state map. Throws on unparseable JSON; the
+ * callers own the fail-open decision.
  */
 export function workspaceStateProjectDirs(source: string): string[] {
     const parsed: unknown = JSON.parse(source);
@@ -116,11 +113,11 @@ export function workspaceStateProjectDirs(source: string): string[] {
 }
 
 /**
- * The data-driven refusal for one checkout: a foreign install record under
- * `<checkoutRoot>/node_modules` returns the message with the restore steps; a matching record,
- * a missing install, or an unreadable one returns undefined. `readFile` returning undefined
- * means absent or unreadable; `resolveExisting` canonically equates paths that differ only by
- * symlink, falling back to the literal spelling when a recorded path no longer exists.
+ * The data-driven refusal for one checkout: a foreign install record under the checkout's install
+ * directory returns the message with the restore steps; a matching record, a missing install, or an
+ * unreadable one returns undefined. `readFile` returning undefined means absent or unreadable;
+ * `resolveExisting` canonically equates paths that differ only by symlink, falling back to the
+ * literal spelling when a recorded path no longer exists.
  */
 export function checkoutModulesRefusal(input: {
     checkoutRoot: string;
@@ -183,9 +180,9 @@ export function checkoutModulesRefusal(input: {
 }
 
 /**
- * The lane-side refusal `lane:open` prints: a `node_modules` that is a symlink resolving outside
- * the lane root would route every pnpm run into another checkout's install. Anything else — a
- * real directory, absent, or a link kept inside the lane — returns undefined.
+ * The lane-side refusal the lane opener prints: an install directory that is a symlink resolving
+ * outside the lane root would route every pnpm run into another checkout's install. Anything else —
+ * a real directory, absent, or a link kept inside the lane — returns undefined.
  */
 export function outsideSymlinkRefusal(input: {
     laneRoot: string;
@@ -224,8 +221,8 @@ export function assertCheckoutModulesBelongToCheckout(checkoutRoot: string): voi
 }
 
 /**
- * `lane:open`'s port adapter: the resolved target when the lane's `node_modules` is a symlink,
- * undefined when it is absent or a real directory.
+ * The lane opener's port adapter: the resolved target when the lane's install directory is a
+ * symlink, undefined when it is absent or a real directory.
  */
 export function nodeModulesLinkTarget(laneRoot: string): string | undefined {
     const linkPath = join(laneRoot, PNPM_MODULES_DIR);
@@ -267,8 +264,8 @@ function foreignVirtualStoreMessage(input: {
 }
 
 /**
- * Relative recorded paths resolve against the `node_modules` directory they live in, the same
- * base pnpm uses for relative records like `virtualStoreDir: .pnpm`.
+ * Relative recorded paths resolve against the install directory they live in, the same base pnpm
+ * uses for relative records like a virtual-store path.
  */
 function sameDirectory(
     recorded: string,

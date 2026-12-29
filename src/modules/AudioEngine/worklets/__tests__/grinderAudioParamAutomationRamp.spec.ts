@@ -35,10 +35,9 @@ describe('grinderAudioParamAutomationRamp', () => {
      * The base offset alone is observable at ordinal 0; the per-parameter stride
      * is not. Writing two parameters at once, one of them the contract's last
      * ordinal, pins `base + index * MAX_GRINDER_BLOCK_SIZE` as a whole — the same
-     * expression `apply_automatable_frame` uses on the Rust side, whose agreement
-     * with this one is welded to the shipped binary by
-     * `wasm/__tests__/dawDspGrinderAutomationLayout.spec.ts`. Values are distinct
-     * per parameter so a collapsed stride would land them on each other.
+     * expression `apply_automatable_frame` uses on the Rust side; a WASM layout
+     * check welds the two to the shipped binary. Values are distinct per
+     * parameter so a collapsed stride would land them on each other.
      */
     it('keeps each parameter’s values in its own strided block, up to the contract’s last ordinal', async () => {
         const processor = await createReadyGrinderProcessor();

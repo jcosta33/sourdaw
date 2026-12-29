@@ -316,6 +316,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     removeShortMidiOverlaps: { before: readRemoveShortMidiOverlapsIds, after: noIds },
     createDrumPreviewBranches: { before: readCreateDrumPreviewBranchesIds, after: noIds },
     deleteDrumPreviewBranches: unaffected,
+    pruneUnreachableYeastRacks: unaffected,
     copyMidiArticulations: { before: readCopyMidiArticulationsTrackIds, after: readCopyMidiArticulationsNoteIds },
     restoreMidiClipNotes: unaffected,
     quantizeNoteLengths: unaffected,
@@ -569,6 +570,10 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     discardRecording: unaffected,
     restoreRecording: unaffected,
     appendOverdubControllers: unaffected,
+    addMidiFx: unaffected,
+    removeMidiFx: unaffected,
+    bypassMidiFx: unaffected,
+    updateMidiFxParam: unaffected,
     removeOverdubControllers: unaffected,
 };
 

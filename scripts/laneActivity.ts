@@ -5,8 +5,9 @@ import { canonicalPath, containsPath } from './prContract.ts';
 import type { ShellRunner } from './lane-removal/contracts.ts';
 
 /**
- * On a busy host a single census is often inconclusive: a descriptor closes mid-listing or a process
- * is born after lsof enumerated. Each attempt is still a complete, independent proof.
+ * On a busy host a single census is often inconclusive: a sample can be unreadable, a young
+ * identity cannot be proven to predate the scan, or lsof can omit a live process. Each attempt
+ * is a complete, fresh proof; no observation carries across attempts.
  */
 export const CENSUS_ATTEMPTS = 4;
 
@@ -18,7 +19,19 @@ type SameUserProcesses = { pids: number[]; defunct: ReadonlySet<number> };
 
 type Shell = Pick<ShellRunner, 'capture'>;
 
+type CensusClock = { now: () => number; wait: (milliseconds: number) => void };
+
 const INCOMPLETE = 'open-file inspection was incomplete';
+const PROCESS_INSPECTION_INCOMPLETE = 'open-file process inspection was incomplete';
+const UNCOVERED_SUCCESSOR = 'open-file inspection has an uncovered successor process';
+const MAX_CREDIT_WAIT_MS = 1_000;
+
+const SYSTEM_CENSUS_CLOCK: CensusClock = {
+    now: () => Date.now(),
+    wait: (milliseconds) => {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+    },
+};
 
 function processIsGone(pid: number): boolean {
     try {
@@ -165,7 +178,7 @@ function parseSameUserProcesses(output: string, uid: number, supervisorPid: numb
 function sameUserProcesses(shell: Shell, uid: number): SameUserProcesses {
     const parsed = parseSameUserProcesses(shell.capture('ps', ['-axo', 'pid=,uid=,stat=']), uid, process.pid);
     if (parsed === undefined) {
-        throw new Error('open-file process inspection was incomplete');
+        throw new Error(PROCESS_INSPECTION_INCOMPLETE);
     }
     return parsed;
 }
@@ -220,7 +233,12 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
 
 type ProcessIdentity = { birth: number; defunct: boolean };
 
-function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity> | undefined {
+type IdentitySample = {
+    sameUser: Map<number, ProcessIdentity>;
+    allUsers: Map<number, ProcessIdentity>;
+};
+
+function identitySample(shell: Shell, uid: number): IdentitySample | undefined {
     let inspectorPid: number | undefined;
     const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], {
         processClock: 'utc',
@@ -228,7 +246,8 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
             inspectorPid = pid;
         },
     });
-    const identities = new Map<number, ProcessIdentity>();
+    const sameUser = new Map<number, ProcessIdentity>();
+    const allUsers = new Map<number, ProcessIdentity>();
     const seen = new Set<number>();
     for (const line of output.trim().split('\n')) {
         const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s+(.+?)\s*$/.exec(line);
@@ -252,9 +271,6 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
             return undefined;
         }
         seen.add(pid);
-        if (user !== uid) {
-            continue;
-        }
         if (!/^[A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/.test(start)) {
             return undefined;
         }
@@ -268,61 +284,120 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
         if (canonical.replaceAll(/ +/g, ' ') !== start.replaceAll(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
             return undefined;
         }
-        if (pid !== inspectorPid) {
-            identities.set(pid, { birth, defunct: stat.startsWith('Z') });
+        const identity = { birth, defunct: stat.startsWith('Z') };
+        allUsers.set(pid, identity);
+        if (user === uid && pid !== inspectorPid) {
+            sameUser.set(pid, identity);
         }
     }
-    const self = identities.get(process.pid);
+    const self = sameUser.get(process.pid);
     if (self === undefined || self.defunct) {
         return undefined;
     }
-    return identities;
+    return { sameUser, allUsers };
 }
 
-function reconcileIdentitySample(
-    previous: ReadonlyMap<number, ProcessIdentity>,
-    current: ReadonlyMap<number, ProcessIdentity>,
-    proof: Map<number, number>,
-    sampleStart: number
+function liveIdentities(identities: ReadonlyMap<number, ProcessIdentity>): Map<number, ProcessIdentity> {
+    const live = new Map<number, ProcessIdentity>();
+    for (const [pid, identity] of identities) {
+        if (!identity.defunct) {
+            live.set(pid, identity);
+        }
+    }
+    return live;
+}
+
+function creditableScanStart(cohort: ReadonlyMap<number, ProcessIdentity>, clock: CensusClock): number | undefined {
+    let latestBirth = -Infinity;
+    for (const identity of cohort.values()) {
+        latestBirth = Math.max(latestBirth, identity.birth);
+    }
+    const scanStart = Math.floor(clock.now() / 1000) * 1000;
+    if (latestBirth < scanStart) {
+        return scanStart;
+    }
+
+    // lstart is whole-second. A birth in the scan's second cannot be proven to predate it, so
+    // wait for the second after the latest cohort birth instead of chasing the clock with scans.
+    const target = latestBirth + 1000;
+    const delay = target - clock.now();
+    if (delay > MAX_CREDIT_WAIT_MS) {
+        return undefined;
+    }
+    if (delay > 0) {
+        clock.wait(delay);
+    }
+    const laterScanStart = Math.floor(clock.now() / 1000) * 1000;
+    return latestBirth < laterScanStart ? laterScanStart : undefined;
+}
+
+function missingSameUserIdentityIsLive(
+    pid: number,
+    identity: ProcessIdentity,
+    occupants: ReadonlyMap<number, ProcessIdentity>
 ): boolean {
-    let unsettled = false;
-    for (const [pid, identity] of previous) {
-        const next = current.get(pid);
-        if (
-            !identity.defunct &&
-            proof.get(pid) !== identity.birth &&
-            (next === undefined || next.birth !== identity.birth || next.defunct)
-        ) {
-            unsettled = true;
-        }
+    const occupant = occupants.get(pid);
+    if (occupant !== undefined) {
+        return !occupant.defunct && occupant.birth === identity.birth;
     }
-    for (const [pid, birth] of proof) {
-        const identity = current.get(pid);
-        if (identity === undefined || identity.defunct || identity.birth !== birth) {
-            proof.delete(pid);
-        }
-    }
-    for (const [pid, identity] of current) {
-        const prior = previous.get(pid);
-        if (
-            identity.defunct &&
-            (identity.birth >= sampleStart || prior === undefined || prior.birth !== identity.birth || !prior.defunct)
-        ) {
-            unsettled = true;
-        }
-    }
-    return unsettled;
+    return !processIsGone(pid);
 }
 
-function inspectFreshIdentities(target: string, uid: number, shell: Shell): Census {
-    const uncertainty = 'open-file inspection has an uncovered successor process';
-    let previous = identitySample(shell, uid);
-    if (previous === undefined) {
-        return { kind: 'inconclusive', reason: uncertainty };
+function inspectCohortDirectly(
+    target: string,
+    uid: number,
+    cohort: ReadonlyMap<number, ProcessIdentity>,
+    shell: Shell,
+    clock: CensusClock
+): Census {
+    const pids = Array.from(cohort.keys());
+    const scanStart = Math.floor(clock.now() / 1000) * 1000;
+    const output = shell.capture('lsof', ['-nP', '-a', '-p', pids.join(','), '-F0pftn'], {
+        preserveStdout: true,
+        unmatchedProcesses: 'allowed',
+    });
+    if (referencesPath(output, target)) {
+        return { kind: 'conclusive', active: true };
+    }
+    const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
+    if (catalog === undefined) {
+        return { kind: 'inconclusive', reason: INCOMPLETE };
+    }
+    const after = identitySample(shell, uid);
+    if (after === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
+    }
+    for (const [pid, identity] of cohort) {
+        const current = after.sameUser.get(pid);
+        if (current === undefined) {
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
+                continue;
+            }
+            return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+        }
+        if (current.defunct || current.birth !== identity.birth) {
+            continue;
+        }
+        if (!catalog.has(pid) || identity.birth >= scanStart) {
+            return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+        }
+    }
+    return { kind: 'conclusive', active: false };
+}
+
+function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: CensusClock): Census {
+    // The live cohort at D is the proof cut. A process that starts or acquires a descriptor
+    // after D is outside this snapshot; chasing post-D arrivals reintroduces the churn failure.
+    const sample = identitySample(shell, uid);
+    if (sample === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
+    }
+    const cohort = liveIdentities(sample.sameUser);
+    const scanStart = creditableScanStart(cohort, clock);
+    if (scanStart === undefined) {
+        return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
     }
 
-    const proof = new Map<number, number>();
-    const broadStart = Math.floor(Date.now() / 1000) * 1000;
     const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], { preserveStdout: true });
     if (referencesPath(output, target)) {
         return { kind: 'conclusive', active: true };
@@ -331,48 +406,40 @@ function inspectFreshIdentities(target: string, uid: number, shell: Shell): Cens
     if (catalog === undefined) {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
-    for (const [pid, identity] of previous) {
-        if (!identity.defunct && catalog.has(pid) && (pid === process.pid || identity.birth < broadStart)) {
-            proof.set(pid, identity.birth);
-        }
+    const after = identitySample(shell, uid);
+    if (after === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
     }
 
-    const closingPasses = 3;
-    for (let pass = 0; pass < closingPasses; pass++) {
-        const sampleStart = Math.floor(Date.now() / 1000) * 1000;
-        const current = identitySample(shell, uid);
+    const unresolved = new Map<number, ProcessIdentity>();
+    for (const [pid, identity] of cohort) {
+        const current = after.sameUser.get(pid);
         if (current === undefined) {
-            return { kind: 'inconclusive', reason: uncertainty };
-        }
-        const unsettled = reconcileIdentitySample(previous, current, proof, sampleStart);
-
-        const candidates = Array.from(current).filter(
-            ([pid, identity]) => !identity.defunct && proof.get(pid) !== identity.birth
-        );
-        if (candidates.length === 0 && !unsettled) {
-            return { kind: 'conclusive', active: false };
-        }
-        const scopeStart = Math.floor(Date.now() / 1000) * 1000;
-        const direct = inspectDirectly(
-            target,
-            candidates.map(([pid]) => pid),
-            shell,
-            uncertainty
-        );
-        if (direct.kind !== 'observed') {
-            return direct;
-        }
-        for (const [pid, identity] of candidates) {
-            if (direct.pids.has(pid) && (pid === process.pid || identity.birth < scopeStart)) {
-                proof.set(pid, identity.birth);
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
+                continue;
             }
+            unresolved.set(pid, identity);
+            continue;
         }
-        previous = current;
+        if (current.defunct || current.birth !== identity.birth) {
+            continue;
+        }
+        if (catalog.has(pid) && identity.birth < scanStart) {
+            continue;
+        }
+        unresolved.set(pid, identity);
     }
-    return { kind: 'inconclusive', reason: uncertainty };
+    if (unresolved.size === 0) {
+        return { kind: 'conclusive', active: false };
+    }
+    return inspectCohortDirectly(target, uid, unresolved, shell, clock);
 }
 
-function inspectOnce(target: string, uid: number, shell: Shell): Census {
+function inspectOnce(target: string, uid: number, shell: Shell, clock: CensusClock): Census {
+    if (process.platform === 'darwin') {
+        return inspectDarwinCohort(target, uid, shell, clock);
+    }
+
     const before = sameUserProcesses(shell, uid);
     const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], {
         preserveStdout: true,
@@ -394,19 +461,10 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     if (missed.size === 0) {
         return { kind: 'conclusive', active: false };
     }
-    // A missed PID may be reused, so earlier numeric coverage cannot prove absence.
-    if (process.platform === 'darwin') {
-        return inspectFreshIdentities(target, uid, shell);
-    }
     const observed = new Set([...pids, ...direct.pids, ...missed]);
     const successorsSample = sameUserProcesses(shell, uid);
     const successors = uncataloged(successorsSample.pids, observed, successorsSample.defunct);
-    const heirs = inspectDirectly(
-        target,
-        successors.live,
-        shell,
-        'open-file inspection has an uncovered successor process'
-    );
+    const heirs = inspectDirectly(target, successors.live, shell, UNCOVERED_SUCCESSOR);
     if (heirs.kind !== 'observed') {
         return heirs;
     }
@@ -414,7 +472,7 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
 }
 
 /** A successful lsof catalog may omit a live process. Absence needs complete same-user coverage. */
-export function laneIsActive(path: string, shell: Shell): boolean {
+export function laneIsActive(path: string, shell: Shell, clock: CensusClock = SYSTEM_CENSUS_CLOCK): boolean {
     const uid = process.getuid?.();
     if (uid === undefined || process.geteuid?.() !== uid) {
         throw new Error('open-file inspection user is unknown');
@@ -422,7 +480,7 @@ export function laneIsActive(path: string, shell: Shell): boolean {
     const target = canonicalPath(path, realpathSync);
     let reason = '';
     for (let attempt = 0; attempt < CENSUS_ATTEMPTS; attempt++) {
-        const census = inspectOnce(target, uid, shell);
+        const census = inspectOnce(target, uid, shell, clock);
         if (census.kind === 'conclusive') {
             return census.active;
         }

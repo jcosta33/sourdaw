@@ -1,10 +1,10 @@
 /**
- * What a device-chain change does to a rolling native session (#3575).
+ * What a device-chain change does to a rolling native session.
  *
  * The double is the session's own backend handle, because that is the seam this
  * use case actually addresses: it reads the session state and sends one batch.
  * Standing up the transport probe and the topology producer would prove the
- * start sequence again, which has its own file.
+ * start sequence again.
  *
  * The indices are the point of most of these cases. A device the mapper omitted
  * is absent from the chain the engine reports, so every index counted against
@@ -1385,7 +1385,7 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * A plugin dropped onto a rolling track is the case (#3568). The pass in
+     * A plugin dropped onto a rolling track is the case. The pass in
      * flight was projected before the chain held it, so it describes no writes
      * for its parameters and the lane would do nothing until the next locate.
      * The re-read runs from where the engine stands rather than from the pass's
@@ -1433,7 +1433,7 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * A Fermenter dropped onto a rolling chain is the built-in half of #3568.
+     * A Fermenter dropped onto a rolling chain is the built-in half of that case.
      * The engine stamps a native-bodied built-in's parameters exactly as it
      * stamps a hosted plugin's, and a body that sounds notes gives the strip
      * its native sink the moment it joins — so both passes were projected
@@ -1466,11 +1466,11 @@ describe('mirrorDeviceChainDelta', () => {
     });
 
     /**
-     * Removing a plugin the pass still writes is the other half (#3568). The
-     * pass keeps naming it, `graph.rs` refuses the whole `write-device-parameter`
-     * batch as `unknown device`, and a whole-batch refusal advances no cursor —
-     * so every strip's automation, not only this plugin's, freezes until a
-     * locate re-arms.
+     * Removing a plugin the pass still writes is the other half. The pass keeps
+     * naming it, the engine refuses the whole `write-device-parameter` batch as
+     * `unknown device`, and a whole-batch refusal advances no cursor — so every
+     * strip's automation, not only this plugin's, freezes until a locate
+     * re-arms.
      */
     it('re-reads the pass when the chain loses a device that pass still writes', async () => {
         nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
@@ -1587,9 +1587,9 @@ describe('mirrorDeviceChainDelta', () => {
      * nothing here observes it directly — the session's record is exactly
      * what `recordNativeChainReleases` left it with. `proq` still sits in the
      * project chain (its device box was never removed; only its native
-     * instance was retired elsewhere), so the index below is counted against
-     * the chain the engine actually holds, not against the project order that
-     * still names a device the engine no longer does (#3793).
+     * instance was retired), so the index below is counted against the chain
+     * the engine actually holds, not against the project order that still
+     * names a device the engine no longer does.
      */
     it('lands an insert after a device an unload released before the next held device', async () => {
         nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['comp', 'proq', 'limiter']]]);
@@ -1607,10 +1607,10 @@ describe('mirrorDeviceChainDelta', () => {
 
     /**
      * Picking another Levain instrument mid-take changes neither the device's
-     * id nor its position, so the insert-and-remove-by-id diff above sees no
-     * change to mirror on its own — yet the engine's instance was built from
-     * the *old* bank and holds no door to change which one it plays from
-     * (#4203). This is the one case `swappedDevices` exists for.
+     * id nor its position, so a diff keyed by id sees no change to mirror on
+     * its own — yet the engine's instance was built from the *old* bank and
+     * holds no door to change which one it plays from. This is the one case
+     * `swappedDevices` exists for.
      */
     describe('a held Levain device whose bank key changes (#4203)', () => {
         function bankKeyOf(deviceState: DeviceStateChunk | undefined): string | null {

@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { ledgerMeasurementReadShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { trustedDeliveryGitEnv } from '../deliveryGit.ts';
 import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
-import { GITHUB_HTTPS_REMOTE, parseJson, REQUIRED_BASE_BRANCH } from '../githubAppIdentity.ts';
+import { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
+import { GITHUB_HTTPS_REMOTE, parseJson } from '../githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from '../isolatedGitTransport.ts';
 import { readLintLedgerCrossing } from '../lintLedgerCrossing.ts';
 import { fail, PR_STATE } from '../prContract.ts';
@@ -12,6 +13,7 @@ import { readPullRequestReviewState } from '../pullRequestReviewState.ts';
 
 import {
     classifyGithubMergeRejection,
+    type DeliveryPair,
     DeliveryMergeRejectedError,
     type DeliveryPort,
     type ShellRunner,
@@ -229,7 +231,7 @@ function readMergeCommitMessage(repository: string, oid: string, shell: ShellRun
 
 function mergePullRequest(
     number: number,
-    expectedHead: string,
+    pair: DeliveryPair,
     hasDependents: boolean,
     expectedTitle: string | undefined,
     expectedMessage: string | undefined,
@@ -238,13 +240,18 @@ function mergePullRequest(
     options: {
         mergeCapture?: ShellRunner['capture'];
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
-    }
+    },
+    liveDeliveryTarget: (number: number) => DeliveryPair
 ): void {
     const policy = repositoryMergePolicy(repository, shell);
     if (hasDependents && policy.deletesMergedBranches) {
         fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
     }
     const mergeCapture = options.mergeCapture ?? fail('author-authenticated merge runner is required');
+    const actual = liveDeliveryTarget(number);
+    if (actual.head !== pair.head || actual.main !== pair.main) {
+        throw new DeliveryMergeRejectedError('live delivery pair changed before merge');
+    }
     options.markRemoteMutationAttempt?.();
     const mergeArgs = [
         'api',
@@ -252,7 +259,7 @@ function mergePullRequest(
         'PUT',
         `repos/${repository}/pulls/${number}/merge`,
         '-f',
-        `sha=${expectedHead}`,
+        `sha=${pair.head}`,
         '-f',
         `merge_method=${policy.method}`,
     ];
@@ -364,15 +371,13 @@ export function shellPort(
         fail(`invalid GitHub repository: ${repository}`);
     }
     const primaryRoot = options.primaryRoot ?? process.cwd();
+    const liveDeliveryTarget = (number: number) => readLiveDeliveryTarget(number, { owner, name }, shell);
 
     return {
         fetch: () => fetchRemote(shell, options),
-        lintLedgerCrossing: (headRefOid) =>
-            readLintLedgerCrossing(
-                (args) => shell.capture('git', args, { trim: false }),
-                `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
-                headRefOid
-            ),
+        liveDeliveryTarget,
+        lintLedgerCrossing: (pair) =>
+            readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),
         ...ledgerMeasurementReadShellPort(repository, shell),
         pullRequest: (number) => readPullRequest(number, repository, owner, name, shell),
         gateProvenance: (number, headRefOid) => readGateProvenance(repository, number, headRefOid, shell),
@@ -389,16 +394,17 @@ export function shellPort(
         repositoryDeletesMergedBranches: () =>
             shell.capture('gh', ['api', `repos/${repository}`, '--jq', '.delete_branch_on_merge']) === 'true',
         mergeCommitMessage: (oid) => readMergeCommitMessage(repository, oid, shell),
-        merge: (number, expectedHead, hasDependents, expectedTitle, expectedMessage) =>
+        merge: (number, pair, hasDependents, expectedTitle, expectedMessage) =>
             mergePullRequest(
                 number,
-                expectedHead,
+                pair,
                 hasDependents,
                 expectedTitle,
                 expectedMessage,
                 repository,
                 shell,
-                options
+                options,
+                liveDeliveryTarget
             ),
         retarget: (number, baseBranch) => retargetPullRequest(number, baseBranch, repository, shell, options),
         // REST issue comments are returned in ascending comment-ID order. Pagination, flattening,

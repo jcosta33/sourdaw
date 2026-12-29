@@ -83,7 +83,7 @@ test('a first Arpeggiator Rate gesture restores and redoes its canonical project
 
     const browser = page.getByRole('complementary', { name: 'Browser panel' });
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: 'MIDI Effects' }).click();
     await browser.getByRole('button', { name: /^Yeast MIDI FX/ }).click();
     const yeastDialog = page.getByRole('dialog', { name: 'Yeast', exact: true });
     await expect(yeastDialog.getByRole('button', { name: 'Close Yeast' })).toBeVisible();

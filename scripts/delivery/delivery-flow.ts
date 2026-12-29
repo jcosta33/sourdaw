@@ -4,6 +4,7 @@ import { fail, PR_STATE } from '../prContract.ts';
 
 import {
     type CurrentPersistedPreparedDeliveryReceiptAuthority,
+    type DeliveryPair,
     DeliveryMergeRejectedError,
     type DeliveryPort,
     type DeliveryReceiptComment,
@@ -64,6 +65,7 @@ type OpenDeliveryPreparation = {
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
     initialTrackerTarget: number | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
+    pair: DeliveryPair;
     receipt: DeliveryReceiptComment;
     receiptPayload: DeliveryReceiptPayload;
 };
@@ -74,6 +76,7 @@ type StableFinalDelivery = {
     finalReceipt: DeliveryReceiptComment;
     finalReceiptPayload: DeliveryReceiptPayload;
     finalTrackerTarget: number | undefined;
+    pair: DeliveryPair;
     preMergeArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
 };
 
@@ -268,6 +271,30 @@ function deliverAlreadyMergedPullRequest(
     port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
 }
 
+function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
+    const target = port.liveDeliveryTarget(number);
+    if (target.head !== head) {
+        fail(`PR #${number} live delivery target does not match the approved head and base`);
+    }
+    return target;
+}
+
+function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
+    validateLintLedgerCrossing(
+        { number, headRefOid: pair.head },
+        {
+            ...port,
+            lintLedgerCrossing: () => {
+                const crossing = port.lintLedgerCrossing(pair);
+                if (crossing.main !== pair.main) {
+                    fail(`PR #${number} lint ledger proof has a different main`);
+                }
+                return crossing;
+            },
+        }
+    );
+}
+
 function prepareOpenDelivery(
     number: number,
     initial: PullRequestSnapshot,
@@ -282,7 +309,18 @@ function prepareOpenDelivery(
     validateDeliveryAuthorization(initial, initialReview, port);
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
-    validateLintLedgerCrossing(initial, port);
+    let pair = observeDeliveryPair(number, initial.headRefOid, port);
+    port.fetch();
+    proveDeliveryPair(number, pair, port);
+    const beforeReceipt = observeDeliveryPair(number, initial.headRefOid, port);
+    if (beforeReceipt.main !== pair.main) {
+        port.fetch();
+        proveDeliveryPair(number, beforeReceipt, port);
+        pair = beforeReceipt;
+        if (observeDeliveryPair(number, initial.headRefOid, port).main !== pair.main) {
+            fail(`PR #${number} main continued advancing during proof`);
+        }
+    }
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -301,6 +339,7 @@ function prepareOpenDelivery(
         dependents,
         finalFetchArmedAuthority,
         initialTrackerTarget,
+        pair,
         preparedPostMergeValidation,
         receipt,
         receiptPayload,
@@ -373,7 +412,11 @@ function prepareFinalDeliveryAfterFetch(
     const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
     validateReview(number, finalReview);
     validateDeliveryAuthorization(finalSnapshot, finalReview, port);
-    validateLintLedgerCrossing(finalSnapshot, port);
+    const finalPair = observeDeliveryPair(number, finalSnapshot.headRefOid, port);
+    if (finalPair.main !== prepared.pair.main) {
+        port.fetch();
+    }
+    proveDeliveryPair(number, finalPair, port);
     const finalDependents = port
         .dependents(finalSnapshot.headRefName)
         .filter((candidate) => candidate.number !== number);
@@ -395,6 +438,7 @@ function prepareFinalDeliveryAfterFetch(
         finalReceipt,
         finalReceiptPayload,
         finalTrackerTarget,
+        pair: finalPair,
         preMergeArmedAuthority,
     };
 }
@@ -435,7 +479,7 @@ function finishOpenDelivery(
     try {
         port.merge(
             number,
-            finalSnapshot.headRefOid,
+            finalDelivery.pair,
             hasDependents,
             squashCommitTitle(finalSnapshot),
             finalSnapshot.body ?? ''

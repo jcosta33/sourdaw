@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     x: number;
@@ -131,7 +132,9 @@ export const DawContextMenuSurface = ({
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
                 className={cn(
-                    'daw-floating-surface fixed z-50 rounded-lg py-1 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    // The focused surface draws its own keyboard ring; a focused entry still draws its own.
+                    'daw-floating-surface fixed z-50 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    MENU_PANEL_CLASS_NAME,
                     className
                 )}
                 style={{ ...positionStyle, ...style }}

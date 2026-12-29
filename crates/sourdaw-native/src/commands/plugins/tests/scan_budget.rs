@@ -25,11 +25,10 @@ fn time_limit_errors(errors: &[String]) -> usize {
         .count()
 }
 
-/// A walk that runs out of its budget answers with what it found. The
-/// failure used to replace the whole result, so every plugin already
-/// scanned — and already published into the registry — was withheld from
-/// the caller, who saw an error and an empty list (#3505). A safety limit
-/// reached is reported beside the list, never in front of it (ADR 0031).
+/// A walk that runs out of its budget answers with what it found. A safety limit
+/// reached is reported beside the list, never in front of it: replacing the
+/// result would withhold every plugin already scanned and published, giving the
+/// caller an error and an empty list.
 #[test]
 fn an_incomplete_walk_returns_the_plugins_it_found_beside_the_limit_error() {
     let _scan_serial = SCAN_TEST_LOCK
@@ -121,10 +120,10 @@ fn an_incomplete_walk_returns_the_plugins_it_found_beside_the_limit_error() {
     );
 }
 
-/// A candidate is handed its whole budget or is not started. Handing it
-/// the walk's leftover killed it early and quarantined it for a timeout
-/// the walk caused, which is a permanent record against a plugin that was
-/// never given its own bound (#3505).
+/// A candidate is handed its whole budget or is not started. Handing it the
+/// walk's leftover would kill it early and quarantine it for a timeout the walk
+/// caused, a permanent record against a plugin that was never given its own
+/// bound.
 #[test]
 fn a_candidate_is_never_started_with_a_truncated_budget() {
     let _scan_serial = SCAN_TEST_LOCK
@@ -429,9 +428,8 @@ fn scan_root_with_unreadable_directories(
     scan
 }
 
-/// #6937: the folder walk's rows count under the one cap, with one
-/// closing summary. Mutation this catches: pushing the walk's rows
-/// straight into `scan_errors`.
+/// The folder walk's rows count under the one cap, with one closing summary.
+/// Mutation this catches: pushing the walk's rows straight into `scan_errors`.
 #[cfg(unix)]
 #[test]
 fn unreadable_directory_rows_are_capped_with_one_summary() {
@@ -523,7 +521,7 @@ fn the_error_text_bound_is_exact_at_its_boundary() {
     );
 }
 
-/// #6661: a helper's `Err` text is bounded before it is reported. The cut
+/// A helper's `Err` text is bounded before it is reported. The cut
 /// falls inside a two-byte character, so a byte cut would split it; the
 /// entry keeps the whole characters before it and is marked. Mutation
 /// this catches: pushing the text whole, or cutting at the byte bound.
@@ -572,7 +570,7 @@ fn a_short_helper_error_is_reported_whole() {
     assert!(entry.ends_with(": bad entry"), "{entry}");
 }
 
-/// #6661: a folder of broken bundles reports the first failures by name
+/// A folder of broken bundles reports the first failures by name
 /// and counts the rest in one closing entry. Mutation this catches:
 /// dropping the cap, or the summary's count.
 #[test]

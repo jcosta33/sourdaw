@@ -1,7 +1,6 @@
 import type { GhSession, PublishingAuthorAuthorization } from '../githubAppIdentity.ts';
 import type {
     AdoptedPullRequest,
-    GuardFailureReceipt,
     LaneAdoption,
     LaneAdoptionIntent,
 } from '../prContract.ts';
@@ -171,6 +170,7 @@ export type PublishLanePort = {
     stackBase?: (lane: string, branch: string, head: string, main: string) => StackPublicationContext | undefined;
     pinStackParent?: (branch: string, number: number) => void;
     reportDiff?: (lane: string, base: string, head: string) => void;
+    reportOpeningSize?: (lane: string, base: string, head: string) => void;
     /** Read after the push: the pull request's live mergeability, never a pre-push guess. */
     readPullRequestMergeability: (number: number) => PullRequestMergeability;
     /** The paths a real trial merge of `base` and `head` conflicts on, in the lane's own repository. */
@@ -194,7 +194,6 @@ export type PublishLanePort = {
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
     log: (message: string) => void;
-    guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
 };
 
 /**

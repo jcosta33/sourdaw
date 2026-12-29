@@ -27,4 +27,4 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Verification
 
-- PR CI checks module boundaries; inspect that result after cross-module changes.
+- Nightly checks module boundaries; inspect that result after cross-module changes.

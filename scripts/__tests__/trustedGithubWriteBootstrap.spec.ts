@@ -172,10 +172,11 @@ describe('launcher self-containment before the pin check', () => {
 });
 
 describe('trusted command closures manifest validation', () => {
+    type ManifestCommand = { entry: string; runner: string; files: string[] };
     type ManifestFixture = {
         launcher: { runtimeFiles: string[] };
         groups: Record<string, string[]>;
-        commands: Record<string, { entry: string; runner: string; files: string[] }>;
+        commands: Record<string, ManifestCommand> & { deliver: ManifestCommand };
     };
     const manifest = (): ManifestFixture =>
         JSON.parse(readFileSync(join(repositoryRoot, 'scripts/trusted-github/command-closures.json'), 'utf8'));

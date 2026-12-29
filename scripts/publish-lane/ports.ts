@@ -21,10 +21,10 @@ import {
     assertNoAdoptionGuardFailure,
     fail,
     observeAdoptedPullRequest,
-    readGuardFailureReceipt,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
 } from '../prContract.ts';
+import { measure } from '../prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     markPullRequestReadyArgs,
@@ -216,7 +216,7 @@ function createGitReadPort(shell: ShellPortContext): Pick<
 
 function createGitWritePort(
     shell: ShellPortContext
-): Pick<PublishLanePort, 'push' | 'reportDiff' | 'changedPaths' | 'conflictingPaths'> {
+): Pick<PublishLanePort, 'push' | 'reportDiff' | 'reportOpeningSize' | 'changedPaths' | 'conflictingPaths'> {
     return {
         push: (lane, branch, headSha) => {
             const disabledHooksPath = join(shell.session.configDir, 'disabled-hooks');
@@ -238,6 +238,21 @@ function createGitWritePort(
                 fail(result.stderr.toString('utf8') || 'cannot measure publication diff');
             }
             console.log(formatReviewDiffSummary(summarizeReviewDiff(lane, result.stdout)));
+        },
+        reportOpeningSize: (lane, base, head) => {
+            try {
+                const result = measure(base, head, lane, shell.executables.git);
+                const { files, added, deleted } = result.categories.production;
+                if (!result.productionLines.complete) {
+                    console.log('Production line evidence is incomplete; binary changes have unknown line counts.');
+                }
+                if (result.advisory.warn === true) {
+                    console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
+                    console.log('Consider splitting independent changes.');
+                }
+            } catch {
+                console.log('PR size advisory unavailable. Publication will continue.');
+            }
         },
         // Merge-base range, like reportDiff above: a two-dot range would diff against main's moving
         // tip, so unrelated origin/main movement past the merge base would fabricate product scope
@@ -376,7 +391,6 @@ function createGitHubWritePort(
     | 'ensureModelLabel'
     | 'applyPullRequestMetadata'
     | 'log'
-    | 'guardFailure'
 > {
     return {
         saveAdoptionIntent: (branch, intent) =>
@@ -442,7 +456,6 @@ function createGitHubWritePort(
         log: (message) => {
             console.log(message);
         },
-        guardFailure: (laneName) => readGuardFailureReceipt(shell.primaryRoot, laneName),
     };
 }
 
