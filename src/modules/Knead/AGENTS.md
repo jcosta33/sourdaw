@@ -26,7 +26,4 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Verification
 
-Locally run only the exact changed spec or filtered Rust test.
-
-- `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.

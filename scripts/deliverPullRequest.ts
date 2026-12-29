@@ -23,22 +23,14 @@ import {
     type LedgerMeasurementRefPort,
 } from './deliverLedgerMeasurement.ts';
 import { ledgerMeasurementReadShellPort, ledgerMeasurementRefShellPort } from './deliverLedgerMeasurementShell.ts';
-import {
-    validateStaleBaseSpecs,
-    verifyStaleBaseSpecsInWorktree,
-    type StaleBaseSpecVerification,
-} from './deliverStaleBaseSpecs.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
 import {
-    assertManualTestReportForHead,
     composeDeliveryReceipt,
     parseDeliveryReceipt,
     sameDeliveryReceiptKey,
     sameDeliveryReceiptMode,
     sameExactDeliveryReceipt,
-    sameManualTestReport,
     type DeliveryReceiptPayload,
-    type ManualTestReport,
 } from './deliveryReceipt.ts';
 import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
@@ -184,7 +176,6 @@ export type DeliveryPort = CheckEvidencePort &
          * fetched `origin/main` both changed since their merge base.
          */
         lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
-        verifyStaleBaseSpecs: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
         pullRequest: (number: number) => PullRequestSnapshot;
         reviewState: (number: number, expectedHead: string) => ReviewState;
         reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
@@ -1709,11 +1700,9 @@ function expectedDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     ciAdmissionMode: CiAdmissionMode,
-    checks: CheckEvidencePort,
-    manualTestReport?: ManualTestReport
+    checks: CheckEvidencePort
 ): DeliveryReceiptPayload {
     return {
-        manualTestReport,
         pullRequest: pullRequest.number,
         head: pullRequest.headRefOid,
         bodySha256: bodySha256(pullRequest.body),
@@ -1828,12 +1817,7 @@ function frozenCurrentDeliveryReceiptPayload(
     expected: DeliveryReceiptPayload
 ): DeliveryReceiptPayload {
     const payload = parseDeliveryReceipt(receiptBody);
-    if (
-        payload === undefined ||
-        payload.schemaVersion === 1 ||
-        !sameDeliveryReceiptMode(payload, expected) ||
-        !sameManualTestReport(payload, expected)
-    ) {
+    if (payload === undefined || payload.schemaVersion === 1 || !sameDeliveryReceiptMode(payload, expected)) {
         fail(`PR #${number} delivery receipt changed during delivery`);
     }
     return payload;
@@ -1872,9 +1856,6 @@ function assertExpectedDeliveryReceiptAuthority(
     }
     for (const comment of lineage) {
         const payload = assertDeliveryReceiptForHead(comment, pullRequest);
-        if (payload.manualTestReport !== undefined && !sameManualTestReport(payload, expected)) {
-            fail('manual test report differs from the prior delivery receipt for this head');
-        }
         if (!sameDeliveryReceiptKey(payload, expected) || payload.schemaVersion === 1) {
             continue;
         }
@@ -1900,12 +1881,7 @@ function authoritativeEquivalentDeliveryReceipt(
         return undefined;
     }
     const newestPayload = assertDeliveryReceiptForHead(newest, pullRequest);
-    if (
-        sameExactDeliveryReceipt(newestPayload, expected) ||
-        (expected.manualTestReport !== undefined &&
-            sameDeliveryReceiptMode(newestPayload, expected) &&
-            sameManualTestReport(newestPayload, expected))
-    ) {
+    if (sameExactDeliveryReceipt(newestPayload, expected)) {
         return newest;
     }
     return undefined;
@@ -2230,11 +2206,7 @@ function releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(
         return;
     }
     if (current.phase === 'prepared' && current.postMergeValidation !== undefined) {
-        if (
-            samePreparedDeliveryInputsForOpenRetry(pullRequest, current) &&
-            current.receiptBody !== undefined &&
-            parseDeliveryReceipt(current.receiptBody)?.manualTestReport !== undefined
-        ) {
+        if (samePreparedDeliveryInputsForOpenRetry(pullRequest, current)) {
             return;
         }
         replacePersistedDeliveryReceiptAuthorityIfUnchanged(
@@ -2760,10 +2732,9 @@ function ensureDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode,
-    manualTestReport?: ManualTestReport
+    ciAdmissionMode: CiAdmissionMode
 ): DeliveryReceiptComment {
-    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port, manualTestReport);
+    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port);
     const expectedBody = composeDeliveryReceipt(expected);
     const persistedAuthority = port.readDeliveryReceiptAuthority(pullRequest.number);
     const currentPersistedAuthority =
@@ -3013,8 +2984,7 @@ function deliverPullRequestWithCiAdmission(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
-    markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    markRemoteMutationKnownAbsent?: () => void
 ): void {
     port.fetch();
     const rawInitial = port.pullRequest(number);
@@ -3092,12 +3062,9 @@ function deliverPullRequestWithCiAdmission(
     const initialReview = port.reviewState(number, initial.headRefOid);
     validateReview(number, initialReview);
     validateDeliveryAuthorization(initial, initialReview, port);
-    assertManualTestReportForHead(manualTestReport, initial.headRefOid);
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
     validateLintLedgerCrossing(initial, port);
-    const verifiedStaleBasePairs = new Set<string>();
-    validateStaleBaseSpecs(initial, port, verifiedStaleBasePairs);
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -3105,7 +3072,7 @@ function deliverPullRequestWithCiAdmission(
     }
     port.log(`review size: ${initial.changedFiles} file(s), +${initial.additions}/-${initial.deletions}`);
 
-    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode, manualTestReport);
+    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode);
     const receiptPayload = assertDeliveryReceiptForHead(receipt, initial);
     const preparedPostMergeValidation = persistedPreparedPostMergeValidation(initial, initialTrackerTarget);
     const authorityBeforeFinalFetchArming = port.readDeliveryReceiptAuthority(number);
@@ -3174,7 +3141,6 @@ function deliverPullRequestWithCiAdmission(
                 validateReview(number, finalReview);
                 validateDeliveryAuthorization(finalSnapshot, finalReview, port);
                 validateLintLedgerCrossing(finalSnapshot, port);
-                validateStaleBaseSpecs(finalSnapshot, port, verifiedStaleBasePairs);
                 const finalDependents = port
                     .dependents(finalSnapshot.headRefName)
                     .filter((candidate) => candidate.number !== number);
@@ -3183,13 +3149,7 @@ function deliverPullRequestWithCiAdmission(
                     validateDependent(port.pullRequest(dependent.number), dependent);
                 }
 
-                const finalReceipt = ensureDeliveryReceipt(
-                    finalSnapshot,
-                    finalTrackerTarget,
-                    port,
-                    ciAdmissionMode,
-                    manualTestReport
-                );
+                const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode);
                 const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
                 const preMergeArmedAuthority = preparedDeliveryReceiptAuthority(
                     finalReceipt,
@@ -3273,17 +3233,9 @@ export function deliverPullRequest(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    markRemoteMutationKnownAbsent?: () => void
 ): void {
-    deliverPullRequestWithCiAdmission(
-        number,
-        port,
-        tracker,
-        ACTIVE_CI_ADMISSION_MODE,
-        markRemoteMutationKnownAbsent,
-        manualTestReport
-    );
+    deliverPullRequestWithCiAdmission(number, port, tracker, ACTIVE_CI_ADMISSION_MODE, markRemoteMutationKnownAbsent);
 }
 
 /** Retained as the snapshot-backed cutover path if CI becomes merge-authoritative again. */
@@ -3291,17 +3243,9 @@ export function deliverPullRequestWithRequiredCi(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    markRemoteMutationKnownAbsent?: () => void
 ): void {
-    deliverPullRequestWithCiAdmission(
-        number,
-        port,
-        tracker,
-        'required',
-        markRemoteMutationKnownAbsent,
-        manualTestReport
-    );
+    deliverPullRequestWithCiAdmission(number, port, tracker, 'required', markRemoteMutationKnownAbsent);
 }
 
 function capture(command: string, args: string[], options: { trim?: boolean } = {}): string {
@@ -4002,14 +3946,6 @@ export function shellPort(
                 `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
                 headRefOid
             ),
-        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) =>
-            verifyStaleBaseSpecsInWorktree({
-                primaryRoot,
-                mainRef: `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
-                headRefOid,
-                alreadyVerified,
-                gitCapture: (args) => shell.capture('git', args, { trim: false }),
-            }),
         ...ledgerMeasurementReadShellPort(repository, shell),
         pullRequest: (number) => {
             const snapshot = toPullRequestSnapshot(
@@ -4552,8 +4488,7 @@ export type DeliveryCoordinatorDependencies = {
         number: number,
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
-        markRemoteMutationKnownAbsent?: () => void,
-        manualTestReport?: ManualTestReport
+        markRemoteMutationKnownAbsent?: () => void
     ) => void;
 };
 
@@ -4636,8 +4571,7 @@ function markTrackerMutationAttempts(
 
 export async function coordinateDelivery(
     number: number,
-    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
-    manualTestReport?: ManualTestReport
+    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(
@@ -4691,8 +4625,7 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        markRemoteMutationKnownAbsent,
-                        manualTestReport
+                        markRemoteMutationKnownAbsent
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -4771,8 +4704,7 @@ export async function runDeliverCli(args: string[], dependencies?: DeliverCliDep
     }
     await coordinateDelivery(
         parsed.number,
-        isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined,
-        parsed.manualTestReport
+        isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined
     );
     return 0;
 }
