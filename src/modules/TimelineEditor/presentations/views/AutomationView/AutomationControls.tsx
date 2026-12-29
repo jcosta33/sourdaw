@@ -227,9 +227,12 @@ export const AutomationAddLaneControl = ({
                                     <span className="min-w-0 whitespace-normal">
                                         {param.name}
                                         {param.unavailableReason ? (
-                                            <span className="block text-[10px] text-muted-foreground">
-                                                Unavailable: {param.unavailableReason}
-                                            </span>
+                                            <>
+                                                {' '}
+                                                <span className="block text-[10px] text-muted-foreground">
+                                                    Unavailable: {param.unavailableReason}
+                                                </span>
+                                            </>
                                         ) : null}
                                     </span>
                                 </Button>
