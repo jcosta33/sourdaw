@@ -107,34 +107,38 @@ registerProcessor('gluten-live-monitor', GlutenMonitor);
 
 type LiveCapture = { input: number[]; output: number[]; rate: number };
 
-declare global {
-    interface Window {
-        glutenLiveCapture?: Promise<LiveCapture>;
-        glutenLiveCleanup?: () => void;
-        glutenMonitorContext?: AudioContext;
-    }
-}
+type GlutenMonitorWindow = Window & {
+    glutenLiveCapture?: Promise<LiveCapture>;
+    glutenLiveCleanup?: () => void;
+    glutenMonitorContext?: AudioContext;
+};
 
 async function installLiveMonitor(page: Page, trackId: string, deviceId: string) {
     await page.evaluate(
         async ({ entry, trackId, deviceId, source }) => {
+            const monitorWindow = window as GlutenMonitorWindow;
             const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
             const strip = audio.getTrackStrip(trackId);
             const device = strip?.deviceNodes[0];
             const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
-            const savedDevice = arrangement.trackStore.value?.tracks
-                .find((track) => track.id === trackId)?.devices[0];
-            if (!strip || !device || device.deviceId !== deviceId || savedDevice?.id !== deviceId || savedDevice.bypassed) {
+            const savedDevice = arrangement.trackStore.value?.tracks.find((track) => track.id === trackId)?.devices[0];
+            if (
+                !strip ||
+                !device ||
+                device.deviceId !== deviceId ||
+                savedDevice?.id !== deviceId ||
+                savedDevice.bypassed
+            ) {
                 throw new Error('Expected the first active Gluten device on the live probe track');
             }
             const context = device.outputNode.context;
             if (!(context instanceof AudioContext)) throw new Error('Expected a live audio context');
             await context.resume();
-            if (window.glutenMonitorContext !== context) {
+            if (monitorWindow.glutenMonitorContext !== context) {
                 const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
                 try {
                     await context.audioWorklet.addModule(url);
-                    window.glutenMonitorContext = context;
+                    monitorWindow.glutenMonitorContext = context;
                 } finally {
                     URL.revokeObjectURL(url);
                 }
@@ -156,15 +160,15 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
             strip.gainNode.connect(monitor, 0, 0);
             device.outputNode.connect(monitor, 0, 1);
             monitor.connect(context.destination);
-            window.glutenLiveCapture = capture.promise;
-            window.glutenLiveCleanup = () => {
+            monitorWindow.glutenLiveCapture = capture.promise;
+            monitorWindow.glutenLiveCleanup = () => {
                 window.clearTimeout(timeout);
                 strip.gainNode.disconnect(monitor);
                 device.outputNode.disconnect(monitor);
                 monitor.disconnect();
                 monitor.port.close();
-                delete window.glutenLiveCapture;
-                delete window.glutenLiveCleanup;
+                delete monitorWindow.glutenLiveCapture;
+                delete monitorWindow.glutenLiveCleanup;
             };
         },
         { entry: ENTRY, trackId, deviceId, source: LIVE_MONITOR }
@@ -177,14 +181,15 @@ async function captureLive(page: Page, trackId: string, deviceId: string): Promi
         await page.getByTestId('transport-play').click();
         try {
             return await page.evaluate(async () => {
-                if (!window.glutenLiveCapture) throw new Error('Missing live capture');
-                return window.glutenLiveCapture;
+                const monitorWindow = window as GlutenMonitorWindow;
+                if (!monitorWindow.glutenLiveCapture) throw new Error('Missing live capture');
+                return monitorWindow.glutenLiveCapture;
             });
         } finally {
             await page.getByTestId('transport-play').click();
         }
     } finally {
-        await page.evaluate(() => window.glutenLiveCleanup?.());
+        await page.evaluate(() => (window as GlutenMonitorWindow).glutenLiveCleanup?.());
     }
 }
 
@@ -287,7 +292,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                     () =>
                         page.evaluate(
                             async ({ entry, trackId }) => {
-                                const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
+                                const monitorWindow = window as GlutenMonitorWindow;
+            const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
                                 return audio.getLatencyReport().tracks.find((track) => track.trackId === trackId)
                                     ?.deviceLatencyMs;
                             },
