@@ -294,9 +294,8 @@ test.describe('Prompt Bar provider route reporting', () => {
         });
         await expect(route.getByText('cloud (remote)', { exact: true })).toBeVisible();
         await expect(route).toContainText('hosted provider only, no local fallback');
-        await expect(route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]')).toHaveText(
-            ['cloud']
-        );
+        const admittedOptions = route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]');
+        await expect(admittedOptions).toHaveText(['cloud']);
     });
 
     test('keeps Automatic local with a configured hosted provider after a Prompt Bar refusal', async ({ page }) => {
@@ -332,9 +331,8 @@ test.describe('Prompt Bar provider route reporting', () => {
         await expect(route.getByText('auto (unknown)', { exact: true })).toBeVisible();
         await expect(route.getByText('none / none / none (unknown)', { exact: true })).toBeVisible();
         await expect(route).toContainText('local only, never widens to a hosted provider');
-        await expect(route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]')).toHaveCount(
-            0
-        );
+        const admittedOptions = route.getByRole('list', { name: 'Route options' }).locator('li[data-admitted="true"]');
+        await expect(admittedOptions).toHaveCount(0);
         expect(provider.requests).toEqual([]);
         expect(provider.failures).toEqual([]);
     });

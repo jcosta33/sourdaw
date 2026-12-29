@@ -120,9 +120,25 @@ describe('Prompt Bar canonical approval parity', () => {
         resetArrangementStoresForProject();
     });
 
-    it.each(['cloud', 'auto'] as const)('shows the requested %s Prompt Bar route', async (backend) => {
+    const providerModel = 'prompt-bar-route-fixture';
+    it.each([
+        {
+            backend: 'cloud',
+            requestCount: 1,
+            actualRoute: `cloud / openai-compatible / ${providerModel} (remote)`,
+            requestedRoute: 'cloud (remote)',
+            fallback: 'hosted provider only, no local fallback',
+        },
+        {
+            backend: 'auto',
+            requestCount: 0,
+            actualRoute: 'none / none / none (unknown)',
+            requestedRoute: 'auto (unknown)',
+            fallback: 'local only, never widens to a hosted provider',
+        },
+    ] as const)('shows the requested $backend Prompt Bar route', async (expected) => {
         const prompt = 'Describe the project structure and tempo setting.';
-        const model = 'prompt-bar-route-fixture';
+        const model = providerModel;
         const endpoint = 'http://127.0.0.1:4444/v1';
 
         const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
@@ -187,7 +203,7 @@ describe('Prompt Bar canonical approval parity', () => {
             authentication: 'none',
             apiKey: '',
         });
-        setAiBackendPreference(backend);
+        setAiBackendPreference(expected.backend);
 
         render(<Surface />);
         const input = screen.getByRole('combobox', { name: 'Prompt command input' });
@@ -204,17 +220,10 @@ describe('Prompt Bar canonical approval parity', () => {
         expect(within(screen.getByRole('region', { name: 'Run summary' })).getByText(prompt)).toBeInTheDocument();
 
         const route = within(screen.getByRole('region', { name: 'Provider route' }));
-        if (backend === 'cloud') {
-            expect(fetchProvider).toHaveBeenCalledOnce();
-            expect(route.getByText(`cloud / openai-compatible / ${model} (remote)`)).toBeInTheDocument();
-            expect(route.getByText('cloud (remote)')).toBeInTheDocument();
-            expect(route.getByText('hosted provider only, no local fallback')).toBeInTheDocument();
-        } else {
-            expect(fetchProvider).not.toHaveBeenCalled();
-            expect(route.getByText('none / none / none (unknown)')).toBeInTheDocument();
-            expect(route.getByText('auto (unknown)')).toBeInTheDocument();
-            expect(route.getByText('local only, never widens to a hosted provider')).toBeInTheDocument();
-        }
+        expect(fetchProvider).toHaveBeenCalledTimes(expected.requestCount);
+        expect(route.getByText(expected.actualRoute)).toBeInTheDocument();
+        expect(route.getByText(expected.requestedRoute)).toBeInTheDocument();
+        expect(route.getByText(expected.fallback)).toBeInTheDocument();
     });
 
     it.each(['text', 'preset'] as const)(
