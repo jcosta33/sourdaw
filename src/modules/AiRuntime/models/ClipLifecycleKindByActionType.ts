@@ -407,5 +407,9 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     discardRecording: 'none',
     restoreRecording: 'none',
     appendOverdubControllers: 'none',
+    addMidiFx: 'none',
+    removeMidiFx: 'none',
+    bypassMidiFx: 'none',
+    updateMidiFxParam: 'none',
     removeOverdubControllers: 'none',
 };

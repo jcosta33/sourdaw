@@ -424,6 +424,10 @@ const midiReplayProducerByActionType: {
     discardRecording: producesNothing,
     restoreRecording: producesNothing,
     appendOverdubControllers: producesNothing,
+    addMidiFx: producesNothing,
+    removeMidiFx: producesNothing,
+    bypassMidiFx: producesNothing,
+    updateMidiFxParam: producesNothing,
     removeOverdubControllers: producesNothing,
 };
 

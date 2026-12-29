@@ -425,5 +425,9 @@ export const semanticDiffClassificationByActionType: {
     discardRecording: NONE,
     restoreRecording: NONE,
     appendOverdubControllers: NONE,
+    addMidiFx: NONE,
+    removeMidiFx: NONE,
+    bypassMidiFx: NONE,
+    updateMidiFxParam: NONE,
     removeOverdubControllers: NONE,
 };

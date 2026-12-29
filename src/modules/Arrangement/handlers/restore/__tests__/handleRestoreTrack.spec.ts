@@ -4,7 +4,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { sanitize_take_lane_store_state } from '../../../stores/takeLaneStore';
-import { sanitizeTrackSnapshot } from '../../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../../stores/trackSnapshotDecode';
 import { captureTrackRemovalSnapshot } from '../../../useCases/captureTrackRemovalSnapshot';
 import { handleRestoreTracks } from '../../track/restoreTracks';
 import { handleRestoreTrack } from '../handleRestoreTrack';

@@ -4,7 +4,8 @@ import { isCommittedLoopStation } from '#/utils/loopStationProjectData';
 import { type TakeLane } from '../models/TakeLane';
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { decodeExactTakeLaneSnapshots } from '../stores/takeLaneStore';
-import { decodeTrackSnapshot, type Track } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
+import { type Track } from '../stores/trackStore';
 
 type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
 

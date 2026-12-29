@@ -1,7 +1,7 @@
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track } from '../models/Track';
-import { decodeTrackSnapshot } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { planDefaultTrackName } from './planDefaultTrackName';
@@ -539,6 +539,10 @@ export const plannedTrackByActionType: {
     discardRecording: noPlannedTrack,
     restoreRecording: noPlannedTrack,
     appendOverdubControllers: noPlannedTrack,
+    addMidiFx: noPlannedTrack,
+    removeMidiFx: noPlannedTrack,
+    bypassMidiFx: noPlannedTrack,
+    updateMidiFxParam: noPlannedTrack,
     removeOverdubControllers: noPlannedTrack,
 };
 
