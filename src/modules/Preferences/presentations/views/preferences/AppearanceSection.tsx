@@ -9,7 +9,7 @@ import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
 
 import { PreferencesPage } from '../PreferencesPage';
-import { FieldGroup, ToggleRow } from '../preferencesShared';
+import { FieldGroup } from '../preferencesShared';
 
 import type { Preferences } from '../../../models/Preferences';
 
@@ -53,14 +53,6 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                     ))}
                 </DawKeySlot>
             </FieldGroup>
-
-            <Separator />
-
-            <ToggleRow
-                label="Colorblind Mode"
-                value={prefs.colorblindMode}
-                onChange={(value) => update({ colorblindMode: value })}
-            />
 
             <Separator />
 

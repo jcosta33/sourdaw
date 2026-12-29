@@ -27,6 +27,7 @@
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
+                ".dependency-cruiser-warning-census.json",
                 ".dependency-cruiser.cjs",
                 ".editorconfig",
                 ".gitignore",
@@ -146,7 +147,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:d53f4e1727269b060c22b201a4614914d4fdaba03d9422732d8e306b3f97573c:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:53fd603f24ef9b7c888fa85cdcfa1f5e13d0216de89cee3a2d631c5d06530e01:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -264,7 +265,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290",
+                "sha256:d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -1338,7 +1339,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9:public/wasm/manifest.json"
+                "sha256:d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1612,6 +1613,8 @@
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
@@ -1867,12 +1870,12 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "b83b9f161ea032ecda36342dad9728c2c6e697f643fcbd4e3672053b2109f104",
+            "sha256": "167dfbb579ee7ead8e246f5d57971fbda90c2e25fa108ce5f3413f2ea2dcd73b",
             "projection": "package-json-packaging"
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290"
+            "sha256": "d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576"
         },
         {
             "path": "Cargo.toml",
@@ -1889,7 +1892,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9"
+            "sha256": "d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4"
         }
     ],
     "externalReferences": [
@@ -2598,6 +2601,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx"
             ]
         },

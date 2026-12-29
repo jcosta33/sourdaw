@@ -7,9 +7,8 @@ import { waveNetWeightCount } from '../waveNetWeightCount';
  * The runtime admission caps the WASM parser runs before building a WaveNet
  * (the plan it shares with native admission), asserted at import: each cap is
  * admitted at its ceiling and refused just over it, and the stock trainer
- * shapes still load. The Rust sweep
- * (`crates/daw-dsp/tests/grinder_wavenet_scratch_width_rejection.rs`) pins the
- * same shapes against native admission and the WASM parser.
+ * shapes still load. Native admission and the WASM parser must refuse the same
+ * shapes.
  */
 
 type Layer = Record<string, unknown>;

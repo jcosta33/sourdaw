@@ -299,8 +299,9 @@ fn scan_directory_skips_scan_roots_with_symlink_ancestors() {
 
 /// The walk applies the platform's single-file rule, and a bundle is one
 /// candidate however its module file is named: the Windows module inside
-/// `X.vst3/Contents/x86_64-win/` is itself a regular file named `X.vst3`,
-/// and collecting it beside its bundle would list one plugin twice.
+/// a bundle's architecture directory is itself a regular file named with the
+/// bundle's name and the VST3 extension, and collecting it beside its bundle
+/// would list one plugin twice.
 #[test]
 fn scan_directory_collects_a_single_file_vst3_only_where_the_platform_ships_one() {
     let temp_root = std::env::current_dir()
@@ -340,8 +341,9 @@ fn scan_directory_collects_a_single_file_vst3_only_where_the_platform_ships_one(
     assert!(errors.is_empty(), "{errors:?}");
 }
 
-/// `Foo.VST3` is one bundle candidate and the walk never descends into it,
-/// so the inner module is not collected as a second, single-file plugin.
+/// An uppercase VST3 extension is one bundle candidate and the walk never
+/// descends into it, so the inner module is not collected as a second,
+/// single-file plugin.
 ///
 /// Mutation this catches: matching the extension case-sensitively leaves
 /// neither bundle collected on macOS and Linux, and collects the inner

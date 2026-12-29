@@ -1,5 +1,5 @@
 import { createCollaborationError } from '../../errors/CollaborationError';
-import { type SignalingMessage, sanitizePeerName } from '../../models/CollaborationTypes';
+import { type SignalingMessage, JOIN_VERSION, sanitizePeerName } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 import { type CollaborationPeer } from '../collaborationQueries';
 
@@ -170,7 +170,7 @@ function appendAnsweredPeer(answer: SignalingMessage): void {
     });
 }
 
-async function decodeAnswer(answerString: string): Promise<SignalingMessage> {
+async function decodeAnswer(answerString: string): Promise<Extract<SignalingMessage, { type: 'answer' }>> {
     let json: string;
     try {
         json = await runtime.decompressInvite(answerString);
@@ -191,6 +191,18 @@ async function decodeAnswer(answerString: string): Promise<SignalingMessage> {
 
 function conflictsWithLocalPeer(answer: SignalingMessage, state: typeof collaborationStore.value): boolean {
     return state?.localPeerId === answer.peerId;
+}
+
+function requireCurrentJoinVersion(answer: Extract<SignalingMessage, { type: 'answer' }>): void {
+    // The answer is only cast after parsing, so the version is read as
+    // unknown input. Refused before the rekey and the SDP, which leaves the
+    // invite usable for an answer from an updated app.
+    const joinVersion: unknown = answer.joinVersion;
+    if (typeof joinVersion !== 'number' || joinVersion < JOIN_VERSION) {
+        throw createCollaborationError(
+            'This answer comes from an older version of Sourdaw that could overwrite your project. Ask them to update, then join again with the same invite.'
+        );
+    }
 }
 
 function rekeyPendingPeer(
@@ -242,6 +254,8 @@ export async function acceptAnswer(answerString: string): Promise<void> {
         if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
             throw createSupersededOperationError();
         }
+
+        requireCurrentJoinVersion(answer);
 
         const state = collaborationStore.value;
         if (conflictsWithLocalPeer(answer, state)) {

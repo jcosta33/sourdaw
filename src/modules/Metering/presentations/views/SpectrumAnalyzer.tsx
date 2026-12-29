@@ -5,7 +5,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
+import { dbToYLiveAnalyser as dbToY, freqToLogX, LIVE_ANALYSER_FLOOR_DB } from '#/components/daw/spectrumMath';
 import {
     getMasterSpectrumAnalyser,
     getTrackSpectrumAnalyser,
@@ -101,9 +101,9 @@ const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
 
 const clampSpectrumDb = (rawDb: number): number => {
     if (Number.isNaN(rawDb)) {
-        return -80;
+        return LIVE_ANALYSER_FLOOR_DB;
     }
-    return Math.max(-80, rawDb);
+    return Math.max(LIVE_ANALYSER_FLOOR_DB, rawDb);
 };
 
 /**
@@ -140,7 +140,7 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
         const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
         const db = clampSpectrumDb(rawDb);
         // Perceptual tilt: +3dB/octave above 1kHz
-        const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
+        const tiltedDb = db === LIVE_ANALYSER_FLOOR_DB ? db : db + 3 * Math.log2(Math.max(1, freq / 1000));
         const y = dbToY(tiltedDb, plot.plotHeight);
 
         if (!started) {

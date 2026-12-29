@@ -1,19 +1,14 @@
 /**
- * Engine dropout counters (audit RT-10).
- *
- * Before this, an RT glitch left no trace anywhere: Grand Boule already
- * *detected* ring-buffer starvation and emitted silence, silently, and nothing
- * else in the engine counted anything. `getHealth()` reported init/resume
- * errors only — nothing runtime.
+ * Engine dropout counters.
  *
  * ## What this counts
  *
  * Render quanta in which a device could not source the audio it needed and
  * emitted silence instead — a dropout the engine itself observed. Today the one
- * such detector is the Grand Boule SPSC ring (`grandBouleProcessor`): when the
- * engine Worker has not published a full quantum, the processor leaves the ring
- * untouched and outputs silence. Startup pre-roll, before the Worker's first
- * block, is deliberately excluded — that gap is expected, not a dropout.
+ * such detector is the Grand Boule SPSC ring: when the engine Worker has not
+ * published a full quantum, the processor leaves the ring untouched and outputs
+ * silence. Startup pre-roll, before the Worker's first block, is deliberately
+ * excluded — that gap is expected, not a dropout.
  *
  * ## What this does NOT count
  *
@@ -50,9 +45,9 @@ import { hasSharedArrayBuffer } from '#/utils/capabilities';
 import type { AudioEngineDropoutStats } from '../models/AudioEngineState';
 
 /**
- * Int32 slot layout of the dropout SAB. Mirrored by literal in
- * `worklets/grandBouleProcessor.ts` — worklet code stays isolated from app
- * modules, so every side pins the same indices.
+ * Int32 slot layout of the dropout SAB. Mirrored by literal in the worklet —
+ * worklet code stays isolated from app modules, so every side pins the same
+ * indices.
  */
 export const DROPOUT_IDX = Object.freeze({
     detectedUnderrunBlocks: 0,

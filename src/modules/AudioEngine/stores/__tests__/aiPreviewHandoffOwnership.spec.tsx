@@ -19,16 +19,13 @@ import {
     installFakeAudioIndexedDb,
 } from './fakeAudioBufferIndexedDb';
 
-// #3766 — an AI-render preview must keep every buffer a successful timeline drop
-// placed a clip on, across preview unmount and audio replacement, while still
+// An AI-render preview must keep every buffer a successful timeline drop placed
+// a clip on, across preview unmount and audio replacement, while still
 // reclaiming never-dropped buffers. The gestures below drive the real
-// AiRenderClipPreview (via the BrowserAi views barrel); the dropped clip is
-// placed the way the AI branch of `useTimelineFileDrop` places it — real
-// `addClip` with the drag payload's buffer id — so the clip in the real
-// trackStore is the retained clip. `scheduleAudioClips` consumes these buffers
-// through the same `getCachedAudioBuffer` lookup asserted here, and
-// `scheduleAudioClips.spec.ts` pins that this lookup starts a source when it
-// resolves and warns when it misses.
+// AiRenderClipPreview; the dropped clip is placed the way the timeline drop
+// places it — real `addClip` with the drag payload's buffer id — so the clip in
+// the real trackStore is the retained clip. `scheduleAudioClips` consumes these
+// buffers through the same `getCachedAudioBuffer` lookup asserted here.
 
 const placedClipSources = vi.hoisted(() => ({
     sources: [] as Array<{
@@ -91,7 +88,7 @@ const CURRENT_STORES = [BUFFER_STORE, META_STORE, RECOVERY_STORE] as const;
 type AiRenderDragPayload = { name: string; bufferId: string; durationSeconds: number };
 
 // The audio cache holds its IndexedDB connection across tests, so the fake
-// database is installed once for the whole file and its tables are emptied
+// database is installed once for the whole suite and its tables are emptied
 // between tests. A per-test install would silently strand the cache on the
 // first test's database.
 const controls = installFakeAudioIndexedDb({ existingStores: CURRENT_STORES });
@@ -210,11 +207,8 @@ describe('AI preview handoff ownership', () => {
         givenAudioTrack();
         const preview = renderPreview(RENDERED_PCM);
 
-        // First drag is dropped onto the timeline; the clip now references the
-        // preview's cached buffer.
         const droppedPayload = dragGesture(preview.row, 'copy');
         const clip = placeDroppedClip(droppedPayload);
-        // Second drag is canceled off any drop target.
         const canceledPayload = dragGesture(preview.row, 'none');
         preview.unmount();
 
@@ -224,16 +218,12 @@ describe('AI preview handoff ownership', () => {
         const bufferId = droppedBufferId(droppedPayload);
         expect(clip.audioBufferId).toBe(bufferId);
 
-        // The placed clip survives in the arrangement...
         const retainedClip = trackStore.value?.tracks
             .flatMap((track) => track.clips)
             .find((candidate) => candidate.id === clip.id);
         expect(retainedClip?.audioBufferId).toBe(bufferId);
-        // ...its PCM stays resident...
         expectResidentPcm(bufferId, RENDERED_PCM);
-        // ...and persisted...
         await expectDurablePcm(bufferId, RENDERED_PCM);
-        // ...and a cache consumer still resolves it into a playing source.
         expectPlaybackResolvesPcm(bufferId, RENDERED_PCM);
     });
 
