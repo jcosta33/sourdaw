@@ -27,9 +27,10 @@ export function useElasticEditorPanelSource() {
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const trackState = useStore(trackStore, defaultTrackState);
     const warpStates = useStore(warpStateStore, defaultWarpStateStoreState);
+    const defaultAlgorithm: WarpAlgorithm = 'repitch';
     const warpSnapshot = useStore(audioWarpStore, {
         clipSettings: new Map(),
-        defaultAlgorithm: 'repitch' as WarpAlgorithm,
+        defaultAlgorithm,
         globalPitchShift: 0,
     });
 

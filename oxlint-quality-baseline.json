@@ -10326,7 +10326,7 @@
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeRepository.offThreadMaterialization.spec.ts": {
         "vitest/no-conditional-expect": {
-            "count": 22
+            "count": 21
         }
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeRepository.rootInstallation.spec.ts": {

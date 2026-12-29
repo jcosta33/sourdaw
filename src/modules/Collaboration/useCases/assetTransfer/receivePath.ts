@@ -430,7 +430,7 @@ function isMappedLibraryFileAdmissible(file: File | null): file is File {
     if (!file) {
         return false;
     }
-    if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ASSET_SIZE) {
+    if (!Number.isSafeInteger(file.size) || file.size === 0 || file.size > MAX_ASSET_SIZE) {
         return false;
     }
     if (file.name.length === 0 || file.name.length > MAX_ASSET_NAME_LEN) {
