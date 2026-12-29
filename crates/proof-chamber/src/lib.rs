@@ -1,6 +1,6 @@
 //! Dutch Oven — Sourdaw's flagship multi-engine reverb.
 //!
-//! Algorithms: Dattorro plate, FDN-8, FDN-16, Spring, Convolution, Hybrid.
+//! Algorithms: Dattorro plate, FDN-8, FDN-16, Spring, Reverse, Convolution, Hybrid.
 //! Features: shimmer, freeze, gravity, saturation, decay rate EQ, vintage modes.
 //! Compiles to both native (Rust library) and WASM (AudioWorklet).
 

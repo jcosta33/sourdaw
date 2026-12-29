@@ -125,7 +125,6 @@ fn stimulus(index: usize) -> f32 {
     BURST_AMP * phase.sin()
 }
 
-/// Apply `script` in order to a fresh instance, then render the burst.
 fn render(script: &[Step]) -> Vec<f32> {
     let mut instance = ProofChamberInstance::new(SAMPLE_RATE);
     for &(name, value) in script {
@@ -231,7 +230,6 @@ fn assert_shape(actual: &RenderShape, expected: &RenderShape, label: &str) {
     );
 }
 
-/// Peak absolute sample-by-sample difference between two renders.
 fn max_delta(a: &[f32], b: &[f32]) -> f32 {
     assert_eq!(a.len(), b.len(), "renders must be the same length");
     a.iter()
@@ -268,7 +266,6 @@ fn assert_bit_identical(a: &[f32], b: &[f32], label: &str) {
     }
 }
 
-/// Build a script: select `algorithm`, apply `writes`.
 fn settled(algorithm: f32, writes: &[Step]) -> Vec<Step> {
     let mut script = vec![("algorithm", algorithm)];
     script.extend_from_slice(writes);

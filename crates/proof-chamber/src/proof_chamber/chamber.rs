@@ -113,7 +113,7 @@ pub struct ProofChamber {
     pub(super) predelay_transition: PredelayTransition,
 
     //
-    pub(super) left_mod_ap: DelayLine, // modulated allpass delay
+    pub(super) left_mod_ap: DelayLine,
     pub(super) left_mod_ap_gain: f32,
     pub(super) left_delay_1: DelayLine,
     pub(super) left_damp: OnePole,
@@ -292,7 +292,7 @@ impl ProofChamber {
 
             // Stays at Dattorro's `bandwidth = 0.9995`, and deliberately, even though
             // the coefficient below is numerically the same 0.0005 the damping seed
-            // uses. The two lines look like one mistake and are not:
+            // used before its default moved to 0.3. The two lines look like one mistake and are not:
             //
             // * **Topology.** `left_damp`/`right_damp` sit inside the tank's
             //   recirculating path, so their coefficient compounds once per

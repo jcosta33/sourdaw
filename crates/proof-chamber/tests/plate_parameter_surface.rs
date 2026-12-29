@@ -63,7 +63,6 @@ fn stimulus(index: usize) -> f32 {
     BURST_AMP * phase.sin()
 }
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
 /// Render the burst through the plate with `writes` applied, at `mix = 1.0` so
@@ -199,14 +198,12 @@ fn assert_shape(actual: &RenderShape, expected: &RenderShape, label: &str) {
     );
 }
 
-/// Peak absolute sample-by-sample difference between two renders.
 fn max_delta(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
         .zip(b.iter())
         .fold(0.0_f32, |acc, (x, y)| acc.max((x - y).abs()))
 }
 
-/// Whether two renders are the same buffer, sample for sample.
 fn identical(a: &[f32], b: &[f32]) -> bool {
     a.len() == b.len()
         && a.iter()
@@ -863,7 +860,6 @@ fn freeze_disables_shimmer_while_frozen() {
     let mut index = 0;
     while index < 32_000 {
         if index == 16_000 {
-            // Engage freeze on both. On one, enable shimmer.
             instance_shimmer.set_param("freeze", 1.0);
             instance_shimmer.set_param("shimmer", 1.0);
 

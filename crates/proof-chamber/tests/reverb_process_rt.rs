@@ -87,10 +87,9 @@ fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0_f32, |acc, s| acc.max(s.abs()))
 }
 
-/// Build an instance on `algorithm`, settle it, and return it with its input
-/// blocks prepared. `set_param("algorithm", …)` allocates nothing: it selects
-/// one of the engines `ProofChamberInstance::new` already built and resets it in
-/// place, so it is inside the allocation contract rather than excused from it.
+/// `set_param("algorithm", …)` allocates nothing: it selects one of the engines
+/// `ProofChamberInstance::new` already built and resets it in place, so it is
+/// inside the allocation contract rather than excused from it.
 fn configured(algorithm: f32) -> ProofChamberInstance {
     configured_at(SAMPLE_RATE, algorithm)
 }
@@ -287,7 +286,6 @@ fn convolution_backed_engines_still_allocate_on_the_render_path() {
             instance.set_param("hybrid_mode", 1.0);
             instance.set_param("hybrid_blend", 0.5);
         }
-        // A short synthetic decaying-noise IR, loaded before the guard.
         let ir: Vec<f32> = (0..8_192)
             .map(|i| {
                 let decay = (-(i as f32) / 2_000.0).exp();

@@ -55,7 +55,6 @@ const LATE_TAIL: (usize, usize) = (72_000, 144_000);
 const HF_BAND: (f32, f32) = (6_000.0, 12_000.0);
 const MID_BAND: (f32, f32) = (400.0, 1_200.0);
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
 /// The other algorithms `damping` reaches, by the wire value `set_param`

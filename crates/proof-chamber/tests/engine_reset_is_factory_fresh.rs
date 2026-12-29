@@ -126,7 +126,6 @@ fn stimulus(index: usize) -> f32 {
     BURST_AMP * phase.sin()
 }
 
-/// Render `blocks` of the burst and return the interleaved result.
 fn render(engine: &mut dyn Engine, blocks: usize) -> Vec<f32> {
     let mut output = Vec::with_capacity(blocks * BLOCK * 2);
     for block in 0..blocks {

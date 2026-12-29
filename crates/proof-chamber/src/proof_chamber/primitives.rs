@@ -104,8 +104,8 @@ impl DelayLine {
         //
         // `delay.min(self.len - 1)` saturates rather than wrapping, so an
         // over-long request reads the oldest sample the line holds instead of
-        // aliasing back to a short delay. The subtraction cannot underflow, and a
-        // producer that forgets to clamp would wrap to the buffer tail instead.
+        // aliasing back to a short delay. The subtraction cannot underflow:
+        // the clamp bounds the delay by `len - 1`.
         let pos = (self.write_pos + self.len - 1 - delay.min(self.len - 1)) % self.len;
         self.buffer[pos]
     }

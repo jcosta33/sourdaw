@@ -112,7 +112,6 @@ fn burst_seconds() -> f32 {
     0.2
 }
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
 struct Render {
@@ -235,7 +234,7 @@ const ENVELOPE_HOP_SECONDS: f32 = 0.02;
 /// the moment the tail is much shorter than that guess — which is exactly what
 /// damping does to the bands above 2 kHz — what the window reads is the
 /// measuring filter's own skirt picking up the neighbours, not the band.** That
-/// floor is why this file can be quoted at the shipped `damping = 0.3`.
+/// floor is why the measurement uses a T30 fit rather than a fixed late window.
 ///
 /// A T30 fit has no such guess in it: it finds the decay wherever the decay is.
 /// It is also the standard instrument for the quantity (ISO 3382's T30, fitted
@@ -450,10 +449,10 @@ fn octaves_between(a: usize, b: usize) -> f64 {
         .abs()
 }
 
-/// Measured from neutral, so the clamp is **not** engaged: one band at 4.0x is
-/// a total requested share of 0.75, under `ANALYTIC_SAFE_TOTAL_SHARE`, so the
-/// boosts are passed through at full scale and what is measured is the filter's
-/// own band-limitation and nothing else. The clamp's own non-locality is a
+/// Measured from neutral, so the clamp is **not** engaged: one band at 4.0x
+/// requests three quarters of its own post-margin headroom budget, so the boost
+/// passes at full scale and what is measured is the filter's own
+/// band-limitation and nothing else. The clamp's own non-locality is a
 /// separate, deliberate property and has its own guard below.
 #[test]
 fn a_band_does_not_drag_the_far_side_of_the_spectrum_with_it() {
@@ -560,10 +559,14 @@ fn writing_every_band_to_its_default_renders_bit_identically() {
 /// All six bands at full boost at once must still be a reverb.
 ///
 /// The cascade's magnitudes multiply, so six overlapping boosts can exceed the
-/// loop's per-pass headroom and turn the tail into an oscillator. The filter
-/// stage's `MAX_TOTAL_BOOST` is the bound that prevents it; this is that bound
-/// measured through a whole engine rather than through the filter cascade
-/// alone.
+/// loop's per-pass headroom and turn the tail into an oscillator. The stage
+/// budgets each band from its headroom less the larger of `LIMIT_MARGIN_DB`
+/// and `MARGIN_FRACTION` times that headroom, clamps the design to
+/// `MAX_DESIGN_GAIN_DB`, then rechecks the realized cascade against the loop
+/// budget and scales the boosts back until it fits, zeroing them — and finally
+/// making every section an exact pass-through — if it still does not. This
+/// measures that limit through a whole engine rather than through the filter
+/// cascade alone.
 #[test]
 fn six_bands_at_full_boost_still_decay_on_every_algorithm() {
     let extreme: Vec<Write> = BAND_PARAM_IDS.iter().map(|id| (*id, MAX_MULT)).collect();
@@ -671,7 +674,6 @@ fn the_band_curve_survives_a_round_trip_through_another_algorithm() {
     }
 }
 
-/// The engines advertise the ids to a host that asks.
 #[test]
 fn every_shaping_engine_advertises_all_six_bands() {
     for (algorithm, engine) in SHAPING_ENGINES {
@@ -687,7 +689,6 @@ fn every_shaping_engine_advertises_all_six_bands() {
     }
 }
 
-/// ...and reverse does not advertise what it cannot hear.
 #[test]
 fn reverse_advertises_none_of_them() {
     let mut instance = ProofChamberInstance::new(48_000.0);

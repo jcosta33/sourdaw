@@ -122,7 +122,6 @@ fn channel_peak(samples: &[f32]) -> f32 {
         .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
 }
 
-/// Both output-channel peaks of one block.
 fn stereo_output_peak(instance: &mut ProofChamberInstance) -> (f32, f32) {
     let left_ptr = instance.get_left_ptr();
     let right_ptr = instance.get_right_ptr();
@@ -137,7 +136,6 @@ fn stereo_output_peak(instance: &mut ProofChamberInstance) -> (f32, f32) {
     (channel_peak(left), channel_peak(right))
 }
 
-/// What one poisoned-input run produced across the whole recovery window.
 struct Recovery {
     /// Largest output sample either channel reached in any recovery block.
     left_peak: f32,

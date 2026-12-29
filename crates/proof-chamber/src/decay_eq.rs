@@ -24,7 +24,7 @@
 //!
 //! **The whole design lives in that identity, and the reason it is written in
 //! terms of the loop gain rather than in terms of an RT60 is that only one of
-//! the four engines that run this stage has an RT60.** The FDN does
+//! the three engines that run this stage has an RT60.** The FDN does
 //! (`loop_gain_from_rt60` converts); the plate's tank has a per-pass
 //! coefficient, and the spring has a feedback gain. Expressing the stage in
 //! seconds would have forced two of the three to invent one.
@@ -191,11 +191,11 @@ impl Biquad {
     /// normalised frequency a second-order section has `a1 -> -2` and
     /// `a2 -> 1`, so `1 + a1*cos w + a2*cos 2w` is three terms of size ~2
     /// cancelling to something of size ~1e-5. In `f32` that leaves a percent of
-    /// relative error in a denominator the bound then divides by, and the first
-    /// version of this reported a *cut*-only curve raising a loop's gain by
-    /// 0.0027 dB at 196 Hz on a 176.4 kHz grid — an artefact of the probe, not
-    /// of the filter. This runs on a parameter write rather than per sample, so
-    /// the wider type costs nothing that matters.
+    /// relative error in a denominator the bound then divides by. A probe in
+    /// `f32` reported a *cut*-only curve raising a loop's gain by 0.0027 dB at
+    /// 196 Hz on a 176.4 kHz grid — an artefact of the probe, not of the filter.
+    /// This runs on a parameter write rather than per sample, so the wider type
+    /// costs nothing that matters.
     #[inline]
     pub fn magnitude_squared(&self, cos_w: f64, sin_w: f64, cos_2w: f64, sin_2w: f64) -> f64 {
         let b0 = f64::from(self.b0);

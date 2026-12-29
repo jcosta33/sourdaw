@@ -55,7 +55,7 @@ pub struct SpringReverb {
     allpass_cascade: Vec<Allpass1>,
     dispersion_coeff: f32,
 
-    // Feedback delay line (spring length)
+    //
     delay_buf: Vec<f32>,
     delay_write: usize,
     delay_len: usize,

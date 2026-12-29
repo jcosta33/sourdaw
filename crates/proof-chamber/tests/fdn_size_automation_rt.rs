@@ -48,7 +48,6 @@ fn sweep_size_under_guard(channels: usize) -> f32 {
     let mut peak = 0.0_f32;
     for block in 0..SWEEP_BLOCKS {
         fill(&mut left, &mut right, (block + 8) * BLOCK);
-        // Full-range triangle sweep: every size value, both directions.
         let phase = (block as f32 / SWEEP_BLOCKS as f32) * 2.0;
         let size = if phase <= 1.0 { phase } else { 2.0 - phase };
 

@@ -207,7 +207,7 @@ impl AbsorptiveFilter {
             0.0
         };
 
-        // Crossover around 2kHz
+        //
         let crossover_hz = 2000.0;
         let coeff = (-TAU * crossover_hz / sample_rate).exp();
 
@@ -248,8 +248,8 @@ impl AbsorptiveFilter {
         low * self.g_low + high * self.g_high
     }
 
-    /// `|H(f)|` of this filter, which **is** the line's per-pass loop gain:
-    /// the mixing matrix is orthonormal and nothing else in the loop has gain.
+    /// `|H(f)|` of this filter, the base per-pass loop gain the Decay Rate EQ
+    /// works against: the mixing matrix is orthonormal and adds no gain.
     ///
     /// `out = L*g_low + (1 - L)*g_high` where `L` is the one-pole lowpass, so
     /// `H = g_high + L*(g_low - g_high)` — complex, because `L` is, and taking
@@ -792,7 +792,7 @@ impl FdnReverb {
                 let input_gain = if ch < n / 2 { 1.0 } else { 0.8 }; // slight asymmetry for stereo
                 let sample = predelayed * input_gain + self.mix_buf[ch];
 
-                // Magnitude truncation
+                //
                 let truncated = if sample.abs() < 1e-18 { 0.0 } else { sample };
                 let buf_len = self.buffers[ch].len();
                 self.buffers[ch][self.write_positions[ch]] = truncated;
@@ -806,7 +806,7 @@ impl FdnReverb {
                 let val = self.mix_buf[ch];
                 if ch % 2 == 0 {
                     late_l += val;
-                    late_r += val * 0.3; // cross-tap
+                    late_r += val * 0.3;
                 } else {
                     late_r += val;
                     late_l += val * 0.3;

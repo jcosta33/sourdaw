@@ -37,7 +37,6 @@ struct FixtureParameter {
     resolved: Vec<ResolvedValue>,
 }
 
-/// One wire value and the setting the host declaration delivers for it.
 #[derive(Deserialize)]
 struct ResolvedValue {
     raw: i64,
@@ -58,7 +57,6 @@ fn resolved_algorithms() -> Vec<ResolvedValue> {
         .resolved
 }
 
-/// Render a burst through one wire value at the engine's own default mix.
 fn render_wire_value(algorithm: f32) -> Vec<f32> {
     let mut instance = ProofChamberInstance::new(SAMPLE_RATE);
     instance.set_param("algorithm", algorithm);

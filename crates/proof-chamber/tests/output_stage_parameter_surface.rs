@@ -83,10 +83,8 @@ fn stimulus_block(index: usize, out: &mut [f32]) {
     }
 }
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
-/// One rendered stereo buffer.
 struct Render {
     left: Vec<f32>,
     right: Vec<f32>,

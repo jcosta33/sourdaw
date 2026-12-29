@@ -101,12 +101,12 @@ impl EarlyReflections {
             // invite the next caller to copy it.
             //
             // `.min(self.len - 1)` is load-bearing. Without it the subtraction
-            // underflows for any `delay >= len`, and this line is safe only
-            // because both writers of `taps` route through `tap_delay`, which
-            // clamps. The clamp belongs where the read is, not in every producer
-            // of a tap position: a future caller that sets a tap directly would
-            // otherwise panic on the audio thread, and a producer that forgot to
-            // clamp would wrap to the tail of the buffer instead.
+            // can underflow for an out-of-range delay, and before this clamp the
+            // line was safe only because both production writers of `taps` route
+            // through `tap_delay`, which clamps. The clamp belongs where the read
+            // is, not in every producer of a tap position: a future caller that
+            // sets a tap directly would otherwise panic on the audio thread. The
+            // guard below sets taps directly to catch the clamp going missing.
             let pos = (self.write_pos + self.len - 1 - delay.min(self.len - 1)) % self.len;
             sum += self.buffer[pos] * gain;
         }
@@ -198,19 +198,19 @@ mod tests {
     /// The clamp in `process`, which is the only thing standing between a tap
     /// at or past the buffer length and a subtraction that underflows.
     ///
-    /// Every writer of `taps` happens to route through `tap_delay`, which
-    /// clamps, so this guard would not be noticed if the clamp went missing.
-    /// A future caller setting a tap directly — or a `tap_delay` that stops
-    /// clamping — turns that into a panic on the audio thread, which is why
-    /// the clamp lives at the read rather than only in the producers.
+    /// Before this guard nothing here would have noticed the clamp going
+    /// missing: the production writers of `taps` route through `tap_delay`,
+    /// which clamps. This guard sets taps directly at and past the line to catch
+    /// it. Without the read clamp, a future direct writer — or a `tap_delay`
+    /// that stops clamping — would panic on the audio thread, so the clamp also lives at the read.
     #[test]
     fn a_tap_past_the_end_of_the_line_saturates_instead_of_underflowing() {
         let mut probe = EarlyReflections::new(SR, 0.5);
         let len = probe.len;
 
         // Exactly at the length, one past it, and absurdly past it. Without
-        // `delay.min(self.len - 1)` the first of these already computes
-        // `write_pos + len - len`, and the other two underflow `usize`.
+        // `delay.min(self.len - 1)` these underflow `usize`: the first once
+        // the write position wraps to zero, and the other two immediately.
         for delay in [len, len + 1, len * 10] {
             let mut probe_at = EarlyReflections::new(SR, 0.5);
             single_tap(&mut probe_at, delay);

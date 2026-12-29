@@ -21,7 +21,7 @@ impl ProofChamber {
         self.left_damp.coeff = damp;
         self.right_damp.coeff = damp;
 
-        // Linked decay_diffusion_2, tilted by gravity.
+        //
         //
         // A stored `gravity` that never reaches the tank would leave the knob moving
         // while the render stayed bit-identical across the whole declared range.

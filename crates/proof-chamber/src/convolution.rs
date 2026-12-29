@@ -276,7 +276,7 @@ fn stretch_ir_decay(ir: &mut [f32], factor: f32) {
     let len = ir.len() as f32;
     for (i, sample) in ir.iter_mut().enumerate() {
         let t = i as f32 / len;
-        // Modify the natural decay envelope: multiply by 10^(3*t*(1-1/factor)/len_sec)
+        // Modify the natural decay envelope: multiply by exp(3*t*(1 - 1/factor)).
         let env_mod = (3.0 * t * (1.0 - 1.0 / factor)).exp();
         *sample *= env_mod.min(4.0); // clamp to prevent extreme boosting
     }
@@ -366,7 +366,7 @@ pub struct ConvolutionEngine {
 
     // IR EQ (applied at load time)
     ir_eq: [f32; 6],
-    // Decay stretch factor
+    //
     decay_stretch: f32,
 
     pub mix: f32,
@@ -438,7 +438,7 @@ impl ConvolutionEngine {
         if self.has_true_stereo {
             let mut right_ir: Vec<f32> = (0..frame_count.min(trim_len))
                 .map(|i| {
-                    let idx = i * channels + 2; // RL channel
+                    let idx = i * channels + 2;
                     if idx < ir_data.len() {
                         ir_data[idx]
                     } else {
@@ -588,7 +588,7 @@ fn build_stages(tail: &[f32]) -> Vec<ConvStage> {
         offset = end;
     }
 
-    // Any remaining tail goes into the largest stage size
+    //
     if offset < tail.len() {
         let largest = STAGE_SIZES[STAGE_SIZES.len() - 1];
         let delay = (HEAD_SIZE + offset + GLOBAL_LATENCY).saturating_sub(largest);

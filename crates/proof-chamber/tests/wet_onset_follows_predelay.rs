@@ -10,10 +10,10 @@
 //! `write_pos`, the oldest slot.
 //!
 //! This file therefore asserts a **rendered outcome** rather than a delay
-//! length. Pinning `predelay_len` to a number would be green throughout that
-//! defect — the field held 0, exactly as it should; it was the read that turned
-//! 0 into 24 000. The only thing that catches it is listening to the output and
-//! noticing it was not there yet, which is what these tests do.
+//! length. Pinning the requested Pre-Delay to a number would be green throughout
+//! that defect — the request was 0, exactly as it should; it was the read that
+//! turned 0 into 24 000. The only thing that catches it is listening to the
+//! output and noticing it was not there yet, which is what these tests do.
 //!
 //! Both assertions sweep every algorithm the `algorithm` wire value actually
 //! selects. That is not decoration: the FDN pair and Spring each reach the same
@@ -217,7 +217,6 @@ impl Render {
     }
 }
 
-/// Render a burst through one algorithm at `mix = 1`, wet only.
 fn render(sample_rate: f32, algorithm: f32, settings: &[(&str, f32)], frames: usize) -> Render {
     let mut instance = ProofChamberInstance::new(sample_rate);
     instance.set_param("algorithm", algorithm);
@@ -444,7 +443,6 @@ fn spring_onset_tracks_the_predelay_it_was_given() {
     }
 }
 
-/// And no hole once it has started — the reported shape.
 #[test]
 fn no_engine_goes_silent_in_the_middle_of_its_own_tail() {
     for sample_rate in SAMPLE_RATES {
