@@ -153,7 +153,9 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     lines.push(`- **Engines:** vitest ${manifest.engines.vitest}, vite ${manifest.engines.vite}`);
     if (manifest.outcome === 'not-applicable') {
         lines.push('');
-        lines.push('No v1 `src/**` unit input changed. The execution step runs no unit tests; this is not a passing test result.');
+        lines.push(
+            'No v1 `src/**` unit input changed. The execution step runs no unit tests; this is not a passing test result.'
+        );
     } else if (manifest.outcome === 'full') {
         lines.push('');
         lines.push(
@@ -161,7 +163,9 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
         );
     } else if (manifest.outcome === 'error') {
         lines.push('');
-        lines.push('The plan failed. The execution step fails closed; the condition is not converted into a fallback or a pass.');
+        lines.push(
+            'The plan failed. The execution step fails closed; the condition is not converted into a fallback or a pass.'
+        );
     }
     lines.push('');
     lines.push('### Reasons');
@@ -212,7 +216,9 @@ export function renderAffectedUnitAnnotations(manifest: AffectedUnitPlanManifest
         ];
     }
     if (manifest.outcome === 'not-applicable') {
-        return [`::notice title=${title}::No v1 src unit input changed; not-applicable. The execution step runs no unit tests.`];
+        return [
+            `::notice title=${title}::No v1 src unit input changed; not-applicable. The execution step runs no unit tests.`,
+        ];
     }
     return [
         `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). The execution step runs only these selected specs and fails the Gate on failure.`,
