@@ -30,7 +30,7 @@ describe('FM Synth routing choices', () => {
             [1.75, 1],
             [2.75, 2],
             [3, 3],
-        ]) {
+        ] as const) {
             expect(quantiseDeviceParameterValue({ deviceType: 'faust-fm-synth', paramId: 'algorithm', value })).toBe(
                 expected
             );
