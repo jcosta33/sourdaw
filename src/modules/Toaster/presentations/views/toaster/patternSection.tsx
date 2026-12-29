@@ -255,13 +255,7 @@ function FillTools({ panel }: PanelSectionProps): ReactElement {
                     onClick={() => {
                         const hits = commitHits();
                         const steps = commitSteps();
-                        applyEuclideanToTrack(
-                            panel.deviceId,
-                            panel.state.selectedPadIndex,
-                            hits,
-                            steps,
-                            0
-                        );
+                        applyEuclideanToTrack(panel.deviceId, panel.state.selectedPadIndex, hits, steps, 0);
                     }}
                 >
                     Toast
