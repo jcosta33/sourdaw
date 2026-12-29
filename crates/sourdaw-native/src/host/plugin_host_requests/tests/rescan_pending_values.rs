@@ -76,8 +76,10 @@ fn a_clap_rescan_keeps_pending_writable_values_and_refreshes_metadata_and_read_o
             previously_read_only,
             cached_sibling,
         ];
-        let mut state = AppState::default();
-        state.engine_plugins = plugins;
+        let state = AppState {
+            engine_plugins: plugins,
+            ..AppState::default()
+        };
 
         if pending {
             crate::block_on_test(set_plugin_parameter(instance_id(), 7, 0.75, &state))
