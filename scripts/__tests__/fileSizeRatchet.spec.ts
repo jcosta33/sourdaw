@@ -106,14 +106,11 @@ describe('Rust source line counting', () => {
         `let c = '${escape}x';`,
         `let c = '${escape}u';`,
     ];
-    it.each(incomplete)(
-        'reports incomplete lexical input %s',
-        (source) => {
-            const path = 'odd"file.rs';
-            const message = `Cannot measure Rust source ${JSON.stringify(path)}`;
-            expect(() => countRustSourceLines(path, source)).toThrow(message);
-        }
-    );
+    it.each(incomplete)('reports incomplete lexical input %s', (source) => {
+        const path = 'odd"file.rs';
+        const message = `Cannot measure Rust source ${JSON.stringify(path)}`;
+        expect(() => countRustSourceLines(path, source)).toThrow(message);
+    });
 
     it('handles blank, CRLF and unterminated final lines', () => {
         expect(countRustSourceLines('empty.rs', '')).toBe(0);
@@ -254,7 +251,7 @@ describe('file growth advisory CLI', () => {
             write('src/__tests__/ignored.ts', 'export {};\n'.repeat(401));
             write('tests/production-e2e/new.ts', 'export {};\n'.repeat(701));
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
-            write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
+            write('crates/example/src/lib.rs', `${'fn item() {}\n'.repeat(650)}// changed comment\n`);
             write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
             const members = [
                 'crates/example',
@@ -299,33 +296,43 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
-            const e2eAdvice = 'growth advice "tests/production-e2e/new.ts": 701 source lines; size limit 700; previous absent';
+            const e2eAdvice =
+                'growth advice "tests/production-e2e/new.ts": 701 source lines; size limit 700; previous absent';
             expect(warning.stdout).toContain(e2eAdvice);
-            const e2eWarning = 'warning "tests/production-e2e/existing.ts": 740 source lines; warning limit 500; previous 750';
+            const e2eWarning =
+                'warning "tests/production-e2e/existing.ts": 740 source lines; warning limit 500; previous 750';
             expect(warning.stdout).toContain(e2eWarning);
-            const rustWarning = 'warning "crates/example/src/lib.rs": 650 source lines; warning limit 400; previous 650';
+            const rustWarning =
+                'warning "crates/example/src/lib.rs": 650 source lines; warning limit 400; previous 650';
             expect(warning.stdout).toContain(rustWarning);
-            const rustTestAdvice = 'growth advice "crates/example/tests/new.rs": 601 source lines; size limit 600; previous absent';
+            const rustTestAdvice =
+                'growth advice "crates/example/tests/new.rs": 601 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(rustTestAdvice);
             expect(warning.stdout).toContain('unmeasured "upstream/proof.rs": unsupported production source');
             expect(warning.stdout).toContain('unmeasured "escape/src/lib.rs": unsupported production source');
             const rootAdvice = 'growth advice "src/root.rs": 601 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(rootAdvice);
-            const unicodeAdvice = 'growth advice "tools/é space/src/lib.rs": 601 source lines; size limit 600; previous absent';
+            const unicodeAdvice =
+                'growth advice "tools/é space/src/lib.rs": 601 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(unicodeAdvice);
-            const toolAdvice = 'growth advice "tools/processor/src/lib.rs": 601 source lines; size limit 600; previous absent';
+            const toolAdvice =
+                'growth advice "tools/processor/src/lib.rs": 601 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(toolAdvice);
-            const standaloneWarning = 'unmeasured "crates/example/vendor/other/src/lib.rs": unsupported production source';
+            const standaloneWarning =
+                'unmeasured "crates/example/vendor/other/src/lib.rs": unsupported production source';
             expect(warning.stdout).toContain(standaloneWarning);
-            const nestedAdvice = 'growth advice "crates/example/nested/src/lib.rs": 601 source lines; size limit 600; previous absent';
+            const nestedAdvice =
+                'growth advice "crates/example/nested/src/lib.rs": 601 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(nestedAdvice);
             const unlistedWarning = 'unmeasured "crates/example-extra/src/lib.rs": unsupported production source';
             expect(warning.stdout).toContain(unlistedWarning);
-            const activatedAdvice = 'growth advice "crates/added/src/lib.rs": 650 source lines; size limit 600; previous absent';
+            const activatedAdvice =
+                'growth advice "crates/added/src/lib.rs": 650 source lines; size limit 600; previous absent';
             expect(warning.stdout).toContain(activatedAdvice);
             const uppercaseWarning = 'warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent';
             expect(warning.stdout).toContain(uppercaseWarning);
-            const reactAdvice = 'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent';
+            const reactAdvice =
+                'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent';
             expect(warning.stdout).toContain(reactAdvice);
             const scriptWarning = 'warning "scripts/Task.ts": 401 source lines; warning limit 400; previous absent';
             expect(warning.stdout).toContain(scriptWarning);
