@@ -1023,7 +1023,11 @@ describe('handleRestoreTrack', () => {
     });
 
     it('conflicts instead of overwriting a concurrent survivor MIDI output route edit', () => {
-        const survivor = TrackDummy.create({ id: 'survivor', midiOutputTrackId: 'new-destination' });
+        const survivor = TrackDummy.create({
+            id: 'survivor',
+            kind: 'midi',
+            midiOutputTrackId: 'new-destination',
+        });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [survivor],
             selectedTrackId: null,
