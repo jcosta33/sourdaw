@@ -13,8 +13,10 @@ const renderWithTooltip = (ui: React.ReactElement) => {
 const getMasterStereoAnalysers = vi.fn();
 const meterUpdate = vi.fn((_left: Float32Array, _right: Float32Array, measured: number) => measured);
 
+type AudioEngineUseCases = typeof import('#/modules/AudioEngine/useCases');
+
 vi.mock('#/modules/AudioEngine/useCases', async () => {
-    const actual = await vi.importActual<typeof import('#/modules/AudioEngine/useCases')>('#/modules/AudioEngine/useCases');
+    const actual = await vi.importActual<AudioEngineUseCases>('#/modules/AudioEngine/useCases');
     return {
         getMasterStereoAnalysers: (...args: unknown[]) => getMasterStereoAnalysers(...args),
         PhaseCorrelationMeter: class {
@@ -145,7 +147,8 @@ describe('PhaseCorrelationDisplay', () => {
             },
         };
         const originalGetContext = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+        const canvasPrototype = HTMLCanvasElement.prototype;
+        canvasPrototype.getContext = (() => ctx) as unknown as typeof canvasPrototype.getContext;
         const takeFrame = () => {
             fills.length = 0;
             texts.length = 0;
@@ -196,7 +199,7 @@ describe('PhaseCorrelationDisplay', () => {
             expect(markers()).toHaveLength(1);
             unmount();
         } finally {
-            HTMLCanvasElement.prototype.getContext = originalGetContext;
+            canvasPrototype.getContext = originalGetContext;
             vi.unstubAllGlobals();
         }
     });
