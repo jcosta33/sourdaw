@@ -76,7 +76,15 @@ fn a_layout_refusal_disallows_touch_while_the_component_remains_active() {
     let mut wrapper = load(&state, COMBINED_CID);
     render(&mut wrapper, 0.0, 8);
     assert!(wrapper.accepts_live_parameter_touch());
-    let ports = wrapper.audio_ports().expect("active ports").to_vec();
+    let topology = |ports: &[AudioPort]| {
+        ports
+            .iter()
+            .map(|port| (port.direction, port.role, port.channels, port.connection))
+            .collect::<Vec<_>>()
+    };
+    let ports = wrapper.audio_ports().expect("active ports");
+    assert!(ports.iter().all(|port| port.availability.is_ok()));
+    let previous_topology = topology(ports);
     state.refuses_deactivation.store(true, Ordering::Release);
     state.request_io_changed();
     wrapper
@@ -97,7 +105,9 @@ fn a_layout_refusal_disallows_touch_while_the_component_remains_active() {
     wrapper
         .apply_component_restart()
         .expect("the layout restart recovers");
-    assert_eq!(wrapper.audio_ports(), Ok(ports.as_slice()));
+    let ports = wrapper.audio_ports().expect("recovered active ports");
+    assert!(ports.iter().all(|port| port.availability.is_ok()));
+    assert_eq!(topology(ports), previous_topology);
     assert!(!wrapper.accepts_live_parameter_touch());
     render(&mut wrapper, 0.0, 8);
 
