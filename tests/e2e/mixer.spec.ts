@@ -123,7 +123,9 @@ test.describe('Mixer default window capacity', () => {
 
         const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
         await expect(mixer).toBeVisible();
-        await expect(page.getByTestId('mixer-channel-width')).toHaveAccessibleName('Channel width: normal');
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await expect(page.getByRole('menuitemradio', { name: 'Normal', exact: true })).toBeChecked();
+        await page.keyboard.press('Escape');
         const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
         await expect(grid).toBeVisible();
         const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
@@ -169,6 +171,7 @@ test.describe('Mixer default window capacity', () => {
 
         const vcaRows = grid.locator('[role="row"][aria-label$="VCA channel"]');
         for (let count = 1; count <= 9; count += 1) {
+            await page.getByRole('button', { name: 'Mixer options' }).click();
             await page.getByTestId('mixer-add-vca').click();
             await expect(vcaRows).toHaveCount(count);
         }

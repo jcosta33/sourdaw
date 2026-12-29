@@ -1216,6 +1216,7 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
                 )
                 clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
         );
+
         background: var(--color-surface-base);
     }
 
