@@ -32,13 +32,6 @@ import { switchBranch } from '../switchBranch';
 
 vi.mock('../../compactProject', () => ({ compactProject: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../runCrdtPersistenceOperation', () => ({ runCrdtPersistenceOperation: vi.fn(() => Promise.resolve()) }));
-vi.mock('#/modules/Yeast/engine/yeastRuntime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Yeast/engine/yeastRuntime')>()),
-    setYeastRuntimeProjection: vi.fn(),
-    applyYeastRuntimeProjection: vi.fn(async () => {}),
-    getYeastRuntimeStatus: () => 'ready',
-    getYeastRuntimeError: () => undefined,
-}));
 
 branchSwitchTransport.configure({
     isIdle: () => true,
@@ -130,13 +123,13 @@ describe('failed branch switch keeps the outgoing branch live Yeast racks', () =
         flushAutomergeStorageWrites();
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
-        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
-        disposeReachability = initYeastRackReachability();
-        await executeAppAction({
-            type: 'addYeastProcessor',
-            payload: { processorId: PROCESSOR_ID, type: 'groove', name: 'Groove' },
+        yeastStore.set({
+            processors: [{ id: PROCESSOR_ID, type: 'groove', name: 'Groove', bypassed: false }],
+            uiLevel: 1,
         });
         flushAutomergeStorageWrites();
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        disposeReachability = initYeastRackReachability();
     });
 
     afterEach(() => {
