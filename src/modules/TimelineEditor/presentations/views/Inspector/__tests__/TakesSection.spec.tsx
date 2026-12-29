@@ -19,9 +19,20 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 
 type TakeFixture = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };
 type TakeLanesStateFixture = { lanes: { trackId: string; takes: TakeFixture[] }[] };
+type MeterFixture = {
+    changes: Array<{ id: string; beat: number; numerator: number; denominator: number }>;
+    defaultNumerator: number;
+    defaultDenominator: number;
+};
 const mockUseStore = vi.fn((_store: unknown, _defaultState: unknown): TakeLanesStateFixture => ({ lanes: [] }));
+const { mockMeterInput } = vi.hoisted(() => ({
+    mockMeterInput: vi.fn((): MeterFixture => ({ changes: [], defaultNumerator: 4, defaultDenominator: 4 })),
+}));
 vi.mock('#/infra/store/useStore', () => ({
     useStore: (store: unknown, defaultState: unknown) => mockUseStore(store, defaultState),
+}));
+vi.mock('#/modules/TimelineEditor/presentations/hooks/useMeterInput', () => ({
+    useMeterInput: () => mockMeterInput(),
 }));
 
 vi.mock('#/components/daw/DawHeaderBand', () => ({
@@ -72,6 +83,7 @@ vi.mock('../../../components/Inspector/MetaText', () => ({
 describe('TakesSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockMeterInput.mockReturnValue({ changes: [], defaultNumerator: 4, defaultDenominator: 4 });
     });
 
     it('should return null when no takes exist for track', () => {
@@ -128,7 +140,7 @@ describe('TakesSection', () => {
         expect(screen.getByText('Take 1')).toBeInTheDocument();
     });
 
-    it('should display beat range for takes', () => {
+    it('should display take ranges as musical positions', () => {
         mockUseStore.mockReturnValue({
             lanes: [
                 {
@@ -138,7 +150,49 @@ describe('TakesSection', () => {
             ],
         });
         render(<TakesSection trackId="track-1" />);
-        expect(screen.getByText(/beat 0–16/)).toBeInTheDocument();
+        expect(screen.getByText('1.1.1–5.1.1')).toBeInTheDocument();
+    });
+
+    it('should format the reported fractional take ranges through the project meter', () => {
+        mockUseStore.mockReturnValue({
+            lanes: [
+                {
+                    trackId: 'track-1',
+                    takes: [
+                        { id: 'take-2', name: 'Take 2', startBeat: 24, endBeat: 28.59600000000046, selected: true },
+                        {
+                            id: 'take-3',
+                            name: 'Take 3',
+                            startBeat: 24.166666666666668,
+                            endBeat: 32,
+                            selected: false,
+                        },
+                    ],
+                },
+            ],
+        });
+        render(<TakesSection trackId="track-1" />);
+        expect(screen.getByText('7.1.1–8.1.3')).toBeInTheDocument();
+        expect(screen.getByText('7.1.1–9.1.1')).toBeInTheDocument();
+        expect(screen.queryByText(/28\.596/)).not.toBeInTheDocument();
+    });
+
+    it('should use later meter changes when formatting take ranges', () => {
+        mockMeterInput.mockReturnValue({
+            changes: [{ id: 'ts-1', beat: 8, numerator: 3, denominator: 4 }],
+            defaultNumerator: 4,
+            defaultDenominator: 4,
+        });
+        mockUseStore.mockReturnValue({
+            lanes: [
+                {
+                    trackId: 'track-1',
+                    takes: [{ id: 'take-1', name: 'Take 1', startBeat: 8, endBeat: 11, selected: true }],
+                },
+            ],
+        });
+        render(<TakesSection trackId="track-1" />);
+        expect(screen.getByText('3.1.1–4.1.1')).toBeInTheDocument();
     });
 
     it('should show active badge for selected take', () => {
@@ -170,14 +224,20 @@ describe('TakesSection', () => {
         expect(screen.getByText('Set Active')).toBeInTheDocument();
     });
 
-    it('awaits selectTake before writing the comp region when set active is clicked', async () => {
+    it('awaits selectTake before writing the precise comp region when set active is clicked', async () => {
         mockUseStore.mockReturnValue({
             lanes: [
                 {
                     trackId: 'track-1',
                     takes: [
                         { id: 'take-1', name: 'Take 1', startBeat: 0, endBeat: 16, selected: true },
-                        { id: 'take-2', name: 'Take 2', startBeat: 16, endBeat: 32, selected: false },
+                        {
+                            id: 'take-2',
+                            name: 'Take 2',
+                            startBeat: 24,
+                            endBeat: 28.59600000000046,
+                            selected: false,
+                        },
                     ],
                 },
             ],
@@ -200,7 +260,11 @@ describe('TakesSection', () => {
 
         settleSelection?.();
         await vi.waitFor(() =>
-            expect(mockSetCompRegion).toHaveBeenCalledWith('track-1', { takeId: 'take-2', startBeat: 16, endBeat: 32 })
+            expect(mockSetCompRegion).toHaveBeenCalledWith('track-1', {
+                takeId: 'take-2',
+                startBeat: 24,
+                endBeat: 28.59600000000046,
+            })
         );
     });
 

@@ -319,6 +319,92 @@ describe('queued channel events retained at recording Stop (#5773)', () => {
         removeCrdtDoc('root');
     });
 
+    it('records member expression at the strike in arrival order while an earlier release is pending', async () => {
+        setMpeEnabledInternal(true);
+        const clip = startRollingRecordingAtBeatFive();
+
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        const gate = createGate();
+        const entered = createGate();
+        vi.mocked(processRealtimeMidiInput).mockImplementationOnce(async () => {
+            entered.release();
+            await gate.pending;
+            return [];
+        });
+        mocks.audioClock.currentTime = 0.6;
+        const release = handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        await entered.pending;
+
+        mocks.audioClock.currentTime = 0.7;
+        const bend = handleWebMidiMessage(midiEvent([0xe1, 0, 96]));
+        const pressure = handleWebMidiMessage(midiEvent([0xd1, 45]));
+        const slide = handleWebMidiMessage(midiEvent([0xb1, 74, 60]));
+
+        mocks.audioClock.currentTime = 0.8;
+        const strike = handleWebMidiMessage(midiEvent([0x91, 64, 100]));
+        mocks.audioClock.currentTime = 0.9;
+        const laterBend = handleWebMidiMessage(midiEvent([0xe1, 0, 32]));
+        const laterPressure = handleWebMidiMessage(midiEvent([0xd1, 85]));
+        const laterSlide = handleWebMidiMessage(midiEvent([0xb1, 74, 100]));
+
+        mocks.audioClock.currentTime = 1;
+        const finalRelease = handleWebMidiMessage(midiEvent([0x81, 64, 0]));
+        gate.release();
+        await Promise.all([release, bend, pressure, slide, strike, laterBend, laterPressure, laterSlide, finalRelease]);
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const note = midiStore.value?.notesByClipId[clip.id]?.find((candidate) => candidate.pitch === 64);
+        expect(note).toMatchObject({
+            pitchBend: 4096,
+            pressure: 45,
+            slide: 60,
+            expression: {
+                pitchBend: [{ offsetBeats: expect.closeTo(0.2), value: -4096 }],
+                pressure: [{ offsetBeats: expect.closeTo(0.2), value: 85 }],
+                slide: [{ offsetBeats: expect.closeTo(0.2), value: 100 }],
+            },
+        });
+    });
+
+    it('records a queued member slide that acts after MIDI Learn is canceled', async () => {
+        setMpeEnabledInternal(true);
+        const clip = startRollingRecordingAtBeatFive();
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        const gate = createGate();
+        const entered = createGate();
+        vi.mocked(processRealtimeMidiInput).mockImplementationOnce(async () => {
+            entered.release();
+            await gate.pending;
+            return [];
+        });
+        const release = handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        await entered.pending;
+
+        midiLearnStore.set({
+            ...emptyMidiLearnState,
+            isLearning: true,
+            learningTarget: { targetType: 'trackGain', trackId: TRACK_ID },
+        });
+        const slide = handleWebMidiMessage(midiEvent([0xb1, 74, 73]));
+        midiLearnStore.set(structuredClone(emptyMidiLearnState));
+        gate.release();
+        await release;
+        await slide;
+
+        mocks.audioClock.currentTime = 0.8;
+        await handleWebMidiMessage(midiEvent([0x91, 64, 100]));
+        mocks.audioClock.currentTime = 1;
+        await handleWebMidiMessage(midiEvent([0x81, 64, 0]));
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const note = midiStore.value?.notesByClipId[clip.id]?.find((candidate) => candidate.pitch === 64);
+        expect(note?.slide).toBe(73);
+    });
+
     it('retains a queued CC behind a pending note-on when Stop completes before the worker resolves', async () => {
         const clip = startRollingRecordingAtBeatFive();
 

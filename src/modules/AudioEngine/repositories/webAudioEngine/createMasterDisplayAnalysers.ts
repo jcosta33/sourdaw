@@ -37,6 +37,35 @@ function disconnectNodes(nodes: ReadonlyArray<AudioNode>): void {
     }
 }
 
+function createFeedNode(context: BaseAudioContext): AudioWorkletNode | null {
+    try {
+        return new AudioWorkletNode(context, 'native-master-feed-processor', {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+        });
+    } catch (error) {
+        logger.warn('[AudioEngine] native master feed worklet unavailable, using Web Audio master analysers', error);
+
+        return null;
+    }
+}
+
+function initFeedRing(feedNode: AudioWorkletNode): NativeMasterPcmRing | null {
+    try {
+        const ring = createNativeMasterPcmRing();
+
+        feedNode.port.postMessage({ type: 'init', sab: ring.sab });
+
+        return ring;
+    } catch (error) {
+        feedNode.port.close();
+        logger.warn('[AudioEngine] native master feed worklet init failed, using Web Audio master analysers', error);
+
+        return null;
+    }
+}
+
 /**
  * Build the inaudible whole-mix analysis bus used while native carries programme
  * (#9690): the Web Audio master analyser (non-native strips, post-fader) and the
@@ -61,17 +90,15 @@ export function createMasterDisplayAnalysers(engine: MasterDisplayEngine): Maste
     }
 
     const context = engine.context;
-    const ring = createNativeMasterPcmRing();
-    let feedNode: AudioWorkletNode;
-    try {
-        feedNode = new AudioWorkletNode(context, 'native-master-feed-processor', {
-            numberOfInputs: 0,
-            numberOfOutputs: 1,
-            outputChannelCount: [2],
-        });
-        feedNode.port.postMessage({ type: 'init', sab: ring.sab });
-    } catch (error) {
-        logger.warn('[AudioEngine] native master feed worklet unavailable, using Web Audio master analysers', error);
+    const feedNode = createFeedNode(context);
+
+    if (feedNode === null) {
+        return null;
+    }
+
+    const ring = initFeedRing(feedNode);
+
+    if (ring === null) {
         return null;
     }
 
