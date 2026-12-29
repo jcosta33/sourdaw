@@ -112,11 +112,9 @@ function handleDeleteTimeRange(): boolean {
     if (!sel) {
         return false;
     }
-    void Promise.resolve(deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds)).catch(
-        (error: unknown) => {
-            logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
-        }
-    );
+    void Promise.resolve(deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds)).catch((error: unknown) => {
+        logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
+    });
     return true;
 }
 
