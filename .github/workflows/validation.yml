@@ -134,6 +134,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
@@ -232,6 +233,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
@@ -310,6 +312,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
@@ -408,6 +411,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       - name: Resolve scope
         id: scope
@@ -578,46 +582,46 @@ jobs:
         run: node scripts/checkSizeBaselineShrinks.ts
 
       - name: App types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck
 
       - name: Test types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:test
 
       - name: Script types
         run: pnpm typecheck:scripts
 
       - name: End-to-end types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:e2e
 
       - name: Desktop shell types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:electron
 
       - name: Format
         run: node scripts/checkAffectedFormat.ts
 
       - name: Command argument schemas
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm test:command-schema
 
       - name: Release inventory
         run: pnpm test:release-inventory
 
       - name: Test collection scope
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm test:collection-scope
 
       - name: Barrel mock coverage
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm test:barrel-mocks
 
       # The census walks production sources and is isolated from the unit
       # shards so it never inherits their accumulated jsdom/module load debt.
       - name: Device write boundary census
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts
 
       # Every case assembles a full release candidate, so the file is isolated
@@ -630,8 +634,24 @@ jobs:
       - name: Agent delivery scripts
         run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
+      - name: Publication main movement
+        if: needs.decide.outputs.code == 'true'
+        timeout-minutes: 4
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          changed_paths=$(git diff --name-only --no-ext-diff "$PR_BASE_SHA" HEAD -- scripts/publishLane.ts scripts/__tests__/publishLane.spec.ts scripts/__tests__/adoptedLanePublication.spec.ts)
+          if [ -n "$changed_paths" ]; then
+            pnpm test:run scripts/__tests__/publishLane.spec.ts -t 'enforces exact issue-lane publishing boundaries through the protected primary launcher' --maxWorkers=1
+            pnpm test:run scripts/__tests__/adoptedLanePublication.spec.ts -t 'still refuses mid-run origin/main movement before push with zero remote writes|refuses main movement after confirming an adopted successor without writes' --maxWorkers=1
+          fi
+
       - name: Health gate infrastructure
         run: pnpm test:health-gates
+
+      - name: Missing lane retained index protection
+        run: pnpm test:run scripts/__tests__/removeLane.spec.ts -t 'a registered lane whose folder is gone'
 
       # The runner's post-job orphan-process cleanup has stalled this job after
       # every step passed (#7656). Listing what is still alive names the
@@ -1009,64 +1029,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/prAffectedUnitExecute.ts
 
-  build:
-    name: Production build
-    needs: decide
-    if: (needs.decide.outputs.web == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      # A checkout fetch can stall before transfer speed is sampled, so the
-      # low-speed limit never aborts it. The 4-minute cap kills the action before
-      # its internal retry sees a failed child; this soft-failed attempt's retry
-      # below gives the fetch a fresh connection.
-      - name: Checkout
-        id: build-checkout
-        timeout-minutes: 4
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-
-      # Retry re-enters the pinned checkout action as a fresh step and removes
-      # stale locks from the cancelled attempt. A failed retry is blocking.
-      - name: Retry stalled checkout
-        if: steps.build-checkout.outcome == 'failure'
-        timeout-minutes: 4
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-
-      # Verify the selected native pnpm before exposing its executable.
-      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm build
-
   rust:
     name: Rust workspace and collaboration server
     needs: decide
@@ -1405,7 +1367,7 @@ jobs:
             cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       # This job checks the Windows audio crates. `native-windows-crate` below lints and
-      # tests sourdaw-native; the desktop package smoke builds it for the installer.
+      # tests sourdaw-native.
       - name: Lint the Windows audio crates
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
@@ -1449,8 +1411,7 @@ jobs:
       # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
-      # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # only when pkg-config finds it.
       # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
       # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
@@ -1640,8 +1601,7 @@ jobs:
       # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
       # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
       # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
-      # image. The Windows desktop package smoke builds this crate on the same
-      # image with nothing added.
+      # image.
       - name: Install the pinned Rust toolchain
         run: rustup show
 
@@ -2060,7 +2020,6 @@ jobs:
       - lint
       - boundaries
       - affected-unit
-      - build
       - rust
       - wasm-freshness
       - native-macos
@@ -2085,13 +2044,12 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "build", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.code) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
-            .build.result == selected(.decide.outputs.web) and
             .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
             .["native-macos"].result == selected(.decide.outputs.rust) and

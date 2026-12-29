@@ -71,22 +71,10 @@ function reportSyncChannelQuarantine(owner: InstalledSessionOwner, quarantinedPe
     }
 }
 
-/**
- * Build the hooks AutomergeSync uses to (1) keep branch metadata
- * host-authoritative and (2) surface persistence failures.
- *
- * There is deliberately no per-peer permission check here. An invite string
- * grants unconditional write access to the project: any peer that completes
- * the WebRTC handshake may mutate the root document and any branch content
- * document, with no role, capability or approval step in between. See
- * `generateInvite` and ADR 0016 (ruling 4) — a role scaffold with `viewer`
- * and `transport-controller` tiers used to sit at this call site, was never
- * reachable (`editor` was the only state ever granted), and was deleted
- * rather than left implying an enforcement that did not exist. Restricting
- * what a peer may do requires building and enforcing a real permission
- * model, not re-reading a role off the sync path.
- */
-function buildAutomergeSyncHooks(owner: InstalledSessionOwner, liveness: SessionOwnerLiveness): AutomergeSyncHooks {
+function buildSyncAcceptanceHooks(
+    owner: InstalledSessionOwner,
+    liveness: SessionOwnerLiveness
+): Pick<AutomergeSyncHooks, 'captureSyncAcceptance' | 'canApplySync' | 'getProtectedProjectId'> {
     return {
         captureSyncAcceptance: ({ peerId, docId }) => {
             if (!liveness.canWrite(owner)) {
@@ -131,6 +119,31 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner, liveness: Session
             const senderIsHost = state.peers.some((peer) => peer.id === peerId && peer.isHost);
             return senderIsHost ? undefined : getSettledProjectId();
         },
+    };
+}
+
+/**
+ * Build the hooks AutomergeSync uses to (1) keep branch metadata
+ * host-authoritative and (2) surface persistence failures.
+ *
+ * There is deliberately no per-peer permission check here. An invite string
+ * grants unconditional write access to the project: any peer that completes
+ * the WebRTC handshake may mutate the root document and any branch content
+ * document, with no role, capability or approval step in between. See
+ * `generateInvite` and ADR 0016 (ruling 4) — a role scaffold with `viewer`
+ * and `transport-controller` tiers used to sit at this call site, was never
+ * reachable (`editor` was the only state ever granted), and was deleted
+ * rather than left implying an enforcement that did not exist. Restricting
+ * what a peer may do requires building and enforcing a real permission
+ * model, not re-reading a role off the sync path.
+ */
+function buildAutomergeSyncHooks(
+    owner: InstalledSessionOwner,
+    liveness: SessionOwnerLiveness,
+    disconnectUnrelatedPeer: (owner: InstalledSessionOwner, peerId: PeerId) => void
+): AutomergeSyncHooks {
+    return {
+        ...buildSyncAcceptanceHooks(owner, liveness),
         onPersistError: () => {
             if (liveness.canWrite(owner)) {
                 setCollaborationError('Failed to save received changes locally.');
@@ -150,11 +163,12 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner, liveness: Session
                 setCollaborationError('Could not update ownership of shared audio. Restarting safely retries it.');
             }
         },
-        onSendError: () => {
+        onSendError: ({ peerId }) => {
             // The peer is still connected but has not received these changes.
             // Saying so is the whole point: the alternative is a session that
             // looks healthy while the other side silently falls behind.
-            if (liveness.canWrite(owner)) {
+            // A send cut off by refusing a peer must not replace that message.
+            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
                 setCollaborationError('Could not send project changes to a peer — they may be out of date.');
             }
         },
@@ -168,6 +182,11 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner, liveness: Session
         onSyncQuarantineLifted: ({ peerId }) => {
             if (liveness.canWrite(owner)) {
                 setPeerSyncQuarantined(peerId, false);
+            }
+        },
+        onUnrelatedProject: ({ peerId }) => {
+            if (liveness.canWrite(owner)) {
+                disconnectUnrelatedPeer(owner, peerId);
             }
         },
     };

@@ -1,4 +1,4 @@
-import { change, diff, getHeads, type Doc, type Heads, type Patch } from '@automerge/automerge';
+import { change, diff, getConflicts, getHeads, type Doc, type Heads, type Patch } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 import { DOC_BRANCHES, DOC_PREFIX_ROOT } from '#/modules/CrdtDocument/useCases';
@@ -64,6 +64,31 @@ type TouchesActionHistoryInput = {
     syncedDoc: Doc<unknown>;
 };
 
+/** Every project ID the root holds, including the ones that lost a concurrent write. */
+function readProjectIdValues(document: Doc<unknown>): Set<string> {
+    const root = document as Doc<Record<string, unknown>>;
+    const winner = root.projectMeta;
+    const values = new Set<string>();
+    for (const projectMeta of [winner, ...Object.values(getConflicts(root, 'projectMeta') ?? {})]) {
+        if (typeof projectMeta !== 'object' || projectMeta === null) {
+            continue;
+        }
+        const projectId = (projectMeta as Record<string, unknown>).projectId;
+        if (typeof projectId === 'string') {
+            values.add(projectId);
+        }
+    }
+    if (typeof winner === 'object' && winner !== null) {
+        const conflicts = getConflicts(winner as Doc<Record<string, unknown>>, 'projectId') ?? {};
+        for (const projectId of Object.values(conflicts)) {
+            if (typeof projectId === 'string') {
+                values.add(projectId);
+            }
+        }
+    }
+    return values;
+}
+
 /**
  * The pure semantics every sync owner must agree on: document routing,
  * head equality, replay-authority invalidation and host identity protection.
@@ -100,6 +125,27 @@ export const automergeSyncRules = {
                 draft.projectMeta = { projectId: identity.projectId };
             }
         });
+    },
+
+    /**
+     * Whether a delivery adds a project ID this node's project has never held.
+     * Two projects can share their first change — a duplicate, or two built from
+     * one document — and still be different songs.
+     */
+    bringsAnotherProjectId(
+        before: Doc<unknown>,
+        after: Doc<unknown>,
+        identity: SettledProjectIdentity | undefined
+    ): boolean {
+        if (!identity) {
+            return false;
+        }
+        const held = readProjectIdValues(before);
+        if (held.size === 0) {
+            return false;
+        }
+        held.add(identity.projectId);
+        return [...readProjectIdValues(after)].some((projectId) => !held.has(projectId));
     },
 
     /**

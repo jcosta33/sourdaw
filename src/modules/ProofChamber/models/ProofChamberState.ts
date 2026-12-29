@@ -120,8 +120,8 @@ export const DEFAULT_PARAMS: ProofChamberEngineState = {
  * The number each algorithm writes into the persisted `algorithm` parameter.
  *
  * These are a wire format: the value is stored in the project file and replayed
- * verbatim on load, and the engine dispatch in `crates/proof-chamber/src/lib.rs`
- * is the only thing that decides what each number means. They cannot be
+ * verbatim on load, and the native engine dispatch is the only thing that
+ * decides what each number means. They cannot be
  * renumbered without repointing values that are already stored.
  *
  * 4 and 5 are absent deliberately. They belong to the convolution and hybrid

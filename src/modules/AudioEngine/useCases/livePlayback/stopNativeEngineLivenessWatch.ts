@@ -1,9 +1,9 @@
 /**
- * End the liveness watch `startNativeEngineLivenessWatch` (`watchNativeEngineLiveness.ts`) began.
+ * End the native engine liveness watch.
  *
- * Idempotent: a no-op when no watch is running. The only production caller is
- * the watch's own `pollOnce`, retiring itself once neither a session nor an
- * orphan remains for it to act on.
+ * Idempotent: a no-op when no watch is running. Its only production caller is
+ * the watch's own poll, retiring itself once neither a session nor an orphan
+ * remains for it to act on.
  */
 
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';

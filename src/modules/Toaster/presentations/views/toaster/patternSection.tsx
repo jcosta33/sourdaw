@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
@@ -177,36 +177,86 @@ function StepSequencerCard({ panel }: PanelSectionProps): ReactElement {
     );
 }
 
+function getEuclideanInteger(draft: string, previous: number, min: number, max: number): number {
+    if (draft.trim() === '') {
+        return previous;
+    }
+    const value = Number(draft);
+    if (!Number.isFinite(value)) {
+        return previous;
+    }
+    return Math.max(min, Math.min(max, Math.trunc(value)));
+}
+
 function FillTools({ panel }: PanelSectionProps): ReactElement {
+    const [hitsDraft, setHitsDraft] = useState(String(panel.eucHits));
+    const [stepsDraft, setStepsDraft] = useState(String(panel.eucSteps));
+
+    function commitHits() {
+        const hits = getEuclideanInteger(hitsDraft, panel.eucHits, 0, 32);
+        panel.setEucHits(hits);
+        setHitsDraft(String(hits));
+        return hits;
+    }
+
+    function commitSteps() {
+        const steps = getEuclideanInteger(stepsDraft, panel.eucSteps, 1, 64);
+        panel.setEucSteps(steps);
+        setStepsDraft(String(steps));
+        return steps;
+    }
+
     return (
         <SectionCard title="Fill tools" detail="Euclid stays playful instead of turning into a spreadsheet.">
             <Row wrap gap={2}>
                 <Input
                     type="number"
-                    value={panel.eucHits}
-                    onChange={(event) => panel.setEucHits(Math.max(0, Math.min(32, Number(event.target.value))))}
+                    aria-label="Euclidean hits"
+                    min={0}
+                    max={32}
+                    step={1}
+                    value={hitsDraft}
+                    onChange={(event) => setHitsDraft(event.target.value)}
+                    onBlur={commitHits}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            commitHits();
+                        } else if (event.key === 'Escape') {
+                            setHitsDraft(String(panel.eucHits));
+                        }
+                    }}
                     className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
                 />
                 <span className="text-[10px] text-muted-foreground">of</span>
                 <Input
                     type="number"
-                    value={panel.eucSteps}
-                    onChange={(event) => panel.setEucSteps(Math.max(1, Math.min(64, Number(event.target.value))))}
+                    aria-label="Euclidean steps"
+                    min={1}
+                    max={64}
+                    step={1}
+                    value={stepsDraft}
+                    onChange={(event) => setStepsDraft(event.target.value)}
+                    onBlur={commitSteps}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            commitSteps();
+                        } else if (event.key === 'Escape') {
+                            setStepsDraft(String(panel.eucSteps));
+                        }
+                    }}
                     className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
                 />
                 <DawPluginChip
                     tone="peach"
                     size="sm"
                     className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/12"
-                    onClick={() =>
-                        applyEuclideanToTrack(
-                            panel.deviceId,
-                            panel.state.selectedPadIndex,
-                            panel.eucHits,
-                            panel.eucSteps,
-                            0
-                        )
-                    }
+                    onClick={() => {
+                        const hits = commitHits();
+                        const steps = commitSteps();
+                        applyEuclideanToTrack(panel.deviceId, panel.state.selectedPadIndex, hits, steps, 0);
+                    }}
                 >
                     Toast
                 </DawPluginChip>

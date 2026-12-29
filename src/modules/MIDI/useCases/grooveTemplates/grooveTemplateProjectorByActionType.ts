@@ -286,6 +286,7 @@ export const grooveTemplateProjectorByActionType: {
     removeShortMidiOverlaps: leaveGrooveTemplateStateUnchanged,
     createDrumPreviewBranches: leaveGrooveTemplateStateUnchanged,
     deleteDrumPreviewBranches: leaveGrooveTemplateStateUnchanged,
+    pruneUnreachableYeastRacks: leaveGrooveTemplateStateUnchanged,
     copyMidiArticulations: leaveGrooveTemplateStateUnchanged,
     restoreMidiClipNotes: leaveGrooveTemplateStateUnchanged,
     quantizeNoteLengths: leaveGrooveTemplateStateUnchanged,
@@ -539,5 +540,9 @@ export const grooveTemplateProjectorByActionType: {
     discardRecording: leaveGrooveTemplateStateUnchanged,
     restoreRecording: leaveGrooveTemplateStateUnchanged,
     appendOverdubControllers: leaveGrooveTemplateStateUnchanged,
+    addMidiFx: leaveGrooveTemplateStateUnchanged,
+    removeMidiFx: leaveGrooveTemplateStateUnchanged,
+    bypassMidiFx: leaveGrooveTemplateStateUnchanged,
+    updateMidiFxParam: leaveGrooveTemplateStateUnchanged,
     removeOverdubControllers: leaveGrooveTemplateStateUnchanged,
 };

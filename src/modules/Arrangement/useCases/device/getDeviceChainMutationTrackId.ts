@@ -181,6 +181,7 @@ export const deviceChainMutationTrackIdByActionType: {
     removeShortMidiOverlaps: noMutatedTrack,
     createDrumPreviewBranches: noMutatedTrack,
     deleteDrumPreviewBranches: noMutatedTrack,
+    pruneUnreachableYeastRacks: noMutatedTrack,
     copyMidiArticulations: noMutatedTrack,
     restoreMidiClipNotes: noMutatedTrack,
     quantizeNoteLengths: noMutatedTrack,
@@ -434,6 +435,10 @@ export const deviceChainMutationTrackIdByActionType: {
     discardRecording: noMutatedTrack,
     restoreRecording: noMutatedTrack,
     appendOverdubControllers: noMutatedTrack,
+    addMidiFx: noMutatedTrack,
+    removeMidiFx: noMutatedTrack,
+    bypassMidiFx: noMutatedTrack,
+    updateMidiFxParam: noMutatedTrack,
     removeOverdubControllers: noMutatedTrack,
 };
 

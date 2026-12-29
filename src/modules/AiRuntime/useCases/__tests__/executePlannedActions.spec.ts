@@ -41,7 +41,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
         captureProjectRevision,
         // Revisions here are labels with no document behind them, so the save-insensitive question is
-        // answered as equality with the live label; confirmAfterSave.spec.ts asks it over a real save.
+        // answered as equality with the live label.
         projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(
             (expectedRevision: string) => captureProjectRevision() === expectedRevision
         ),
@@ -842,13 +842,12 @@ describe('executePlannedActions', () => {
     });
 
     it('carries a refused action through as a failure reason instead of reporting it dispatched', async () => {
-        // The last link in a refusal's path to the caller. A handler that throws
-        // — `setTempo` inside a tempo ramp is the case this was written for —
-        // becomes a `failed` batch carrying the refusal message
-        // (`executeAppActionBatch.spec.ts` pins that half), and this is where
-        // that message either reaches the model or is dropped. Dropping it is
-        // the original defect: the runtime answered as though the action had
-        // been dispatched while nothing in the project had changed.
+        // The last link in a refusal's path to the caller. A handler that throws —
+        // `setTempo` inside a tempo ramp is the case this was written for — becomes a
+        // `failed` batch carrying the refusal message, and this is where that message
+        // either reaches the model or is dropped. Dropping it would make the runtime
+        // answer as though the action had been dispatched while nothing in the project
+        // had changed.
         const refusal =
             'Cannot set 111 BPM here: the playhead is inside a tempo ramp, where no single tempo event carries the tempo in force.';
         vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({

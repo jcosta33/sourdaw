@@ -205,6 +205,7 @@ pub(super) fn open_requested_capture<B: InputBackend>(
 pub(super) fn answer_project_or_capture<B: InputBackend>(
     take: &mut Option<crate::project_take::ProjectTakeController<<B::Open as OpenInput>::Stream>>,
     sample_rate: f32,
+    engine_clock: Option<crate::device::EngineClockObservation>,
     capture: &mut Option<<B::Open as OpenInput>::Stream>,
     pending_capture: &mut Option<PendingCapture>,
     command: OwnerCommand,
@@ -221,6 +222,7 @@ pub(super) fn answer_project_or_capture<B: InputBackend>(
                     crate::project_take::ProjectTakeController::start_from_request::<B>(
                         pending,
                         sample_rate,
+                        engine_clock,
                     )
                 })) {
                     Ok(controller) => *take = controller,

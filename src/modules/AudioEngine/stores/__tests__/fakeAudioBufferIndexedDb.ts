@@ -1,9 +1,9 @@
 import { vi } from 'vitest';
 
 /**
- * Controllable IndexedDB double for the audio-buffer cache specs.
+ * Controllable IndexedDB double for the audio-buffer cache tests.
  *
- * Faithful on the points these specs turn on:
+ * Faithful on the points these tests turn on:
  *
  * 1. Request events are delivered as **tasks**, not microtasks (IDB 3.0 §5.6).
  *    A caller that resolves without waiting for its request therefore resolves
@@ -26,7 +26,7 @@ import { vi } from 'vitest';
  *    §3.1.7). Two stores written under one transaction commit or roll back
  *    together; two stores written under two transactions do not.
  * 6. Store creation runs in `onupgradeneeded` against the stores that already
- *    exist. `existingStores` seeds that set, so a spec can start the fake at the
+ *    exist. `existingStores` seeds that set, so a test can start the fake at the
  *    v1 schema (`buffers` only) and watch the upgrade add the rest.
  * 7. Every value crossing the boundary is **measured**. `bytesRead` /
  *    `bytesWritten` total the structured-clone payload of each get/getAll/put,
@@ -42,7 +42,7 @@ export type StoredAudioBuffer = {
     sizeInBytes?: number;
 };
 
-/** The v2 metadata row. Mirrors `BufferMeta` in `audioBufferCache.ts`. */
+/** The v2 metadata row. Mirrors `BufferMeta`. */
 export type StoredBufferMeta = {
     freezeProjectId?: number;
     lastAccessed: number;
@@ -247,7 +247,7 @@ export type FakeAudioIndexedDbControls = {
     bytesRead: () => number;
     /** Bytes of stored value accepted by `put` since the last reset. */
     bytesWritten: () => number;
-    /** Zero both byte counters, so a spec can measure one operation in isolation. */
+    /** Zero both byte counters, so a test can measure one operation in isolation. */
     resetByteCounters: () => void;
     /** Scope (store names) of every transaction opened, in order. */
     transactionScopes: () => string[][];
@@ -589,7 +589,7 @@ export function installFakeAudioIndexedDb(input: InstallFakeAudioIndexedDbInput 
         });
     }
     const tables: Tables = new Map<string, Map<IDBValidKey, StoredValue>>();
-    // Both concrete maps are handed to specs by identity, so they are installed
+    // Both concrete maps are handed to tests by identity, so they are installed
     // as the backing tables rather than copied into them.
     tables.set(BUFFER_STORE, committed);
     tables.set(META_STORE, committedMeta);

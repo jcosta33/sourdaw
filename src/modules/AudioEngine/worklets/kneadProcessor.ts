@@ -69,9 +69,9 @@ type KneadClip = {
 };
 
 /**
- * Fallbacks for a clip record that predates these fields, matching the seed in
- * `Knead/useCases/updateClipKneadState.ts` and the editor's own `?? 25` /
- * `?? true` so a reloaded project renders what its panel shows.
+ * Fallbacks for a clip record that predates these fields, matching the clip
+ * seed and the editor's own defaults so a reloaded project renders what its
+ * panel shows.
  */
 const DEFAULT_RETUNE_SPEED_MS = 25;
 const DEFAULT_FORMANT_PRESERVE = true;
@@ -84,11 +84,10 @@ type KneadMsg =
     | { type: 'bypass'; bypassed: boolean }
     | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
-// Transport SAB layout — kept in lockstep with the writer in
-// repositories/webAudioEngine/createTransportClock.ts (TRANSPORT_F64 / TRANSPORT_SEQ_I32).
-// The eight f64 data fields are guarded by a seqlock counter in the Int32 view;
-// the reader retries while the counter is odd (write in progress) or changes
-// across the read, so it never consumes a snapshot torn across the field writes.
+// Transport SAB layout, kept in lockstep with the app-side writer: the eight
+// f64 data fields are guarded by a seqlock counter in the Int32 view; the
+// reader retries while the counter is odd (write in progress) or changes across
+// the read, so it never consumes a snapshot torn across the field writes.
 const TRANSPORT_BEAT_F64 = 0;
 const TRANSPORT_IS_PLAYING_F64 = 5;
 const TRANSPORT_POSITION_SECONDS_F64 = 8;
