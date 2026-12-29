@@ -1,5 +1,5 @@
-import { captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
 
 export function captureBacteriaDeviceIncarnation(deviceId: string) {
     const tracks = (trackStore.value?.tracks ?? []).filter((track) =>

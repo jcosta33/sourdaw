@@ -7,9 +7,9 @@ import {
     type RetiredTakeLaneSnapshot,
 } from '#/modules/Arrangement/events';
 import { type MidiClipDataActionSnapshot } from '#/modules/MIDI/events';
+
 import { macroReplayPayloadResetByActionType } from '../../models/MacroReplayPayloadReset';
 import { lowerSourceMacroAction } from '../macro/lowerSourceMacroAction';
-
 import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
 
 describe('versioned linked pattern replay arguments', () => {
@@ -217,23 +217,38 @@ describe('versionedCommandArgumentKeys — dense array admission (#4938)', () =>
         const before = { version: 1, data: { value: 'prior' } };
         const payload = { deviceId: 'device', state };
         expect(validateVersionedCommandArguments('setDeviceState', payload)).toBe(true);
-        expect(validateVersionedCommandArguments('setDeviceState', {
-            ...payload, precondition: { trackId: 'track', version: 1, before },
-        })).toBe(true);
-        expect(validateVersionedCommandArguments('setDeviceState', {
-            ...payload, precondition: { trackId: 'track', version: 1, before: null },
-        })).toBe(true);
-        expect(validateVersionedCommandArguments('setDeviceState', {
-            ...payload, precondition: { trackId: 'track', version: 1 },
-        })).toBe(false);
-        expect(validateVersionedCommandArguments('setDeviceState', {
-            ...payload, precondition: { trackId: 'track', version: 1, before: { version: 1 } },
-        })).toBe(false);
+        expect(
+            validateVersionedCommandArguments('setDeviceState', {
+                ...payload,
+                precondition: { trackId: 'track', version: 1, before },
+            })
+        ).toBe(true);
+        expect(
+            validateVersionedCommandArguments('setDeviceState', {
+                ...payload,
+                precondition: { trackId: 'track', version: 1, before: null },
+            })
+        ).toBe(true);
+        expect(
+            validateVersionedCommandArguments('setDeviceState', { ...payload, precondition: { trackId: 'track', version: 1 } })
+        ).toBe(false);
+        expect(
+            validateVersionedCommandArguments('setDeviceState', {
+                ...payload,
+                precondition: { trackId: 'track', version: 1, before: { version: 1 } },
+            })
+        ).toBe(false);
     });
 
     it('retains guarded device-state expectations when lowering a recorded macro', () => {
-        const legacy = { type: 'setDeviceState' as const, payload: { deviceId: 'device', state: { version: 1, data: {} } } };
-        const guarded = { ...legacy, payload: { ...legacy.payload, precondition: { trackId: 'track', version: 1, before: null } } };
+        const legacy = {
+            type: 'setDeviceState' as const,
+            payload: { deviceId: 'device', state: { version: 1, data: {} } },
+        };
+        const guarded = {
+            ...legacy,
+            payload: { ...legacy.payload, precondition: { trackId: 'track', version: 1, before: null } },
+        };
         for (const action of [legacy, guarded]) {
             expect(macroReplayPayloadResetByActionType.setDeviceState(action)).toEqual(action);
             expect(lowerSourceMacroAction(action, new Map())).toEqual(action);

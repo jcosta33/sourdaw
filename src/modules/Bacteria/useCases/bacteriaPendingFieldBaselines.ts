@@ -16,6 +16,7 @@ export function ownsPendingBacteriaField(
     field: 'modAssignments' | 'snapshots',
     current: BacteriaModAssignment[] | BacteriaSnapshot[]
 ): boolean {
-    const baseline = field === 'modAssignments' ? bacteriaModBaselines.get(deviceId) : bacteriaSnapshotBaselines.get(deviceId);
+    const baseline =
+        field === 'modAssignments' ? bacteriaModBaselines.get(deviceId) : bacteriaSnapshotBaselines.get(deviceId);
     return baseline !== undefined && baseline.current === current && baseline.authority.isSameIncarnation();
 }

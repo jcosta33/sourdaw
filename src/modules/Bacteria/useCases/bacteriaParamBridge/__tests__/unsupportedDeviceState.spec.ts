@@ -6,7 +6,6 @@ import { createTrack, setDeviceState } from '#/modules/Arrangement/useCases';
 
 import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
-import { ownsPendingBacteriaField } from '../../bacteriaPendingFieldBaselines';
 import {
     bacteriaStore,
     getBacteriaState,
@@ -15,6 +14,7 @@ import {
     setBacteriaModAssignments,
     setBacteriaParam,
 } from '../../../stores/bacteriaStore';
+import { ownsPendingBacteriaField } from '../../bacteriaPendingFieldBaselines';
 import { initBacteriaModAssignmentsPersistence } from '../../initBacteriaModAssignmentsPersistence';
 import { captureBacteriaSnapshot } from '../captureBacteriaSnapshot';
 import { pushBacteriaModAssignmentsToEngine } from '../pushBacteriaModAssignmentsToEngine';
@@ -328,7 +328,7 @@ describe('unsupported Bacteria device state', () => {
         mocks.incarnation.current += 1;
         setDeviceState({ deviceId, state: { version: 2, data: { futureKey: 'keep' } } });
         pending.reject(new Error('dispatch conflict'));
-        await pending.promise.catch(() => undefined);
+        await expect(pending.promise).rejects.toThrow('dispatch conflict');
         await Promise.resolve();
 
         setDeviceState({ deviceId, state: original });

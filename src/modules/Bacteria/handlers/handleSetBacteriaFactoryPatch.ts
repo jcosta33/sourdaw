@@ -11,8 +11,8 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
 import { BACTERIA_DEVICE_STATE_VERSION } from '../models/BacteriaModAssignmentsState';
-import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
+import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
 import { reconcileBacteriaFactoryPatch } from '../useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch';

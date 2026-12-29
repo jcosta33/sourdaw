@@ -53,6 +53,25 @@ function mirrorNativeBankSwap(before: Track, after: Track): void {
     });
 }
 
+type DeviceStateAction = Parameters<typeof matchesDeviceStatePrecondition>[1];
+
+function startGuardedWrite(action: DeviceStateAction, owningTrack: Track | undefined) {
+    const { deviceId, precondition } = action.payload;
+    const device = owningTrack?.devices.find((candidate) => candidate.id === deviceId);
+    if (!owningTrack || !device || !matchesDeviceStatePrecondition(device, action)) {
+        return null;
+    }
+    if (owningTrack.id !== precondition?.trackId || owningTrack.frozen) {
+        return null;
+    }
+    return captureDevicePatchCommitValidation({
+        deviceId,
+        trackId: owningTrack.id,
+        parameterIds: [],
+        requireCurrentProjection: true,
+    })?.start() ?? null;
+}
+
 export const handleSetDeviceState = createHandler<'setDeviceState'>({
     canReportConflict: true,
     execute: (action) => {
@@ -61,20 +80,7 @@ export const handleSetDeviceState = createHandler<'setDeviceState'>({
         const precondition = action.payload.precondition;
         let proof: ReturnType<NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>['start']> = null;
         if (Object.hasOwn(action.payload, 'precondition')) {
-            const device = owningTrack?.devices.find((candidate) => candidate.id === deviceId);
-            if (
-                !owningTrack || !device || !matchesDeviceStatePrecondition(device, action) ||
-                owningTrack.id !== precondition?.trackId || owningTrack.frozen
-            ) {
-                return { status: 'conflict' };
-            }
-            const admission = captureDevicePatchCommitValidation({
-                deviceId,
-                trackId: owningTrack.id,
-                parameterIds: [],
-                requireCurrentProjection: true,
-            });
-            proof = admission?.start() ?? null;
+            proof = startGuardedWrite(action, owningTrack);
             if (!proof) {
                 return { status: 'conflict' };
             }
@@ -97,12 +103,12 @@ export const handleSetDeviceState = createHandler<'setDeviceState'>({
             }
             const mirror = (): void => mirrorNativeBankSwap(before, after);
             validationTransferred = true;
-            return {
-                status: 'written',
-                ...(commitValidation ? { commitValidation } : {}),
+            const result = {
+                status: 'written' as const,
                 afterCommit: mirror,
                 afterAmbiguousCommit: mirror,
             };
+            return commitValidation ? { ...result, commitValidation } : result;
         } finally {
             if (!validationTransferred) {
                 proof?.validation.release();

@@ -4,8 +4,8 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
-import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
+import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import {
     type BacteriaState,
     bacteriaStore,
@@ -23,6 +23,35 @@ type CommitBacteriaDeviceStateOptions = {
 };
 
 type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>> | 'retry';
+
+function classifyPublishedConflict(
+    trackId: string,
+    deviceId: string,
+    prior: DeviceStateChunk | undefined,
+    deviceIds: string[],
+    frozen: boolean | undefined
+): 'skipped' | 'retry' | undefined {
+    const publishedTrack = findPublishedDeviceTrack(deviceId);
+    if (
+        !publishedTrack ||
+        publishedTrack.id !== trackId ||
+        publishedTrack.frozen !== frozen ||
+        publishedTrack.frozen
+    ) {
+        return undefined;
+    }
+    const device = publishedTrack.devices.find((candidate) => candidate.id === deviceId);
+    if (device?.type !== 'bacteria') {
+        return undefined;
+    }
+    if (!valuesEqual(device.deviceState, prior)) {
+        return 'skipped';
+    }
+    if (!valuesEqual(publishedTrack.devices.map((candidate) => candidate.id), deviceIds)) {
+        return 'retry';
+    }
+    return undefined;
+}
 
 function buildDeviceStateChunk(
     prior: DeviceStateChunk | undefined,
@@ -109,18 +138,14 @@ export async function commitBacteriaDeviceState(
             }
         );
     } catch (error) {
-        if (isAppActionConflictError(error) && captureProjectRootIdentity() === projectRoot && options.isSameIncarnation()) {
-            const publishedTrack = findPublishedDeviceTrack(deviceId);
-            if (publishedTrack?.id === trackId && publishedTrack.frozen === track.frozen && !publishedTrack.frozen) {
-                const publishedDevice = publishedTrack.devices.find((device) => device.id === deviceId);
-                if (publishedDevice?.type === track.devices.find((device) => device.id === deviceId)?.type) {
-                    if (!valuesEqual(publishedDevice?.deviceState, priorDeviceState)) {
-                        return 'skipped';
-                    }
-                    if (!valuesEqual(publishedTrack.devices.map((device) => device.id), deviceIds)) {
-                        return 'retry';
-                    }
-                }
+        if (
+            isAppActionConflictError(error) &&
+            captureProjectRootIdentity() === projectRoot &&
+            options.isSameIncarnation()
+        ) {
+            const outcome = classifyPublishedConflict(trackId, deviceId, priorDeviceState, deviceIds, track.frozen);
+            if (outcome) {
+                return outcome;
             }
         }
         throw error;

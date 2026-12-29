@@ -86,7 +86,15 @@ describe('Bacteria device incarnation authority', () => {
 
             trackStore.set({ tracks: [{ ...track, devices: [] }], selectedTrackId: 'owner' });
             flushAutomergeStorageWrites();
-            trackStore.set({ tracks: [{ ...track, devices: [{ ...device }] }], selectedTrackId: 'owner' });
+            const replacement = {
+                id: device.id,
+                name: device.name,
+                type: device.type,
+                bypassed: device.bypassed,
+                parameterValues: structuredClone(device.parameterValues),
+                deviceState: structuredClone(device.deviceState),
+            };
+            trackStore.set({ tracks: [{ ...track, devices: [replacement] }], selectedTrackId: 'owner' });
             flushAutomergeStorageWrites();
             expect(authority?.matchesCommittedParameters({})).toBe(false);
             expect(authority?.isSameIncarnation()).toBe(false);

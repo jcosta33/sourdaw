@@ -47,6 +47,7 @@ function root() {
 }
 
 describe('Bacteria factory publication version race', () => {
+    let cleanupRace: (() => void) | undefined;
     beforeEach(async () => {
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const project = runProjectLoadTransaction();
@@ -60,6 +61,8 @@ describe('Bacteria factory publication version race', () => {
     });
 
     afterEach(() => {
+        cleanupRace?.();
+        cleanupRace = undefined;
         trackStore.set({ ...defaultTrackState, tracks: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
@@ -120,145 +123,206 @@ describe('Bacteria factory publication version race', () => {
         }
     });
 
-    it.each(['unsupported', 'sibling', 'creation', 'chain', 'chain-exhaustion', 'unrelated', 'snapshot-unsupported', 'snapshot-sibling'] as const)(
-        'resolves a late document change through Bacteria persistence (%s)',
-        async (kind) => {
-            fillActionDispatchRegisteredPorts();
-            configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
-            const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
-            const before = toBacteriaSnapshotsState(DEFAULT_PATCH.snapshots, {
-                modAssignments: [], sibling: 'original',
-            });
-            const unsupported = kind === 'unsupported' || kind === 'snapshot-unsupported';
-            const snapshot = kind === 'snapshot-unsupported' || kind === 'snapshot-sibling';
-            const chain = kind === 'chain' || kind === 'chain-exhaustion';
-            let chainChanges = 0;
-            let attempts = 0;
-            trackStore.set({
-                tracks: [{
-                    ...track,
-                    devices: [{
-                        id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {},
-                        ...(kind === 'creation' ? {} : { deviceState: before }),
-                    }],
-                }],
-                selectedTrackId: 'owner',
-            });
-            flushAutomergeStorageWrites();
-            const handlers = getArrangementHandlers();
-            let injected = false;
-            clearHandlerRegistry();
-            registerHandlerMap({
-                ...handlers,
-                setDeviceState: {
-                    ...handlers.setDeviceState,
-                    execute: (action, context) => {
-                        attempts++;
-                        if (kind === 'unrelated') {
-                            return { status: 'conflict' };
-                        }
-                        const result = handlers.setDeviceState.execute(action, context);
-                        if (!result || result.status !== 'written' || !result.commitValidation) {
-                            return result;
-                        }
-                        const guard = result.commitValidation;
-                        return {
-                            ...result,
-                            commitValidation: {
-                                ...guard,
-                                beforeCommit: () => {
-                                    const failure = guard.beforeCommit();
-                                    const repeatChainChange = kind === 'chain-exhaustion' && chainChanges < 5;
-                                    if (!failure && (!injected || repeatChainChange)) {
-                                        injected = true;
-                                        const peer = change(clone(root()), (document) => {
-                                            const devices = document.tracks.tracks[0]?.devices;
-                                            const device = devices?.[0];
-                                            if (!device) {
-                                                throw new Error('Missing peer device');
-                                            }
-                                            if (chain && devices) {
-                                                chainChanges++;
-                                                devices.push({
-                                                    id: `peer-device-${chainChanges}`, type: 'bacteria', name: 'Peer',
-                                                    bypassed: false, parameterValues: {},
-                                                });
-                                                return;
-                                            }
-                                            device.deviceState = {
-                                                version: unsupported ? 2 : 1,
-                                                data: { ...before.data, sibling: 'peer' },
-                                            };
-                                        });
-                                        replaceCrdtDocInLineage({ id: 'root', doc: peer });
-                                        trackStore.hydrate({ keepLocalRuntimeState: true });
-                                    }
-                                    return failure;
-                                },
-                            },
-                        };
-                    },
-                },
-            });
-            bacteriaStore.set({});
-            setBacteriaModAssignments('bacteria-1', []);
-            hydrateBacteriaPatchFromProject('bacteria-1');
-            const push = vi.spyOn(engine, 'pushBacteriaModAssignmentsToEngine');
-            const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-            const stop = initBacteriaModAssignmentsPersistence();
-            const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
-            const originalSnapshots = structuredClone(bacteriaStore.value?.['bacteria-1']?.patch.snapshots);
-            try {
-                if (snapshot) {
-                    captureBacteriaSnapshot('bacteria-1', 0);
-                } else {
-                    setBacteriaModAssignmentsWithAudio('bacteria-1', rows);
-                }
-                if (kind === 'unrelated') {
-                    await vi.waitFor(() => expect(errors).toHaveBeenCalledWith(expect.objectContaining({
-                        message: 'Failed to persist Bacteria device state',
-                    })));
-                    expect(attempts).toBe(1);
-                    expect(root().tracks.tracks[0]?.devices[0]?.deviceState).toEqual(before);
-                    return;
-                }
-                await vi.waitFor(() => expect(injected).toBe(true));
-                if (kind === 'chain-exhaustion') {
-                    await vi.waitFor(() => expect(chainChanges).toBe(5));
-                }
-                await vi.waitFor(() => {
-                    const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
-                    expect(saved?.version).toBe(unsupported ? 2 : 1);
-                    expect(saved?.data.sibling).toBe(chain ? 'original' : 'peer');
-                    if (chain) {
-                        expect(root().tracks.tracks[0]?.devices.map((device) => device.id)).toEqual([
-                            'bacteria-1', ...Array.from({ length: chainChanges }, (_, index) => `peer-device-${index + 1}`),
-                        ]);
-                    }
-                    if (snapshot) {
-                        const session = bacteriaStore.value?.['bacteria-1']?.patch.snapshots;
-                        expect(session).toEqual(fromBacteriaSnapshotsState(unsupported ? before : saved));
-                        if (unsupported) {
-                            expect(session).toEqual(originalSnapshots);
-                            expect(saved?.data.snapshots).toEqual(before.data.snapshots);
-                        } else {
-                            expect(session).not.toEqual(originalSnapshots);
-                        }
-                    } else {
-                        expect(fromBacteriaModAssignmentsState(saved)).toEqual(unsupported ? null : rows);
-                        expect(bacteriaStore.value?.['bacteria-1']?.patch.modAssignments).toEqual(unsupported ? [] : rows);
-                        expect(push).toHaveBeenLastCalledWith('bacteria-1', unsupported ? [] : rows);
-                    }
-                });
-            } finally {
-                stop();
-                push.mockRestore();
-                errors.mockRestore();
-                bacteriaStore.set({});
-                clearHandlerRegistry();
-            }
+    type RaceKind =
+        | 'unsupported'
+        | 'sibling'
+        | 'creation'
+        | 'chain'
+        | 'chain-exhaustion'
+        | 'unrelated'
+        | 'snapshot-unsupported'
+        | 'snapshot-sibling';
+
+    function startRace(kind: RaceKind) {
+        fillActionDispatchRegisteredPorts();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
+        const before = toBacteriaSnapshotsState(DEFAULT_PATCH.snapshots, {
+            modAssignments: [],
+            sibling: 'original',
+        });
+        const unsupported = kind === 'unsupported' || kind === 'snapshot-unsupported';
+        const snapshot = kind === 'snapshot-unsupported' || kind === 'snapshot-sibling';
+        const chain = kind === 'chain' || kind === 'chain-exhaustion';
+        let chainChanges = 0;
+        let attempts = 0;
+        const device = {
+            id: 'bacteria-1',
+            type: 'bacteria',
+            name: 'Bacteria',
+            bypassed: false,
+            parameterValues: {},
+            deviceState: before,
+        };
+        if (kind === 'creation') {
+            Reflect.deleteProperty(device, 'deviceState');
         }
-    );
+        trackStore.set({
+            tracks: [{ ...track, devices: [device] }],
+            selectedTrackId: 'owner',
+        });
+        flushAutomergeStorageWrites();
+        const handlers = getArrangementHandlers();
+        let injected = false;
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceState: {
+                ...handlers.setDeviceState,
+                execute: (action, context) => {
+                    attempts++;
+                    if (kind === 'unrelated') {
+                        return { status: 'conflict' };
+                    }
+                    const result = handlers.setDeviceState.execute(action, context);
+                    if (!result || result.status !== 'written' || !result.commitValidation) {
+                        return result;
+                    }
+                    const guard = result.commitValidation;
+                    return {
+                        ...result,
+                        commitValidation: {
+                            ...guard,
+                            beforeCommit: () => {
+                                const failure = guard.beforeCommit();
+                                const repeatChainChange = kind === 'chain-exhaustion' && chainChanges < 5;
+                                if (!failure && (!injected || repeatChainChange)) {
+                                    injected = true;
+                                    const peer = change(clone(root()), (document) => {
+                                        const devices = document.tracks.tracks[0]?.devices;
+                                        const device = devices?.[0];
+                                        if (!device) {
+                                            throw new Error('Missing peer device');
+                                        }
+                                        if (chain && devices) {
+                                            chainChanges++;
+                                            devices.push({
+                                                id: `peer-device-${chainChanges}`,
+                                                type: 'bacteria',
+                                                name: 'Peer',
+                                                bypassed: false,
+                                                parameterValues: {},
+                                            });
+                                            return;
+                                        }
+                                        device.deviceState = {
+                                            version: unsupported ? 2 : 1,
+                                            data: { ...before.data, sibling: 'peer' },
+                                        };
+                                    });
+                                    replaceCrdtDocInLineage({ id: 'root', doc: peer });
+                                    trackStore.hydrate({ keepLocalRuntimeState: true });
+                                }
+                                return failure;
+                            },
+                        },
+                    };
+                },
+            },
+        });
+        bacteriaStore.set({});
+        setBacteriaModAssignments('bacteria-1', []);
+        hydrateBacteriaPatchFromProject('bacteria-1');
+        const push = vi.spyOn(engine, 'pushBacteriaModAssignmentsToEngine');
+        const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const stop = initBacteriaModAssignmentsPersistence();
+        const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
+        const originalSnapshots = structuredClone(bacteriaStore.value?.['bacteria-1']?.patch.snapshots);
+        cleanupRace = () => {
+            stop();
+            push.mockRestore();
+            errors.mockRestore();
+            bacteriaStore.set({});
+            clearHandlerRegistry();
+        };
+        if (snapshot) {
+            captureBacteriaSnapshot('bacteria-1', 0);
+        } else {
+            setBacteriaModAssignmentsWithAudio('bacteria-1', rows);
+        }
+        return {
+            before,
+            rows,
+            originalSnapshots,
+            push,
+            errors,
+            attempts: () => attempts,
+            chainChanges: () => chainChanges,
+            injected: () => injected,
+        };
+    }
+
+    it.each(['unsupported', 'sibling', 'creation'] as const)('resolves routing race %s', async (kind) => {
+        const race = startRace(kind);
+        await vi.waitFor(() => expect(race.injected()).toBe(true));
+        await vi.waitFor(() => {
+            const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
+            const unsupported = kind === 'unsupported';
+            expect(saved?.version).toBe(unsupported ? 2 : 1);
+            expect(saved?.data.sibling).toBe('peer');
+            expect(fromBacteriaModAssignmentsState(saved)).toEqual(unsupported ? null : race.rows);
+            expect(bacteriaStore.value?.['bacteria-1']?.patch.modAssignments).toEqual(unsupported ? [] : race.rows);
+            expect(race.push).toHaveBeenLastCalledWith('bacteria-1', unsupported ? [] : race.rows);
+        });
+    });
+
+    it.each(['chain', 'chain-exhaustion'] as const)('retries a changed device chain %s', async (kind) => {
+        const race = startRace(kind);
+        const expectedChanges = kind === 'chain' ? 1 : 5;
+        await vi.waitFor(() => expect(race.chainChanges()).toBe(expectedChanges));
+        await vi.waitFor(() => {
+            const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
+            expect(saved?.version).toBe(1);
+            expect(saved?.data.sibling).toBe('original');
+            expect(root().tracks.tracks[0]?.devices.map((device) => device.id)).toEqual([
+                'bacteria-1', ...Array.from({ length: expectedChanges }, (_, index) => `peer-device-${index + 1}`),
+            ]);
+            expect(fromBacteriaModAssignmentsState(saved)).toEqual(race.rows);
+            expect(bacteriaStore.value?.['bacteria-1']?.patch.modAssignments).toEqual(race.rows);
+            expect(race.push).toHaveBeenLastCalledWith('bacteria-1', race.rows);
+        });
+    });
+
+    it.each(['snapshot-unsupported', 'snapshot-sibling'] as const)('resolves snapshot race %s', async (kind) => {
+        const race = startRace(kind);
+        await vi.waitFor(() => expect(race.injected()).toBe(true));
+        await vi.waitFor(() => {
+            const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
+            const unsupported = kind === 'snapshot-unsupported';
+            const session = bacteriaStore.value?.['bacteria-1']?.patch.snapshots;
+            expect(saved?.version).toBe(unsupported ? 2 : 1);
+            expect(saved?.data.sibling).toBe('peer');
+            expect(session).toEqual(fromBacteriaSnapshotsState(unsupported ? race.before : saved));
+        });
+    });
+
+    it('restores the snapshot when its envelope becomes unsupported', async () => {
+        const race = startRace('snapshot-unsupported');
+        await vi.waitFor(() => expect(race.injected()).toBe(true));
+        await vi.waitFor(() => {
+            const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
+            expect(bacteriaStore.value?.['bacteria-1']?.patch.snapshots).toEqual(race.originalSnapshots);
+            expect(saved?.data.snapshots).toEqual(race.before.data.snapshots);
+        });
+    });
+
+    it('retains the captured snapshot after a supported sibling change', async () => {
+        const race = startRace('snapshot-sibling');
+        await vi.waitFor(() => {
+            expect(bacteriaStore.value?.['bacteria-1']?.patch.snapshots).not.toEqual(race.originalSnapshots);
+            expect(fromBacteriaSnapshotsState(root().tracks.tracks[0]?.devices[0]?.deviceState))
+                .toEqual(bacteriaStore.value?.['bacteria-1']?.patch.snapshots);
+        });
+    });
+
+    it('propagates an unrelated conflict without retrying', async () => {
+        const race = startRace('unrelated');
+        await vi.waitFor(() => expect(race.errors).toHaveBeenCalledWith(expect.objectContaining({
+            message: 'Failed to persist Bacteria device state',
+        })));
+        expect(race.attempts()).toBe(1);
+        expect(root().tracks.tracks[0]?.devices[0]?.deviceState).toEqual(race.before);
+    });
 
     it.each([0, 2, 'creation', 'replacement', 'sibling'] as const)(
         'rejects a guarded mirror when the document changes at publication (%s)',
@@ -266,11 +330,14 @@ describe('Bacteria factory publication version race', () => {
             const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
             const before = { version: 1, data: { modAssignments: [], sibling: 'original' } };
             const initial = changeKind === 'creation' ? undefined : before;
+            const device = {
+                id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {}, deviceState: before,
+            };
+            if (!initial) {
+                Reflect.deleteProperty(device, 'deviceState');
+            }
             trackStore.set({
-                tracks: [{ ...track, devices: [{
-                    id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {},
-                    ...(initial ? { deviceState: initial } : {}),
-                }] }],
+                tracks: [{ ...track, devices: [device] }],
                 selectedTrackId: 'owner',
             });
             flushAutomergeStorageWrites();
@@ -303,7 +370,14 @@ describe('Bacteria factory publication version race', () => {
                         throw new Error('Missing peer device');
                     }
                     if (changeKind === 'replacement') {
-                        devices[0] = { ...device };
+                        devices[0] = {
+                            id: device.id,
+                            name: device.name,
+                            type: device.type,
+                            bypassed: device.bypassed,
+                            parameterValues: {},
+                            deviceState: { version: 1, data: { modAssignments: [], sibling: 'original' } },
+                        };
                     } else {
                         device.deviceState = {
                             version: typeof changeKind === 'number' ? changeKind : 1,
@@ -399,10 +473,11 @@ describe('Bacteria factory publication version race', () => {
             replaceCrdtDocInLineage({ id: 'root', doc: peer });
             trackStore.hydrate({ keepLocalRuntimeState: true });
         };
+        let lateFailure: string | null | undefined;
         transaction.validateCommit(() => {
             const failure = guard.beforeCommit();
             if (lateMutation) {
-                expect(failure).toBeNull();
+                lateFailure = failure;
                 installPeer();
             }
             return failure;
@@ -421,16 +496,16 @@ describe('Bacteria factory publication version race', () => {
             if (!lateMutation) {
                 installPeer();
             }
-            if (version === 1) {
+            let commitError: unknown;
+            try {
                 transaction.commit();
-            } else {
-                expect(() => transaction.commit()).toThrow();
-                transaction.abort();
+            } catch (error) {
+                commitError = error;
             }
-            if (lateMutation) {
-                expect(beforeMutation).toHaveBeenCalled();
-                expect(beforeMutation.mock.results[0]?.value).toBeTruthy();
-            }
+            expect(commitError instanceof Error).toBe(version !== 1);
+            expect(lateFailure).toBe(lateMutation ? null : undefined);
+            expect(lateMutation && beforeMutation.mock.calls.length > 0).toBe(lateMutation);
+            expect(lateMutation && beforeMutation.mock.results[0]?.value).toEqual(lateMutation ? expect.any(String) : false);
             const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
             const data = { modAssignments: version === 1 ? rows : [], futureKey: 'peer' };
             expect(saved).toEqual(version === 'missing' ? { data } : { version, data });

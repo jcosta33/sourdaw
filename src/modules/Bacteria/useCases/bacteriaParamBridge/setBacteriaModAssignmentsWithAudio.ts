@@ -1,17 +1,16 @@
 import { inject } from '#/infra/di/inject';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { isSupportedBacteriaDeviceState } from '../../models/isSupportedBacteriaDeviceState';
 import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
-import { setBacteriaModAssignments } from '../../stores/bacteriaStore';
+import { isSupportedBacteriaDeviceState } from '../../models/isSupportedBacteriaDeviceState';
+import { getBacteriaState, setBacteriaModAssignments } from '../../stores/bacteriaStore';
 
-import { findProjectDeviceState } from '../findProjectDeviceState';
 import { ownsPendingBacteriaField } from '../bacteriaPendingFieldBaselines';
 import { captureBacteriaDeviceIncarnation } from '../captureBacteriaDeviceIncarnation';
+import { findProjectDeviceState } from '../findProjectDeviceState';
 import { isBacteriaPatchHydratedFromCurrentProject } from '../isBacteriaPatchHydratedFromCurrentProject';
 import { isBacteriaModAssignmentsDocumented } from '../isBacteriaModAssignmentsDocumented';
 import { isReliableBacteriaFieldBaseline } from '../isReliableBacteriaFieldBaseline';
-import { getBacteriaState } from '../../stores/bacteriaStore';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
 import { pushBacteriaModAssignmentsToEngine } from './pushBacteriaModAssignmentsToEngine';

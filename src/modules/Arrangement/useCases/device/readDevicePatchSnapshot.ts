@@ -36,33 +36,40 @@ function readDeviceChain(track: Record<string, unknown>) {
     return { rows, ids };
 }
 
+function captureDeviceOwner(snapshot: Snapshot, trackId: string, device: Record<string, unknown>, input: Input): boolean {
+    if (!isRecord(device.parameterValues)) {
+        return false;
+    }
+    if (input.supportedDeviceStateVersion !== undefined && Object.hasOwn(device, 'deviceState')) {
+        const chunk = device.deviceState;
+        if (
+            chunk !== null &&
+            (!isRecord(chunk) || chunk.version !== input.supportedDeviceStateVersion || !isRecord(chunk.data))
+        ) {
+            return false;
+        }
+    }
+    const parameters: Record<string, unknown> = {};
+    for (const key of input.parameterIds) {
+        parameters[key] = entry(device.parameterValues, key);
+    }
+    snapshot.owners.push({ trackId, device });
+    let state: unknown = entry(device, 'deviceState');
+    if (input.deviceStateDataKeys) {
+        state = { fields: readCapturedDeviceStateFields(device.deviceState, input.deviceStateDataKeys) };
+    }
+    snapshot.value.owners.push({ trackId, type: device.type, state, parameters });
+    return true;
+}
+
 function captureDeviceOwners(snapshot: Snapshot, trackId: string, rows: readonly unknown[], input: Input): boolean {
     for (const device of rows) {
         if (!isRecord(device) || device.id !== input.deviceId) {
             continue;
         }
-        if (!isRecord(device.parameterValues)) {
+        if (!captureDeviceOwner(snapshot, trackId, device, input)) {
             return false;
         }
-        if (input.supportedDeviceStateVersion !== undefined && Object.hasOwn(device, 'deviceState')) {
-            const chunk = device.deviceState;
-            if (
-                chunk !== null &&
-                (!isRecord(chunk) || chunk.version !== input.supportedDeviceStateVersion || !isRecord(chunk.data))
-            ) {
-                return false;
-            }
-        }
-        const parameters: Record<string, unknown> = {};
-        for (const key of input.parameterIds) {
-            parameters[key] = entry(device.parameterValues, key);
-        }
-        snapshot.owners.push({ trackId, device });
-        let state: unknown = entry(device, 'deviceState');
-        if (input.deviceStateDataKeys) {
-            state = { fields: readCapturedDeviceStateFields(device.deviceState, input.deviceStateDataKeys) };
-        }
-        snapshot.value.owners.push({ trackId, type: device.type, state, parameters });
     }
     return true;
 }
