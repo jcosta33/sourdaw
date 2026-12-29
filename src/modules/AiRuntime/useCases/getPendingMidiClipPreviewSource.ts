@@ -1,7 +1,7 @@
 import { type ReadableStore } from '#/infra/store/types';
 import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
 import { collaborationStore } from '#/modules/Collaboration/stores';
-import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { type parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { subscribeToProjectIdentityChanges } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectIdentity,

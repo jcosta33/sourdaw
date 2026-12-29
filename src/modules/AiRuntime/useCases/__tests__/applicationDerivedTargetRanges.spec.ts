@@ -481,7 +481,9 @@ describe('application-derived plan target ranges', () => {
         expect(source.getSnapshot()).toBeNull();
         expect(automationStore.value?.lanes[0]?.points).toEqual(preview.points);
         flushAutomergeStorageWrites();
-        expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation?.lanes[0]?.points).toEqual(preview.points);
+        expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation?.lanes[0]?.points).toEqual(
+            preview.points
+        );
         expect(beats.map((beat) => getAutomationValueAtBeat('gain-ride', beat))).toEqual(sampled);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(await undo()).toEqual({ headConsumed: true });

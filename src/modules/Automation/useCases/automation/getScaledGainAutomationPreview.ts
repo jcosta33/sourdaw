@@ -6,15 +6,15 @@ import { getAutomationLaneCeiling } from './getAutomationLaneCeiling';
 import { transformAutomationPoints } from './transformAutomationPoints';
 
 export function getScaledGainAutomationPreview(laneId: string, factor: number) {
-    const lanes = automationStore.value?.lanes;
-    const lane = lanes?.find((candidate) => candidate.id === laneId);
+    const lanes = automationStore.value?.lanes ?? [];
+    const lane = lanes.find((candidate) => candidate.id === laneId);
     if (
         lane === undefined ||
         lane.parameterId !== 'gain' ||
         lane.clipId !== undefined ||
         lane.linkedLaneId !== undefined ||
         lane.points.length === 0 ||
-        lanes?.some((candidate) => candidate.linkedLaneId === laneId) ||
+        lanes.some((candidate) => candidate.linkedLaneId === laneId) ||
         !Number.isFinite(factor) ||
         factor <= 0 ||
         factor > 16

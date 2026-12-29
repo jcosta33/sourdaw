@@ -118,7 +118,10 @@ const pendingGain = vi.hoisted(() => ({
         confirmationId: 'gain-confirmation',
         laneId: 'gain-lane',
         trackId: 'bass',
-        points: [{ beat: 2, value: 0.25 }, { beat: 6, value: 0.75 }],
+        points: [
+            { beat: 2, value: 0.25 },
+            { beat: 6, value: 0.75 },
+        ],
         valueAtBeat: (beat: number) => 0.25 + (beat - 2) / 8,
     },
 }));

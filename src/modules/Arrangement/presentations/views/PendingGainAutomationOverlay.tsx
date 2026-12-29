@@ -19,6 +19,29 @@ import { forEachInlineAutomationSegment } from '../renderers/inlineAutomationEnv
 
 const source = getPendingGainAutomationPreviewSource();
 
+function placePreviewRow(
+    rows: ReturnType<typeof buildTimelineRenderModel>['tracks'],
+    preview: NonNullable<ReturnType<typeof source.getSnapshot>>,
+    scrollY: number
+) {
+    const rowIndex = rows.findIndex((row) => row.id === preview.trackId);
+    const row = rows[rowIndex];
+    const rowTop = getRenderedTrackTops(rows)[rowIndex];
+    if (row === undefined || rowTop === undefined) {
+        return null;
+    }
+
+    const lanes = row.automationLanes ?? [];
+    const laneIndex = lanes.findIndex((lane) => lane.id === preview.laneId);
+    const lane = lanes[laneIndex];
+    if (lane === undefined || lane.parameterId !== 'gain') {
+        return null;
+    }
+
+    const top = rowTop + getAutomationSubLaneTop(row.height, row.variationLanes?.length ?? 0, laneIndex) - scrollY;
+    return { lane, top };
+}
+
 export const PendingGainAutomationOverlay = () => {
     const preview = useSyncExternalStore(source.subscribeReact, source.getSnapshot);
     const view = useStoreSelector(timelineViewStore, (state) => state);
@@ -32,16 +55,12 @@ export const PendingGainAutomationOverlay = () => {
     }
 
     const rows = buildTimelineRenderModel({ editing, lanes }, heightMode).tracks;
-    const rowIndex = rows.findIndex((row) => row.id === preview.trackId);
-    const row = rows[rowIndex];
-    const rowTop = getRenderedTrackTops(rows)[rowIndex];
-    const laneIndex = row?.automationLanes?.findIndex((lane) => lane.id === preview.laneId) ?? -1;
-    const lane = row?.automationLanes?.[laneIndex];
-    if (row === undefined || rowTop === undefined || lane === undefined || lane.parameterId !== 'gain') {
+    const placement = placePreviewRow(rows, preview, view.scrollY);
+    if (placement === null) {
         return null;
     }
 
-    const top = rowTop + getAutomationSubLaneTop(row.height, row.variationLanes?.length ?? 0, laneIndex) - view.scrollY;
+    const { lane, top } = placement;
     let path = '';
     forEachInlineAutomationSegment(
         { ...lane, valueAtBeat: preview.valueAtBeat },
