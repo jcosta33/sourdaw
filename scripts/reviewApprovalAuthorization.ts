@@ -73,4 +73,3 @@ export function approvalCanAuthorize(
         state.unresolvedThreads === 0
     );
 }
-

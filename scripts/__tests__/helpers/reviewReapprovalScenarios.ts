@@ -283,7 +283,13 @@ function fixture() {
     };
     const publish = () => runPublishReviewCli([String(number), '--reapprove', '99'], dependencies);
     const binding = () =>
-        readDeliveryReviewAuthorization(root, number, head, () => '', () => ({ general: true, base: state.base }));
+        readDeliveryReviewAuthorization(
+            root,
+            number,
+            head,
+            () => '',
+            () => ({ general: true, base: state.base })
+        );
     let recoveryOwner: string | undefined;
     let originalRecoveryOwner: string | undefined;
     const recover = async (inspect?: () => RecoveryInspection) => {
