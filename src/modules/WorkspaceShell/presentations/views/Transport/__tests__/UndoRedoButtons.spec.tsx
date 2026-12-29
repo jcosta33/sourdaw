@@ -34,7 +34,9 @@ const renderKeys = () => renderWithTooltip(<UndoRedoButtons canUndo={true} canRe
 
 const press = (key: HTMLElement, milliseconds: number): void => {
     fireEvent.pointerDown(key, { button: 0 });
-    act(() => vi.advanceTimersByTime(milliseconds));
+    act(() => {
+        vi.advanceTimersByTime(milliseconds);
+    });
     fireEvent.pointerUp(key, { button: 0 });
     fireEvent.click(key, { detail: 1 });
 };
@@ -119,7 +121,9 @@ describe('UndoRedoButtons', () => {
         expect(openUndoHistory).not.toHaveBeenCalled();
 
         fireEvent.pointerDown(key, { button: 0 });
-        act(() => vi.advanceTimersByTime(500));
+        act(() => {
+            vi.advanceTimersByTime(500);
+        });
         fireEvent.pointerLeave(key);
         // A click from the keyboard carries no press count.
         fireEvent.click(key, { detail: 0 });
