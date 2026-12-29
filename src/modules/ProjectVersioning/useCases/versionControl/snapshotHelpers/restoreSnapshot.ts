@@ -164,10 +164,7 @@ export const restoreSnapshot = inject({ logger })(
             }
 
             const currentLoopSlots = committedLoopStationStore.value?.slots ?? [];
-            if (
-                loopGuardApplies(parsed, currentLoopSlots) &&
-                !committedLoopsSurviveRestore(parsed, currentLoopSlots)
-            ) {
+            if (loopGuardApplies(parsed, currentLoopSlots) && !committedLoopsSurviveRestore(parsed, currentLoopSlots)) {
                 logger.warn('Refusing version restore: it would drop or orphan committed Loop Station loops.');
                 notifyUser(LOOP_RESTORE_REFUSAL, 'warning');
                 return false;
