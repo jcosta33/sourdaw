@@ -7,6 +7,7 @@ import { undoStore, undoTreeStore } from '#/modules/Command/stores';
 import { normalizeTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { addTakeLane } from '../../../useCases/comping/addTakeLane';
 import { TakeLanesView } from '../TakeLanesView';
 
 describe('TakeLanesView keyboard focus', () => {
