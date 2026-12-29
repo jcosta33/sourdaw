@@ -103,6 +103,8 @@ describe('Rust source line counting', () => {
         'let s = r#"unclosed',
         `let c = '${escape}`,
         `let c = b'${escape}`,
+        `let c = '${escape}x';`,
+        `let c = '${escape}u';`,
     ];
     it.each(incomplete)(
         'reports incomplete lexical input %s',

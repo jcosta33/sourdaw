@@ -7,7 +7,7 @@ type RustLexicalState =
 
 type ScanStep = { state: RustLexicalState; index: number; code: boolean };
 
-const characterLiteral = /^'(?:[^'\\\r\n]|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|[^\r\n]))'/u;
+const characterLiteral = /^'(?:[^'\\\r\n]|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|['"\\nrt0]))'/u;
 const rawIdentifier = /^r#[_\p{XID_Start}][_\p{XID_Continue}]*/u;
 const rawStringStart = /^(?:br|cr|r)(#*)"/u;
 
