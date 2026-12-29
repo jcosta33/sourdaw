@@ -406,8 +406,8 @@ async function coordinateMovedDeliveryHead(headKind: 'ordinary' | 'workflow', al
         primaryRoot: () => root,
         serializeDelivery: withPullRequestDeliveryLock,
         authenticateAuthor: async (_root, permissions) => {
-            mintedPermissions.push(permissions);
-            return authentication(permissions);
+            mintedPermissions.push(structuredClone(permissions));
+            return authentication(structuredClone(permissions));
         },
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
