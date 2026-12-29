@@ -95,14 +95,8 @@ struct SourceMapping {
 }
 
 impl SourceMapping {
-    fn derive(
-        input: InputClockObservation,
-        engine: EngineClockObservation,
-    ) -> Option<Self> {
-        if !input.valid
-            || input.domain_id != engine.domain_id
-            || input.stream_epoch == 0
-        {
+    fn derive(input: InputClockObservation, engine: EngineClockObservation) -> Option<Self> {
+        if !input.valid || input.domain_id != engine.domain_id || input.stream_epoch == 0 {
             return None;
         }
         let engine_domain_offset =
