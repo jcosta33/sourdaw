@@ -299,7 +299,7 @@ export function buildPublicPluginsArgv(
     ];
 }
 
-const OXLINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+export const OXLINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte|astro)$/u;
 
 /**
  * Oxlint prints "Finished in 1.2s on 12481 files with 102 rules using 12 threads."

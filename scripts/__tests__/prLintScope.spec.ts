@@ -411,6 +411,36 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(result.invoked).toBe(`lint\n--\n${DOT_EXTENSION_TARGET}\n`);
     });
 
+    it.each([
+        ['src/App.vue', 'M'],
+        ['src/App.vue', 'A'],
+        ['src/App.svelte', 'M'],
+        ['src/App.svelte', 'A'],
+        ['src/App.astro', 'M'],
+        ['src/App.astro', 'A'],
+    ])('lints %s framework source with change status %s through focused lint', (path, status) => {
+        let before: Record<string, string> = {};
+        if (status === 'M') {
+            before = { [path]: '<template>before</template>\n' };
+        }
+        const fixture = integrationFixture(before, { [path]: '<template>after</template>\n' });
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path, status }],
+            files: [path],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${path}\n`);
+    });
+
     it('skips a non-ESLint-scope source file that all three lint passes ignore', () => {
         const fixture = integrationFixture(
             { [WASM]: 'export const probe = 1;\n' },
@@ -772,6 +802,9 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'src/.hidden/foo.ts',
             'src/.ts',
             'src/.tsx',
+            'src/App.astro',
+            'src/App.svelte',
+            'src/App.vue',
             DOT_TARGET,
             'electron/main.ts',
             'scripts/.hidden/tool.ts',
@@ -790,6 +823,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const native = invocations.find((line) => line.startsWith('exec oxlint --no-error-on-unmatched-pattern')) ?? '';
         const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
         const quality = invocations.find((line) => line.includes('--config=.oxlint-quality.json')) ?? '';
+        const eslintTokens = eslint.split(' ');
 
         for (const target of [
             'src/a.ts',
@@ -805,14 +839,18 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'server/index.ts',
             'scripts/lint/sourdaw.mjs',
         ]) {
-            expect(eslint).toContain(target);
+            expect(eslintTokens).toContain(target);
         }
-        expect(eslint).not.toContain('tests/e2e/fixtures/hmrDisconnect/App.js');
-        expect(eslint).not.toContain('scripts/tool.mjs');
+        expect(eslintTokens).not.toContain('tests/e2e/fixtures/hmrDisconnect/App.js');
+        expect(eslintTokens).not.toContain('scripts/tool.mjs');
+        for (const target of ['src/App.astro', 'src/App.svelte', 'src/App.vue']) {
+            expect(eslintTokens).not.toContain(target);
+        }
 
         for (const line of [native, plugins, quality]) {
+            const tokens = line.split(' ');
             for (const target of targets) {
-                expect(line).toContain(target);
+                expect(tokens).toContain(target);
             }
         }
     });

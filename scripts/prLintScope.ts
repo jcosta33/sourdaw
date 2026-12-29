@@ -5,10 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-import { isEslintTarget, isIgnoredByPattern, PR_LINT_SCOPE_ENV, readOxlintConfig } from './runLint.ts';
+import {
+    isEslintTarget,
+    isIgnoredByPattern,
+    OXLINT_SOURCE_EXTENSION,
+    PR_LINT_SCOPE_ENV,
+    readOxlintConfig,
+} from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
-export const LINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
+export const LINT_SOURCE_EXTENSION = OXLINT_SOURCE_EXTENSION;
 export const LINT_FULL_REASON = 'lint-rule-config-or-baseline' as const;
 export const FULL = { mode: 'full' } as const;
 
@@ -162,7 +168,7 @@ function isUnderLintRoot(path: string): boolean {
 }
 
 export function isLintTargetPath(root: string, path: string): boolean {
-    if (!LINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
+    if (!OXLINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
         return false;
     }
     const passes = lintIgnorePatterns(root);
