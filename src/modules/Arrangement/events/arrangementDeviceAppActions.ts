@@ -186,6 +186,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       }
     | {
@@ -198,6 +205,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       };
 

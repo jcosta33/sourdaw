@@ -7,7 +7,7 @@ export {
     readPersistedClapAuxReturn,
 } from './clapAuxReturnStore';
 export { clapAuxReturnKey } from './clapAuxReturnKey';
-export { sidechainStore, defaultSidechainStoreState } from './sidechainStore';
+export { sidechainStore, defaultSidechainStoreState, isSavedClapDetectorRoute } from './sidechainStore';
 export type { SidechainStoreState } from './sidechainStore';
 export {
     clapAuxReturnWitnessStore,
