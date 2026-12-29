@@ -162,7 +162,7 @@ describe('lane:cleanup saved status', () => {
                         status: 'pending',
                         attempts: 1,
                         nextAttemptAt: rowDeadline,
-                        reason: 'awaiting inspection',
+                        reason: 'awaiting inspection \u009b',
                     })
                 );
             }
@@ -184,6 +184,7 @@ describe('lane:cleanup saved status', () => {
             const replacedLine = lines.find((line) => line.includes(replaced));
             expect(presentLine).toContain('pending');
             expect(presentLine).toContain('awaiting inspection');
+            expect(presentLine).toContain('\\u009b');
             expect(presentLine).toContain('path present');
             expect(presentLine).toMatch(/\bregistered\b/);
             expect(presentLine).toContain('fix/present');

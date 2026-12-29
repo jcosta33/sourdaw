@@ -15,8 +15,13 @@ import {
 import { laneIdentity, parseWorktrees, sameLaneIdentity } from './removeLane.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
+function quoteStatus(value: string): string {
+    return JSON.stringify(value).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (character) =>
+        `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
+    );
+}
+
 function reportCleanupStatus(primaryRoot: string): void {
-    const { records, backoffUntil } = readCleanupStatusState(primaryRoot);
     const worktrees = parseWorktrees(
         spawnCapture('git', ['worktree', 'list', '--porcelain', '-z'], {
             cwd: primaryRoot,
@@ -24,6 +29,10 @@ function reportCleanupStatus(primaryRoot: string): void {
             trim: false,
         })
     );
+    if (worktrees[0]?.path !== primaryRoot) {
+        throw new Error('cleanup status requires the protected primary checkout');
+    }
+    const { records, backoffUntil } = readCleanupStatusState(primaryRoot);
     const byPath = new Map(worktrees.map((lane) => [lane.path, lane]));
     const now = Date.now();
     for (const record of records) {
@@ -36,6 +45,9 @@ function reportCleanupStatus(primaryRoot: string): void {
             const entry = lstatSync(path, { throwIfNoEntry: false });
             if (entry === undefined) {
                 pathKind = 'path absent';
+                if (lane !== undefined) {
+                    action = 'preserve registration and index; ask the lane owner to reconcile custody';
+                }
             } else if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
                 pathKind = 'path present, not a canonical directory';
             } else {
@@ -61,7 +73,7 @@ function reportCleanupStatus(primaryRoot: string): void {
                 }
             }
         } catch (error) {
-            inspection = `; inspection error ${JSON.stringify(cleanupFailureReason(error))}`;
+            inspection = `; inspection error ${quoteStatus(cleanupFailureReason(error))}`;
         }
         if (record.status === 'removed') {
             action = 'saved record removed; preserve any current path and reconcile custody';
@@ -69,13 +81,13 @@ function reportCleanupStatus(primaryRoot: string): void {
         let registration = 'unregistered';
         if (lane !== undefined) {
             registration =
-                `registered branch ${JSON.stringify(lane.branch ?? 'detached')} ` +
-                `head ${JSON.stringify(lane.head)}`;
+                `registered branch ${quoteStatus(lane.branch ?? 'detached')} ` +
+                `head ${quoteStatus(lane.head)}`;
         }
         const owner = lane?.lockReason === AUTHOR_LOCK_REASON ? 'Sourdaw author' : 'owner unknown';
         console.log(
-            `${record.status} ${JSON.stringify(path)}: ${pathKind}; ${registration}; ${owner}; ` +
-                `last reason ${JSON.stringify(cleanupFailureReason(record.reason))}; ${action}${inspection}`
+            `${record.status} ${quoteStatus(path)}: ${pathKind}; ${registration}; ${owner}; ` +
+                `last reason ${quoteStatus(cleanupFailureReason(record.reason))}; ${action}${inspection}`
         );
     }
 }
@@ -100,7 +112,7 @@ async function main(): Promise<number> {
         return 0;
     } catch (error) {
         const reason = cleanupFailureReason(error);
-        console.error(status ? JSON.stringify(reason) : reason);
+        console.error(status ? quoteStatus(reason) : reason);
         return 1;
     }
 }
