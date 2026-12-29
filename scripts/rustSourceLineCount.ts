@@ -1,6 +1,7 @@
 type RustLexicalState =
     | { kind: 'code' }
     | { kind: 'block'; depth: number }
+    | { kind: 'invalid-character' }
     | { kind: 'string' }
     | { kind: 'raw'; hashes: number };
 
@@ -77,6 +78,9 @@ function scanCode(line: string, index: number): ScanStep {
     }
 
     const character = rest.match(characterLiteral);
+    if (!character && rest[0] === "'" && rest.charCodeAt(1) === 92) {
+        return { state: { kind: 'invalid-character' }, index: line.length, code: false };
+    }
     if (character) {
         return { state: { kind: 'code' }, index: index + character[0].length, code: true };
     }
@@ -93,6 +97,9 @@ function scanLine(line: string, initial: RustLexicalState): { state: RustLexical
 
     while (index < line.length) {
         let step: ScanStep;
+        if (state.kind === 'invalid-character') {
+            return { state, code };
+        }
         if (state.kind === 'block') {
             step = scanBlock(line, index, state.depth);
         } else if (state.kind === 'string' || state.kind === 'raw') {

@@ -96,7 +96,15 @@ describe('Rust source line counting', () => {
         expect(countRustSourceLines('tokens.rs', source)).toBe(4);
     });
 
-    it.each(['/* unclosed', 'let s = "unclosed', 'let s = r#"unclosed'])(
+    const escape = String.fromCharCode(92);
+    const incomplete = [
+        '/* unclosed',
+        'let s = "unclosed',
+        'let s = r#"unclosed',
+        `let c = '${escape}`,
+        `let c = b'${escape}`,
+    ];
+    it.each(incomplete)(
         'reports incomplete lexical input %s',
         (source) => {
             const path = 'odd"file.rs';
@@ -246,7 +254,9 @@ describe('file growth advisory CLI', () => {
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
             write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
             write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
-            write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "crates/example/nested", "../escape"]\n');
+            write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "crates/example/nested", "tools/processor", "../escape"]\n');
+            write('tools/processor/Cargo.toml', '[package]\nname = "processor"\n');
+            write('tools/processor/src/lib.rs', 'fn item() {}\n'.repeat(601));
             write('crates/example/vendor/other/Cargo.toml', '[workspace]\n');
             write('crates/example/vendor/other/src/lib.rs', 'invalid standalone Rust /*');
             write('crates/example/nested/Cargo.toml', '[package]\nname = "nested"\n');
@@ -282,6 +292,8 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).toContain(rustTestAdvice);
             expect(warning.stdout).toContain('unmeasured "upstream/proof.rs": unsupported production source');
             expect(warning.stdout).toContain('unmeasured "escape/src/lib.rs": unsupported production source');
+            const toolAdvice = 'growth advice "tools/processor/src/lib.rs": 601 source lines; size limit 600; previous absent';
+            expect(warning.stdout).toContain(toolAdvice);
             const standaloneWarning = 'unmeasured "crates/example/vendor/other/src/lib.rs": unsupported production source';
             expect(warning.stdout).toContain(standaloneWarning);
             const nestedAdvice = 'growth advice "crates/example/nested/src/lib.rs": 601 source lines; size limit 600; previous absent';

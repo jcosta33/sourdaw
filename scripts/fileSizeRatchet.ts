@@ -91,7 +91,7 @@ function filePolicy(entry: SizeEntry, workspace: Workspace): FilePolicy | undefi
         return undefined;
     }
 
-    if (entry.path.startsWith('crates/') && entry.path.endsWith('.rs') && isMemberSource(entry.path, workspace)) {
+    if (entry.path.endsWith('.rs') && isMemberSource(entry.path, workspace)) {
         return { language: 'rust', limits: RUST_LIMITS };
     }
 
@@ -151,7 +151,7 @@ function readWorkspace(
         manifestEntries.filter((entry) => /^100(?:644|755)$/u.test(entry.mode)).map((entry) => entry.path)
     );
     const members = new Set(
-        paths.filter((path) => /^crates\/(?:[^/.][^/]*\/)+Cargo\.toml$/u.test(path) && regular.has(path))
+        paths.filter((path) => /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+Cargo\.toml$/u.test(path) && regular.has(path))
     );
     return { members, manifests };
 }
