@@ -3,6 +3,7 @@ import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type Take, type TakeLane } from '../../models/TakeLane';
 
 import { regionsOverlap } from './regionsOverlap';
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 
 /**
  * The captured pre-removal lane reconciled onto the live one, or null when live
@@ -34,9 +35,10 @@ import { regionsOverlap } from './regionsOverlap';
  * region overlaps itself, and a zero-length region (which `compRegionInterval`'s
  * `endBeat > startBeat` law never produces) is the only shape it could not absorb.
  * Order follows the capture for the takes it knows and appends the live-only ones;
- * regions are ordered by beat, as the store's own shape requires. A live selection
- * takes precedence over a restored take's captured selection. When live has no
- * selection, at most one restored selected take regains it.
+ * regions are ordered by beat, as the store's own shape requires. A restored take
+ * follows the re-key selection law: a selected eligible split sibling wins, a live
+ * unselected sibling preserves the peer's current choice, and captured selection
+ * applies only when no live sibling remains (at most one prior group).
  */
 export function reconcileLane(
     live: TakeLane,
@@ -46,6 +48,9 @@ export function reconcileLane(
 ): TakeLane | null {
     const retiredTakeIdSet = new Set(retiredTakeIds);
     const liveTakesById = new Map(live.takes.map((take) => [take.id, take]));
+    const liveTakeIds = new Set(liveTakesById.keys());
+    const capturedTakesById = new Map(captured.takes.map((take) => [take.id, take]));
+    const capturedTakeIds = new Set(capturedTakesById.keys());
 
     const reAddedTakeIds = new Set<string>();
     const takes: Take[] = [];
@@ -58,13 +63,19 @@ export function reconcileLane(
         }
         if (retiredTakeIdSet.has(take.id)) {
             const restored = structuredClone(take);
-            restored.selected = take.selected && !hasSelectedTake;
+            restored.selected = resolveRestoredTakeSelected({
+                target: take,
+                reconciled: takes,
+                live: live.takes,
+                toById: capturedTakesById,
+                fromIds: liveTakeIds,
+                hasSelectedTake,
+            });
             hasSelectedTake = hasSelectedTake || restored.selected;
             takes.push(restored);
             reAddedTakeIds.add(take.id);
         }
     }
-    const capturedTakeIds = new Set(captured.takes.map((take) => take.id));
     for (const take of live.takes) {
         if (!capturedTakeIds.has(take.id)) {
             takes.push(take);

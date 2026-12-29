@@ -5,7 +5,8 @@
 
 import { type FermenterPatch, DEFAULT_PATCH } from '../models/FermenterPatch';
 
-// Consumer-local shapes (AGENTS.md §95 — model isolation). Structurally identical to
+// Consumer-local shapes (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Structurally identical to
 // Arrangement's SoundPreset/DevicePreset for the fields this factory emits.
 type DevicePreset = {
     type: string;
