@@ -85,6 +85,10 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             return;
         }
 
+        if (tool !== 'select' && tool !== 'stretch') {
+            return;
+        }
+
         // ── Ctrl/Cmd+Shift+drag: slip edit clip content (A10) ──
         if ((event.ctrlKey || event.metaKey) && event.shiftKey) {
             const slipHit = hitTestClip(x, y);

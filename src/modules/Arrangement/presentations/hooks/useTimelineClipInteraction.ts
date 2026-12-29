@@ -158,7 +158,7 @@ function previewTrimStartMove(owner: ClipInteractionOwner, dragState: DragState,
     }
 }
 
-function previewStretchMove(owner: ClipInteractionOwner, dragState: DragState, rawBeat: number): void {
+function previewStretchMove(dragState: DragState, rawBeat: number): void {
     let newEnd = Math.max(dragState.startBeat + 0.25, snapToGrid(rawBeat));
     const trimmedClip = trackStore.value?.tracks
         .flatMap((track) => track.clips)
@@ -244,7 +244,7 @@ function previewClipMove(owner: ClipInteractionOwner, x: number, y: number): voi
         return;
     }
     if (dragState.mode === 'stretch') {
-        previewStretchMove(owner, dragState, rawBeat);
+        previewStretchMove(dragState, rawBeat);
         return;
     }
     previewClipDragOverTracks(owner, dragState, rawBeat, y);
