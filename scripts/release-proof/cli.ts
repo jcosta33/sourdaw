@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 
+import { ensureStagedElectronFfmpeg } from '../patentFreeElectronFfmpeg.ts';
+
 import { argument, gitRevision } from './assembly-git.ts';
 import { validateReleaseProof } from './candidate-validation.ts';
 import { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } from './corresponding-source.ts';
@@ -10,11 +12,15 @@ import type { ElectronRuntimeContract } from '../electronRuntimeContract.ts';
 export async function runReleaseProofCliWithRoot(
     args: readonly string[],
     root: string,
-    runtimeContract: ElectronRuntimeContract
+    runtimeContract: ElectronRuntimeContract,
+    options: { fetcher?: typeof fetch } = {}
 ): Promise<string> {
     const mode = args[0] ?? 'check';
     if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
+        if (mode === 'check') {
+            await ensureStagedElectronFfmpeg(runtimeContract, { fetcher: options.fetcher }, root);
+        }
         const expectedRevision = gitRevision(root);
         const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
         const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';

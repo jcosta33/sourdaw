@@ -1,6 +1,10 @@
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { type ReactElement, useEffect, useRef } from 'react';
+
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { createStore } from '#/infra/store/createStore';
+import { useStore } from '#/infra/store/useStore';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 
 import { CommandPalette } from '../CommandPalette';
@@ -364,5 +368,90 @@ describe('CommandPalette', () => {
         screen.getByRole('button', { name: 'Outside', hidden: true }).focus();
 
         expect(document.activeElement).toBe(input);
+    });
+
+    describe('focus after the palette closes', () => {
+        const commandFocus = createStore({ initialData: { wanted: false } });
+
+        /** Takes focus on mount, after the closing dialog has let go of its focus trap. */
+        const CommandTarget = (): ReactElement => {
+            const ref = useRef<HTMLButtonElement>(null);
+            useEffect(() => ref.current?.focus(), []);
+            return (
+                <button ref={ref} type="button">
+                    Command target
+                </button>
+            );
+        };
+
+        const Workspace = (): ReactElement => {
+            const wanted = useStore(commandFocus, { wanted: false }).wanted;
+            return (
+                <>
+                    <button
+                        type="button"
+                        onClick={() => workspaceStore.set({ ...defaultWorkspaceState, commandPaletteOpen: true })}
+                    >
+                        Opener
+                    </button>
+                    {wanted ? <CommandTarget /> : null}
+                    <CommandPalette />
+                </>
+            );
+        };
+
+        const openFromOpener = async () => {
+            workspaceStore.set(defaultWorkspaceState);
+            closeHook.onClose = () => workspaceStore.set({ ...defaultWorkspaceState, commandPaletteOpen: false });
+            render(<Workspace />);
+            const opener = screen.getByRole('button', { name: 'Opener' });
+            act(() => opener.focus());
+            fireEvent.click(opener);
+            const search = screen.getByRole('combobox');
+            await waitFor(() => expect(search).toHaveFocus());
+
+            // The closing dialog announces the moment it hands focus back.
+            const dialog = screen.getByRole('dialog');
+            const handedBack = new Promise<void>((resolve) => {
+                dialog.addEventListener('focusScope.autoFocusOnUnmount', () => resolve(), { once: true });
+            });
+
+            return { opener, search, handedBack };
+        };
+
+        beforeEach(() => {
+            commandFocus.set({ wanted: false });
+        });
+
+        it('returns to where it was when Escape closes the palette', async () => {
+            const { opener, search, handedBack } = await openFromOpener();
+
+            fireEvent.keyDown(search, { key: 'Escape' });
+            await act(() => handedBack);
+
+            expect(opener).toHaveFocus();
+        });
+
+        it('returns to where it was after a command that moves no focus', async () => {
+            const { opener, search, handedBack } = await openFromOpener();
+
+            fireEvent.keyDown(search, { key: 'Enter' });
+            await act(() => handedBack);
+
+            expect(executeUserAppAction).toHaveBeenCalledOnce();
+            expect(opener).toHaveFocus();
+        });
+
+        it('stays where a command moved it', async () => {
+            vi.mocked(executeUserAppAction).mockImplementation(async () => {
+                commandFocus.set({ wanted: true });
+            });
+            const { search, handedBack } = await openFromOpener();
+
+            fireEvent.keyDown(search, { key: 'Enter' });
+            await act(() => handedBack);
+
+            expect(screen.getByRole('button', { name: 'Command target' })).toHaveFocus();
+        });
     });
 });

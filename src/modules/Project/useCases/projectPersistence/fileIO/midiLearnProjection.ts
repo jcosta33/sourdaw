@@ -15,8 +15,7 @@ let registeredProjection: MidiLearnProjection | null = null;
 
 /**
  * Project may not import ControlSurface, which owns MIDI learn, so the
- * composition root (`#/app/registerSupportingServicePorts`) fills this once at
- * boot, before anything can save a project.
+ * composition root fills this once at boot, before anything can save a project.
  */
 export const midiLearnProjection = {
     /**

@@ -319,7 +319,7 @@ async function playAndStop(page: Page) {
 
 async function saveAndReload(page: Page, projectId: string) {
     await chooseProjectDirectory(page);
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: /^Save/ }).click();
     await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
     const headers = await page.evaluate(async (id) => {

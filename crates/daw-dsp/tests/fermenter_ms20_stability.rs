@@ -28,8 +28,8 @@ struct ShippedPreset {
 }
 
 const CRUSTY_SCREAM: ShippedPreset = ShippedPreset {
-    // Mirrors fermenterPresets.ts; keep this native guard in lockstep with
-    // the shipped patch so the engine is tested without requiring a WASM build.
+    // Mirrors the shipped preset; keep this native guard in lockstep with it so
+    // the engine is tested without requiring a WASM build.
     name: "Crusty Scream",
     parameters: &[
         ("engine", 1.0),
@@ -47,7 +47,6 @@ const CRUSTY_SCREAM: ShippedPreset = ShippedPreset {
 };
 
 const CRACKER_CLAV: ShippedPreset = ShippedPreset {
-    // Mirrors fermenterPresets.ts; see the note above.
     name: "Cracker Clav",
     parameters: &[
         ("engine", 1.0),

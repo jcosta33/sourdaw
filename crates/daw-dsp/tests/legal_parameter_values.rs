@@ -1,11 +1,9 @@
 //! The `daw-dsp` half of the legal-value weld.
 //!
-//! `src/modules/Arrangement/models/DeviceLegalParameterValues.json` states, for
-//! every value a host-declared legal set can be asked about, which setting the
-//! engine resolves it to. The host asserts that its delivery law and its
-//! declared set agree with that column
-//! (`src/modules/Arrangement/models/__tests__/DeviceLegalParameterValues.spec.ts`);
-//! this file asserts that the engines here do.
+//! The host's declared table states, for every value a host-declared legal set
+//! can be asked about, which setting the engine resolves it to. The host
+//! asserts that its delivery law and its declared set agree with that column;
+//! these tests assert that the engines here do.
 //!
 //! The point is that neither side can move alone. A host descriptor that
 //! declares `crust/oversampling` legal at `{1,2,4,8,16,32}` is a claim about
@@ -13,9 +11,8 @@
 //! range shipped for as long as it did precisely because the two sides were
 //! only ever read one at a time.
 //!
-//! The fixture lives under `src/` rather than in this crate, following
-//! `grinderAudioParamContract.json` — the host is the side that ships it, and a
-//! copy here would be a fourth place to forget.
+//! The declared table lives with the host rather than in this crate — the host is
+//! the side that ships it, and a copy here would be one more place to forget.
 
 #![allow(
     clippy::unwrap_used,
@@ -79,10 +76,10 @@ fn crust_oversampling_resolves_every_declared_value_as_the_host_says() {
 
 /// Gluten's oversampler builds 1x, 2x and 4x, and floors onto them.
 ///
-/// The arm this pins used to send a requested 3 *up* to 4x while the host's own
-/// `clampOversampling` sent it down to 2 — the same 3 meant two different
-/// things depending on which surface wrote it. It floors now, and this is what
-/// stops it drifting back.
+/// The arm must floor: a requested 3 must not go *up* to 4x while the host's
+/// own `clampOversampling` sends it down to 2, or the same 3 means two different
+/// things depending on which surface wrote it. This is what stops it drifting
+/// back.
 #[test]
 fn gluten_oversampling_resolves_every_declared_value_as_the_host_says() {
     for ResolvedValue { raw, setting } in resolved_for("gluten", "oversampling") {

@@ -39,9 +39,10 @@ export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 export async function runReleaseProofCli(
     args: readonly string[],
     root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    options: { fetcher?: typeof fetch } = {}
 ): Promise<string> {
-    return runReleaseProofCliWithRoot(args, root, runtimeContract);
+    return runReleaseProofCliWithRoot(args, root, runtimeContract, options);
 }
 
 const entry = process.argv[1];

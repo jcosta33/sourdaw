@@ -566,7 +566,7 @@ function completeSchedulerTickPlan(tick: SchedulerTickContext): void {
     // always a valid positive-phase position — and resumes the map-exact
     // position at the seam. Scheduling decisions — punch, follow actions,
     // the windows themselves — stay on `newPosition` above: they are about
-    // material *this* scheduler emitted, against its own clock (ADR 0039).
+    // material *this* scheduler emitted, against its own clock.
     // Counted beside the seam's own wrap, for the same reason: the
     // destination is the first position of the pass the count now names.
     // A loop edit that cancelled the seam ends one pass too, which a late

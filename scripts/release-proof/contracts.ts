@@ -4,6 +4,7 @@ import {
     MACOS_ELECTRON_FRAMEWORK_VERSION_PATH,
     type ElectronRuntimeContract,
 } from '../electronRuntimeContract.ts';
+import { STAGED_ELECTRON_FFMPEG_PATH } from '../patentFreeElectronFfmpeg.ts';
 
 export const SCHEMA_VERSION = 2;
 export const PROOF_FILE = 'release-proof.json';
@@ -15,7 +16,7 @@ export const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FFMPEG_PATH}
 export const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 export const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 export const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
-export const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
+export const ELECTRON_RUNTIME_FFMPEG: string = STAGED_ELECTRON_FFMPEG_PATH;
 export const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
 export const MACH_HEADER_64_SIZE = 32;
 export const CPU_TYPE_ARM64 = 0x0100000c;
