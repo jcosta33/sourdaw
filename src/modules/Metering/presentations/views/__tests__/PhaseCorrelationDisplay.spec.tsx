@@ -149,7 +149,9 @@ describe('PhaseCorrelationDisplay', () => {
         const takeFrame = () => {
             fills.length = 0;
             texts.length = 0;
-            if (!nextFrame) throw new Error('No animation frame scheduled');
+            if (!nextFrame) {
+                throw new Error('No animation frame scheduled');
+            }
             nextFrame(0);
         };
         const markers = () => fills.filter((fill) => fill.marker);
@@ -166,18 +168,28 @@ describe('PhaseCorrelationDisplay', () => {
             expect(markers()[0]?.x).toBeCloseTo(155, 5);
 
             right[0] = -1;
-            for (let frame = 0; frame < 20; frame += 1) takeFrame();
+            for (let frame = 0; frame < 20; frame += 1) {
+                takeFrame();
+            }
             expect(markers()[0]?.x).toBeLessThan(79);
 
             right[0] = 0;
-            for (let frame = 0; frame < 20; frame += 1) takeFrame();
+            for (let frame = 0; frame < 20; frame += 1) {
+                takeFrame();
+            }
             expect(markers()[0]?.x).toBeGreaterThan(79);
 
             left[0] = 0;
             takeFrame();
             expect(markers()).toEqual([]);
-            expect(fills.every((fill) => fill.fill !== screenColor.meterSafe()
-                && fill.fill !== screenColor.meterHot() && fill.fill !== screenColor.meterClip())).toBe(true);
+            expect(
+                fills.every(
+                    (fill) =>
+                        fill.fill !== screenColor.meterSafe() &&
+                        fill.fill !== screenColor.meterHot() &&
+                        fill.fill !== screenColor.meterClip(),
+                ),
+            ).toBe(true);
 
             right[0] = 1;
             takeFrame();
