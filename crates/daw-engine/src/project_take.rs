@@ -98,14 +98,9 @@ impl SourceMapping {
     fn derive(
         input: InputClockObservation,
         engine: EngineClockObservation,
-        engine_epoch: u64,
     ) -> Option<Self> {
         if !input.valid
-            || !engine.valid
-            || input.domain_id == 0
             || input.domain_id != engine.domain_id
-            || engine.engine_epoch == 0
-            || engine.engine_epoch != engine_epoch
             || input.stream_epoch == 0
         {
             return None;
@@ -224,13 +219,20 @@ impl<S> ProjectTakeController<S> {
             crate::validate_project_take(request)?;
         }
         check_pending(&pending)?;
+        let engine_clock = engine_clock
+            .filter(|clock| {
+                clock.valid
+                    && clock.domain_id != 0
+                    && clock.engine_epoch != 0
+                    && clock.engine_epoch == pending.engine_epoch
+            })
+            .ok_or(ProjectTakeError::UnqualifiedClock)?;
         let request = InputOpenRequest {
             engine_sample_rate: sample_rate,
         };
         let end = pending.request.first_frame() + u64::from(pending.request.frame_count());
         let mut streams = Vec::new();
         let mut routes = Vec::new();
-        let mut domain = None;
         let mut prepared = Vec::new();
         let mut stream_epochs = Vec::new();
         let legacy_plan;
@@ -278,20 +280,12 @@ impl<S> ProjectTakeController<S> {
             }
             let q = open
                 .qualification()
-                .and_then(|input| {
-                    engine_clock.and_then(|engine| {
-                        SourceMapping::derive(input, engine, pending.engine_epoch)
-                    })
-                })
+                .and_then(|input| SourceMapping::derive(input, engine_clock))
                 .ok_or(ProjectTakeError::UnqualifiedClock)?;
-            if domain.is_some_and(|id| id != q.domain_id) {
-                return Err(ProjectTakeError::UnqualifiedClock);
-            }
             if stream_epochs.contains(&q.stream_epoch) {
                 return Err(ProjectTakeError::UnqualifiedClock);
             }
             stream_epochs.push(q.stream_epoch);
-            domain = Some(q.domain_id);
             prepared.push((open, format, q, endpoint.selections.clone()));
         }
         check_pending(&pending)?;
@@ -474,7 +468,6 @@ mod layout_tests {
                 engine_epoch: 3,
                 valid: true,
             },
-            3,
         )
         .unwrap();
         assert_eq!(translate(200, mapping), Some(0));

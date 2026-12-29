@@ -1007,11 +1007,7 @@ mod tests {
     }
     #[test]
     fn unqualified_second_route_refuses_before_any_stream_starts() {
-        for endpoint in [
-            "missing",
-            "degraded",
-            "foreign",
-        ] {
+        for endpoint in ["missing", "degraded", "foreign"] {
             let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
             let state = AppState::default();
             *state.engine.lock().unwrap() = Some(engine);
@@ -1036,10 +1032,12 @@ mod tests {
         let state = AppState::default();
         *state.engine.lock().unwrap() = Some(engine);
         driver.invalidate_fixture_engine_clock();
+        let opens = driver.fixture_open_count();
         let starts = driver.fixture_start_count();
         let ticket = capture_project_take(request(), &state).unwrap();
         driver.service_owner_commands();
         assert_eq!(ticket.wait(), Err(ProjectTakeError::UnqualifiedClock));
+        assert_eq!(driver.fixture_open_count(), opens);
         assert_eq!(driver.fixture_start_count(), starts);
     }
 
