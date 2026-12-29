@@ -92,3 +92,6 @@ export { readActiveModulationValue } from './modulation/readActiveModulationValu
 export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
 export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
 export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
+
+export { createHostedTouchAutomationRecording } from './automationRecording/createHostedTouchAutomationRecording';
+export { findEnabledTrackAutomationLane } from './automationRecording/findEnabledTrackAutomationLane';

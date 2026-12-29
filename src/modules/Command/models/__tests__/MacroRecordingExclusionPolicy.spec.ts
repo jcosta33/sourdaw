@@ -12,6 +12,7 @@ const EXPECTED = new Set<string>([
     'renameMacro',
     'editMidiNotes',
     'insertAutomationLanePoints',
+    'recordHostedParameterTouch',
     'setLevainIdentity',
     'setToasterFactoryKit',
     'setToasterMasterGain',

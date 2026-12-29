@@ -5,12 +5,13 @@ use super::super::mapping::{
 use super::super::registry::populate_grand_boule_preview_targets;
 #[cfg(test)]
 use super::super::tests;
-use super::super::wire::{AttachedPluginPayload, GraphApplyResultPayload};
+use super::super::wire::{AttachedPluginPayload, GraphApplyResultPayload, GraphCommandPayload};
 use super::native::NativeRequest;
 use super::request::LiveRequest;
 use super::{attach, bootstrap, detector, native, request};
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::hosted_parameter_touch;
 use crate::host::ui_thread::UiThread;
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
@@ -39,19 +40,51 @@ pub async fn apply_graph_commands(
         .map_err(|refusal| refusal.to_string())
 }
 
+enum LiveBatchAdmission {
+    Completed(Value),
+    AwaitingHostedTouch {
+        applied: Box<GraphApplyResultPayload>,
+        receipts: Vec<hosted_parameter_touch::PendingHostedTouch>,
+    },
+}
+
+fn batch_reply(payload: &GraphApplyResultPayload) -> Result<LiveBatchAdmission, GraphRefusal> {
+    result_json(payload).map(LiveBatchAdmission::Completed)
+}
+
 pub(in crate::commands) async fn apply_live_batch(
     batch: Value,
     state: &AppState,
     crumbs: &CrumbsState,
     detector_ui: Option<&dyn UiThread>,
 ) -> Result<Value, GraphRefusal> {
+    let (mut applied, receipts) = match admit_live_batch(batch, state, crumbs, detector_ui)? {
+        LiveBatchAdmission::Completed(result) => return Ok(result),
+        LiveBatchAdmission::AwaitingHostedTouch { applied, receipts } => (applied, receipts),
+    };
+    let mut replies = hosted_parameter_touch::observe_receipts(receipts).await;
+    state
+        .graph
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?
+        .finish_hosted_touch_receipts(applied.engine_incarnation.as_deref(), &mut replies);
+    applied.hosted_parameter_touches = Some(replies);
+    result_json(&applied)
+}
+
+fn admit_live_batch(
+    batch: Value,
+    state: &AppState,
+    crumbs: &CrumbsState,
+    detector_ui: Option<&dyn UiThread>,
+) -> Result<LiveBatchAdmission, GraphRefusal> {
     // A batch that does not even deserialize is a refusal, not a transport
     // error: the contract's one failure vocabulary is the `rejected` result,
     // and a thrown error beside it would be a second vocabulary for the same
     // fact. The serde message is the reason.
     let parsed = match request::parse_request(batch) {
         Ok(parsed) => parsed,
-        Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason)),
+        Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason)),
     };
     let LiveRequest {
         batch,
@@ -67,14 +100,14 @@ pub(in crate::commands) async fn apply_live_batch(
     // blocking the UI thread needed by the activation.
     let (_setup, _batch) = if vst3_setup.is_some() {
         let Ok(setup) = state.detector_setup.try_write() else {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorVst3Busy.to_string(),
             ));
         };
         (Some(setup), None)
     } else {
         let Ok(batch) = state.detector_setup.try_read() else {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorVst3Busy.to_string(),
             ));
         };
@@ -87,7 +120,7 @@ pub(in crate::commands) async fn apply_live_batch(
         plans: native_plans,
     } = match native::prepare_request(&batch) {
         Ok(native) => native,
-        Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason)),
+        Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason)),
     };
 
     // A rejected activation rolls back after the engine, registry and material
@@ -102,16 +135,16 @@ pub(in crate::commands) async fn apply_live_batch(
     let (preview_count, preview_only) =
         match request::check_registry_and_preview(&registry_guard, &batch) {
             Ok(preview) => preview,
-            Err(answer) => return answer,
+            Err(answer) => return answer.map(LiveBatchAdmission::Completed),
         };
     if let Err(answer) = request::check_material_lease(state, &batch) {
-        return answer;
+        return answer.map(LiveBatchAdmission::Completed);
     }
 
     if let Err(answer) =
         bootstrap::start_engine_if_needed(state, preview_count, rolling_aux.is_some())
     {
-        return answer;
+        return answer.map(LiveBatchAdmission::Completed);
     }
 
     // An engine object existing is not the same as it rendering: a stalled
@@ -130,7 +163,7 @@ pub(in crate::commands) async fn apply_live_batch(
     if let Err(answer) =
         bootstrap::check_engine_rendering(state, preview_count, rolling_aux.is_some())
     {
-        return answer;
+        return answer.map(LiveBatchAdmission::Completed);
     }
 
     // An engine exists from here on, so this is where a crumbs instance
@@ -166,7 +199,7 @@ pub(in crate::commands) async fn apply_live_batch(
     let mut hosted = match hosted_snapshot {
         Ok(hosted) => hosted,
         Err(reason @ (GraphRefusal::DetectorEndpoint | GraphRefusal::DetectorStale)) => {
-            return result_json(&GraphApplyResultPayload::rejected(reason.to_string()));
+            return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()));
         }
         Err(reason) => return Err(reason),
     };
@@ -186,7 +219,7 @@ pub(in crate::commands) async fn apply_live_batch(
     // The engine is installed above and only the quit cascade releases one, so
     // an empty slot here means the process is shutting down under this batch.
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(
+        return batch_reply(
             &GraphApplyResultPayload::rejected(
                 "engine-not-running: the engine was released while this batch was admitted"
                     .to_string(),
@@ -218,7 +251,7 @@ pub(in crate::commands) async fn apply_live_batch(
     let baseline_revision = registry_guard.runtime_revision;
     let baseline_fence = registry_guard.batches_sent();
     if !native_inputs.is_empty() && baseline_fence >= 9_007_199_254_740_991 {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native NAM fence exceeds JSON safe integer range".into(),
         ));
     }
@@ -236,7 +269,7 @@ pub(in crate::commands) async fn apply_live_batch(
         project_clap_target,
         baseline_fence,
     ) {
-        return answer;
+        return answer.map(LiveBatchAdmission::Completed);
     }
     let correlation = batch.correlation.clone();
     let mut working = registry_guard.clone();
@@ -253,7 +286,7 @@ pub(in crate::commands) async fn apply_live_batch(
         // Past the attach, so the refusal carries what the attach took: the
         // instance is engine-owned from here on whatever this batch answers.
         Err(reason) => {
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
@@ -281,7 +314,7 @@ pub(in crate::commands) async fn apply_live_batch(
             let preparation_target = match hosted.detector_runtime(&(&target).into()) {
                 Ok(runtime) => runtime,
                 Err(reason) => {
-                    return result_json(
+                    return batch_reply(
                         &GraphApplyResultPayload::rejected(reason.to_string())
                             .reporting_attached_crumbs(
                                 attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -294,7 +327,7 @@ pub(in crate::commands) async fn apply_live_batch(
                 match detector::prepare_detector(&detector_runtime, detector_ui, &target) {
                     Ok(admission) => Some(admission),
                     Err(reason) => {
-                        return result_json(
+                        return batch_reply(
                             &GraphApplyResultPayload::rejected(reason.to_string())
                                 .reporting_attached_crumbs(
                                     attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -315,7 +348,7 @@ pub(in crate::commands) async fn apply_live_batch(
                 sample_rate,
             ) {
                 Ok(receipts) => receipts,
-                Err(answer) => return answer,
+                Err(answer) => return answer.map(LiveBatchAdmission::Completed),
             },
         };
         #[cfg(test)]
@@ -335,7 +368,7 @@ pub(in crate::commands) async fn apply_live_batch(
         receipts
     };
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native engine retired during model preparation".into(),
         ));
     };
@@ -344,13 +377,13 @@ pub(in crate::commands) async fn apply_live_batch(
         || registry_guard.runtime_revision != baseline_revision
         || registry_guard.batches_sent() != baseline_fence
     {
-        return result_json(&GraphApplyResultPayload::rejected(
+        return batch_reply(&GraphApplyResultPayload::rejected(
             "Native graph/engine generation changed during preparation".into(),
         ));
     }
 
     if let Err(reason) = request::check_working_previews(&working, &batch) {
-        return result_json(
+        return batch_reply(
             &GraphApplyResultPayload::rejected(reason.to_string())
                 .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
         );
@@ -361,7 +394,7 @@ pub(in crate::commands) async fn apply_live_batch(
         // Revalidate the actual stopped callback and the still live binding.
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
-            return result_json(&GraphApplyResultPayload::rejected(
+            return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
         }
@@ -373,7 +406,7 @@ pub(in crate::commands) async fn apply_live_batch(
             let port = match binding {
                 Ok(port) => port,
                 Err(reason) => {
-                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                    return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()))
                 }
             };
             for op in mapped.ops.iter_mut().rev() {
@@ -395,7 +428,7 @@ pub(in crate::commands) async fn apply_live_batch(
         batch.timeline_lease.as_ref(),
         &working,
     ) {
-        return result_json(
+        return batch_reply(
             &GraphApplyResultPayload::rejected(reason.to_string())
                 .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
         );
@@ -416,6 +449,16 @@ pub(in crate::commands) async fn apply_live_batch(
     // attach's limit: an instance parked after the count is read is left
     // dormant for the next batch, and a batch with nothing parked stays as
     // small as it was before any of this existed.
+    let hosted_touch_receipts = hosted_parameter_touch::collect_receipts(
+        batch.commands.iter().filter_map(|command| match command {
+            GraphCommandPayload::HostedParameterTouch { touch, .. } => Some(touch),
+            _ => None,
+        }),
+        &mapped.ops,
+        working.batches_sent(),
+        working.engine_incarnation().as_deref(),
+    )?;
+    working.record_hosted_touch_receipts(&hosted_touch_receipts);
     match engine.send_graph_batch_with_headroom(
         mapped.ops,
         crate::commands::plugins::attach_command_headroom(
@@ -427,7 +470,7 @@ pub(in crate::commands) async fn apply_live_batch(
             // Nothing of *this batch* was pushed: a refusal here is a clean
             // rejection. The attach's own registration went onto the ring
             // ahead of it, so the report still belongs to this answer.
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
@@ -447,7 +490,7 @@ pub(in crate::commands) async fn apply_live_batch(
             // commands that will never all arrive, so the engine drains
             // nothing further from this ring. A state that broken must never
             // report itself as whole.
-            return result_json(
+            return batch_reply(
                 &GraphApplyResultPayload::needs_reconcile(
                     format!(
                         "the engine refused command {pushed} of {total} after {pushed} were \
@@ -549,5 +592,16 @@ pub(in crate::commands) async fn apply_live_batch(
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
-    result_json(&applied)
+    drop(registry_guard);
+    drop(prepared_detector);
+    drop(native_transaction);
+    drop(_setup);
+    drop(_batch);
+    if hosted_touch_receipts.is_empty() {
+        return batch_reply(&applied);
+    }
+    Ok(LiveBatchAdmission::AwaitingHostedTouch {
+        applied: Box::new(applied),
+        receipts: hosted_touch_receipts,
+    })
 }

@@ -233,6 +233,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     thinAutomation: 'none',
     quantizeAutomation: 'none',
     restoreAutomationLanePoints: 'none',
+    recordHostedParameterTouch: 'none',
     restoreAutomationPointPresence: 'none',
     loadPreset: 'none',
     restorePresetDeviceChain: 'none',
