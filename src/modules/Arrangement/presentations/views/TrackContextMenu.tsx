@@ -1,6 +1,5 @@
 import {
     type ReactElement,
-    type KeyboardEvent,
     type MouseEvent,
     type ReactNode,
     useState,
@@ -13,7 +12,6 @@ import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
-import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
@@ -43,7 +41,7 @@ import {
     getVariationLanesItems,
     type MenuItem,
 } from './TrackContextMenu/trackSwitchItems';
-import { focusTrackRow } from './TrackHeader/openTrackMenu';
+import { focusTrackRow, handleRowMenuKeyDown, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'auto', label: 'Auto' },
@@ -203,15 +201,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const midiImportAuthorityRef = useRef<ReturnType<typeof captureProjectTransitionAuthority> | null>(null);
 
     const menuRef = useRef<HTMLDivElement>(null);
-    const rowContainerRef = useRef<HTMLDivElement>(null);
-    const hadOpenMenuRef = useRef(false);
-
-    const focusRow = () => {
-        const container = rowContainerRef.current;
-        if (container) {
-            focusTrackRow(container);
-        }
-    };
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -237,66 +226,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     };
 
     useContextMenuDismiss(menuRef, close);
-
-    // An outside press can move focus after the menu has restored it, and an action can remove the
-    // element it restored. Only an adrift focus belongs to the row; another control keeps its own.
-    useEffect(() => {
-        if (position !== null) {
-            hadOpenMenuRef.current = true;
-            return;
-        }
-        if (!hadOpenMenuRef.current) {
-            return;
-        }
-        hadOpenMenuRef.current = false;
-        const active = document.activeElement;
-        if (active !== null && active !== document.body && active.isConnected) {
-            return;
-        }
-        const container = rowContainerRef.current;
-        if (container) {
-            focusTrackRow(container);
-        }
-    }, [position]);
-
-    const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
-            return;
-        }
-        const target = event.target;
-        if (!(target instanceof Element) || isKeyboardEditableTarget(target)) {
-            return;
-        }
-        const menu = event.currentTarget;
-        if (target.closest('[role="menu"]') !== menu) {
-            return;
-        }
-        const entries = Array.from(
-            menu.querySelectorAll<HTMLElement>(
-                '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], button'
-            )
-        ).filter(
-            (entry) =>
-                entry.closest('[role="menu"]') === menu &&
-                !entry.hasAttribute('disabled') &&
-                entry.getAttribute('aria-disabled') !== 'true'
-        );
-        if (entries.length === 0) {
-            return;
-        }
-        const current = document.activeElement instanceof HTMLElement ? entries.indexOf(document.activeElement) : -1;
-        let nextIndex: number;
-        if (event.key === 'ArrowDown') {
-            nextIndex = (current + 1) % entries.length;
-        } else if (current <= 0) {
-            nextIndex = entries.length - 1;
-        } else {
-            nextIndex = current - 1;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        entries[nextIndex]?.focus();
-    };
+    const { rowContainerRef, focusRow } = useTrackRowMenuFocus(position !== null);
 
     // Opening a sub-view removes the item that held focus; the menu takes it back, so the keyboard
     // stays inside it.
@@ -605,7 +535,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 yClampOffset={300}
                 backdrop
                 onClose={close}
-                onKeyDown={handleMenuKeyDown}
+                onKeyDown={handleRowMenuKeyDown}
                 className="min-w-[200px] animate-in fade-in zoom-in-95"
                 role="menu"
             >
