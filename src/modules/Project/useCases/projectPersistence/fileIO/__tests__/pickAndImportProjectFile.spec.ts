@@ -630,6 +630,8 @@ describe('pickAndImportProjectFile', () => {
                 default:
                     throw new Error(`Unknown mismatch case: ${mismatchCase}`);
             }
+            const openProject = openSong(false);
+            mocks.projectStoreValue.value = openProject;
             mocks.pickFiles.mockResolvedValue([
                 new File([JSON.stringify({ ...projectData, originalMedia: originalMediaPayload })], 'mismatch.sourdaw'),
             ]);
