@@ -1,10 +1,9 @@
 /**
- * Pure helpers for the nightly export-conformance suites.
+ * Pure helpers for the nightly export-conformance checks.
  *
- * Must never import a product module as a value: a PR run that collects a gated conformance
- * suite must load no product code. The only product import is the type-only `streamExport`
- * signature, which is erased at runtime. The function itself is reached by the suites and
- * handed to `exportBytes`.
+ * Must never import a product module as a value: loading this module must not load product code.
+ * The only product import is the type-only `streamExport` signature, which is erased at
+ * runtime; callers pass the real stream function to `exportBytes`.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -318,7 +317,7 @@ type CapturedBrowserDestination = {
 };
 
 /**
- * Stub `window.showSaveFilePicker` the way the product's browser tests do, run an export
+ * Stub `window.showSaveFilePicker` with the browser save-picker contract, run an export
  * against the destination it hands out, and return the single raw file's committed bytes.
  */
 async function captureBrowserExport(input: {
@@ -369,7 +368,7 @@ export type ShippedDecoder = {
     };
 };
 
-/** Load the shipped symphonia decoder, as the product's own tests do. */
+/** Load the shipped symphonia decoder. */
 export async function loadShippedDecoder(): Promise<ShippedDecoder> {
     const url = pathToFileURL(resolve('public/wasm/daw-wasm-decoder/daw_wasm_decoder.js'));
     const module: ShippedDecoder & { initSync: (input: { module: Uint8Array }) => unknown } = await import(

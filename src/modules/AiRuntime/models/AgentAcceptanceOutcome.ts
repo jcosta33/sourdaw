@@ -1,8 +1,8 @@
 /**
  * The four legacy outcome classes the acceptance score covers, plus exact answers, and the frozen
- * release thresholds. Every scored case resolves to exactly one class; the thresholds are pinned
- * by the acceptance suite. Changing a threshold requires a new release-gate schema version and a
- * supersession paragraph naming the superseded value.
+ * release thresholds. Every scored case resolves to exactly one class. Changing a threshold
+ * requires a new release-gate schema version and a supersession paragraph naming the superseded
+ * value.
  */
 export const AGENT_ACCEPTANCE_OUTCOME_CLASSES = [
     'execute-exact',
@@ -134,8 +134,8 @@ export type AgentAcceptanceThresholds = {
 };
 
 /**
- * Frozen release thresholds, pinned by the acceptance suite: an edit to one without the
- * matching expectation in the suite fails.
+ * Frozen release thresholds. A change requires a new release-gate schema version and a
+ * supersession paragraph naming the superseded value.
  */
 export const AGENT_ACCEPTANCE_THRESHOLDS: Readonly<Record<AgentAcceptanceCorpusName, AgentAcceptanceThresholds>> = {
     development: {

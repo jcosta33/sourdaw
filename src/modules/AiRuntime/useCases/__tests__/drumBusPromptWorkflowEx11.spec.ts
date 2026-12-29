@@ -83,13 +83,13 @@ const runtimeMocks = vi.hoisted(() => {
 });
 
 /**
- * The global `AudioContext` stub omits `createStereoPanner` (and `currentTime`)
- * because no other suite constructs a real `TrackNode`. The routing-reached-the-engine
- * tests do, via `ensureTrackStrip` → the engine singleton, which binds to whatever
- * `AudioContext` is global the moment the AudioEngine use-case import first resolves.
- * `vi.hoisted` runs before it, so augmenting the global here is the only
- * place this file can still reach: build on the existing stub's object rather than
- * replace it, so every other stubbed method keeps its already-correct behaviour.
+ * The global `AudioContext` stub omits `createStereoPanner` (and `currentTime`).
+ * These tests construct a real `TrackNode` through `ensureTrackStrip` → the engine
+ * singleton, which binds to whatever `AudioContext` is global the moment the
+ * AudioEngine use-case import first resolves. `vi.hoisted` runs before it, so
+ * augmenting the global here is the only place this file can still reach: build on
+ * the existing stub's object rather than replace it, so every other stubbed method
+ * keeps its already-correct behaviour.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;

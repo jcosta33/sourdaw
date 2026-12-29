@@ -79,9 +79,9 @@ export function findBoundKeywords(node: unknown, found: string[] = []): string[]
 }
 
 /**
- * One logical exchange every hosted protocol must reproduce. Each protocol's conformance
- * test renders these values into its own wire format, so a value the suite fails to
- * observe names the adapter that dropped it rather than the fixture.
+ * One logical exchange every hosted protocol must reproduce. A protocol adapter renders
+ * these values into its own wire format; a value missing from the observed output names the
+ * adapter that dropped it rather than the fixture.
  */
 export const PROVIDER_CONFORMANCE_FIXTURE = {
     model: 'conformance-model-v1',
@@ -194,10 +194,10 @@ export const PROVIDER_TURN_HISTORY_RECEIPT: ApplicationToolReceipt = {
 };
 
 /**
- * The earlier turn every dialect replays in the two history scenarios. Each protocol's
- * conformance test renders `assistantMarker` into its own dialect's turn-one assistant items
- * and tags the foreign record's items with `foreignMarker`, so the shared assertions below
- * can tell a verbatim replay from a synthesised one without knowing the dialect's wire shape.
+ * The earlier turn every dialect replays in the two history scenarios. The fixture supplies
+ * `assistantMarker` for the dialect's own turn-one assistant items and `foreignMarker` for the
+ * foreign record's items, so the shared assertions below can tell a verbatim replay from a
+ * synthesised one without knowing the dialect's wire shape.
  */
 export const PROVIDER_TURN_HISTORY_FIXTURE = {
     assistantMarker: 'turn-one-assistant-item-marker',

@@ -7,7 +7,7 @@
  * worst-case 256-character call id — fits `maxReceiptBytesPerCall`. A caller may page with
  * any limit from 1 to this one, so windows start at arbitrary offsets, not only multiples
  * of the limit. The largest descriptors (Fermenter first) set the binding constraint, and
- * their guidance text is kept terse to hold it. Every offset is checked rather than a
- * recorded measured size, because the size moves with every guidance edit.
+ * their guidance text is kept terse to hold it. The limit holds at every offset rather than
+ * being recorded as a measured size, because the size moves with every guidance edit.
  */
 export const DEVICE_MANIFEST_PARAMETER_PAGE_LIMIT = 8;

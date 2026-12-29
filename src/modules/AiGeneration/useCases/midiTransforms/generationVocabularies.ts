@@ -8,9 +8,9 @@ import type { ChordProgressionStyle, ChordVoicing, MelodyScaleType } from '../..
  *
  * The style unions are the source of truth. The command contract re-declares
  * the same vocabularies because it may not import this module; these lists are
- * what the adapters admit and what the parity test compares against both sides,
- * so a value added to a union without reaching the contract is caught rather
- * than silently unreachable.
+ * what the adapters admit and must stay in sync with the contract's
+ * re-declarations, so a value added to a union cannot silently become
+ * unreachable.
  */
 
 export const CHORD_PROGRESSION_STYLES = [
