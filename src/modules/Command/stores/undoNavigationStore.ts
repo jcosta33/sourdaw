@@ -13,9 +13,9 @@ const undo_navigation_store = createStore<UndoNavigationState>({ initialData: { 
 /**
  * History replay state a preview consumer compares against. The revision
  * advances when a replay is known to have written project truth; a legacy
- * callback without a transaction has no write signal and treats an applied
- * callback as that signal. While an attempt is active its outcome is unknown,
- * so a consumer must defer the decision rather than discard a preview that may
+ * callback without a transaction has no write signal, so it cannot advance
+ * the revision. While an attempt is active its outcome is unknown, so a
+ * consumer must defer the decision rather than discard a preview that may
  * still survive.
  */
 export const undoNavigationStore: ReadableStore<UndoNavigationState> = {

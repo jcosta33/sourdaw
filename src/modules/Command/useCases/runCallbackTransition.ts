@@ -36,13 +36,11 @@ export function runCallbackTransition(
     const endNavigation = beginUndoNavigation();
     try {
         if (!requiresSynchronousTransaction(options?.entry)) {
-            // This legacy path has no transaction to inspect; whether the callback
-            // applied is the only write signal history can observe here.
-            const applied = callback() !== rejectedSentinel;
-            if (applied) {
-                recordUndoNavigationWrite();
-            }
-            return applied;
+            // This legacy path defers its writes outside a transaction, so it cannot
+            // tell a runtime-state callback from one that writes project truth. Leave
+            // the revision unchanged instead of discarding a newer preview on a
+            // callback that wrote no project truth.
+            return callback() !== rejectedSentinel;
         }
         const transaction = runWithAutomergeStorageTransaction(undefined, callback);
         if (transaction.status === 'threw') {

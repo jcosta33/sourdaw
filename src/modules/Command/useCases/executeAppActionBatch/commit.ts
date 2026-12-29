@@ -181,8 +181,7 @@ export async function commitExecutedBatch(input: {
         input.options
     );
     let evictedEntryIds: string[] = [];
-    const replayWroteProject =
-        input.options?.undoEntryIds !== undefined && input.storageTransaction.hasProjectWrites();
+    const replayWroteProject = input.options?.undoEntryIds !== undefined && input.storageTransaction.hasProjectWrites();
 
     try {
         input.storageTransaction.scope(() => {

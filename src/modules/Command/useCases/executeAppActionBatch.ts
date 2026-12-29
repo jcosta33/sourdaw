@@ -20,7 +20,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             actions: readonly AppAction[],
             options?: ExecuteAppActionBatchOptions
         ): Promise<ExecuteAppActionBatchResult> {
-            const run = async (): Promise<ExecuteAppActionBatchResult> => {
+            async function run(): Promise<ExecuteAppActionBatchResult> {
                 const prepared = await prepareAppActionBatch({ actions, options });
                 if (prepared.kind === 'result') {
                     return prepared.result;
@@ -36,7 +36,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 } finally {
                     prepared.describedActions.releaseAll();
                 }
-            };
+            }
             if (options?.undoEntryIds === undefined) {
                 return run();
             }

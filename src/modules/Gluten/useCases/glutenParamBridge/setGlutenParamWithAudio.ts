@@ -112,11 +112,7 @@ function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: n
     previewParam(parameterKey(deviceId, paramId), { deviceId, key: paramId, value });
 }
 
-function applyLinkedPanelValues(
-    deviceId: string,
-    writes: readonly GlutenLinkedWrite[],
-    gestureId: number
-): void {
+function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedWrite[], gestureId: number): void {
     for (const { paramId, engine } of writes) {
         noteParameterMove(deviceId, paramId, engine, gestureId);
         if (
@@ -225,18 +221,14 @@ function movesForCommit(
             paramId: key,
             sequence: latestMoveOf(deviceId, key),
         },
-        ...linkedWrites.map(({ paramId, engine }) => ({
+        ...linkedWrites.map(({ paramId }) => ({
             paramId,
             sequence: latestMoveOf(deviceId, paramId),
         })),
     ];
 }
 
-function settleLatestMove(
-    deviceId: string,
-    move: SettledParameterMove,
-    resting: RestingGlutenValue
-): void {
+function settleLatestMove(deviceId: string, move: SettledParameterMove, resting: RestingGlutenValue): void {
     rememberParameterPreview(deviceId, move.paramId, resting.encoded);
     // A newer transient can have changed the panel after this move was recorded.
     // Reading project truth here makes the settled panel and engine agree whether
@@ -406,7 +398,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         );
         applyLinkedPanelValues(deviceId, unheldLinkedWrites, gestureId);
         closeGesture(compositeKey);
-        previewParam(compositeKey, entry);
+        previewParam(compositeKey, { ...entry, linked: unheldLinkedWrites });
         return;
     }
 

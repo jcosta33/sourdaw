@@ -35,20 +35,30 @@ import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 const commandDispatch = vi.hoisted(() => ({
     holdNextCommit: null as Promise<void> | null,
     settlementHeld: false,
+    settlementChains: [] as Promise<void>[],
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
-        executeUserAppAction: async (...args: Parameters<typeof actual.executeUserAppAction>) => {
-            await actual.executeUserAppAction(...args);
-            const hold = commandDispatch.holdNextCommit;
-            if (hold !== null) {
-                commandDispatch.holdNextCommit = null;
-                commandDispatch.settlementHeld = true;
-                await hold;
-            }
+        executeUserAppAction: (...args: Parameters<typeof actual.executeUserAppAction>) => {
+            const settled = (async () => {
+                await actual.executeUserAppAction(...args);
+                const hold = commandDispatch.holdNextCommit;
+                if (hold !== null) {
+                    commandDispatch.holdNextCommit = null;
+                    commandDispatch.settlementHeld = true;
+                    await hold;
+                }
+            })();
+            const observed = settled.finally.bind(settled);
+            settled.finally = (onFinally) => {
+                const chained = observed(onFinally);
+                commandDispatch.settlementChains.push(chained);
+                return chained;
+            };
+            return settled;
         },
     };
 });
@@ -281,7 +291,7 @@ function currentNavigationRevision(): number {
 }
 
 function lastEngineWrite(paramId: string): number | undefined {
-    return engineWrites.filter((write) => write.paramId === paramId).at(-1)?.value;
+    return engineWrites.findLast((write) => write.paramId === paramId)?.value;
 }
 
 async function holdThresholdCommitWithNewerPreview() {
@@ -401,6 +411,7 @@ describe('Gluten parameter changes are undoable', () => {
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         commandDispatch.holdNextCommit = null;
         commandDispatch.settlementHeld = false;
+        commandDispatch.settlementChains.length = 0;
 
         // Deliberately not the descriptor default of -18. A guard that starts at
         // the default cannot tell "restored the previous value" from "fell back
@@ -737,6 +748,49 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedThreshold()).toBe(-9);
     });
 
+    it('does not write a held linked target when the source rests during a pending direct commit', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const handlerStarted = Promise.withResolvers<void>();
+        const handlerRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    handlerStarted.resolve();
+                    await handlerRelease.promise;
+                    return transactionScope(() => realHandler.execute(...args));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await handlerStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+        const heldWrites = engineWrites.filter((write) => write.paramId === 'threshold').length;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
+
+        expect(engineWrites.filter((write) => write.paramId === 'threshold')).toHaveLength(heldWrites);
+        handlerRelease.resolve();
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(lastEngineWrite('amount')).toBe(80);
+            expect(lastEngineWrite('threshold')).toBe(-9);
+        });
+    });
+
     it('keeps a newer Threshold preview when a pending Amount commit re-derives it', async () => {
         trackStore.set({
             tracks: [glutenBus({ amount: 80, threshold: -33, ratio: 6.8 })],
@@ -801,25 +855,55 @@ describe('Gluten parameter changes are undoable', () => {
         });
     });
 
-    it.each(['undo', 'redo'] as const)(
-        'leaves a newer preview when a no-op %s writes nothing',
-        async (direction) => {
-            const release = await holdThresholdCommitWithNewerPreview();
-            const revision = currentNavigationRevision();
-            const entry = noopThresholdEntry();
-            undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+    it.each(['undo', 'redo'] as const)('leaves a newer preview when a no-op %s writes nothing', async (direction) => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        const entry = noopThresholdEntry();
+        undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
 
-            await (direction === 'undo' ? undo() : redo());
+        await (direction === 'undo' ? undo() : redo());
 
-            expect(currentNavigationRevision()).toBe(revision);
-            expect(storedThreshold()).toBe(-9);
-            release.resolve();
-            await vi.waitFor(() => {
-                expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
-                expect(lastEngineWrite('threshold')).toBe(-30);
-            });
-        }
-    );
+        expect(currentNavigationRevision()).toBe(revision);
+        expect(storedThreshold()).toBe(-9);
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+            expect(lastEngineWrite('threshold')).toBe(-30);
+        });
+    });
+
+    it('leaves a newer preview when an applied legacy callback has no project write', async () => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        let callbackRan = false;
+        undoStore.set({
+            past: [
+                {
+                    kind: 'callback' as const,
+                    id: 'legacy-callback',
+                    label: 'Legacy callback',
+                    timestamp: 0,
+                    source: 'manual' as const,
+                    undo: () => {
+                        callbackRan = true;
+                    },
+                    redo: () => undefined,
+                },
+            ],
+            future: [],
+        });
+
+        await undo();
+
+        expect(callbackRan).toBe(true);
+        expect(currentNavigationRevision()).toBe(revision);
+        expect(storedThreshold()).toBe(-9);
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+            expect(lastEngineWrite('threshold')).toBe(-30);
+        });
+    });
 
     it('leaves a newer preview when a grouped undo refuses before writing', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
@@ -840,6 +924,8 @@ describe('Gluten parameter changes are undoable', () => {
 
     it('defers a settlement that lands during a writing undo until the replay outcome is known', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
+        const settlement = commandDispatch.settlementChains.at(-1);
+        expect(settlement).toBeDefined();
         const revision = currentNavigationRevision();
         const handlers = getArrangementHandlers();
         const realHandler = handlers.setDeviceParameter;
@@ -863,7 +949,7 @@ describe('Gluten parameter changes are undoable', () => {
         const undoPromise = undo();
         await handlerStarted.promise;
         release.resolve();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settlement;
         expect(engineWrites.length).toBe(engineWriteCount);
         handlerRelease.resolve();
         await undoPromise;

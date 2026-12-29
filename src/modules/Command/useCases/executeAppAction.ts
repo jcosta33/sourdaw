@@ -31,6 +31,7 @@ import { admitAppAction } from './admitAppAction';
 import { appendAbortFailures } from './appendAbortFailures';
 import { bindCanonicalRedoAction } from './bindCanonicalRedoAction';
 import { captureDeviceHistoryRebind } from './captureDeviceHistoryRebind';
+import { captureHistoryReplayWrite } from './captureHistoryReplayWrite';
 import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
@@ -39,7 +40,7 @@ import { createSingleActionMaterializationContext } from './createSingleActionMa
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
-import { captureHistoryReplayWrite, withHistoryReplayNavigation } from './historyReplayNavigation';
+import { withHistoryReplayNavigation } from './historyReplayNavigation';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
