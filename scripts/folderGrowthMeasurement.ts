@@ -6,7 +6,7 @@ type Counts = { production: number; test: number; generated: number };
 
 type Band = 'normal' | 'consider cohesion' | 'warn' | 'architecture review' | 'candidate default block' | 'critical';
 
-type DirectoryRow = { directory: string; before: Counts; after: Counts; band?: Band };
+type DirectoryRow = { directory: string; before: Counts; after: Counts; band?: Band; candidateBlock?: true };
 
 type Entry = ReturnType<typeof readSizeTrees>['base']['entries'][number];
 
@@ -72,6 +72,9 @@ function measureFolderGrowth(baseTree: string, candidateTree: string) {
         const row: DirectoryRow = { directory, before: old, after: next };
         if (nextTotal > oldTotal) {
             row.band = band(nextTotal);
+            if (row.band === 'candidate default block' || row.band === 'critical') {
+                row.candidateBlock = true;
+            }
         }
         directories.push(row);
     }
