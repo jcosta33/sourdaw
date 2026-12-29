@@ -15,8 +15,8 @@ type FindReadyToasterControlsOnStripInput = {
  *
  * - **Pad writes need it.** A device still loading publishes a placeholder
  *   controller whose `setPadParam` is an empty function, so the write is
- *   dropped on the floor. A truthiness check on `ready` would match it
- *   (`false !== undefined`) in preference to a real loaded device further down
+ *   dropped on the floor. A definedness check (`ready !== undefined`) would
+ *   match the placeholder in preference to a real loaded device further down
  *   the chain.
  * - **Kit writes must not have it.** The same placeholder's `setParam` pushes
  *   into `pendingParams`, and the loader replays that buffer once the worklet

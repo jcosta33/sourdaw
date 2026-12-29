@@ -555,7 +555,6 @@ describe('TunerPanel', () => {
     it('marks the active mode button as pressed and the others as not', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        // Fixture mode is 'needle'.
         expect(screen.getByRole('button', { name: 'Needle display mode' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Strobe display mode' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'Poly display mode' })).toHaveAttribute('aria-pressed', 'false');
@@ -951,7 +950,6 @@ describe('TunerPanel', () => {
     it('labels the active display canvas for assistive tech', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        // Fixture mode 'needle' renders the needle canvas plus the history graph.
         expect(screen.getByRole('img', { name: 'Needle tuner display' })).toBeInTheDocument();
         expect(screen.getByRole('img', { name: 'Pitch history graph' })).toBeInTheDocument();
     });
@@ -1004,7 +1002,6 @@ describe('TunerPanel', () => {
 
             const liveRegion = screen.getByRole('status');
             expect(liveRegion).toHaveAttribute('aria-live', 'polite');
-            // A centered reading is announced after it settles.
             act(() => {
                 vi.advanceTimersByTime(1000);
             });

@@ -147,7 +147,7 @@ describe('Dutch Oven PARAM_MAP closure', () => {
      * changes, and the Rust guards cannot see it: they pin the engine's end of
      * the contract, and this constant is the other end.
      *
-     * Found by mutation M11 — moving `density` off 1.0 reddened nothing.
+     * Moving `density` off 1.0 reddened nothing.
      *
      * The parameters this closure covers are read out of the Rust constructor
      * rather than restated, so a change on either side reds.
