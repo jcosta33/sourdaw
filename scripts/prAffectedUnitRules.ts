@@ -9,10 +9,10 @@ import {
     type AffectedUnitReason,
 } from './prAffectedUnitContract.ts';
 import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, isV1UnitSpecPath, V1_UNIT_SPEC_ROOT } from './prAffectedUnitGraph.ts';
-import { specFilePattern } from './vitestCollectionPatterns.ts';
 import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 import { isDocumentation } from './prValidationScope.ts';
 import { canonicalChangedRecords, normalizeDiffSummary, type ChangedRecord } from './prValidationScopeCheckout.ts';
+import { specFilePattern } from './vitestCollectionPatterns.ts';
 
 const ROOT_VITE_CONFIG_FILES = new Set([
     'vite.config.ts',
