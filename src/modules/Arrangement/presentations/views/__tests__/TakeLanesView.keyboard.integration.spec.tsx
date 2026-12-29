@@ -36,11 +36,12 @@ describe('TakeLanesView keyboard focus', () => {
         undoTreeStore.set(previousUndoTree);
     });
 
-    const renderView = () => render(
-        <TooltipProvider>
-            <TakeLanesView />
-        </TooltipProvider>
-    );
+    const renderView = () =>
+        render(
+            <TooltipProvider>
+                <TakeLanesView />
+            </TooltipProvider>
+        );
 
     it('focuses Add take after keyboard initialization and leaves the enabled buttons in order', () => {
         renderView();
