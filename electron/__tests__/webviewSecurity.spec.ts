@@ -11,8 +11,6 @@
  *   frame URL rather than only with the honest one,
  * - the navigation lockdown: `will-navigate` denies off-origin, and
  *   `windowOpenHandler` denies every target.
- *
- * The command sets are re-derived from Rust.
  */
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

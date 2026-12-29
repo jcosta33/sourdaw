@@ -58,11 +58,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A provenance check proves each generated Levain sample against the
+          # A provenance check proves each pinned generated file against the
           # commit its provenance pins, by `git show`-ing that blob. A shallow
-          # clone does not contain those commits, so the check cannot read them
-          # and reports every sample as unverifiable. Only this job needs the
-          # history; the others stay shallow.
+          # clone does not contain those commits, so the check cannot verify
+          # them and reports the immutable source as unreadable.
           fetch-depth: 0
 
       - name: Enable Corepack
@@ -309,8 +308,9 @@ jobs:
       - name: Install dependencies
         run: node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"
 
-      # Playwright times out idle connections after 30s, so the browser download
-      # needs its own longer window.
+      # The browser archive is large and a slow download can outlast
+      # Playwright's 30-second idle timeout, so this step gets its own 10-minute
+      # window.
       - name: Install Chromium
         timeout-minutes: 10
         run: node scripts/runIsolatedUnitShard.ts browsers --context "${{ steps.unit_isolation.outputs.context }}"

@@ -2,7 +2,7 @@
  * The renderer-side bridge.
  *
  * The preload entry has no branches, so everything worth pinning is here: that
- * the published surface is exactly the one the requirement names, that a denied
+ * the published surface is exactly the intended bridge surface, that a denied
  * command never reaches IPC at all, that bytes cannot take the JSON path, and
  * that the two fan-in maps unsubscribe rather than leak.
  */
@@ -333,7 +333,7 @@ describe('command admission', () => {
     });
 
     it('refuses every denied command before any IPC happens', async () => {
-        // "No preload path" is the requirement, and a call that reaches the
+        // "No preload path" is the rule, and a call that reaches the
         // channel and is refused there is still a path.
         const fake = fakeIpc();
         const bridge = createSourdawBridge(fake.ipc);
