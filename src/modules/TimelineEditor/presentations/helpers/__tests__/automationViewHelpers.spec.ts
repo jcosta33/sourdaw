@@ -68,7 +68,10 @@ describe('getAutomationParameterOptions', () => {
         try {
             setTrackStoreState({ ...defaultTrackState, tracks: [track, bus, other] });
             expect(getAutomationParameterOptions(track.id, [])).toContainEqual({
-                id: 'send:bus-1', name: 'Send: Room', min: 0, max: 1,
+                id: 'send:bus-1',
+                name: 'Send: Room',
+                min: 0,
+                max: 1,
             });
             expect(getAutomationParameterOptions(track.id, []).filter((option) => option.id.startsWith('send:'))).toHaveLength(
                 1

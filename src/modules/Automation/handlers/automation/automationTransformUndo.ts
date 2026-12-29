@@ -9,8 +9,8 @@ import {
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { insertAutomationPointAtBeat } from '../../services/insertAutomationPointAtBeat';
-import { getNewAutomationLaneParameterRange } from '../../useCases/automation/getNewAutomationLaneParameterRange';
 import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
+import { getNewAutomationLaneParameterRange } from '../../useCases/automation/getNewAutomationLaneParameterRange';
 import { transformAutomationPoints } from '../../useCases/automation/transformAutomationPoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 

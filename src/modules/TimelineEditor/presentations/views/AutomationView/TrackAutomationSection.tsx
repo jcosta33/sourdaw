@@ -10,12 +10,11 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { cn } from '#/utils/Styles/cn';
 
-import { useTracks } from '../../hooks/useTracks';
-
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
 import { getAutomationParameterOptions } from '../../helpers/automationViewHelpers';
+import { useTracks } from '../../hooks/useTracks';
 
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationControls';
 import { AutomationLaneRow } from './AutomationLaneRow';
