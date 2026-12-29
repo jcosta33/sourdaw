@@ -1664,12 +1664,10 @@ describe('sendChatMessage retained-provider selection', () => {
                 markCleanupStarted();
                 return cleanupCompletion;
             });
-            const createCleanup = vi
-                .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
-                .mockReturnValue({
-                    discard: vi.fn(async () => undefined),
-                    discardBestEffort: releasePreparedStems,
-                });
+            const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+                discard: vi.fn(async () => undefined),
+                discardBestEffort: releasePreparedStems,
+            });
             const expectedMessage =
                 mode === 'plan'
                     ? 'Choose one before I continue:\n\n- Import each stem as a take'
@@ -1865,12 +1863,10 @@ describe('sendChatMessage retained-provider selection', () => {
             await cleanupCompletion;
             ordering.push('cleanup-finished');
         });
-        const createCleanup = vi
-            .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
-            .mockReturnValue({
-                discard: vi.fn(async () => undefined),
-                discardBestEffort: releasePreparedStems,
-            });
+        const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+            discard: vi.fn(async () => undefined),
+            discardBestEffort: releasePreparedStems,
+        });
         mocks.updateChatMessage.mockImplementation((_messageId, update) => {
             // An update may stamp identity alone, with no content.
             if (typeof update.content === 'string' && update.content.startsWith('Planned without changing')) {

@@ -1113,9 +1113,7 @@ describe('submitAdmittedPromptRequest', () => {
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         registerLiveStemAssetsOnNextCreate(stems);
         mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-        const cleanup = vi
-            .fn(async () => undefined)
-            .mockRejectedValueOnce(new Error('Retained lease cleanup failed'));
+        const cleanup = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('Retained lease cleanup failed'));
         vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
             discard: cleanup,
             discardBestEffort: vi.fn(async () => undefined),
