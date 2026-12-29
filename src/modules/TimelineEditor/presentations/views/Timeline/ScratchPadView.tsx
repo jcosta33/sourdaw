@@ -371,8 +371,8 @@ export const ScratchPadView = ({
                     >
                         Rename
                     </DawMenuButton>
-                    <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-2 pb-1.5">
+                    <DawMenuMutedRow>Color</DawMenuMutedRow>
+                    <Row align="stretch" gap={1} className="pl-[26px] pr-2 pb-1.5">
                         {SECTION_COLORS.map((context) => (
                             <DawSwatchButton
                                 key={context}
@@ -389,7 +389,7 @@ export const ScratchPadView = ({
                             />
                         ))}
                     </Row>
-                    <DawMenuSeparator className="my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         disabled={contextMenu.section.order === 0}
                         onClick={() => {
@@ -414,7 +414,7 @@ export const ScratchPadView = ({
                     >
                         Move Right
                     </DawMenuButton>
-                    <DawMenuSeparator className="my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         tone="danger"
                         onClick={() => {

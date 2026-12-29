@@ -2,7 +2,7 @@ import { requestNativeLiveClipMove } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 
 type NativeClipMoveEffectInput = Readonly<{
     clipId: string;
