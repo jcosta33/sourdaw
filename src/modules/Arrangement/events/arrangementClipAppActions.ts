@@ -12,6 +12,7 @@ import {
     type ClipGainEnvelopeSetPayload,
     type ClipPlacementExpectation,
     type ClipShiftSnapshot,
+    type ClipStretchStateSnapshot,
     type GeneratedMidiStateGuard,
     type MidiClipGlueActionSnapshot,
     type StripSilenceActionSnapshot,
@@ -56,20 +57,7 @@ export type ClipMoveActionSnapshot = {
 export type ClipMoveTarget = { readonly clipId: string; readonly trackId: string; readonly startBeat: number };
 /** The neighbor shifts one ripple insert produced — the ripple half of `discardDrawnClip`'s payload. */
 export type ClipRippleInsertPlanSnapshot = { readonly shiftedClips: readonly ClipShiftSnapshot[] };
-export type ClipStretchStateSnapshot = {
-    readonly startBeat: number;
-    readonly endBeat: number;
-    readonly mode: { readonly present: boolean; readonly value: 'off' | 'repitch' | 'timestretch' };
-    readonly ratio: { readonly present: boolean; readonly value: number };
-    /** The loop fields the stretch rewrites. Absent, as in entries recorded before, leaves the clip's own. */
-    loopLength?: number;
-    loopOriginBeat?: number;
-    audioLoopPassOriginBeat?: number | null;
-    audioOffsetSeconds?: number | null;
-    audioUnwrappedOffsetSeconds?: number | null;
-    audioLoopStartSeconds?: number | null;
-    audioLoopPassEntrySeconds?: number | null;
-};
+export type { ClipStretchStateSnapshot };
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
  * Opaque here on purpose: the owning module encodes plans through its own codec, and
