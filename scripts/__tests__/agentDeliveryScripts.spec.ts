@@ -3727,6 +3727,102 @@ describe('package scripts and gitignore', () => {
         }
     }, 30_000);
 
+    it('reports the exact delivery owner and guarded recovery without entering a contender', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        let contenderEntered = false;
+
+        try {
+            await withPullRequestDeliveryLock(root, 2495, async () => {
+                const ownerOid = readDeliveryLockOid(root, 2495);
+                const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                    contenderEntered = true;
+                });
+
+                await expect(refusal).rejects.toThrow('recorded operation delivery');
+                await expect(refusal).rejects.toThrow(`recorded PID ${process.pid}`);
+                await expect(refusal).rejects.toThrow('liveness unverified');
+                await expect(refusal).rejects.toThrow(`pnpm deliver --recover-lock 2495 --owner ${ownerOid}`);
+                await expect(refusal).rejects.toThrow('remote');
+                expect(contenderEntered).toBe(false);
+                expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+            });
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('reports a recorded review-publication owner when delivery contends for the shared ref', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({
+                version: 3,
+                pid: 99999,
+                token: '00000000-0000-4000-8000-000000000001',
+                operation: 'review-publication',
+                number: 2495,
+                expectedHead: 'a'.repeat(40),
+                payloadDigest: 'b'.repeat(64),
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+            })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('recorded operation review-publication');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('payload');
+            await expect(refusal).rejects.toThrow('bundle');
+            await expect(refusal).rejects.toThrow('remote');
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('does not invent a generic recovery command for a legacy owner with unknown operation', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({ version: 1, pid: 99999, token: '00000000-0000-4000-8000-000000000001' })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('original operation unknown');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow('legacy incident');
+            await expect(refusal).rejects.not.toThrow(/pnpm (?:deliver --recover-lock|review:publish:recover)/u);
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
     it('admits exactly one fresh process while a same-PR contender is held at the lock boundary', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
         initializeDeliveryLockRepository(root);
@@ -3847,7 +3943,13 @@ try {
                 .filter((line) => line !== '');
             expect(code, stderr.join('')).toBe(0);
             expect(stderr.join('').trim()).toBe('');
-            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain('refused:PR #2495');
+            expect(lines[0]).toContain('original operation unknown');
+            expect(lines[0]).toContain(`owner ${ownerOid}`);
+            expect(lines[0]).toContain('recorded PID 99999');
+            expect(lines[0]).not.toContain('pnpm deliver --recover-lock');
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
         } finally {
             if (child !== undefined && child.exitCode === null && child.signalCode === null) {
                 child.kill();
