@@ -1,5 +1,5 @@
 use super::state::GraphRegistry;
-pub use super::super::wire::GrinderModelReceipt;
+pub(in crate::commands::graph) use super::super::wire::GrinderModelReceipt;
 use daw_dsp::grinder::nam::native_admission::NativeNamLease;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;

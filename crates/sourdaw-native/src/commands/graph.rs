@@ -192,7 +192,9 @@ pub(crate) use device::hosted::{BoundHostedInstance, EngineOwnedDevice, HostedIn
 pub use live::apply::apply_graph_commands;
 pub use offline::render_graph_offline;
 pub use offline::session::{begin_graph_offline, next_graph_offline_section};
+#[cfg(test)]
 pub(crate) use offline::{render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest};
+#[cfg(test)]
 pub(crate) use offline::session::begin_graph_offline_with;
 pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
@@ -221,7 +223,9 @@ pub use wire::strips::{
     StripStatePayload, Vst3DetectorTargetPayload,
 };
 
-pub(crate) use offline::{OFFLINE_RENDER_SAMPLE_RATES, OFFLINE_SECTION_FRAMES};
+pub(crate) use offline::OFFLINE_RENDER_SAMPLE_RATES;
+#[cfg(test)]
+pub(crate) use offline::OFFLINE_SECTION_FRAMES;
 pub(crate) use registry::lifecycle::EngineReleaseResult;
 pub(crate) use registry::reports::live_strip_reports;
 pub(crate) use samples::pcm_frame_count;

@@ -18,6 +18,7 @@ pub(super) use clips::*;
 pub(super) use detectors::*;
 pub(super) use preview::*;
 pub(super) use routing::*;
+#[cfg(test)]
 pub(super) use units::*;
 
 pub(super) use super::values::MappedBatch;
