@@ -1,11 +1,9 @@
 /**
  * Device parameter and plugin descriptor type definitions.
  *
- * Pure types only — no catalog data, no helpers. The aggregated catalog
- * (`BUILTIN_PLUGINS`), variant builders, and query helpers live in
- * `DeviceParameter.ts`. Per-family descriptor data lives in
- * `./PluginDescriptors/*.ts`; those files import this module rather than
- * the aggregator to avoid circular dependencies.
+ * Pure types only — no catalog data, no helpers. Per-family descriptor data
+ * imports this module rather than the aggregator to avoid circular
+ * dependencies.
  */
 
 import { type DeviceTailDeclaration } from './DeviceTailTypes';
@@ -27,17 +25,14 @@ export type DeviceParameterType = 'float' | 'int' | 'bool' | 'choice';
  *
  * `values` must be ascending, unique, and span `minValue`..`maxValue`
  * inclusive, and must contain `defaultValue` — held to that over the whole
- * registry in `DeviceParameterLaw.spec.ts`, because a set that does not reach
- * an endpoint would make the endpoint unreachable while the range still claims
- * it.
+ * registry, because a set that does not reach an endpoint would make the
+ * endpoint unreachable while the range still claims it.
  *
  * **`resolution` is not a preference — it is a mirror.** A value that is not a
  * member still reaches the DSP by routes this declaration does not gate (a
  * project file, a preset, a learned MIDI CC), and the engine resolves it
  * itself. Whatever this says has to be what that engine does, or the fix has
- * only moved the disagreement. `DeviceLegalParameterValues.json` pins every
- * in-range value against the engine that answers it, on both sides of the
- * boundary.
+ * only moved the disagreement.
  *
  * - `floor` — the greatest member at or below the value; the smallest member
  *   below the set. Both oversampling cascades work this way: a factor between
@@ -62,15 +57,12 @@ export type DeviceParameter = {
      * The narrowest and widest value the engine will accept for this parameter.
      *
      * This is a **write law**, not a display hint: every device-parameter write
-     * is held to it (see `DeviceParameterLaw`). It therefore has to describe
-     * what the DSP actually accepts, and it can no longer double as the
-     * convenient span for a knob.
+     * is held to it. It therefore has to describe what the DSP actually
+     * accepts, and it can no longer double as the convenient span for a knob.
      *
-     * Before the law bound at the write, tightening this pair was free: it
-     * changed the parameter picker and the knob and nothing else. It is not
-     * free now. Narrowing it silently rewrites every value outside the new
-     * range, including ones already shipped in demo projects, factory presets
-     * and saved user projects.
+     * Narrowing it silently rewrites every value outside the new range,
+     * including ones already shipped in demo projects, factory presets and
+     * saved user projects.
      *
      * There is deliberately no separate "floor the knob offers" field. One was
      * tried and reintroduced the same defect one layer out: `RotaryKnob` clamps
@@ -102,9 +94,9 @@ export type DeviceParameter = {
  * Minimal parameter definition shape used by plugin descriptors within
  * this module. Each instrument module owns its own full param-def type;
  * this local type captures only the fields the descriptor mapping needs.
- * Models must not cross module boundaries — each descriptor file inlines
- * its own param array using this type rather than importing from the
- * instrument module.
+ * Models must not cross module boundaries — each descriptor inlines its own
+ * param array using this type rather than importing from the instrument
+ * module.
  */
 export type PluginParamDef = {
     id: string;
@@ -147,7 +139,8 @@ export type DeviceCapabilityAvailability =
 
 /**
  * Arrangement-owned meaning of a device. Runtime node and render capability
- * remains owned by AudioEngine and is composed separately for agent receipts.
+ * remains owned by the audio runtime and is composed separately for agent
+ * receipts.
  */
 export type PluginDescriptorCapabilities = {
     instrumentGeneration: DeviceCapabilityAvailability;

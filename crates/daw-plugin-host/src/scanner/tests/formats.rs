@@ -31,7 +31,7 @@ fn every_recognised_format_is_listed() {
 }
 
 /// The wire name is the only form that crosses the worker protocol and the
-/// registry file, so a format that cannot be read back from its own name is
+/// persisted registry, so a format that cannot be read back from its own name is
 /// a row nothing can resolve.
 #[test]
 fn every_format_round_trips_through_its_wire_name() {
@@ -48,7 +48,7 @@ fn every_format_round_trips_through_its_wire_name() {
     assert_eq!(PluginFormat::from_wire_name(""), None);
 }
 
-/// A `.vst` bundle sitting in an authorized root is plausibly a misplaced
+/// A bundle directory carrying the VST2 extension is plausibly a misplaced
 /// VST2 plugin, and naming it beats passing it over.
 #[test]
 fn a_vst2_bundle_in_an_authorized_root_is_recognised_so_it_can_be_refused() {
@@ -58,7 +58,7 @@ fn a_vst2_bundle_in_an_authorized_root_is_recognised_so_it_can_be_refused() {
     );
 }
 
-/// A bare `.dll` is not claimed as a VST2 plugin, and the reason is where
+/// A bare DLL is not claimed as a VST2 plugin, and the reason is where
 /// the walk actually meets one: in vendor subfolders of the Windows VST3
 /// and CLAP roots, which are full of support and runtime DLLs, and in
 /// whatever folder the user granted. Nothing short of loading a DLL tells a
@@ -74,7 +74,7 @@ fn a_bare_dll_is_not_claimed_to_be_a_vst2_plugin() {
 }
 
 /// A Windows plug-in installed in the pre-3.6.10 single-file shape is a
-/// DLL named `X.vst3`, and the walk has to find it.
+/// DLL carrying the VST3 extension, and the walk has to find it.
 #[test]
 fn a_single_file_vst3_is_a_vst3_module_where_the_platform_ships_one() {
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_single_file_vst3_is_a_vst3_module_where_the_platform_ships_one() {
     );
 }
 
-/// Where `.vst3` has only ever been a bundle, a regular file of that name
+/// Where the VST3 format has only ever been a bundle, a regular file with that extension
 /// is not a plugin, and the bundle is recognised either way.
 #[test]
 fn a_single_file_vst3_is_refused_where_the_format_is_only_a_bundle() {

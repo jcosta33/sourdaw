@@ -11,7 +11,6 @@ import { getFrozenTrackPrintedLatency } from './getFrozenTrackPrintedLatency';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 import { type OfflineScheduleTally } from './types';
 
-// Matches `projectOfflineAudioClipPlaybacks.ts`.
 const REGION_END_TOLERANCE_SECONDS = 5e-5;
 
 type FrozenBufferCut = { kind: 'uncut' } | { kind: 'skip' } | { kind: 'cut'; cutBufferSec: number };
@@ -166,9 +165,8 @@ type ScheduleOfflineFrozenBufferInput = {
     /**
      * Where the buffer enters. The device chain is in the samples, so the
      * strip's input stays bypassed — the buffer enters at the pre-fader tap, as
-     * live replay does (#4591): the tap sits upstream of every pre-fader send,
-     * so the buses keep their feed, and of the fader, so the direct path is
-     * unchanged.
+     * live replay does: the tap sits upstream of every pre-fader send, so the
+     * buses keep their feed, and of the fader, so the direct path is unchanged.
      */
     destinationNode: AudioNode;
     regionStartSec: number;
@@ -191,11 +189,10 @@ type ScheduleOfflineFrozenBufferInput = {
 };
 
 /**
- * Play a frozen track's baked buffer into its strip, lifted out of
- * `scheduleTrackClips`.
+ * Play a frozen track's baked buffer into its strip.
  *
  * Frozen buffers render from the track's earliest clip startBeat
- * (scheduleFrozenTrack), not from timeline 0 — the source is anchored the
+ * (`scheduleFrozenTrack`), not from timeline 0 — the source is anchored the
  * same way: region exports start (regionStart - trackStart) into the buffer;
  * regions starting before the track content start the buffer later at offset 0.
  *

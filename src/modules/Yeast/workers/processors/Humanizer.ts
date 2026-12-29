@@ -22,9 +22,8 @@ import type { YeastPreviewDecisionSink } from '../YeastPreviewSidecar';
  */
 const MAX_TRACKED_NOTES = 16 * 128;
 
-// FNV-1a 32-bit constants, restated from their owner in
-// `src/utils/canonicalDigest.ts` because worker processors stay isolated from
-// app-side imports (the same restatement discipline the worklet processors use).
+// FNV-1a 32-bit constants restated because worker processors stay isolated
+// from app-side imports; both copies must stay equal.
 const FNV_1A_OFFSET_BASIS = 0x811c9dc5;
 const FNV_1A_PRIME = 0x01000193;
 

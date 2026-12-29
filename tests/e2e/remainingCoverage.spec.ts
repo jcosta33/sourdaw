@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -104,14 +104,14 @@ test.describe('Overdub toggle (armed MIDI track)', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
-        // Arm the track so the overdub control appears.
+        // Arm the track so the overdub option is available.
         const track_list = page.getByRole('grid', { name: /Track list/i });
         await hover_track_row(track_list.getByRole('button', { name: /^Arm / }).first());
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
     });
 
     test('Overdub button flips aria-pressed when toggled', async ({ page }) => {
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const overdub = page.getByRole('button', { name: 'Overdub' });
         await expect(overdub).toBeVisible();
         await expect(overdub).toHaveAttribute('aria-pressed', 'false');

@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { isPlaywrightCollected } from '../vitestCollectionPatterns';
 
 /**
- * `tests/e2e/e2eUtils.ts` declares that every spec waiting for the launch
- * overlay to appear owes `LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS`. Playwright
- * owns `tests/e2e/`, so Vitest collects this census from `scripts/__tests__/`
- * and reads exactly the files Playwright collects through the TypeScript
- * parser. A wait is judged by the locator it waits on, resolved through `const`
- * aliases in their own scope, so comments, strings, sibling tests, and child
- * locators of the overlay never count as overlay waits.
+ * The E2E helpers declare that every spec waiting for the launch overlay to
+ * appear owes `LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS`. Playwright owns the E2E
+ * directory, so Vitest collects this census from here and reads exactly the
+ * files Playwright collects through the TypeScript parser. A wait is judged by
+ * the locator it waits on, resolved through `const` aliases in their own
+ * scope, so comments, strings, sibling tests, and child locators of the overlay
+ * never count as overlay waits.
  */
 const repositoryRoot = resolve(import.meta.dirname, '../..');
 const e2eDirectory = join(repositoryRoot, 'tests/e2e');
@@ -539,7 +539,7 @@ describe('launch overlay first-paint bound', () => {
             .filter((entry) => entry.firstPaintArguments.length > 0)
             .map((entry) => entry.file);
 
-        // smoke.spec.ts opens its initial project through launch_new_project,
+        // The smoke flow opens its initial project through launch_new_project,
         // which bypasses the overlay and has no direct waits or first-paint
         // options. Its separate project-reopen flow still uses the bounded
         // wait_for_launch_first_paint helper.

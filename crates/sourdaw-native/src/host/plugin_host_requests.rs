@@ -14,8 +14,8 @@
 //! contract and becomes `plugin-parameters-rescanned`. Between channel wakes it
 //! checks the main-thread callback hint on a short interval, and a raised hint
 //! becomes the `on_main_thread` plugin call itself, made for every engine-owned
-//! instance with an ask recorded. Same shape as the latency watcher, and for
-//! the same reason: the hint names no instance, so the sweep asks each one.
+//! instance with an ask recorded. The hint names no instance, so the sweep asks
+//! each one.
 //!
 //! ## What may be routed through this wake
 //!
@@ -28,8 +28,7 @@
 //! plugin may raise any of them from inside `process()`; all three fail the
 //! check and never touch the channel, being recorded as a flag or a size slot
 //! plus a process-wide hint. This watcher's sweep answers `request_callback`'s
-//! hint; the parameter-event drain answers the other two — see
-//! [`crate::host::plugin_parameter_events`] and [`apply_pending_editor_resizes`].
+//! hint; the parameter-event drain answers the other two.
 //! (`request_restart` is `[thread-safe]` the same way; its hint is serviced by
 //! the latency watcher.)
 //!
@@ -145,9 +144,8 @@ type EnginePlugins = Arc<Mutex<HashMap<String, EnginePluginInstanceData>>>;
 ///
 /// It does allocate — the id is copied and the send takes a node. Every ask
 /// routed here must therefore be one whose own CLAP annotation says the raising
-/// thread may allocate; the module header states that check and which asks pass
-/// it. The flag is stored before the wake, so a wake that could not be sent
-/// costs a follow-up, never the record behind it.
+/// thread may allocate. The flag is stored before the wake, so a wake that
+/// could not be sent costs a follow-up, never the record behind it.
 pub fn notify_plugin_host_request(instance_id: &str, request: PluginHostRequest) {
     queue_request((instance_id.to_string(), request, 0));
 }
@@ -308,14 +306,12 @@ pub fn state_dirty_payload(
 /// Nothing is emitted: the answer to a resize is the window changing size, and
 /// the frontend neither asked for it nor owns that window.
 ///
-/// Coalescing is newest-wins and always was: the recorded slot holds one size,
-/// so a burst of asks leaves the last one standing, exactly as the channel this
-/// replaces left it — every queued follow-up read the slot at drain time too,
-/// so only the newest size was ever applied. The recorded ask survives a visit
-/// that could not reach the plugin, and an instance still accepting public
-/// control raises the hint again for the next tick; that retry is unbounded
-/// while the instance lives, which is the flush and tail legs' rule, and costs
-/// nothing once the ask is applied because taking the slot cleared it.
+/// Coalescing is newest-wins: the recorded slot holds one size, so a burst of
+/// asks leaves the last one standing. The recorded ask survives a visit that
+/// could not reach the plugin, and an instance still accepting public control
+/// raises the hint again for the next tick; that retry is unbounded while the
+/// instance lives, which is the flush and tail legs' rule, and costs nothing
+/// once the ask is applied because taking the slot cleared it.
 pub fn apply_pending_editor_resizes(
     engine_plugins: &EnginePlugins,
     command_plugins: &CommandPlugins,
@@ -340,7 +336,7 @@ pub fn apply_pending_editor_resizes(
     }
 }
 
-/// The resize drain's retry rule; see [`EditorDrainRetry`].
+/// The resize drain's retry rule.
 static RESIZE_RETRY: EditorDrainRetry = EditorDrainRetry::new("editor resize");
 
 #[cfg(test)]
@@ -523,7 +519,7 @@ fn cache_parameters(
 }
 
 /// Merge the text a pass read into the cached list, where the cached value is
-/// still the one the text was read for. See [`merge_parameter_text`].
+/// still the one the text was read for.
 ///
 /// An unload+reload during the text pass leaves a different runtime under the
 /// same id; text read from the runtime that is gone is not that record's text.
@@ -616,9 +612,9 @@ fn report_state_change(
 /// editor commands use.
 static UI_THREAD: RwLock<Option<Arc<dyn UiThread>>> = RwLock::new(None);
 
-/// Name the thread a plugin's restarts are carried to: a bus or reload restart
-/// here, and a latency restart in `host/latency_watcher.rs`. The shell's window
-/// host is that thread; registering a later one replaces the first.
+/// Name the thread a plugin's restarts are carried to — bus, reload and
+/// latency alike. The shell's window host is that thread; registering a later
+/// one replaces the first.
 pub fn use_ui_thread(ui: Arc<dyn UiThread>) {
     *UI_THREAD
         .write()
@@ -1023,8 +1019,8 @@ mod tests {
         }
     }
 
-    /// #7196 on the VST3 restart path. The restart reactivates the component,
-    /// so it runs excluding `process` — but only once it has landed on the UI
+    /// On the VST3 restart path, the restart reactivates the component, so it
+    /// runs excluding `process` — but only once it has landed on the UI
     /// thread. While the shell has not taken it, the plugin's blocks are served.
     #[test]
     fn a_component_restart_waiting_for_the_ui_thread_leaves_the_audio_seam_free() {
@@ -2209,13 +2205,12 @@ mod tests {
         }
     }
 
-    /// #3746's carrying half, through #6566's wake: a recorded `request_callback`
-    /// ask must reach the plugin as an `on_main_thread` service through the
-    /// control seam. The ask was raised before any watcher ran, so the hint it
-    /// left is the only thing that can bring the sweep to it. The fixture has
-    /// no plugin body to call, so the observable is the ask itself: the service
-    /// visit consumes it, where a sweep that skipped the instance would leave it
-    /// standing.
+    /// A recorded `request_callback` ask must reach the plugin as an
+    /// `on_main_thread` service through the control seam. The ask was raised
+    /// before any watcher ran, so the hint it left is the only thing that can
+    /// bring the sweep to it. The fixture has no plugin body to call, so the
+    /// observable is the ask itself: the service visit consumes it, where a
+    /// sweep that skipped the instance would leave it standing.
     #[test]
     fn a_hinted_main_thread_callback_ask_is_serviced_by_the_watcher_loop() {
         let _guard = main_thread_callback_hint_guard();
@@ -2309,7 +2304,7 @@ mod tests {
         notify_plugin_host_request("never-started", PluginHostRequest::StateDirty);
     }
 
-    /// #6651. An ask recorded before an unload began, whose visit the unload
+    /// An ask recorded before an unload began, whose visit the unload
     /// refused and the retry rule dropped, is carried once the unload is
     /// cancelled: the cancel replays both channel asks, and serving them reaches
     /// the plugin's recorded flag.

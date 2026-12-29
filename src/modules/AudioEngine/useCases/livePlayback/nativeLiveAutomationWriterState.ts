@@ -1,13 +1,12 @@
 /**
- * The one live automation writer this process may hold (#3068, D3.c.4b).
+ * The one live automation writer this process may hold.
  *
  * ## Why a window, and why it is measured against a mirrored ledger
  *
  * The engine holds no automation curve. Each `RampedParam` holds a fixed queue
  * of [`AUTOMATION_QUEUE_CAPACITY`] stamped writes, which the audio thread
  * consumes as the playhead passes them, and a write past that ceiling refuses
- * the whole batch (`QueueBudgets::charge_automation` in
- * `crates/sourdaw-native/src/commands/graph.rs`). So the curve stays on this
+ * the whole batch. So the curve stays on this
  * side and reaches the engine as a moving window: far enough ahead that a frame
  * the renderer misses cannot starve the parameter, never wider than the ledger
  * that admits it.
@@ -53,16 +52,16 @@ import {
 /** How far ahead of the engine's own clock one pump admits writes. */
 export const AUTOMATION_WINDOW_SECONDS = 0.1;
 
-/** `AUTOMATION_QUEUE_CAPACITY` in `crates/daw-engine/src/timeline.rs`. */
+/** The engine's per-parameter automation queue capacity, in writes. */
 export const AUTOMATION_QUEUE_CAPACITY = 8;
 
 /**
- * `DEVICE_PARAM_QUEUE_CAPACITY` in `crates/daw-engine/src/timeline.rs`.
+ * The engine's per-effect device-parameter queue capacity, in writes.
  *
  * Not a second automation queue: one queue per *effect*, shared by every
  * parameter of the plugin in it — so the mirror charges every device slot of
  * one `(trackId, deviceId)` against this one ceiling, not against a ceiling
- * each (`QueueBudgets::charge_device_param` keys per effect).
+ * each.
  */
 export const DEVICE_PARAM_QUEUE_CAPACITY = 64;
 
@@ -76,8 +75,6 @@ export const DEVICE_PARAM_QUEUE_CAPACITY = 64;
 export const AUTOMATION_QUEUE_MARGIN = 1;
 
 /**
- * `SEAMS_PROVING_A_WHOLE_PASS` in `crates/sourdaw-native/src/commands/graph.rs`.
- *
  * How many seams must close after a stamp is known queued before one whole
  * pass is proven to have run with it there. One is not enough: the seam that
  * closes first ends the pass the stamp was admitted into, and the playhead may
@@ -91,8 +88,8 @@ export const SEAMS_PROVING_A_WHOLE_PASS = 2;
  * One write the mirror believes the engine's queue still holds.
  *
  * Frames, not seconds, because both the release proof and the cancellation law
- * this mirrors compare frames — `graph.rs` rounds every stamp through
- * `seconds_to_frames` before it charges anything.
+ * this mirrors compare frames — the engine rounds every stamp to frames before
+ * it charges anything.
  *
  * Mutable, the way `release_landed`'s `retain_mut` mutates `PendingStamp` in
  * place: the fence and the anchor land on the stamp after it enters the
@@ -110,8 +107,7 @@ export type LiveAutomationQueuedStamp = {
      * when the backend reports no fence (a mapping or an in-process renderer
      * has none), which is what the anchor's fallback answers for. Both the
      * playhead and seam release proofs in `provenPopped` require `batchesApplied >=
-     * admittedBatch` (matching `proven_popped` in
-     * `crates/sourdaw-native/src/commands/graph.rs`).
+     * admittedBatch` (matching the engine's own `proven_popped`).
      */
     admittedBatch: number | null;
     /**
@@ -255,7 +251,7 @@ export type LiveAutomationWriterPass = {
      * or `null` until it has seen one. The counter is monotonic for the life of
      * the engine's scheduler rather than of a pass, so the first snapshot
      * establishes it; a seam closed before that snapshot is caught by the
-     * playhead instead (see `pumpNativeLiveAutomationWriter`).
+     * playhead instead.
      */
     lastLoopWraps: number | null;
     /**
@@ -306,7 +302,7 @@ export const nativeLiveAutomationWriter: {
      */
     reportedExclusions: string | null;
     /**
-     * A re-read the pass owes, recorded rather than taken (#3568).
+     * A re-read the pass owes, recorded rather than taken.
      *
      * A plugin the engine takes mid-roll is spliced into its chain by a route
      * the pump itself can reach — an automation batch reports the attach, and
