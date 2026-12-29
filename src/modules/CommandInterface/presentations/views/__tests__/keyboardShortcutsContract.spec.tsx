@@ -1,6 +1,13 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { currentKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
@@ -420,6 +427,126 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown).toHaveBeenCalledTimes(2);
             expect(unrelatedEvent.defaultPrevented).toBe(true);
             expect(modifiedTabEvent.defaultPrevented).toBe(true);
+        });
+    });
+
+    describe('focus restored after transient surfaces', () => {
+        it.each([
+            ['selection', ' '],
+            ['selection', 'Enter'],
+            ['Escape', ' '],
+            ['Escape', 'Enter'],
+        ])('routes %s menu dismissal followed by %s to transport', async (dismissal, key) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <DropdownMenu>
+                        <DropdownMenuTrigger>Menu trigger</DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuItem>Choose item</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Menu trigger' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            expect(trigger).not.toContainElement(item);
+            const menu = screen.getByRole('menu');
+            await waitFor(() => {
+                expect(menu.contains(document.activeElement)).toBe(true);
+            });
+            const focusedMenuElement = document.activeElement!;
+
+            if (dismissal === 'selection') {
+                fireEvent.pointerDown(item, { pointerId: 1 });
+                fireEvent.click(item);
+            } else {
+                fireEvent.keyDown(focusedMenuElement, { key: 'Escape' });
+            }
+
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            mocks.handleKeydown.mockReturnValue(key === ' ');
+            const accepted = fireEvent.keyDown(trigger, { key });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key, keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('routes Space after pointer-opened transport settings close with Escape', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <Popover>
+                        <PopoverTrigger>Transport settings</PopoverTrigger>
+                        <PopoverContent>
+                            <button>Setting</button>
+                        </PopoverContent>
+                    </Popover>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Transport settings' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            trigger.focus();
+            fireEvent.click(trigger);
+            const settings = await screen.findByRole('dialog');
+            expect(trigger).not.toContainElement(settings);
+            expect(settings).toContainElement(document.activeElement as HTMLElement);
+            fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key: ' ', keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('keeps Space activation after a keyboard-opened menu closes', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <DropdownMenu>
+                        <DropdownMenuTrigger>Menu trigger</DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuItem>Choose item</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Menu trigger' });
+            trigger.focus();
+            fireEvent.keyDown(trigger, { key: ' ' });
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            fireEvent.keyDown(item, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+            fireEvent.keyDown(trigger, { key: ' ' });
+            expect(await screen.findByRole('menuitem', { name: 'Choose item' })).toBeInTheDocument();
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
         });
     });
 
