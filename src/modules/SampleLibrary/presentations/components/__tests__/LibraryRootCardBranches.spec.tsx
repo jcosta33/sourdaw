@@ -80,7 +80,7 @@ describe('LibraryRootCard — status text branches', () => {
     it('shows "Offline" for unknown status', () => {
         render(
             <LibraryRootCard
-                root={makeRoot({ status: 'offline' as never })}
+                root={makeRoot({ status: 'offline' })}
                 isActive={false}
                 onSelect={vi.fn()}
                 onRescan={vi.fn()}

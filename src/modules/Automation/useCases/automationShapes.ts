@@ -6,9 +6,9 @@ import { DEFAULT_BEAT_MERGE_EPSILON } from './automation/batchAddAutomationPoint
 import { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
 import { mergeAutomationPointBatch } from './automation/mergeAutomationPointBatch';
 
-// Local shape (AGENTS.md model isolation). Structurally compatible with what
-// Arrangement's `generateShapePoints` accepts; we do not import the type from
-// another module's transformer or use case surface.
+// Local shape (docs/architecture/03-typescript-module.md §Model isolation across modules).
+// Structurally compatible with what Arrangement's `generateShapePoints` accepts; we do not
+// import the type from another module's transformer or use case surface.
 type AutomationShapeType = 'sine' | 'triangle' | 'sawtooth-up' | 'sawtooth-down' | 'square' | 'random';
 
 /** Hump character of the 'smooth' shape: 0.5 gives the symmetric S-hump. */

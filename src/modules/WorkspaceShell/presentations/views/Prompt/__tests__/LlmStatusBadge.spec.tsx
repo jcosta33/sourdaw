@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aiBackendPreferenceStore, hostedLlmProviderStatusStore, machineMemoryStore } from '#/modules/AiRuntime/stores';
@@ -283,6 +283,49 @@ describe('LlmStatusBadge', () => {
                 const obligations = surface?.obligations.join('\n') ?? '';
                 expect(obligations).toMatch(builtWithLlama);
                 expect(obligations).toMatch(licenceName);
+            });
+
+            it('opens the legal notices, license and acceptable use policy directly from the Large selection', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+                fireEvent.click(screen.getByRole('button', { name: large }));
+
+                const legalNotices = screen.getByRole('button', { name: 'Legal notices' });
+                const licenseButton = screen.getByRole('button', { name: 'Llama 3.1 license' });
+                const policyButton = screen.getByRole('button', { name: 'Acceptable Use Policy' });
+
+                const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+                try {
+                    fireEvent.click(legalNotices);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/THIRD-PARTY-NOTICES.md', '_blank');
+
+                    fireEvent.click(licenseButton);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/Llama-3.1-LICENSE.txt', '_blank');
+
+                    fireEvent.click(policyButton);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/Llama-3.1-ACCEPTABLE-USE-POLICY.txt', '_blank');
+                } finally {
+                    openSpy.mockRestore();
+                }
+            });
+
+            it('does not render the Llama direct license buttons for a Qwen selection', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+                fireEvent.click(screen.getByRole('button', { name: pro }));
+
+                expect(screen.queryByRole('button', { name: 'Llama 3.1 license' })).toBeNull();
+                expect(screen.queryByRole('button', { name: 'Acceptable Use Policy' })).toBeNull();
+                expect(screen.queryByRole('button', { name: 'Legal notices' })).toBeNull();
+            });
+
+            it('styles the model-card license notice with legible size and contrast classes', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+
+                // Unit test asserts the class tokens; rendered legibility is verified in the app.
+                const card = screen.getByRole('button', { name: large });
+                const notice = within(card).getByText(builtWithLlama);
+                expect(notice).toHaveClass('text-[11px]', 'text-muted-foreground');
+                expect(notice).not.toHaveClass('text-[9px]');
+                expect(notice.className).not.toContain('text-muted-foreground/70');
             });
         });
 

@@ -27,6 +27,13 @@ function writeOctalFixtures(directory: string, extensions: readonly string[]) {
     return files;
 }
 
+function readParserOptions(value: unknown): object {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return {};
+    }
+    return value;
+}
+
 async function syntaxSnapshot(
     production: ESLint,
     directory: string,
@@ -35,14 +42,16 @@ async function syntaxSnapshot(
     root = process.cwd()
 ) {
     const config = await production.calculateConfigForFile(join(directory, `${extension}-legacyOn.${extension}`));
-    if (!config?.languageOptions?.parser) {
+    if (!config || !config.languageOptions.parser) {
         throw new Error(`The production parser is missing for ${extension}`);
     }
+    const parserOptions = readParserOptions(config.languageOptions.parserOptions);
+    const initialProject = 'project' in parserOptions ? parserOptions.project : undefined;
     let languageOptions = config.languageOptions;
     if (project !== undefined) {
         languageOptions = {
             ...config.languageOptions,
-            parserOptions: { ...config.languageOptions.parserOptions, project },
+            parserOptions: { ...parserOptions, project },
         };
     }
     const lint = async (name: keyof typeof octalCases) => {
@@ -72,8 +81,8 @@ async function syntaxSnapshot(
     return {
         extension,
         sourceType: languageOptions.sourceType,
-        project: languageOptions.parserOptions?.project,
-        activeRule: config.rules['no-octal'],
+        project: project !== undefined ? project : initialProject,
+        activeRule: config.rules?.['no-octal'],
         legacyOn: await lint('legacyOn'),
         legacyOff: await lint('legacyOff'),
         modernOn: await lint('modernOn'),
@@ -110,7 +119,7 @@ export async function lintOctalSyntax() {
         const outside = await Promise.all(
             ['mjs', 'cjs'].map(async (extension) => {
                 const config = await production.calculateConfigForFile(join(directory, `control.${extension}`));
-                return { extension, activeRule: config?.rules['no-octal'] };
+                return { extension, activeRule: config?.rules?.['no-octal'] };
             })
         );
         return { snapshots, script, outside };

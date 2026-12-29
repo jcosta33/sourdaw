@@ -6,7 +6,8 @@ import { isBuiltinSynthDevice } from '#/modules/AudioEngine/useCases';
 
 import { type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only fields used here.
+// Consumer-local shape (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Only fields used here.
 type Device = { type: string; parameterValues: Record<string, number> };
 
 const defaultSynthParams: BuiltinSynthParams = {

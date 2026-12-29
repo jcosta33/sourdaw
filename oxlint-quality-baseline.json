@@ -863,7 +863,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 8
+            "count": 6
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 3
@@ -2476,9 +2476,6 @@
     "src/modules/AiRuntime/useCases/__tests__/metricStemRecordWorkflow.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 2
-        },
-        "vitest/no-conditional-expect": {
-            "count": 17
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/midiOverlapPromptWorkflow.spec.ts": {
@@ -2642,9 +2639,6 @@
     "src/modules/AiRuntime/useCases/__tests__/stemImportStartingMixWorkflow.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 2
@@ -2980,9 +2974,6 @@
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/persistPromptActionConfirmation.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -4018,7 +4009,7 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipEditSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 10
+            "count": 9
         },
         "eslint/max-params": {
             "count": 1
@@ -5101,7 +5092,7 @@
             "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/__tests__/executeSelectedTimeRangeDeletionValidation.spec.ts": {
@@ -5174,9 +5165,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
@@ -5434,7 +5422,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -5455,14 +5443,6 @@
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/clipEditing/splitClipWithUndo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {
@@ -6198,13 +6178,10 @@
     },
     "src/modules/Arrangement/useCases/timeOperations/prepareTimeOperationStateRestore.ts": {
         "eslint/complexity": {
-            "count": 6
+            "count": 5
         },
         "eslint/max-lines-per-function": {
             "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts": {
@@ -8820,9 +8797,6 @@
         }
     },
     "src/modules/Bacteria/useCases/hydrateBacteriaPatchFromProject.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -9236,22 +9210,7 @@
         }
     },
     "src/modules/Collaboration/useCases/assetTransfer.ts": {
-        "eslint/complexity": {
-            "count": 10
-        },
-        "eslint/max-lines-per-function": {
-            "count": 5
-        },
         "eslint/max-params": {
-            "count": 6
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 7
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
     },
@@ -10357,7 +10316,7 @@
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeRepository.offThreadMaterialization.spec.ts": {
         "vitest/no-conditional-expect": {
-            "count": 22
+            "count": 21
         }
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeRepository.rootInstallation.spec.ts": {
@@ -10392,19 +10351,7 @@
         }
     },
     "src/modules/CrdtDocument/repositories/automergeRepository.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "eslint/max-params": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 2
         }
     },
@@ -10610,14 +10557,6 @@
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
-        }
-    },
-    "src/modules/CrdtDocument/useCases/crdtPersistenceQueueCoordinator.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/CrdtDocument/useCases/findAutomergeProjectConflicts.ts": {
@@ -14500,11 +14439,6 @@
             "count": 6
         }
     },
-    "src/modules/Transport/stores/__tests__/transportStore.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Transport/stores/__tests__/transportStoreDeep.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -15617,11 +15551,6 @@
     },
     "src/modules/Yeast/presentations/views/YeastPreviewSurface.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/presentations/views/__tests__/YeastPanel.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },

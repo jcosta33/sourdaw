@@ -86,4 +86,5 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     },
     validateSessionEntry: isTrimClipEndSessionEntry,
     undoable: true,
+    validateSessionEntry: isTrimClipEndSessionEntry,
 });

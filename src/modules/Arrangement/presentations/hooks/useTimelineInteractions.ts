@@ -7,7 +7,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { type EditingTool, workspaceStore } from '#/modules/WorkspaceShell/stores';
-import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceMode, showBottomDockEditor } from '#/modules/WorkspaceShell/useCases';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -1125,7 +1125,10 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
             if (clip?.type === 'midi') {
                 // R-A11: Toggle inline editing on double click
+                selectTrack(hit.trackId);
+                selectClip(hit.clipId);
                 toggleInlineEditing(hit.clipId);
+                showBottomDockEditor();
             } else {
                 // Fallback for audio: open full editor
                 selectTrack(hit.trackId);

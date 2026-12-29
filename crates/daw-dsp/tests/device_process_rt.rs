@@ -1,7 +1,8 @@
 //! Allocation guards for every `#[wasm_bindgen]` render export in this crate.
 //!
-//! `crates/daw-dsp/AGENTS.md` states the RT contract as "allocation-free audio
-//! path, proven by `assert_no_alloc` tests". Before this file that claim was
+//! `crates/daw-dsp/AGENTS.md` §"The audio path allocates nothing and locks
+//! nothing" states the RT contract, proven by `assert_no_alloc` tests. Before
+//! this file that claim was
 //! carried by three families (toaster, grinder, scoring) plus two `proof`
 //! stages; bacteria, fermenter, gluten, grand_boule, knead and levain had a
 //! guard on `set_param_by_id` or nothing at all, so an allocation added to

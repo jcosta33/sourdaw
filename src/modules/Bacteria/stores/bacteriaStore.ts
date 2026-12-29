@@ -38,6 +38,49 @@ type BacteriaInstances = Record<string, BacteriaState>;
 
 export const bacteriaStore = createStore<BacteriaInstances>({ initialData: {} });
 
+const hydratedProjectDevices = new Set<string>();
+const hydratedDeviceStates = new Map<string, unknown>();
+let previousInstanceKeys = new Set<string>(Object.keys(bacteriaStore.value ?? {}));
+
+bacteriaStore.subscribe((instances) => {
+    if (!instances || Object.keys(instances).length === 0) {
+        hydratedProjectDevices.clear();
+        hydratedDeviceStates.clear();
+        previousInstanceKeys.clear();
+        return;
+    }
+    for (const deviceId of previousInstanceKeys) {
+        if (!(deviceId in instances)) {
+            hydratedProjectDevices.delete(deviceId);
+            hydratedDeviceStates.delete(deviceId);
+        }
+    }
+    previousInstanceKeys = new Set(Object.keys(instances));
+});
+
+/**
+ * Whether `deviceId`'s current store entry has been hydrated from project truth
+ * since it entered `bacteriaStore`. UI-level or meter writes that create the
+ * store entry before mount/capture/morph do not count as project hydration.
+ */
+export function isBacteriaPatchHydrated(deviceId: string): boolean {
+    return hydratedProjectDevices.has(deviceId);
+}
+
+/**
+ * The `deviceState` reference last projected (or recorded as baseline) for
+ * `deviceId`'s hydrated store entry.
+ */
+export function getHydratedBacteriaDeviceState(deviceId: string): unknown {
+    return hydratedDeviceStates.get(deviceId);
+}
+
+/** Mark `deviceId`'s live store entry as hydrated from project truth. */
+export function markBacteriaPatchHydrated(deviceId: string, deviceState?: unknown): void {
+    hydratedProjectDevices.add(deviceId);
+    hydratedDeviceStates.set(deviceId, deviceState);
+}
+
 export function getBacteriaState(deviceId: string): BacteriaState {
     return bacteriaStore.value?.[deviceId] ?? { ...DEFAULT_BACTERIA_STATE, patch: { ...DEFAULT_PATCH } };
 }

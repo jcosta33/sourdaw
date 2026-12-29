@@ -63,6 +63,8 @@ function nativeTransport(applyGraphCommands: NativeGraphTransport['applyGraphCom
         commitLevainBank: unexpected('commit_levain_bank'),
         releaseLevainBank: unexpected('release_levain_bank'),
         renderGraphOffline: unexpected('render_graph_offline'),
+        beginGraphOffline: unexpected('begin_graph_offline'),
+        nextGraphOfflineSection: unexpected('next_graph_offline_section'),
         mapGraphBatch: unexpected('map_graph_batch'),
     });
 }
