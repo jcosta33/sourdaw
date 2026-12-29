@@ -20,11 +20,7 @@ import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
 import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
-import {
-    clearAgentMeasurementArtifacts,
-    getAgentAuditionPair,
-    retainAgentAuditionPair,
-} from '#/modules/AudioRendering/useCases';
+import { clearAgentMeasurementArtifacts, getAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -46,7 +42,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { keepAsExcerpt, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
+import { keepAsExcerpt, previewPlanFor, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
 import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
@@ -373,20 +369,6 @@ function scriptMeasureThenAdoptTurns(
     scriptTurns(revision, [[call], [proposeCall(proposalArgs)]]);
 }
 
-function previewPlanFor(targetIds: readonly string[]) {
-    return {
-        semantic: { classification: 'simple', uncertainty: [] },
-        objective: PROMPT,
-        constraints: [],
-        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
-        capabilityIds: [],
-        assetIds: [],
-        alternatives: [],
-        validationStrategy: [],
-        stoppingConditions: [],
-    };
-}
-
 /** Each scripted turn in order. */
 function scriptTurns(
     _revision: string,
@@ -672,7 +654,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 revision,
                 proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
                 undefined,
-                previewPlanFor([DRUMS_GAIN_ID])
+                previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
             );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
@@ -854,7 +836,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             revision,
             proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
             undefined,
-            previewPlanFor([DRUMS_GAIN_ID])
+            previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
         );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
@@ -928,7 +910,7 @@ async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectio
         captureProjectRevision(),
         proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
         undefined,
-        previewPlanFor([DRUMS_GAIN_ID]),
+        previewPlanFor(PROMPT, [DRUMS_GAIN_ID]),
         range
     );
     const result = await submitAdmittedPromptRequest({

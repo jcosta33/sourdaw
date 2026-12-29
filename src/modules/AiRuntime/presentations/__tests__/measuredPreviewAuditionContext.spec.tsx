@@ -7,12 +7,11 @@ import { registerSupportingServicePorts } from '#/app/registerSupportingServiceP
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
 
-import { keepAsExcerpt, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
+import { keepAsExcerpt, previewPlanFor, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import {
     configureMetricGoalProject,
     metricGoalAudioBuffer,
-    metricGoalProviderPlan,
     resetMetricGoalProject,
 } from '../../useCases/__tests__/metricGoalWorkflowFixture';
 import { moveTrackFader } from '../../useCases/__tests__/projectSaveFixture';
@@ -91,7 +90,7 @@ async function admitMeasuredSection() {
                 arguments: {
                     commands: [],
                     compiledCallIds: ['measure-1'],
-                    plan: metricGoalProviderPlan(PROMPT, ['drums-gain']),
+                    plan: previewPlanFor(PROMPT, ['drums-gain']),
                 },
             },
         ],

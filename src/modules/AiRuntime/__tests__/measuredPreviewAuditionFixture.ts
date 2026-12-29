@@ -3,10 +3,7 @@ import { retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { digest } from '#/utils/canonicalDigest';
 
 import { agentRunStore } from '../stores/agentRunStore';
-import {
-    getPendingActionConfirmation,
-    pendingActionConfirmationStore,
-} from '../stores/pendingActionConfirmationStore';
+import { getPendingActionConfirmation, pendingActionConfirmationStore } from '../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { measureAuditionLoudness } from '../useCases/measureAuditionLoudness';
 import { metricGoalStateCodec } from '../useCases/metricGoalStateCodec';
@@ -101,3 +98,16 @@ export function rewriteAuditionRange(
     });
 }
 
+export function previewPlanFor(prompt: string, targetIds: readonly string[]) {
+    return {
+        semantic: { classification: 'simple', uncertainty: [] },
+        objective: prompt,
+        constraints: [],
+        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+        capabilityIds: [],
+        assetIds: [],
+        alternatives: [],
+        validationStrategy: [],
+        stoppingConditions: [],
+    };
+}
