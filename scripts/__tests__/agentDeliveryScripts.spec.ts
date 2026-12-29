@@ -8,6 +8,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     renameSync,
     rmSync,
@@ -1238,6 +1239,72 @@ describe('interrupted review bundle preparation', () => {
                 expect(readFileSync(join(foreign, 'sentinel.bin'))).toEqual(Buffer.from([0xff, 0x00, 0x43]));
                 for (const { path, bytes } of originalFiles) {
                     expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['foreign directory link', 'dangling with prior', 'dangling without prior', 'regular file'])(
+        'retains unsafe canonical destination and siblings for %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-canonical-kind-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Foreign original caller evidence\n');
+                const paths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+                const foreign = join(dirname(destination), 'foreign-original');
+                renameSync(destination, foreign);
+                const previous = `${destination}.previous-99999-1000`;
+                if (condition !== 'dangling without prior') {
+                    cpSync(foreign, previous, { recursive: true });
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+                let originalLink: string | undefined;
+                if (condition === 'regular file') {
+                    writeFileSync(destination, 'Retained canonical file evidence\n');
+                } else {
+                    let target = foreign;
+                    if (condition.startsWith('dangling')) {
+                        target = join(dirname(destination), 'absent-target');
+                    }
+                    symlinkSync(target, destination, 'junction');
+                    originalLink = readlinkSync(destination);
+                }
+
+                expect(() => prepareReview(42, port)).toThrow('retain artifacts and inspect its type before retrying');
+                expect(() => installBundleAtomically(destination, {}, () => false)).toThrow(
+                    'retain artifacts and inspect its type before retrying'
+                );
+
+                if (originalLink === undefined) {
+                    expect(readFileSync(destination, 'utf8')).toBe('Retained canonical file evidence\n');
+                } else {
+                    expect(lstatSync(destination).isSymbolicLink()).toBe(true);
+                    expect(readlinkSync(destination)).toBe(originalLink);
+                    expect(existsSync(destination)).toBe(condition === 'foreign directory link');
+                }
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                expect(existsSync(previous)).toBe(condition !== 'dangling without prior');
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(foreign, path))).toEqual(bytes);
+                    if (condition !== 'dangling without prior') {
+                        expect(readFileSync(join(previous, path))).toEqual(bytes);
+                    }
                 }
             } finally {
                 removeTemporaryDirectory(root);

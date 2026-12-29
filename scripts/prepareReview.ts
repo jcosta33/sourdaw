@@ -147,8 +147,19 @@ function hasCallerReviewDocuments(destination: string): boolean {
     );
 }
 
+function hasCanonicalBundle(destination: string): boolean {
+    const entry = lstatSync(destination, { throwIfNoEntry: false });
+    if (entry === undefined) {
+        return false;
+    }
+    if (!entry.isDirectory()) {
+        fail(`unsafe review bundle destination: ${destination}; retain artifacts and inspect its type before retrying`);
+    }
+    return true;
+}
+
 function assertReusableBundleContext(destination: string, expected: ReviewBundleContext): void {
-    if (!existsSync(destination) || !hasCallerReviewDocuments(destination)) {
+    if (!hasCanonicalBundle(destination) || !hasCallerReviewDocuments(destination)) {
         return;
     }
     let current: ReviewBundleContext;
@@ -541,7 +552,7 @@ export function sweepStaleBundleSiblings(
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
 ): void {
     const parentDir = dirname(destination);
-    if (!existsSync(destination)) {
+    if (!hasCanonicalBundle(destination)) {
         return;
     }
     const prefix = `${basename(destination)}.staging-`;
@@ -569,7 +580,7 @@ function recoverInterruptedBundle(
     checkProcessAlive: (pid: number) => boolean
 ): boolean {
     const parentDir = dirname(destination);
-    if (existsSync(destination) || !existsSync(parentDir)) {
+    if (hasCanonicalBundle(destination) || !existsSync(parentDir)) {
         return false;
     }
     const siblings = readdirSync(parentDir, { withFileTypes: true });
@@ -691,7 +702,7 @@ export function installBundleAtomically(
             mkdirSync(join(target, '..'), { recursive: true });
             writeFileSync(target, contents);
         }
-        if (existsSync(destination)) {
+        if (hasCanonicalBundle(destination)) {
             const previousGenerated = readBundleGeneratedSet(destination);
             const generated = new Set([...(previousGenerated ?? []), ...Object.keys(files)]);
             preserveCallerFiles(destination, staging, generated, previousGenerated === undefined);
