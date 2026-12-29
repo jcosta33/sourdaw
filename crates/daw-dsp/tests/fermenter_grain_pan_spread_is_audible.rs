@@ -202,7 +202,7 @@ fn configure_bare_granular(instance: &mut FermenterInstance) {
     // Two engines are silent at their defaults when measured, and a "the
     // channels are identical" assertion over a zero buffer is true for no
     // reason. Most engines here early-return unless driven, so every guard has
-    // to put its engine into an audibly active state. `sounding()` below is the
+    // to put its engine into an audibly active state. `assert_sounding()` below is the
     // assertion that keeps it that way.
     //
     // Karplus-Strong is excited once at note-on and then decays. Undamped and

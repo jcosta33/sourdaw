@@ -4,7 +4,7 @@
 //! (`load_style`: Glue and Pump select the VCA, Punch the FET, Smooth the
 //! Opto), so every Gluten record reaches the engine `style` first, then
 //! `topology` (`orderDeviceParametersForReplay` via
-//! `DEVICE_PATCH_PRECEDENCE.gluten`, and `GLUTEN_MACRO_KEYS` in the native
+//! `PATCH_REPLAY_BY_TYPE.gluten`, and `GLUTEN_MACRO_KEYS` in the native
 //! scheduler). The factory "Diode Master" preset stores `topology: 'diode'`
 //! with `style: 'glue'` (`inferStyle`), and a user who clicks a topology
 //! button writes only `topology`, leaving `style` as it was. The panel shows

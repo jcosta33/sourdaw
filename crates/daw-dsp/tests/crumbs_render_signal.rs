@@ -330,11 +330,16 @@ fn tune_is_bounded_at_the_twenty_four_semitones_the_knob_travels() {
 ///
 /// Dropping `+ detune_cents` from it — which collapses every voice of a stack
 /// onto the identical master pitch and throws the whole point of the Detune
-/// knob away — would pass the other guards. The stack guard runs at a detune
-/// spread of zero, and every guard above this one runs at the shipped stack
-/// count of 1, so the stacking half of the summand had no coverage at all.
-/// Symmetrically, dropping `self.tune_cents` would leave a stack detuned but
-/// untransposed.
+/// knob away — would pass the other guards. The
+/// `crumbs_voice_stealing_does_not_allocate` guard stacks eight voices at a
+/// 25-cent spread but only asserts allocation, pool occupancy, and finite,
+/// nonzero output; the
+/// `crumbs_resampling_budget_bounds_max_pitch_process_without_allocating` guard
+/// also stacks eight, at the default zero spread. Neither checks that detune
+/// reaches the rendered voices, and every test above this one runs at the
+/// shipped stack count of 1, so the stacking half of the summand had no
+/// coverage at all. Symmetrically, dropping `self.tune_cents` would leave a
+/// stack detuned but untransposed.
 ///
 /// One render, two controls, and nothing sitting at a default: the stack is 2
 /// voices (ships at 1), the spread is 40 cents (ships at 0) and the master tune

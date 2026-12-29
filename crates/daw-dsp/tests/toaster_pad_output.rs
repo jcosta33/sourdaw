@@ -93,9 +93,10 @@ fn first_hit_uses_pad_decay_before_the_voice_is_triggered() {
 //   ("Closed hat: fixed 50ms decay; Open hat: adjustable"), so the sweep
 //   opens the hat before comparing.
 // - The 808 cowbell, clave, and rimshot decay over fixed per-mode constants
-//   (`Perc808Engine::trigger`; only its Maracas mode maps Decay), matching a
-//   circuit with no decay control for those voices. Their pinned contract
-//   lives in `perc808_fixed_voices_keep_their_circuit_fixed_decay` below.
+//   in unshaped kits (`Perc808Engine::trigger`); Maracas always maps Decay.
+//   Shaped kits, including the default and factory kits, also scale clave and
+//   rimshot decay through `percussion_tone`; cowbell stays fixed. The guard
+//   below pins the unshaped contract.
 
 const MODAL_ENGINE: usize = 7;
 const CR78_DRUM_ENGINE: usize = 27;
@@ -194,12 +195,14 @@ fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
     }
 }
 
-/// The 808 cowbell, clave, and rimshot carry no decay control on the hardware
-/// they model, and `Perc808Engine::trigger` decays them over fixed per-mode
-/// constants whatever the pad's Decay reads — only Maracas maps it. This pins
-/// that declared contract bit for bit: if the product later decides these
-/// pads must honour Decay, this assertion and `Perc808Engine::trigger` change
-/// together in that fix.
+/// The 808 cowbell, clave, and rimshot model circuits with fixed decay. In
+/// unshaped kits `Perc808Engine::trigger` uses those constants whatever the
+/// pad's Decay reads; Maracas always maps Decay. Shaped kits, including the
+/// default and factory kits, also scale clave and rimshot decay through
+/// `percussion_tone`; cowbell stays fixed. This pins the unshaped contract bit
+/// for bit: if the product later decides these pads must honour Decay in
+/// unshaped kits, this assertion and `Perc808Engine::trigger` change together
+/// in that fix.
 #[test]
 fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
     for (engine_type, engine_name) in ENGINE_CASES {

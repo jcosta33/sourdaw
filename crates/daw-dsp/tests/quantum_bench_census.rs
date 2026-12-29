@@ -15,7 +15,7 @@
 //!
 //! # What counts as a device
 //!
-//! A crate module whose declaration binds a `#[wasm_bindgen]`
+//! A first-level module directory whose declaration binds a `#[wasm_bindgen]`
 //! `pub struct <Name>Instance` **and** a `pub fn process(`. That is the shape
 //! every worklet drives, and it is the shape the bench's budget claim is about.
 //! The separate browser-WASM assertion pins Grand Boule's constructor, recipe,

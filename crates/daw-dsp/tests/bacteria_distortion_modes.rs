@@ -1,6 +1,7 @@
 //! These guards cover Smudge's rendered divergence and reported latency, and
-//! Breakdown's soft-clip fall-through and inert `breakdownDepth` slider. They
-//! do not cover the other wired distortion modes or `custom` (8).
+//! Breakdown's soft-clip fall-through and its inert legacy `breakdownDepth`
+//! parameter (the panel control is retired). They do not cover the other wired
+//! distortion modes or `custom` (8).
 //!
 //! `BacteriaPanel` offers nine modes and `DISTORTION_MODE_INDEX` encodes all
 //! nine down to the engine. A mode that renders bit-identically to another one
@@ -8,9 +9,9 @@
 //! `soft_clip` in `DistortionProcessor::process_sample`. `breakdown` (6) and
 //! `custom` (8) currently do: Breakdown's processor is a stub with no pitch
 //! shift, and Custom's waveshaper is not wired into the signal path. The
-//! `breakdown` and `custom` mode controls, and the 0–4 octave `breakdownDepth`
-//! slider for `breakdown`, currently render as `soft-clip` rather than
-//! reaching DSP.
+//! `breakdown` and `custom` mode controls currently render as `soft-clip`
+//! rather than reaching DSP; the legacy `breakdownDepth` parameter for
+//! `breakdown` reaches no DSP either.
 
 #![allow(
     clippy::unwrap_used,
@@ -439,8 +440,9 @@ fn the_device_delivers_the_smudge_latency_it_reports() {
 /// (it maps `depth` onto a blur coefficient), `remap_mags` / `remap_phases`
 /// are allocated and never read, `StftProcessor` carries neither the
 /// previous-frame phases nor the synthesis accumulator a phase vocoder needs,
-/// and there is no foldback clipping. Wiring it would put a control labelled
-/// "0–4 oct" in front of a blur knob.
+/// and there is no foldback clipping. Wiring it would make the legacy
+/// `breakdownDepth` parameter feed a blur coefficient rather than perform the
+/// pitch shift its name and range imply.
 ///
 /// **This test is carried weight, not a specification.** It goes red the day
 /// breakdown is implemented, and the correct response is to delete it and
@@ -463,8 +465,9 @@ fn breakdown_is_not_implemented_and_renders_as_soft_clip() {
     );
 }
 
-/// The panel's 0–4 octave `breakdownDepth` slider reaches no DSP, for the same
-/// reason. `DistortionProcessor` stores the value and never consults it.
+/// The legacy 0–4 octave `breakdownDepth` parameter reaches no DSP: its panel
+/// control is retired, and `DistortionProcessor` stores the value and never
+/// consults it.
 ///
 /// Carried weight on the same terms as the test above.
 #[test]
