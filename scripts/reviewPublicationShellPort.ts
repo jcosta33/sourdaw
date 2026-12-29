@@ -15,6 +15,7 @@ import { readPullRequestReviewState } from './pullRequestReviewState.ts';
 import { readPublicReviewComments, readPublicReviews } from './reconstructReviewRounds.ts';
 import {
     readLiveApprovalContext,
+    readSupplementalApprovalContext,
     readLiveReviewComparison,
     readLiveReviewBaseRefName,
     readLiveReviewMergeBase,
@@ -45,6 +46,8 @@ export function shellPort(
                 capture: (_command, args) => gh(args),
             }),
         pullRequest: (number) => readPublicationPullRequest(number, gh),
+        supplementalApprovalContext: (number, head, bundle) =>
+            readSupplementalApprovalContext(primaryRoot, number, head, bundle, session, capture),
         reviewState: (number, head) => readPullRequestReviewState(number, head, REQUIRED_REPOSITORY, gh),
         readReviewJson: (path) => JSON.parse(readFileSync(path, 'utf8')) as unknown,
         bundleFileExists: (path) => existsSync(path),

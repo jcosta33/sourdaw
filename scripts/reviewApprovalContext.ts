@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_REPOSITORY,
@@ -14,11 +16,13 @@ import {
     SHA_PATTERN,
     fetchLiveBaseAndHead,
     readLivePullRequestBase,
+    readLivePullRequestApprovalBase,
     readReviewBundleContext,
     resolveActualBaseMergeBase,
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
+import { readPullRequestReviewState, type ReviewState } from './pullRequestReviewState.ts';
 import { assertReviewerModelAdmission, reviewerModelAdvisory, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
@@ -261,6 +265,58 @@ export function readLiveReviewComparison(
         }),
         numstat: Buffer.from(gitUntrimmed(['diff', '--numstat', '-z', `${mergeBase}...${head}`])),
     };
+}
+
+export type SupplementalApprovalContext =
+    | { kind: 'historical' }
+    | { kind: 'current'; mergeable: 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING'; review: ReviewState };
+
+export function readSupplementalApprovalContext(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    bundle: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): SupplementalApprovalContext {
+    const { gh, git, fetchBaseAndHead } = liveCommands(primaryRoot, session, capture);
+    const expected = readReviewBundleContext(bundle);
+    if (expected.pr !== number || expected.headSha !== head) {
+        fail('supplemental approval manifest does not bind its published head');
+    }
+    const read = () => readLivePullRequestApprovalBase(gh, number, 'supplemental approval context');
+    const observed = read();
+    if (
+        observed.state !== PR_STATE.OPEN ||
+        observed.headRefOid !== head ||
+        observed.baseRefName !== expected.baseRefName
+    ) {
+        if (!isDeepStrictEqual(observed, read())) {
+            fail('supplemental approval context changed during reconciliation');
+        }
+        return { kind: 'historical' };
+    }
+    const fetchedBaseOid = fetchBaseAndHead(observed);
+    if (fetchedBaseOid !== observed.baseRefTargetOid) {
+        fail('supplemental approval base target changed during fetch');
+    }
+    const baseSha = resolveActualBaseMergeBase({
+        baseRefName: observed.baseRefName,
+        reportedBaseOid: observed.baseRefOid,
+        actualBaseOid: observed.baseRefTargetOid,
+        fetchedBaseOid,
+        headOid: head,
+        mergeBase: (left, right) => git(['merge-base', left, right]),
+    });
+    const review = readPullRequestReviewState(number, head, REQUIRED_REPOSITORY, gh);
+    const final = read();
+    if (!isDeepStrictEqual(observed, final)) {
+        fail('supplemental approval context changed during reconciliation');
+    }
+    if (baseSha !== expected.baseSha) {
+        return { kind: 'historical' };
+    }
+    return { kind: 'current', mergeable: final.mergeable, review };
 }
 
 export function readLiveApprovalContext(

@@ -173,8 +173,15 @@ function fixture() {
         beforeFence: (): void => undefined,
         afterHealth: (): void => undefined,
         afterReviewComments: (): void => undefined,
+        beforeFinalContext: (): void => undefined,
         afterPost: (): void => undefined,
     };
+    const reviewState = () => ({
+        latestReviewerStateOnHead: remote.at(-1)?.state ?? null,
+        latestReviewerReviewDatabaseId: remote.at(-1)?.id ?? null,
+        latestReviewerCommitOid: head,
+        unresolvedThreads: state.threads,
+    });
     let journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] | undefined;
     const port: PublishReviewPort = {
         primaryRoot: () => root,
@@ -203,12 +210,17 @@ function fixture() {
             state.afterHealth();
             return state.health;
         },
-        reviewState: () => ({
-            latestReviewerStateOnHead: remote.at(-1)?.state ?? null,
-            latestReviewerReviewDatabaseId: remote.at(-1)?.id ?? null,
-            latestReviewerCommitOid: head,
-            unresolvedThreads: state.threads,
-        }),
+        reviewState,
+        supplementalApprovalContext: () => {
+            state.beforeFinalContext();
+            if (state.head !== head || state.baseRef !== 'main' || state.base !== base) {
+                return { kind: 'historical' };
+            }
+            if (state.mergeable !== 'MERGEABLE' && state.mergeable !== 'UNKNOWN' && state.mergeable !== 'CONFLICTING') {
+                throw new Error('fixture mergeability is unavailable');
+            }
+            return { kind: 'current', mergeable: state.mergeable, review: reviewState() };
+        },
         remoteReview: (_number, id) => remote.find((review) => review.id === id),
         reviewComments: (_number, id) => {
             const comments = (remote.find((review) => review.id === id)?.comments ?? []).map((comment) => ({
@@ -720,6 +732,87 @@ export function registerReviewReapprovalScenarios(): void {
                     expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(originalDossier);
                     expect(readFileSync(join(f.bundle, 'review.json'))).toEqual(originalCaller);
                     expect(readFileSync(join(f.round, 'review.json'))).toEqual(pendingCaller);
+                }),
+            30_000
+        );
+
+        it.each([
+            { path: 'fresh', change: 'base-ref' },
+            { path: 'fresh', change: 'merge-base' },
+            { path: 'fresh', change: 'latest-review' },
+            { path: 'fresh', change: 'threads' },
+            { path: 'recovery', change: 'base-ref' },
+            { path: 'recovery', change: 'merge-base' },
+            { path: 'recovery', change: 'latest-review' },
+            { path: 'recovery', change: 'threads' },
+        ])('withholds supplemental authority after late $change on the $path path', ({ path, change }) =>
+            withFixture(async (f) => {
+                const root = readFileSync(join(f.bundle, 'dossier.json'));
+                const originalReview = JSON.stringify(f.remote[0]);
+                if (path === 'recovery') {
+                    f.state.afterPost = () => {
+                        throw new Error('fixture interrupted after remote POST');
+                    };
+                    await expect(f.publish()).rejects.toThrow(/interrupted/);
+                }
+                let reads = 0;
+                f.state.afterReviewComments = () => {
+                    reads++;
+                    if (change === 'base-ref') {
+                        f.state.baseRef = 'other';
+                    }
+                    if (change === 'merge-base') {
+                        f.state.base = 'c'.repeat(40);
+                    }
+                    if (change === 'latest-review') {
+                        f.remote.push({ ...f.remote[1]!, id: 101 });
+                    }
+                    if (change === 'threads') {
+                        f.state.threads = 1;
+                    }
+                };
+                if (path === 'recovery') {
+                    if (change === 'latest-review') {
+                        await expect(f.recover()).rejects.toThrow(/ambiguous or non-exact/);
+                    } else {
+                        await f.recover();
+                    }
+                } else {
+                    await f.publish();
+                }
+                expect(reads).toBe(1);
+                expect(f.state.head).toBe(head);
+                expect(f.state.mergeable).toBe('MERGEABLE');
+                expect(f.state.posts).toBe(1);
+                const historical = readDossier(f.round);
+                expect(deliveryAuthorization(historical)).toBeUndefined();
+                expect(historical.events.filter((event) => event.kind === 'review-published')).toHaveLength(1);
+                expect(JSON.stringify(f.remote[0])).toBe(originalReview);
+                expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(root);
+            })
+        );
+
+        it.each(['unavailable', 'inconsistent'])(
+            'retains native recovery on a final %s context without authority',
+            (failure) =>
+                withFixture(async (f) => {
+                    f.state.afterPost = () => {
+                        throw new Error('fixture interrupted after remote POST');
+                    };
+                    await expect(f.publish()).rejects.toThrow(/interrupted/);
+                    const pending = readFileSync(join(f.round, 'dossier.json'));
+                    f.state.beforeFinalContext = () => {
+                        throw new Error(`fixture final context ${failure}`);
+                    };
+                    await expect(f.recover()).rejects.toThrow(`fixture final context ${failure}`);
+                    const retained = f.recoveryJournal().retained;
+                    expect(retained.record).toMatchObject({ expectedHead: head, afterApprovalId: 99 });
+                    expect(readFileSync(join(f.round, 'dossier.json'))).toEqual(pending);
+                    expect(f.state.posts).toBe(1);
+                    f.state.beforeFinalContext = () => undefined;
+                    await f.recover();
+                    expect(deliveryAuthorization(readDossier(f.round))?.reviewId).toBe(100);
+                    expect(f.state.posts).toBe(1);
                 }),
             30_000
         );

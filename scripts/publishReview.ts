@@ -39,6 +39,7 @@ import {
     publicationApprovalContext,
     prepareReviewerPolicyDossier,
     type LiveReviewComparison,
+    type SupplementalApprovalContext,
 } from './reviewApprovalContext.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
@@ -131,6 +132,7 @@ export type PublishReviewPort = {
     generalReviewPolicy?: (base: string) => boolean;
     reviewState?: (number: number, expectedHead: string) => ReviewState;
     approvalHealth?: (number: number, head: string) => GateProvenanceFacts;
+    supplementalApprovalContext?: (number: number, head: string, bundle: string) => SupplementalApprovalContext;
     postReview: (input: {
         number: number;
         commitId: string;

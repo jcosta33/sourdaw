@@ -478,12 +478,63 @@ function requiresPublicationBinding(
     return true;
 }
 
-function assertSupplementalMergeable(roundBundle: string | undefined, mergeable: string | undefined): void {
-    if (roundBundle !== undefined && mergeable !== 'MERGEABLE') {
+function supplementalApprovalCanAuthorize(
+    number: number,
+    head: string,
+    reviewId: number,
+    bundle: string,
+    port: PublishReviewPort
+): boolean {
+    if (port.supplementalApprovalContext === undefined) {
+        fail('supplemental approval requires a complete final context reader');
+    }
+    const context = port.supplementalApprovalContext(number, head, bundle);
+    if (context.kind === 'historical') {
+        return false;
+    }
+    assertCompleteReviewerIdentityForBinding(context.review, reviewId);
+    if (
+        context.review.latestReviewerStateOnHead !== 'APPROVED' ||
+        context.review.latestReviewerReviewDatabaseId !== reviewId ||
+        context.review.latestReviewerCommitOid !== head ||
+        context.review.unresolvedThreads !== 0
+    ) {
+        return false;
+    }
+    if (context.mergeable !== 'MERGEABLE') {
         fail(
-            `supplemental approval binding requires live MERGEABLE before authorization; observed ${mergeable ?? 'unavailable'}`
+            `supplemental approval binding requires live MERGEABLE before authorization; observed ${context.mergeable}`
         );
     }
+    return true;
+}
+
+function approvalCanAuthorize(
+    number: number,
+    head: string,
+    reviewId: number,
+    bundle: string,
+    port: PublishReviewPort,
+    roundBundle?: string
+): boolean {
+    if (roundBundle !== undefined) {
+        return supplementalApprovalCanAuthorize(number, head, reviewId, bundle, port);
+    }
+    if (port.reviewState === undefined) {
+        fail(
+            `review ${reviewId} approved a plan-carrying bundle but the port has no review-state reader to bind its delivery authorization`
+        );
+    }
+    const state = port.reviewState(number, head);
+    assertCompleteReviewerIdentityForBinding(state, reviewId);
+    const current = port.pullRequest(number);
+    return (
+        current.state === 'OPEN' &&
+        current.head === head &&
+        state.latestReviewerStateOnHead === 'APPROVED' &&
+        state.latestReviewerReviewDatabaseId === reviewId &&
+        state.unresolvedThreads === 0
+    );
 }
 
 /**
@@ -546,22 +597,7 @@ export function recordPublicationBindings(
     });
     let bound = appendNativeReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
     if (document.event === 'APPROVE' && authorizeDelivery) {
-        if (port.reviewState === undefined) {
-            fail(
-                `review ${reviewId} approved a plan-carrying bundle but the port has no review-state reader to bind its delivery authorization`
-            );
-        }
-        const state = port.reviewState(number, head);
-        assertCompleteReviewerIdentityForBinding(state, reviewId);
-        const currentPullRequest = port.pullRequest(number);
-        if (
-            currentPullRequest.state === 'OPEN' &&
-            currentPullRequest.head === head &&
-            state.latestReviewerStateOnHead === 'APPROVED' &&
-            state.latestReviewerReviewDatabaseId === reviewId &&
-            state.unresolvedThreads === 0
-        ) {
-            assertSupplementalMergeable(roundBundle, currentPullRequest.mergeable);
+        if (approvalCanAuthorize(number, head, reviewId, bundle, port, roundBundle)) {
             bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
