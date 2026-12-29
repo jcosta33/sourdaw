@@ -143,6 +143,7 @@ function decodeTreeObjectPack(pack: Buffer): Map<string, Buffer> {
             throw new Error('invalid tree object pack frame length');
         }
         const raw = Buffer.from(pack.subarray(offset + 4, offset + 4 + size));
+        parseRawTree(raw);
         const sha1 = gitObjectHasher('tree', raw.length).update(raw).digest('hex');
         if (trees.has(sha1)) {
             throw new Error('duplicate tree object in pack');

@@ -1134,6 +1134,23 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
         expect(await validateCorrespondingSourceProof(fixture)).not.toEqual([]);
     });
 
+    it('rejects a framing-valid tree-objects pack frame with a non-tree payload', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const packPath = join(fixture.candidate, claim.sources.faust.treeObjectsPath);
+        const pack = readFileSync(packPath);
+        const firstFrameSize = pack.readUInt32BE(0);
+        const badLength = Buffer.alloc(4);
+        badLength.writeUInt32BE(3);
+        // Replace only frame 1's payload with 3 non-tree bytes; later frames keep valid framing.
+        const corrupted = Buffer.concat([badLength, Buffer.from([1, 2, 3]), pack.subarray(4 + firstFrameSize)]);
+        expect(corrupted.readUInt32BE(0)).toBe(3);
+        write(packPath, corrupted);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Faust compiler source archive contents do not match the pinned commit tree'
+        );
+    });
+
     it('rejects a Faust source archive swapped to another commit tree even when manifest digests are refreshed', async () => {
         const fixture = await createCorrespondingSourceFixture();
         const claim = sourceProofFixtureManifest(fixture.candidate);
