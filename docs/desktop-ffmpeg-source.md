@@ -40,7 +40,7 @@ order. Verify that the manifest's Chromium and FFmpeg base revisions are
 ancestors of `HEAD` in `src` and `src/third_party/ffmpeg`, respectively, and
 inspect the patch commits above those bases. Make your changes to the patched
 FFmpeg tree after sync. [Electron dependencies and hooks](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/DEPS) ·
-[Chromium's FFmpeg revision](https://github.com/chromium/chromium/blob/cabfd9f86d24cac5d80b14fe5922086df8517f4d/DEPS#L508-L512) ·
+[Chromium's FFmpeg revision](https://github.com/chromium/chromium/blob/cabfd9f86d24cac5d80b14fe5922086df8517f4d/DEPS#L540) ·
 [Electron patch configuration](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/patches/config.json#L4) ·
 [FFmpeg patch order](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/patches/ffmpeg/.patches)
 
@@ -54,7 +54,7 @@ explicitly, run
 from the workspace root. Use `macos-arm64`, `win-x64`, or `linux-x64` for
 `<platform>`. The matching files under `build/pgo_profiles` pin the profile
 names and digests. [Release arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/release.gn) ·
-[Shared arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/all.gn#L48-L50) ·
+[Shared arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/all.gn#L53-L54) ·
 [Profile download and verification](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/pgo_profiles/README.md)
 
 From the workspace root, configure for your host. Use PowerShell on Windows.
@@ -84,12 +84,12 @@ on Windows, `libffmpeg.so` on Linux, and `libffmpeg.dylib` inside the Electron
 framework on macOS. The official Linux archive includes a stripping step. A
 local rebuild can produce different bytes from the upstream package. Verify
 that it works in the app using the replacement procedure below.
-[Distribution rules](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/BUILD.gn#L1888-L1919)
+[Distribution rules](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/BUILD.gn#L2129-L2156)
 
 Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` uses Chromium
 branding and disables proprietary codecs. Expect a different codec set when
 testing with that archive. Use the release configuration above to rebuild the
-configuration bundled with Electron. [Standalone build step](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L332-L338) ·
+configuration bundled with Electron. [Standalone build step](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L342-L348) ·
 [Standalone arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/ffmpeg.gn)
 
 ## Test a local replacement
