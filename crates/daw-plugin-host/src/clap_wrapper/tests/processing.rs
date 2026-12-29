@@ -3,8 +3,6 @@
 use super::support::*;
 use super::*;
 
-// ── Processing-state thread affinity + transport forwarding ─────────
-//
 // CLAP annotates `start_processing`/`stop_processing` `[audio-thread]`.
 // These tests pin the transition to the audio path and prove the
 // off-audio-thread fallback is a counted exception, not the norm.
@@ -170,9 +168,7 @@ fn repeated_refused_blocks_within_one_episode_raise_the_service_hint_once() {
 
 /// A refusal after a recovery without a host stop (via latency reactivation,
 /// which requests a fresh start without clearing `start_refusal_signalled`)
-/// raises the service hint and publishes out of service again. The
-/// repeated-block hint check lives in
-/// `repeated_refused_blocks_within_one_episode_raise_the_service_hint_once`.
+/// raises the service hint and publishes out of service again.
 #[test]
 fn a_second_refusal_after_a_recovery_is_published_once_more() {
     let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
@@ -453,7 +449,6 @@ fn both_processing_transitions_run_on_the_thread_that_calls_process() {
     // The gate is the control thread's only handle on processing state.
     let gate = wrapper.processing_gate();
 
-    // Block one, on the audio thread: this is where the start must happen.
     let first = std::thread::spawn(move || {
         let here = std::thread::current().id();
         process_one_block(&mut wrapper);
@@ -466,7 +461,6 @@ fn both_processing_transitions_run_on_the_thread_that_calls_process() {
     // the requester records `control_thread` against STOP_CALLER_THREAD.
     gate.request_stop();
 
-    // Block two, on the audio thread again: this is where the stop must land.
     let second = std::thread::spawn(move || {
         let here = std::thread::current().id();
         process_one_block(&mut wrapper);
@@ -670,14 +664,12 @@ fn a_transport_update_between_blocks_reaches_the_next_block() {
     );
 }
 
-// ── Process status ────────────────────────────────────────────────────
-//
 // CLAP's `process()` answers with a status, and `CLAP_PROCESS_ERROR` means
 // "the plugin failed to process, and the output buffers are in an undefined
 // state". A host that discards the answer plays those buffers.
 
-/// ADR 0021 DG-003: a failed slot that has a dry input passes it, and
-/// all-zero was rejected by name because a crashed EQ would mute the track.
+/// A failed slot that has a dry input passes it; all-zero would mute the track
+/// under a crashed EQ.
 /// The three sentinels tell the three wrong answers apart: the plugin's
 /// undefined buffers, the previous block left standing, and silence.
 #[test]
@@ -702,7 +694,7 @@ fn a_failed_effect_passes_its_dry_input_rather_than_the_undefined_output() {
     );
 }
 
-/// The other half of DG-003: an instrument has no dry input to pass, and
+/// The other half of the failed-slot policy: an instrument has no dry input to pass, and
 /// passing the engine's buffer would put whatever fed the slot on the bus.
 #[test]
 fn a_failed_instrument_falls_silent_because_it_has_no_dry_input() {
@@ -724,7 +716,7 @@ fn a_failed_instrument_falls_silent_because_it_has_no_dry_input() {
     assert!(wrapper.process_refused);
 }
 
-/// DG-003 groups instruments with the effects that have no valid dry input,
+/// The failed-slot policy groups instruments with the effects that have no valid dry input,
 /// and an instrument is what the plugin says it is rather than what its port
 /// list implies. A synth that takes routed audio into its oscillators — the
 /// Surge XT shape — declares an input port and still has no dry signal its
@@ -804,8 +796,7 @@ fn a_portless_plugin_that_fails_records_it_and_still_passes_the_block() {
 }
 
 /// A refused start is published to the slot once, naming the plugin and what
-/// happens to its blocks. The wake is covered where the transition is
-/// raised on the audio path and in `sourdaw-native`'s drain tick.
+/// happens to its blocks.
 #[test]
 fn a_refused_start_is_published_as_a_service_change_once() {
     let _guard = STATUS_TEST_LOCK
@@ -833,9 +824,6 @@ fn a_refused_start_is_published_as_a_service_change_once() {
 /// process-wide hint the control path wakes on. Raised on the first failing
 /// block and not again: the store is news, and a plugin failing every block
 /// has no further news to deliver at block rate.
-///
-/// Reporting itself is driven by the recurring visit that reads this hint —
-/// covered where that visit lives, in `sourdaw-native`.
 #[test]
 fn a_failed_block_latches_and_wakes_the_control_path_once() {
     let _guard = STATUS_TEST_LOCK
@@ -867,8 +855,6 @@ fn a_failed_block_latches_and_wakes_the_control_path_once() {
     );
 }
 
-// ── steady_time ──────────────────────────────────────────────────────
-//
 // CLAP: "a steady sample time counter … it must be monotonically increasing
 // and coherent with the block sizes". `-1` means the host has none, which
 // stops a plugin from placing anything on that clock.
