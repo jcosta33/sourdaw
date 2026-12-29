@@ -36,7 +36,7 @@ type AddClipInput = {
     stretchRatio?: number;
     loopEnabled?: boolean;
     loopLength?: number;
-    /** Optional source-clip loop anchor to preserve when duplicating or pasting (#4988). */
+    /** Optional source-clip loop anchor to preserve when duplicating or pasting. */
     loopOriginBeat?: number;
     followAction?: FollowAction;
     skipMicroFadeIn?: boolean;
@@ -99,9 +99,9 @@ export function addClip(input: AddClipInput): Clip | null {
     }
 
     const track = state.tracks.find((time) => time.id === input.trackId);
-    // updateTrack silently no-ops when the track id doesn't match (see
-    // updateTrack.ts), so without this guard addClip would return a clip that
-    // was never actually inserted into any track.
+    // updateTrack silently no-ops when the track id doesn't match, so without
+    // this guard addClip would return a clip that was never actually inserted
+    // into any track.
     if (!track) {
         return null;
     }
@@ -140,7 +140,7 @@ export function addClip(input: AddClipInput): Clip | null {
         // The anchor rides only when it exists: an explicit `loopOriginBeat:
         // undefined` key is a shape the CRDT normalizer never rebuilds and the
         // time-operation codec's plan encode rejects, so any later global time
-        // operation would silently refuse (#4988).
+        // operation would silently refuse.
         ...loopOriginEntry(input.loopOriginBeat),
         followAction: input.followAction,
         isGhost: input.isGhost,

@@ -92,6 +92,75 @@ describe('EQCurve', () => {
     });
 
     it.each([
+        { width: 295, midGain: 0 },
+        { width: 295, midGain: -12 },
+        { width: 220, midGain: 0 },
+        { width: 220, midGain: -12 },
+        { width: 220, midGain: 0, lowFreq: 30 },
+    ])('backs the zero reference at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const backgrounds: Array<{
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            color: string | CanvasGradient | CanvasPattern;
+        }> = [];
+        const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, rectWidth, rectHeight) => {
+            backgrounds.push({ x, y, width: rectWidth, height: rectHeight, color: ctx.fillStyle });
+        });
+        const labelColors: Array<string | CanvasGradient | CanvasPattern> = [];
+        const fillText = vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (text === '0 dB') {
+                labelColors.push(ctx.fillStyle);
+            }
+        });
+        const curveStrokeOrders: number[] = [];
+        const stroke = vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            if (ctx.strokeStyle === LIGHT_THEME_TOKENS['--color-accent-cyan'] && ctx.lineWidth === 1.5) {
+                curveStrokeOrders.push(stroke.mock.invocationCallOrder.at(-1)!);
+            }
+        });
+        const arc = vi.spyOn(ctx, 'arc');
+        spyOnGetContext(ctx);
+
+        render(
+            <EQCurve
+                {...baseEqProps}
+                lowFreq={lowFreq}
+                midGain={midGain}
+                width={width}
+                height={100}
+                onParamChange={vi.fn()}
+            />
+        );
+
+        const labelIndex = fillText.mock.calls.findIndex(([text]) => text === '0 dB');
+        expect(labelIndex).toBeGreaterThanOrEqual(0);
+        const label = fillText.mock.calls[labelIndex]!;
+        const labelOrder = fillText.mock.invocationCallOrder[labelIndex]!;
+        const lastCurveStrokeOrder = Math.max(...curveStrokeOrders);
+        const backingIndex = backgrounds.findIndex(
+            (background) =>
+                background.color === LIGHT_THEME_TOKENS['--color-bg-well'] &&
+                background.width <= 35 &&
+                background.height <= 17 &&
+                background.x <= label[1] &&
+                background.y <= label[2] - 9 &&
+                background.x + background.width >= label[1] + 22 &&
+                background.y + background.height >= label[2] + 2
+        );
+        expect(backingIndex).toBeGreaterThanOrEqual(0);
+        expect(labelColors).toEqual([LIGHT_THEME_TOKENS['--color-text-secondary']]);
+        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeGreaterThan(lastCurveStrokeOrder);
+        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(arc.mock.invocationCallOrder[0]!);
+        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(labelOrder);
+        expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
+    });
+
+    it.each([
         { band: 'mid', startX: 113, endX: 100, endY: 20, frequency: 632, gain: 12 },
         { band: 'high', startX: 173, endX: 180, endY: 60, frequency: 10024, gain: -12 },
     ])('routes the $band band drag and stops after release', ({ band, startX, endX, endY, frequency, gain }) => {

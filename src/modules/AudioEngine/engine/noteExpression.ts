@@ -1,5 +1,5 @@
 /**
- * MPE per-note expression — the single engine-side contract (audit MD-2).
+ * MPE per-note expression — the single engine-side contract.
  *
  * Per-note expression is captured in two places that must not diverge: live
  * Web MIDI input (`handleWebMidi*`) and scheduled playback (`scheduleMidiNotes`).
@@ -7,8 +7,8 @@
  * `applyNoteExpression`, so there is exactly one wire-unit conversion, one
  * device registry and one control-surface shape. Which instrument sounds which
  * dimensions is its row in `LIVE_NOTE_CONTROLS_BY_DEVICE_TYPE`
- * (`models/LiveNoteControlsByDeviceType.ts`) — the live path, the scheduled
- * path and the editor's availability surface all read that same table.
+ * — the live path, the scheduled path and the editor's availability surface all
+ * read that same table.
  *
  * Wire units are the ones already stored on project truth and on live note
  * state; they are consumed, never renamed:

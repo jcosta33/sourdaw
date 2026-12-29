@@ -148,6 +148,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     copyMidiArticulations: false,
     restoreMidiClipNotes: false,
     quantizeNoteLengths: false,
@@ -401,5 +402,9 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };

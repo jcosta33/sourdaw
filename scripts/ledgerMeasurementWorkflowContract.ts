@@ -66,6 +66,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/lintNativeExceptionGrowth.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/checkSizeBaselineShrinks.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/check-dependency-boundaries.mjs': { kind: 'step', step: 'Validate the dependency graph' },
+    'scripts/boundaries/dependency-warning-census.mjs': {
+        kind: 'excluded',
+        reason: 'defines the census path and row parsing/text helpers but opens no ledger; the boundary step opens it',
+    },
     'scripts/__tests__/helpers/lintMigratedRules.ts': { kind: 'helper' },
     'scripts/__tests__/helpers/lintStockAlternatives.ts': { kind: 'helper' },
     'scripts/__tests__/helpers/lintOctalSyntax.ts': { kind: 'helper' },
@@ -77,6 +81,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/check-dependency-boundaries.spec.ts': {
         kind: 'excluded',
         reason: "runs the boundary gate's pure functions over fixture repositories; opens no baseline",
+    },
+    'scripts/__tests__/dependency-warning-census.spec.ts': {
+        kind: 'excluded',
+        reason: 'exercises pure classifier/gate functions over fixtures and opens no repository ledger',
     },
     'scripts/__tests__/moduleDependencyDirection.spec.ts': {
         kind: 'excluded',

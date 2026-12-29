@@ -16,9 +16,8 @@ import { DEPENDENCY_LICENSE_PROOFS_PATH } from './dependencyLicenseReport.ts';
 export const LICENCE_PROJECTED_SNAPSHOT_PATHS: readonly string[] = ['package.json', 'Cargo.toml'];
 
 /**
- * Pins only the hand-curated `packages` proofs. The proof file's generated Cargo runtime inventory
- * is checked live by the licence preflight against Cargo.lock, the licence-input projections and
- * the dependency licence report, which this surface still pins whole.
+ * Pins only the hand-curated `packages` proofs; the generated Cargo runtime inventory is
+ * validated live rather than digested here.
  */
 export function curatedDependencyLicenseProofsDigest(root: string): string {
     const projection = curatedDependencyLicenseProofsProjection(

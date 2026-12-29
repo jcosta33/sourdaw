@@ -157,6 +157,7 @@ export const indirectMutationByActionType: {
     removeShortMidiOverlaps: indirectMutationRules.none,
     createDrumPreviewBranches: indirectMutationRules.none,
     deleteDrumPreviewBranches: indirectMutationRules.none,
+    pruneUnreachableYeastRacks: indirectMutationRules.none,
     copyMidiArticulations: indirectMutationRules.none,
     restoreMidiClipNotes: indirectMutationRules.none,
     quantizeNoteLengths: indirectMutationRules.none,
@@ -410,5 +411,9 @@ export const indirectMutationByActionType: {
     discardRecording: indirectMutationRules.none,
     restoreRecording: indirectMutationRules.none,
     appendOverdubControllers: indirectMutationRules.none,
+    addMidiFx: indirectMutationRules.none,
+    removeMidiFx: indirectMutationRules.none,
+    bypassMidiFx: indirectMutationRules.none,
+    updateMidiFxParam: indirectMutationRules.none,
     removeOverdubControllers: indirectMutationRules.none,
 };

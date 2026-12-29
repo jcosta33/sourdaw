@@ -35,12 +35,11 @@ type TakeMedia = {
 };
 
 /*
- * Everything below mirrors `Arrangement/useCases/resolveComping.ts` and the
- * helpers it reads (`resolveTakeMedia`, `clipMediaOffsetAt`,
- * `withMediaOffsetBeats`, `models/TempoTimeline`) so both renderers read the
- * same material for the same fragment (#2225). The law is kept as a copy
- * because the Arrangement `useCases` barrel pulls the whole Arrangement graph,
- * which cycles back through AudioEngine, into this pure resolver.
+ * Everything below mirrors the Arrangement comping resolver and the helpers it
+ * reads (`resolveTakeMedia`, `clipMediaOffsetAt`, `withMediaOffsetBeats`) so
+ * both renderers read the same material for the same fragment. The law is kept
+ * as a copy because the Arrangement use-case barrel pulls the whole Arrangement
+ * graph, which cycles back through AudioEngine, into this pure resolver.
  */
 
 /** A render places beats on whole samples, so a constant span may be off by up to a sample. */
@@ -98,7 +97,7 @@ function clipMediaOffsetAt(clip: TrackClip, beat: number, timeline: ResolutionTe
     return (mediaSeconds * timeline.tempoAtBeat(beat)) / 60;
 }
 
-/** A pass saved before placement existed, or any MIDI pass: main's law. */
+/** A pass saved before placement existed, or any MIDI pass. */
 function legacyPassMedia(clip: TrackClip, sourceOffsetBeats: number, timeline: ResolutionTempoTimeline): TakeMedia {
     const mediaOriginBeat = clip.startBeat - sourceOffsetBeats;
     const sourceRate = clipSourceRate(clip);
@@ -312,16 +311,13 @@ function resolveSelectedTakeRegion(
     // names what sounds at the region head in take coordinates, so the
     // offset carried below enters that basis at relative 0 and the source
     // clip's loop anchor has no meaning in it — the take's offset never
-    // accumulated the anchor's trim advance. Carried through, the
-    // loop-window readers derive advance = fragmentStart − anchor from the
-    // fragment and pull the read off the comped material onto an earlier
-    // pass's (#5198: a region one loop past the anchor read pass 1 at
-    // buffer 0 instead of pass 3 at buffer 4). The anchor is therefore
-    // stripped and the fragment reads the pre-anchor law — window opening
-    // at its own offset, exactly the placed media it read before anchoring
-    // existed. Gap fragments below keep the anchor: their offset advances
-    // with the same beat as the window, so the source's region law holds
-    // there unchanged.
+    // accumulated the anchor's trim advance. Carried through, the loop-window
+    // readers derive advance = fragmentStart − anchor from the fragment and
+    // pull the read off the comped material onto an earlier pass's. The anchor
+    // is therefore stripped and the fragment reads the pre-anchor law — window
+    // opening at its own offset. Gap fragments below keep the anchor: their
+    // offset advances with the same beat as the window, so the source's region
+    // law holds there unchanged.
     const takeFragment = withMediaOffsetBeats(sourceClip, media.offsetAt(overlapStart));
     if (take.midiSource !== undefined && !isFrozenMidiTakeSource(take.midiSource)) {
         throw new Error('Invalid frozen MIDI take source');
@@ -449,8 +445,8 @@ function resolveBaseGapClips(
  * clips are in the collection), gap fills where the original clip still shows
  * through, and the clips unchanged when no comping applies.
  *
- * Shared by both renderers (#2225): the Web Audio scheduler
- * (`scheduleTrackClips`) and the native export path must schedule exactly the
+ * Shared by both renderers: the Web Audio scheduler (`scheduleTrackClips`) and
+ * the native export path must schedule exactly the
  * same clip set — comped takes and gap fills included — for the two to be
  * interchangeable. `timeline` is the tempo map the caller's readers convert
  * each resolved offset against: a render passes its own, and a live producer
@@ -468,9 +464,9 @@ export function resolveTrackClipsWithComping(
             regionStartBeat: clip.startBeat,
             regionEndBeat: clip.endBeat,
             // The pass count measures from the loop anchor, not the current
-            // placement: a start trim must not re-roll which passes sound
-            // (#4988). Unanchored clips anchor at their current start, which is
-            // exactly the pre-anchor reading.
+            // placement: a start trim must not re-roll which passes sound.
+            // Unanchored clips anchor at their current start, which is exactly
+            // the pre-anchor reading.
             sourceStartBeat: resolveLoopAnchoredStartBeat({
                 startBeat: clip.startBeat,
                 loopOriginBeat: clip.loopOriginBeat,
@@ -487,9 +483,9 @@ export function resolveTrackClipsWithComping(
             regionStartBeat: clip.startBeat,
             regionEndBeat: clip.endBeat,
             // The pass count measures from the loop anchor, not the current
-            // placement: a start trim must not re-roll which passes sound
-            // (#4988). Unanchored clips anchor at their current start, which is
-            // exactly the pre-anchor reading.
+            // placement: a start trim must not re-roll which passes sound.
+            // Unanchored clips anchor at their current start, which is exactly
+            // the pre-anchor reading.
             sourceStartBeat: resolveLoopAnchoredStartBeat({
                 startBeat: clip.startBeat,
                 loopOriginBeat: clip.loopOriginBeat,

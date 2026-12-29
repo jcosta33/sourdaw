@@ -34,6 +34,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: (type: string) => WITHHELD_TYPES.has(type),

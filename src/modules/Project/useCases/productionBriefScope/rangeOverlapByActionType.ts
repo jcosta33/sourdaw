@@ -161,6 +161,7 @@ export const rangeOverlapByActionType: {
     removeShortMidiOverlaps: rangeOverlapRules.none,
     createDrumPreviewBranches: rangeOverlapRules.none,
     deleteDrumPreviewBranches: rangeOverlapRules.none,
+    pruneUnreachableYeastRacks: rangeOverlapRules.none,
     copyMidiArticulations: rangeOverlapRules.none,
     restoreMidiClipNotes: rangeOverlapRules.none,
     quantizeNoteLengths: rangeOverlapRules.none,
@@ -414,5 +415,9 @@ export const rangeOverlapByActionType: {
     discardRecording: rangeOverlapRules.none,
     restoreRecording: rangeOverlapRules.none,
     appendOverdubControllers: rangeOverlapRules.none,
+    addMidiFx: rangeOverlapRules.none,
+    removeMidiFx: rangeOverlapRules.none,
+    bypassMidiFx: rangeOverlapRules.none,
+    updateMidiFxParam: rangeOverlapRules.none,
     removeOverdubControllers: rangeOverlapRules.none,
 };

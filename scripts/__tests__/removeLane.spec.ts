@@ -2880,6 +2880,8 @@ describe('lane-removal shell boundary', () => {
 describe('a registered lane whose folder is gone', () => {
     const LANE = 'feature';
     const BRANCH = 'feat/work';
+    const STAGED_FILE = 'retained-staged.txt';
+    const STAGED_CONTENT = 'staged material absent from the committed lane tip\n';
 
     type MissingLane = {
         repository: string;
@@ -2896,7 +2898,12 @@ describe('a registered lane whose folder is gone', () => {
 
     function withMissingLane(
         fn: (context: MissingLane) => void,
-        { relativeLane = `.agents/worktrees/${LANE}`, withSibling = false } = {}
+        {
+            relativeLane = `.agents/worktrees/${LANE}`,
+            withSibling = false,
+            stagedAddition = false,
+            stagedFile = STAGED_FILE,
+        } = {}
     ) {
         withGitFixture(({ repository, git }) => {
             const sibling = join(repository, 'elsewhere', LANE);
@@ -2911,6 +2918,10 @@ describe('a registered lane whose folder is gone', () => {
             git(['add', 'work.txt'], lane);
             git(['commit', '-m', 'lane work'], lane);
             const head = git(['rev-parse', 'HEAD'], lane);
+            if (stagedAddition) {
+                writeFileSync(join(lane, stagedFile), STAGED_CONTENT);
+                git(['add', stagedFile], lane);
+            }
             git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
             rmSync(lane, { recursive: true });
             const port = (input: { pullRequests?: PullRequest[]; comments?: IssueComment[] } = {}): LaneStrandPort => ({
@@ -2952,7 +2963,134 @@ describe('a registered lane whose folder is gone', () => {
         expect(registration(git, lane)).toContain(`locked ${AUTHOR_LOCK_REASON}`);
     }
 
-    it('removes a merged lane, keeping its branch', { timeout: realGitCaseTimeout(72) }, () => {
+    it.each([
+        ['remove', STAGED_FILE],
+        ['strand', STAGED_FILE],
+        ['remove', '   '],
+        ['strand', '   '],
+    ])(
+        '%s preserves staged content retained in the missing lane index for %j',
+        { timeout: realGitCaseTimeout(85) },
+        (command, stagedFile) => {
+            withMissingLane(
+                ({ repository, lane, head, git, port }) => {
+                    const administration = join(repository, '.git/worktrees', LANE);
+                    const indexPath = join(administration, 'index');
+                    const indexBefore = readFileSync(indexPath);
+                    const staged = (args: string[]) => git([`--git-dir=${administration}`, ...args]);
+
+                    expect(existsSync(lane)).toBe(false);
+                    expect(staged(['diff', '--cached', '--name-status', '-z', head])).toBe(`A\0${stagedFile}\0`);
+                    expect(staged(['show', `:${stagedFile}`])).toBe(STAGED_CONTENT.trimEnd());
+                    expect(git(['ls-tree', '--name-only', head, '--', stagedFile])).toBe('');
+                    expectStillRegisteredAndLocked(git, lane);
+
+                    expect(() => runCommand(command, resolveLaneTarget(lane, repository), port)).toThrow(
+                        'worktree is dirty'
+                    );
+
+                    expect(readFileSync(indexPath)).toEqual(indexBefore);
+                    expect(staged(['show', `:${stagedFile}`])).toBe(STAGED_CONTENT.trimEnd());
+                    expectStillRegisteredAndLocked(git, lane);
+                    expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+                    expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
+                    expect(existsSync(join(repository, '.agents/lane-strands', `${LANE}.json`))).toBe(false);
+                },
+                { stagedAddition: true, stagedFile }
+            );
+        }
+    );
+
+    it.each(['remove', 'strand'])(
+        '%s refuses a missing retained index without changing the registered lane',
+        { timeout: realGitCaseTimeout(80) },
+        (command) => {
+            withMissingLane(({ repository, lane, head, git, port }) => {
+                const indexPath = join(repository, '.git/worktrees', LANE, 'index');
+                rmSync(indexPath);
+
+                expect(existsSync(lane)).toBe(false);
+                expect(existsSync(indexPath)).toBe(false);
+                expectStillRegisteredAndLocked(git, lane);
+
+                expect(() => runCommand(command, resolveLaneTarget(lane, repository), port)).toThrow(
+                    /cannot prove.*index/i
+                );
+
+                expect(existsSync(indexPath)).toBe(false);
+                expectStillRegisteredAndLocked(git, lane);
+                expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+                expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
+                expect(existsSync(join(repository, '.agents/lane-strands', `${LANE}.json`))).toBe(false);
+            });
+        }
+    );
+
+    it(
+        'refuses a redirected clean index while retaining the actual staged index',
+        { timeout: realGitCaseTimeout(18) },
+        () => {
+            withMissingLane(
+                ({ repository, lane, head, git }) => {
+                    const indexPath = join(repository, '.git/worktrees', LANE, 'index');
+                    const indexBefore = readFileSync(indexPath);
+                    const redirectedIndex = join(repository, 'decoy-index');
+                    const env = fixtureGitEnv({ GIT_INDEX_FILE: redirectedIndex });
+                    const shell = fixtureGitShell(repository, env);
+                    const administration = join(repository, '.git/worktrees', LANE);
+                    shell.run('git', ['--git-dir', administration, 'read-tree', head]);
+
+                    const cachedDiff = ['diff', '--cached', '--name-only', '-z', head];
+                    const decoyChanges = shell.capture('git', ['--git-dir', administration, ...cachedDiff]);
+                    expect(decoyChanges).toBe('');
+
+                    const port = shellPort(shell, repository);
+
+                    expect(() => port.dirty(lane, head)).toThrow(/cannot prove.*index.*path differs/i);
+
+                    expect(readFileSync(indexPath)).toEqual(indexBefore);
+                    expectStillRegisteredAndLocked(git, lane);
+                    expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+                },
+                { stagedAddition: true }
+            );
+        }
+    );
+
+    it('rechecks an absent lane index after strand unlock', { timeout: realGitCaseTimeout(85) }, () => {
+        withMissingLane(({ repository, lane, head, git, port }) => {
+            const native = port({ pullRequests: [] });
+            const administration = join(repository, '.git/worktrees', LANE);
+            const blob = git(['rev-parse', `${head}:tracked.txt`]);
+            let stagedIndex: Buffer | undefined;
+
+            expect(() =>
+                strandLane(lane, 'abandoned', {
+                    ...native,
+                    unlock: (target) => {
+                        native.unlock(target);
+                        git([
+                            '--git-dir',
+                            administration,
+                            'update-index',
+                            '--add',
+                            '--cacheinfo',
+                            `100644,${blob},late-staged.txt`,
+                        ]);
+                        stagedIndex = readFileSync(join(administration, 'index'));
+                    },
+                })
+            ).toThrow('worktree changed during removal');
+
+            expect(stagedIndex).toBeDefined();
+            expect(readFileSync(join(administration, 'index'))).toEqual(stagedIndex);
+            expectStillRegisteredAndLocked(git, lane);
+            expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+            expect(git(['rev-parse', `refs/sourdaw/strands/${LANE}`])).toBe(head);
+        });
+    });
+
+    it('removes a merged lane, keeping its branch', { timeout: realGitCaseTimeout(90) }, () => {
         withMissingLane(({ repository, lane, head, git, port }) => {
             removeLane(resolveLaneTarget('.agents/worktrees/feature', repository), port());
 
@@ -2961,7 +3099,7 @@ describe('a registered lane whose folder is gone', () => {
         });
     });
 
-    it('removes a superseded lane, keeping its branch', { timeout: realGitCaseTimeout(72) }, () => {
+    it('removes a superseded lane, keeping its branch', { timeout: realGitCaseTimeout(90) }, () => {
         withMissingLane(({ repository, lane, head, git, port }) => {
             removeLane(
                 resolveLaneTarget(lane, repository),
@@ -2978,7 +3116,7 @@ describe('a registered lane whose folder is gone', () => {
 
     it(
         'strands an unpublished lane, pinning the tip and writing the receipt',
-        { timeout: realGitCaseTimeout(47) },
+        { timeout: realGitCaseTimeout(67) },
         () => {
             withMissingLane(({ repository, lane, head, git, port }) => {
                 strandLane(resolveLaneTarget(lane, repository), 'abandoned', port({ pullRequests: [] }));
@@ -2992,7 +3130,7 @@ describe('a registered lane whose folder is gone', () => {
         }
     );
 
-    it('refuses to remove a lane whose pull request is still open', { timeout: realGitCaseTimeout(25) }, () => {
+    it('refuses to remove a lane whose pull request is still open', { timeout: realGitCaseTimeout(28) }, () => {
         withMissingLane(({ repository, lane, head, git, port }) => {
             expect(() =>
                 removeLane(
@@ -3004,7 +3142,7 @@ describe('a registered lane whose folder is gone', () => {
         });
     });
 
-    it('refuses to strand a lane whose pull request is still open', { timeout: realGitCaseTimeout(26) }, () => {
+    it('refuses to strand a lane whose pull request is still open', { timeout: realGitCaseTimeout(29) }, () => {
         withMissingLane(({ repository, lane, head, git, port }) => {
             expect(() =>
                 strandLane(
@@ -3021,7 +3159,7 @@ describe('a registered lane whose folder is gone', () => {
 
     it.each(['remove', 'strand'])(
         '%s refuses an operation recorded in the administration directory',
-        { timeout: realGitCaseTimeout(30) },
+        { timeout: realGitCaseTimeout(33) },
         (command) => {
             withMissingLane(({ repository, lane, head, git, port }) => {
                 const administration = join(repository, '.git/worktrees', LANE);
@@ -3096,7 +3234,7 @@ describe('a registered lane whose folder is gone', () => {
             ['strand', pinsTipAndReceipts],
         ])(
             '%s ignores an operation recorded for the other lane',
-            { timeout: realGitCaseTimeout(75) },
+            { timeout: realGitCaseTimeout(93) },
             (command, expectOutcome) => {
                 withMissingLane(({ repository, lane, head, sibling, git, port }) => {
                     expectCollisionNames(repository, lane, sibling);
@@ -3113,7 +3251,7 @@ describe('a registered lane whose folder is gone', () => {
 
         it.each(['remove', 'strand'])(
             '%s refuses an operation recorded for its own lane',
-            { timeout: realGitCaseTimeout(29) },
+            { timeout: realGitCaseTimeout(32) },
             (command) => {
                 withMissingLane(({ repository, lane, head, sibling, git, port }) => {
                     expectCollisionNames(repository, lane, sibling);
@@ -3421,7 +3559,7 @@ describe('shellPort worktree checkout validation', () => {
             }
             const port = shellPort(fixtureGitShell(repo), repo);
 
-            expect(() => port.dirty(lane)).toThrow(LaneSafetyRefusal);
+            expect(() => port.dirty(lane, 'unreadable-head')).toThrow(LaneSafetyRefusal);
             expect(() => port.operation(lane)).toThrow(LaneSafetyRefusal);
             expect(() => port.ignored(lane)).toThrow(LaneSafetyRefusal);
         });
@@ -3438,7 +3576,7 @@ describe('shellPort worktree checkout validation', () => {
                 runFixtureGit(['-C', lane, 'init', '-b', 'main'], { cwd: repo });
                 const port = shellPort(fixtureGitShell(repo), repo);
 
-                expect(() => port.dirty(lane)).toThrow(LaneSafetyRefusal);
+                expect(() => port.dirty(lane, 'unreadable-head')).toThrow(LaneSafetyRefusal);
                 expect(() => port.operation(lane)).toThrow(LaneSafetyRefusal);
             });
         }

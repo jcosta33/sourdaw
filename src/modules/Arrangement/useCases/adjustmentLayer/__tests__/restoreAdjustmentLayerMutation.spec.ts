@@ -236,14 +236,12 @@ describe('restoreAdjustmentLayerMutation', () => {
 
         restoreAdjustmentLayerMutation(payload);
 
-        // no transition applied and not frozen → unchanged → set not called
         expect(mocks.trackSet).not.toHaveBeenCalled();
     });
 
     it('marks a frozen track stale when its effective layer signature differs from the restored one', () => {
         const track = makeTrack('t1', 'frozen');
         mocks.trackValue.value = { tracks: [track], selectedTrackId: null, ghostClips: [] };
-        // before has an affecting layer; restored removes it → signature changes
         const affectingLayer: AdjustmentLayer = {
             id: 'L',
             name: 'EQ',
@@ -303,7 +301,7 @@ describe('restoreAdjustmentLayerMutation', () => {
 // Local copy of the source-signature logic so the test derives expected values
 // from the domain rather than hard-coding a brittle string. It must mirror the
 // production entry format slot for slot: a divergence fails the
-// unchanged-signature case above, which is how format drift gets caught.
+// unchanged-signature cases, which is how format drift gets caught.
 function createTrackFreezeSourceSignatureFor(source: {
     clips: Clip[];
     devices: {
@@ -361,11 +359,10 @@ function createTrackFreezeSourceSignatureFor(source: {
 // key-sorting canonicalJson the production signature serializes with, so a
 // present chunk can never collide with an absent one and key insertion order
 // never leaks. Mirrors production's `deviceStateSignature` for the
-// raw-serialization branch this file's devices exercise; the Grand Boule
-// family's decoded projection is production-side canonicalization pinned by
-// createTrackFreezeSourceSignature.spec.ts — a chunk on a device of that
-// family here diverges and fails the unchanged-signature case, which is this
-// mirror's drift contract working.
+// raw-serialization branch these devices exercise; the Grand Boule
+// family's decoded projection is production-side canonicalization — a chunk on
+// a device of that family here diverges and fails the unchanged-signature
+// case, which is this mirror's drift contract working.
 function deviceStateSignatureSlotFor(deviceState: DeviceStateChunk | undefined): string {
     if (deviceState === undefined) {
         return '';

@@ -1,17 +1,22 @@
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
+import { copyClapDetectorRoute, isClapDetectorRoute, type ClapDetectorRoute } from '../models/ClapDetectorRoute';
 import { type SidechainRoute } from '../models/SidechainRoute';
 
 const DOC_PREFIX_ROOT = 'root';
 
 export type SidechainStoreState = {
     routes: SidechainRoute[];
+    clapDetectorRoute?: ClapDetectorRoute;
 };
 
 export const defaultSidechainStoreState: SidechainStoreState = { routes: [] };
 
 const SIDECHAIN_STORE_STATE_KEYS = ['routes'] as const;
+const HOSTED_SIDECHAIN_STORE_STATE_KEYS = ['routes', 'clapDetectorRoute'] as const;
+const CLAP_ROUTE_KEYS = ['id', 'sourceTrackId', 'targetTrackId', 'targetDeviceId', 'clapDetector'] as const;
+const CLAP_ENDPOINT_KEYS = ['pluginId', 'descriptorId', 'sourceChannel', 'portId'] as const;
 const SIDECHAIN_ROUTE_KEYS = [
     'id',
     'sourceTrackId',
@@ -148,13 +153,20 @@ function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainR
 function is_exact_sidechain_store_state(value: unknown): value is SidechainStoreState {
     const routes = get_route_values(value);
 
+    const record = get_record(value);
+    if (!record || !routes || !is_exact_sidechain_route_array(routes) || !has_unique_sidechain_routes(routes)) {
+        return false;
+    }
+    if (!Object.hasOwn(record, 'clapDetectorRoute')) {
+        return has_exact_keys(record, SIDECHAIN_STORE_STATE_KEYS);
+    }
+    const route = record.clapDetectorRoute;
     return (
-        value !== null &&
-        typeof value === 'object' &&
-        has_exact_keys(value, SIDECHAIN_STORE_STATE_KEYS) &&
-        routes !== null &&
-        is_exact_sidechain_route_array(routes) &&
-        has_unique_sidechain_routes(routes)
+        has_exact_keys(record, HOSTED_SIDECHAIN_STORE_STATE_KEYS) &&
+        isClapDetectorRoute(route) &&
+        has_exact_keys(route, CLAP_ROUTE_KEYS) &&
+        has_exact_keys(route.clapDetector, CLAP_ENDPOINT_KEYS) &&
+        !routes.some(({ id }) => id === route.id)
     );
 }
 
@@ -168,7 +180,16 @@ export function sanitize_sidechain_store_state(value: unknown): SidechainStoreSt
         return defaultSidechainStoreState;
     }
 
-    return { routes: canonicalize_sidechain_routes(routes) };
+    const canonicalRoutes = canonicalize_sidechain_routes(routes);
+    const route = get_record(value)?.clapDetectorRoute;
+    if (isClapDetectorRoute(route) && !canonicalRoutes.some(({ id }) => id === route.id)) {
+        return { routes: canonicalRoutes, clapDetectorRoute: copyClapDetectorRoute(route) };
+    }
+    return { routes: canonicalRoutes };
+}
+
+export function isSavedClapDetectorRoute(value: unknown): value is ClapDetectorRoute {
+    return isClapDetectorRoute(value);
 }
 
 export const sidechainStore = createStore<SidechainStoreState>({

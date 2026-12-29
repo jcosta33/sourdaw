@@ -1,5 +1,5 @@
-// AudioEngine/stores — public contract surface for cross-module store access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for AudioEngine stores.
+// Re-exports only from within this module.
 
 export type { ExportedAudioBuffer } from './audioBufferCache';
 export { audioBufferCache } from './audioBufferCache';
@@ -16,7 +16,7 @@ export { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from './eng
 export type { NativeEngineRearmState } from './nativeEngineRearmStore';
 export { defaultNativeEngineRearmState, nativeEngineRearmStore } from './nativeEngineRearmStore';
 
-// elasticAudio + audioWarp stores moved to ElasticAudio (ADR 0011 W4).
+export { nativeClapDetectorStatusStore } from './nativeClapDetectorStatusStore';
 export {
     nativeClapAuxReturnStatusStore,
     readNativeClapAuxReturnStatus,

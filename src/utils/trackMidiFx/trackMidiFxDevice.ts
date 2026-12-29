@@ -57,6 +57,14 @@ export const TRACK_MIDI_FX_PARAMETERS = {
 
 type ParameterRange = { min: number; max: number; fallback: number };
 
+function readParameterRange(deviceType: TrackMidiFxDevice['type'], parameterId: string): ParameterRange | undefined {
+    const definitions: Readonly<Record<string, ParameterRange>> = TRACK_MIDI_FX_PARAMETERS[deviceType];
+    if (!Object.hasOwn(definitions, parameterId)) {
+        return undefined;
+    }
+    return definitions[parameterId];
+}
+
 /** A stored parameter clamped into its range; an unset or non-finite one reads the fallback. */
 export function readTrackMidiFxParameter(
     device: TrackMidiFxDevice,
@@ -68,4 +76,32 @@ export function readTrackMidiFxParameter(
         return range.fallback;
     }
     return Math.min(range.max, Math.max(range.min, stored));
+}
+
+/** What a MIDI FX editor shows: any live gesture draft, falling back to the clamped committed value. */
+export function readMidiFxDisplayValue(
+    device: TrackMidiFxDevice,
+    parameterId: string,
+    range: ParameterRange,
+    draftValues: Readonly<Record<string, number>>
+): number {
+    const key = `${device.id}:${parameterId}`;
+    const draft = draftValues[key];
+    if (Object.hasOwn(draftValues, key) && draft !== undefined) {
+        return draft;
+    }
+    return readTrackMidiFxParameter(device, parameterId, range);
+}
+
+/** The committed parameter value to restore to the audio engine when a transient preview is cancelled or refused. */
+export function readTrackMidiFxCommittedValue(device: TrackMidiFxDevice, parameterId: string): number | undefined {
+    const range = readParameterRange(device.type, parameterId);
+    if (range) {
+        return readTrackMidiFxParameter(device, parameterId, range);
+    }
+    const stored = device.parameterValues[parameterId];
+    if (stored !== undefined && Number.isFinite(stored)) {
+        return stored;
+    }
+    return undefined;
 }

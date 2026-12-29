@@ -1,24 +1,20 @@
 /**
  * What one clip's loop expansion may cost the native engine, decided once for
- * both producers that schedule into it (#3068).
+ * both producers that schedule into it.
  *
  * `projectLiveGraphProgramme` and `renderOfflineWithNativeEngine` schedule the
  * same expansion of the same clips, so a ceiling either one applies alone is a
  * clip that plays in the export and is silent in the live session, or the
- * reverse. Both ask this, on the same numbers, and word the same verdict for
- * their own reader.
+ * reverse. Both ask this, on the same numbers.
  *
- * The ceiling is the strip's clip count and nothing else. Material cost used to
- * be bounded here too, because the mapper handed every `schedule-clip` its own
- * copy of the sample's PCM; the engine now shares one allocation across every
- * clip cut from a take (`TimelineClip` holds `Arc<[f32]>`), so a producer-side
- * byte budget would refuse arrangements that no longer cost anything.
+ * The ceiling is the strip's clip count and nothing else: the engine shares one
+ * allocation across every clip cut from a take, so a producer-side byte budget
+ * would refuse arrangements that no longer cost anything.
  */
 
 /**
- * How many clips one native track strip holds — `MAX_TRACK_CLIPS` in
- * `crates/daw-engine/src/timeline.rs`, mirrored because a producer's job is to
- * emit a batch the engine takes.
+ * How many clips one native track strip holds, mirrored from the engine because
+ * a producer's job is to emit a batch the engine takes.
  *
  * The engine's own answer to the 1025th is to refuse the command, and a refusal
  * is whole-batch. One clip's loop expansion can reach four thousand iterations
