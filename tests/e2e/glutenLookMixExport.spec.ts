@@ -398,7 +398,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                 highDryEnergy += d * d;
                 highWetEnergy += w * w;
             }
-            if (time > 0.65 && time < 0.70) {
+            if (time > 0.65 && time < 0.7) {
                 lowCross += d * w;
                 lowDryEnergy += d * d;
                 lowWetEnergy += w * w;
