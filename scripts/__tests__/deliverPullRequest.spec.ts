@@ -964,7 +964,7 @@ function supersededRunCheckRuns(): HeadCheckRun[] {
         checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({ name: 'Gate', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({
-            name: 'Validation / Native audio backend (macOS)',
+            name: 'Validation / Rust workspace and collaboration server',
             conclusion: 'SKIPPED',
             startedAt: PUSH_RUN_START,
         }),
@@ -8054,7 +8054,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -8459,7 +8461,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -9294,7 +9298,7 @@ describe('pull-request delivery', () => {
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Lint', conclusion: 'CANCELLED' }),
-                checkRun({ name: 'Native audio backend (macOS)', conclusion: 'SKIPPED' }),
+                checkRun({ name: 'Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
                 checkRun(),
             ],
             gateRequiredCheckNames: derived,
@@ -10011,7 +10015,11 @@ describe('Gate provenance', () => {
                             jobs: [
                                 ...cancelledAttemptWith('cancelled').jobs,
                                 { id: 1098, name: 'Validation / Types and contracts', conclusion: 'success' },
-                                { id: 1099, name: 'Validation / Native audio backend (macOS)', conclusion: 'skipped' },
+                                {
+                                    id: 1099,
+                                    name: 'Validation / Rust workspace and collaboration server',
+                                    conclusion: 'skipped',
+                                },
                             ],
                         },
                     ]),
