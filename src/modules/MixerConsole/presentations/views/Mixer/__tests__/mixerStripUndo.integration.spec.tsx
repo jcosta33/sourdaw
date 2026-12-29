@@ -312,6 +312,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isToasterDevice: actual.isToasterDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         captureOfflineRenderProjectSource: vi.fn(() => {
