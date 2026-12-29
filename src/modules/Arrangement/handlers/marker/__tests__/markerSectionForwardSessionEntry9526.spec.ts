@@ -214,7 +214,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
         it('rejects forged guards, ids, restoration slots and leg types', () => {
             const forward: RemoveMarkerAction = { type: 'removeMarker', payload: { markerId: 'm1' } };
             const base = fromDescribe(forward, handleRemoveMarker.describe(forward));
-            const baseInvPayload = {
+            const baseInvPayload: AddMarkerAction['payload'] = {
                 beat: 4,
                 name: 'Intro',
                 markerId: 'm1',
@@ -222,8 +222,20 @@ describe('marker and section forward session-entry validators (#9526)', () => {
                 index: 0,
                 expectedAbsent: true,
             };
-            const noExpectedAbsent = { ...baseInvPayload, expectedAbsent: undefined };
-            const noIndex = { ...baseInvPayload, index: undefined };
+            const noExpectedAbsent: AddMarkerAction['payload'] = {
+                beat: 4,
+                name: 'Intro',
+                markerId: 'm1',
+                color: '#111111',
+                index: 0,
+            };
+            const noIndex: AddMarkerAction['payload'] = {
+                beat: 4,
+                name: 'Intro',
+                markerId: 'm1',
+                color: '#111111',
+                expectedAbsent: true,
+            };
             expect(handleRemoveMarker.validateSessionEntry).toBeDefined();
             expectAllRejected(handleRemoveMarker.validateSessionEntry, [
                 { ...base, inverseAction: null },
@@ -455,7 +467,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
             ).toBe(true);
 
             const base = fromDescribe(plain, handleRemoveSection.describe(plain));
-            const inv = {
+            const inv: AddSectionAction['payload'] = {
                 startBeat: 0,
                 endBeat: 16,
                 name: 'Verse',

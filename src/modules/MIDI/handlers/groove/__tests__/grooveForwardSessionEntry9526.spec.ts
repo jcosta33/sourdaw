@@ -200,7 +200,7 @@ describe('assignGrooveTemplate validateSessionEntry (#9526)', () => {
         expect(validateAssign(forgedNonCanonical)).toBe(false);
 
         mockedCanonicalize.mockReturnValue(canonicalAssignment);
-        mockedGetAssignment.mockReturnValue(null);
+        mockedGetAssignment.mockReturnValue(undefined);
         const canonicalDescribed = handleAssignGrooveTemplate.describe(action);
         expect(validateAssign(toEntry(action, canonicalDescribed))).toBe(true);
     });

@@ -49,10 +49,10 @@ function toEntry(action: AppAction, described: HandlerDescribeResult): HandlerSe
 
 function sessionEntry(
     action: AppAction,
-    inverseAction: AppAction | null,
+    inverseAction: AppAction | null | undefined,
     redoAction?: AppAction
 ): HandlerSessionActionEntry {
-    const entry: HandlerSessionActionEntry = { action, inverseAction, redoAction };
+    const entry: HandlerSessionActionEntry = { action, inverseAction: inverseAction ?? null, redoAction };
     return entry;
 }
 
@@ -181,54 +181,67 @@ describe('toggleClipGainEnvelope validateSessionEntry (#9526)', () => {
         type: 'toggleClipGainEnvelope',
         payload: { clipId: CLIP_ID },
     };
-    const createdInverse: AppAction = {
-        type: 'setClipGainEnvelope',
-        payload: { clipId: CLIP_ID, envelope: null },
-    };
-    const branchA = sessionEntry(forward, createdInverse);
-    const branchB = sessionEntry(forward, {
-        type: 'toggleClipGainEnvelope',
-        payload: { clipId: CLIP_ID, expectedEnabled: true },
-    });
 
-    it('is defined and accepts genuine Branch A and Branch B entries with omitted redo', () => {
+    function branchBEntry(enabled: boolean): HandlerSessionActionEntry {
+        seedEnvelope(enabled);
+        const action: ActionOf<'toggleClipGainEnvelope'> = {
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: CLIP_ID, expectedEnabled: enabled },
+        };
+        return toEntry(action, handleToggleClipGainEnvelope.describe(action));
+    }
+
+    it('is defined and accepts genuine Branch A and Branch B describe entries with guarded redo legs', () => {
         expect(handleToggleClipGainEnvelope.validateSessionEntry).toBeDefined();
-        const branchADesc = handleToggleClipGainEnvelope.describe(forward);
-        expect(validate(toEntry(forward, branchADesc))).toBe(true);
-        expect(branchADesc.redoAction).toBeUndefined();
-        seedEnvelope(false);
-        const flippedOnDesc = handleToggleClipGainEnvelope.describe(forward);
-        expect(validate(toEntry(forward, flippedOnDesc))).toBe(true);
-        seedEnvelope(true);
+        const branchA = toEntry(forward, handleToggleClipGainEnvelope.describe(forward));
+        expect(branchA.inverseAction?.type).toBe('setClipGainEnvelope');
+        expect(branchA.redoAction?.type).toBe('setClipGainEnvelope');
+        expect(validate(branchA)).toBe(true);
         const guardedForward: ActionOf<'toggleClipGainEnvelope'> = {
             type: 'toggleClipGainEnvelope',
-            payload: { clipId: CLIP_ID, expectedEnabled: true },
+            payload: { clipId: CLIP_ID, expectedEnabled: false },
         };
-        const flippedOffDesc = handleToggleClipGainEnvelope.describe(guardedForward);
-        expect(validate(toEntry(guardedForward, flippedOffDesc))).toBe(true);
-        expect(validate(branchA)).toBe(true);
-        expect(validate(branchB)).toBe(true);
+        expect(validate({ ...branchA, action: guardedForward })).toBe(true);
+        expect(validate(branchBEntry(false))).toBe(true);
+        expect(validate(branchBEntry(true))).toBe(true);
     });
 
-    it('rejects null inverse, extra redoAction, wrong branch payloads, and wrong leg types', () => {
+    it('rejects omitted redo, null inverse, unpaired guards, cross-clip legs, and wrong leg types', () => {
+        const branchA = toEntry(forward, handleToggleClipGainEnvelope.describe(forward));
+        const branchB = branchBEntry(false);
         const forgeries: HandlerSessionActionEntry[] = [
-            sessionEntry(forward, null),
-            sessionEntry(branchA.action, createdInverse, forward),
-            sessionEntry(branchB.action, branchB.inverseAction, forward),
-            sessionEntry(forward, { type: 'setClipGainEnvelope', payload: { clipId: 'clip-other', envelope: null } }),
-            sessionEntry(forward, {
-                type: 'setClipGainEnvelope',
-                payload: { clipId: CLIP_ID, envelope: { clipId: CLIP_ID, enabled: true, points: [] } },
-            }),
-            sessionEntry(forward, {
-                type: 'toggleClipGainEnvelope',
-                payload: { clipId: 'clip-other', expectedEnabled: true },
-            }),
-            sessionEntry(forward, { type: 'toggleClipGainEnvelope', payload: { clipId: CLIP_ID } }),
+            sessionEntry(forward, null, branchA.redoAction),
+            sessionEntry(branchA.action, branchA.inverseAction),
+            sessionEntry(branchA.action, branchA.inverseAction, branchA.inverseAction),
+            sessionEntry(
+                branchA.action,
+                { type: 'setClipGainEnvelope', payload: { clipId: CLIP_ID, envelope: null } },
+                branchA.redoAction
+            ),
+            sessionEntry(
+                branchA.action,
+                {
+                    type: 'setClipGainEnvelope',
+                    payload: { clipId: 'clip-other', envelope: null, expectedEnvelope: null },
+                },
+                branchA.redoAction
+            ),
+            sessionEntry(branchA.action, branchB.inverseAction, branchA.redoAction),
+            sessionEntry(branchB.action, branchB.inverseAction),
+            sessionEntry(
+                branchB.action,
+                { type: 'toggleClipGainEnvelope', payload: { clipId: CLIP_ID, expectedEnabled: true } },
+                { type: 'toggleClipGainEnvelope', payload: { clipId: CLIP_ID, expectedEnabled: true } }
+            ),
+            sessionEntry(
+                branchB.action,
+                { type: 'toggleClipGainEnvelope', payload: { clipId: CLIP_ID, expectedEnabled: false } },
+                { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-other', expectedEnabled: true } }
+            ),
             sessionEntry(
                 { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-x', enabled: true } },
                 branchB.inverseAction,
-                undefined
+                branchB.redoAction
             ),
         ];
         for (const entry of forgeries) {

@@ -32,19 +32,19 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({ getTrackStoreState: moc
 
 function reorderEntry(action: ReorderAction): HandlerSessionActionEntry {
     const d = handleReorderDevices.describe(action);
-    return { action, inverseAction: d.inverseAction, redoAction: d.redoAction };
+    return { action, inverseAction: d.inverseAction ?? null, redoAction: d.redoAction };
 }
 function addSendEntry(action: AddSendAction): HandlerSessionActionEntry {
     const d = handleAddSend.describe(action);
-    return { action, inverseAction: d.inverseAction, redoAction: d.redoAction };
+    return { action, inverseAction: d.inverseAction ?? null, redoAction: d.redoAction };
 }
 function removeSendEntry(action: RemoveSendAction): HandlerSessionActionEntry {
     const d = handleRemoveSend.describe(action);
-    return { action, inverseAction: d.inverseAction, redoAction: d.redoAction };
+    return { action, inverseAction: d.inverseAction ?? null, redoAction: d.redoAction };
 }
 function setSendEntry(action: SetSendAction): HandlerSessionActionEntry {
     const d = handleSetSend.describe(action);
-    return { action, inverseAction: d.inverseAction, redoAction: d.redoAction };
+    return { action, inverseAction: d.inverseAction ?? null, redoAction: d.redoAction };
 }
 function checkReorder(entry: HandlerSessionActionEntry): boolean | undefined {
     return handleReorderDevices.validateSessionEntry?.(entry);

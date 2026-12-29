@@ -67,6 +67,10 @@ function isOptionalString(value: unknown): boolean {
     return value === undefined || typeof value === 'string';
 }
 
+function isOptionalTrue(value: unknown): boolean {
+    return value === undefined || value === true;
+}
+
 function hasOnlyAllowedKeys(record: object, allowed: ReadonlySet<string>): boolean {
     return Object.keys(record).every((key) => allowed.has(key));
 }
@@ -83,7 +87,7 @@ function isValidAddMarkerPayload(payload: AddMarkerPayload): boolean {
     return (
         isOptionalString(payload.markerId) &&
         isOptionalString(payload.color) &&
-        (payload.expectedAbsent === undefined || payload.expectedAbsent === true) &&
+        isOptionalTrue(payload.expectedAbsent) &&
         hasOnlyAllowedKeys(payload, ADD_MARKER_ALLOWED)
     );
 }
@@ -129,7 +133,7 @@ function isValidAddSectionPayload(payload: AddSectionPayload): boolean {
         isValidListRestoreSlot(payload) &&
         isOptionalString(payload.sectionId) &&
         isOptionalString(payload.color) &&
-        (payload.expectedAbsent === undefined || payload.expectedAbsent === true) &&
+        isOptionalTrue(payload.expectedAbsent) &&
         hasOnlyAllowedKeys(payload, ADD_SECTION_ALLOWED)
     );
 }

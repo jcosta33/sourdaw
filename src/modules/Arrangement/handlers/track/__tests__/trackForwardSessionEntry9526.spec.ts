@@ -38,22 +38,22 @@ vi.mock('../../../useCases/toggleTrackState/soloTrack', () => ({ soloTrack: mock
 
 function armDescribedEntry(action: ArmAction): HandlerSessionActionEntry {
     const described = handleArmTrack.describe(action);
-    return { action, inverseAction: described.inverseAction, redoAction: described.redoAction };
+    return { action, inverseAction: described.inverseAction ?? null, redoAction: described.redoAction };
 }
 
 function soloDescribedEntry(action: SoloAction): HandlerSessionActionEntry {
     const described = handleSoloTrack.describe(action);
-    return { action, inverseAction: described.inverseAction, redoAction: described.redoAction };
+    return { action, inverseAction: described.inverseAction ?? null, redoAction: described.redoAction };
 }
 
 function gainDescribedEntry(action: GainAction): HandlerSessionActionEntry {
     const described = handleSetTrackGain.describe(action);
-    return { action, inverseAction: described.inverseAction, redoAction: described.redoAction };
+    return { action, inverseAction: described.inverseAction ?? null, redoAction: described.redoAction };
 }
 
 function panDescribedEntry(action: PanAction): HandlerSessionActionEntry {
     const described = handleSetTrackPan.describe(action);
-    return { action, inverseAction: described.inverseAction, redoAction: described.redoAction };
+    return { action, inverseAction: described.inverseAction ?? null, redoAction: described.redoAction };
 }
 
 const armForward: ArmAction = {

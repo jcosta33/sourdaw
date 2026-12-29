@@ -32,10 +32,10 @@ function toEntry(action: AppAction, described: HandlerDescribeResult): HandlerSe
 
 function sessionEntry(
     action: AppAction,
-    inverseAction: AppAction | null,
+    inverseAction: AppAction | null | undefined,
     redoAction?: AppAction
 ): HandlerSessionActionEntry {
-    const entry: HandlerSessionActionEntry = { action, inverseAction, redoAction };
+    const entry: HandlerSessionActionEntry = { action, inverseAction: inverseAction ?? null, redoAction };
     return entry;
 }
 
