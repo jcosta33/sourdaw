@@ -630,6 +630,19 @@ jobs:
       - name: Agent delivery scripts
         run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
+      - name: Publication main movement
+        if: needs.decide.outputs.code == 'true'
+        timeout-minutes: 4
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          changed_paths=$(git diff --name-only --no-ext-diff "$PR_BASE_SHA" HEAD -- scripts/publishLane.ts scripts/__tests__/publishLane.spec.ts scripts/__tests__/adoptedLanePublication.spec.ts)
+          if [ -n "$changed_paths" ]; then
+            pnpm test:run scripts/__tests__/publishLane.spec.ts -t 'enforces exact issue-lane publishing boundaries through the protected primary launcher' --maxWorkers=1
+            pnpm test:run scripts/__tests__/adoptedLanePublication.spec.ts -t 'still refuses mid-run origin/main movement before push with zero remote writes' --maxWorkers=1
+          fi
+
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 

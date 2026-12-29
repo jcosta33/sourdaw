@@ -1342,19 +1342,14 @@ function assertPublicationBase(
     observed: string,
     phase: 'during authorization' | 'before the branch push' | 'after the remote branch step'
 ): void {
-    if (observed === expected) return;
-    let recovery: string;
-    if (phase === 'after the remote branch step') {
-        recovery =
-            'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. ' +
-            'Before rerunning, reconcile the remote source ref and exact PR state, head and base. ' +
-            'Retain the evidence and stop on ambiguity or conflict.';
-    } else {
-        recovery =
-            'No remote publication write was attempted. Verify the same owned lane and head, ' +
-            'then rerun the original protected pnpm lane:publish command from the protected primary.';
+    if (observed !== expected) {
+        const target = `${branch} at authorized head ${head}`;
+        const recovery =
+            phase === 'after the remote branch step'
+                ? 'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Retain the evidence and stop on ambiguity or conflict.'
+                : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+        fail(`GitHub main moved ${phase} for ${target}: expected ${expected}, observed ${observed}. ${recovery}`);
     }
-    fail(`GitHub main moved ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`);
 }
 
 export function readyLanePullRequest(
