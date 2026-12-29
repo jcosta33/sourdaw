@@ -1344,9 +1344,17 @@ function publicationBaseMovement(
     expected: string,
     observed: string
 ): string {
-    const recovery = phase === 'after the branch push phase'
-        ? 'Branch push phase completed; no label or PR edits were attempted. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Preserve and stop on ambiguity or conflict.'
-        : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+    let recovery: string;
+    if (phase === 'after the branch push phase') {
+        recovery =
+            'Branch push phase completed. No label or pull request writes were attempted. ' +
+            'Before rerunning, reconcile the remote source ref and exact PR state, head and base. ' +
+            'Preserve and stop on ambiguity or conflict.';
+    } else {
+        recovery =
+            'No remote publication write was attempted. Verify the same owned lane and head, ' +
+            'then rerun the original protected pnpm lane:publish command from the protected primary.';
+    }
     return `GitHub main moved ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`;
 }
 

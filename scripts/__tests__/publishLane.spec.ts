@@ -1103,7 +1103,13 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
                         }
                     )
-                ).toThrow(new RegExp(`before the branch push.*agent/12/authorized.*${authorizedHead}.*${fixtureBase}.*${changedBase}.*No remote publication write.*protected pnpm lane:publish`));
+                ).toThrow(
+                    new RegExp(
+                        `before the branch push.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*No remote publication write.*` +
+                            `protected pnpm lane:publish`
+                    )
+                );
                 const afterPrePushRace = snapshotLogs();
                 expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
                 expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
@@ -1120,7 +1126,14 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
                         }
                     )
-                ).toThrow(new RegExp(`after the branch push phase.*agent/12/authorized.*${authorizedHead}.*${fixtureBase}.*${changedBase}.*no label or PR edits.*Before rerunning, reconcile the remote source ref and exact PR state, head and base.*stop on ambiguity`));
+                ).toThrow(
+                    new RegExp(
+                        `after the branch push phase.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*No label or pull request writes.*` +
+                            `Before rerunning, reconcile the remote source ref and exact PR state, head and base.*` +
+                            'stop on ambiguity'`
+                    )
+                );
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
                 expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
 
