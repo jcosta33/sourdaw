@@ -98,7 +98,9 @@ describe('DropdownMenu', () => {
             <DropdownMenu open>
                 <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
                 <DropdownMenuContent>
-                    <DropdownMenuCheckboxItem checked disabled>Chosen</DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem checked disabled>
+                        Chosen
+                    </DropdownMenuCheckboxItem>
                     <DropdownMenuCheckboxItem disabled>Locked</DropdownMenuCheckboxItem>
                 </DropdownMenuContent>
             </DropdownMenu>
@@ -120,8 +122,12 @@ describe('DropdownMenu', () => {
                 <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
                 <DropdownMenuContent>
                     <DropdownMenuRadioGroup value="one">
-                        <DropdownMenuRadioItem value="one" disabled>Chosen</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="two" disabled>Locked</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="one" disabled>
+                            Chosen
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="two" disabled>
+                            Locked
+                        </DropdownMenuRadioItem>
                     </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
             </DropdownMenu>

@@ -132,8 +132,8 @@ export const DawContextMenuSurface = ({
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
                 className={cn(
-                    // The sheet takes focus only to route keydowns; the focused entry draws the keyboard ring.
-                    'daw-floating-surface fixed z-50 outline-none',
+                    // The focused surface draws its own keyboard ring; a focused entry still draws its own.
+                    'daw-floating-surface fixed z-50 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                     MENU_PANEL_CLASS_NAME,
                     className
                 )}
