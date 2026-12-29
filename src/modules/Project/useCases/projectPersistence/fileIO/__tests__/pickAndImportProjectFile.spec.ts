@@ -430,9 +430,7 @@ describe('pickAndImportProjectFile', () => {
                 pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['AACAPw=='] },
             },
         });
-        mocks.pickFiles.mockResolvedValue([
-            new File([JSON.stringify(projectData)], 'legacy-embedded-audio.sourdaw'),
-        ]);
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(projectData)], 'legacy-embedded-audio.sourdaw')]);
         mocks.applyImportedProjectData.mockResolvedValue(true);
 
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
@@ -517,9 +515,7 @@ describe('pickAndImportProjectFile', () => {
                 unavailable: [unavailableHash],
             },
         };
-        mocks.pickFiles.mockResolvedValue([
-            new File([JSON.stringify(payload)], 'legacy-partial-originals.sourdaw'),
-        ]);
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-partial-originals.sourdaw')]);
         mocks.applyImportedProjectData.mockResolvedValue(true);
 
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
