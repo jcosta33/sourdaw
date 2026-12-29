@@ -28,6 +28,7 @@
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
+                ".dependency-cruiser-warning-census.json",
                 ".dependency-cruiser.cjs",
                 ".editorconfig",
                 ".gitignore",
