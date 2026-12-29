@@ -369,12 +369,13 @@ plan that hides one of these changes still runs full lint.
 
 The runner recomputes the expected files and skips from the diff evidence and refuses any plan
 that differs from it, targets another checkout, or is malformed or unverifiable; the job then
-runs full lint. Missing lint configuration, an alternate or nested Oxlint configuration, or a
-root configuration that extends another leaves the effective targets unverifiable, so every
-source file under the lint roots is treated as a target; malformed configuration instead fails
-to full lint. ESLint's effective ignore resolution is not modelled by the target predicate; this
-repository's ignores currently agree, and a future lint configuration change is itself a
-full-lint exception. Nightly owns full lint.
+runs full lint. Missing lint configuration, an alternate or nested Oxlint configuration, a root
+configuration that extends another, a tracked `.eslintignore`, or a negated Oxlint ignore pattern
+leaves the Oxlint ignore resolution unverifiable, so every source file under the lint roots is
+treated as a target; malformed configuration instead fails to full lint. ESLint's effective
+ignores are not modelled, so a path in ESLint's full target scope is always selected even when
+every Oxlint pass ignores it; this can select extra files that ESLint itself ignores. A lint
+configuration change remains the explicit full-lint exception. Nightly owns full lint.
 
 ### Nightly unit coverage shard sequencing
 

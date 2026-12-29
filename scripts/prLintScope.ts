@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { matchesGlob, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
+import { FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
 import { isIgnoredByPattern, PR_LINT_SCOPE_ENV, readOxlintConfig } from './runLint.ts';
 
@@ -44,6 +44,7 @@ const LINT_CONFIG_BASENAMES = new Set([
     '.oxlint-plugins.json',
     '.oxlint-quality.json',
     '.editorconfig',
+    '.eslintignore',
     '.prettierrc',
     '.prettierignore',
 ]);
@@ -107,7 +108,7 @@ export function isUnsafeLintTargetPath(path: string): boolean {
 const ignorePatternsByRoot = new Map<string, readonly (readonly string[])[] | undefined>();
 const UNMODELED_ROOT_OXLINT_CONFIGS = ['.oxlintrc', '.oxlintrc.jsonc'] as const;
 const OXLINT_CONFIG_MODULE_BASENAME = /^oxlint\.config\..+$/u;
-const UNMODELED_OXLINT_CONFIG_BASENAME = /^(?:\.oxlintrc(?:\.jsonc?)?|oxlint\.config\..+)$/u;
+const UNMODELED_LINT_CONFIG_BASENAME = /^(?:\.oxlintrc(?:\.jsonc?)?|oxlint\.config\..+|\.eslintignore)$/u;
 
 function hasUnmodeledRootOxlintConfig(root: string): boolean {
     return (
@@ -116,7 +117,7 @@ function hasUnmodeledRootOxlintConfig(root: string): boolean {
     );
 }
 
-function hasTrackedUnmodeledOxlintConfig(root: string): boolean {
+function hasTrackedUnmodeledLintConfig(root: string): boolean {
     const listed = execFileSync('git', ['ls-files', '-z', '--'], {
         cwd: root,
         encoding: 'utf8',
@@ -126,7 +127,7 @@ function hasTrackedUnmodeledOxlintConfig(root: string): boolean {
         if (path === '' || path === '.oxlintrc.json') {
             return false;
         }
-        return UNMODELED_OXLINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1));
+        return UNMODELED_LINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1));
     });
 }
 
@@ -142,8 +143,9 @@ function lintIgnorePatterns(root: string): readonly (readonly string[])[] | unde
         passes = configs.map(({ ignorePatterns }) => ignorePatterns);
         if (
             configs.some(({ hasExtends }) => hasExtends) ||
+            configs.some(({ ignorePatterns }) => ignorePatterns.some((pattern) => pattern.startsWith('!'))) ||
             hasUnmodeledRootOxlintConfig(root) ||
-            hasTrackedUnmodeledOxlintConfig(root)
+            hasTrackedUnmodeledLintConfig(root)
         ) {
             passes = undefined;
         }
@@ -161,7 +163,7 @@ export function isLintTargetPath(root: string, path: string): boolean {
         return false;
     }
     const passes = lintIgnorePatterns(root);
-    if (passes === undefined) {
+    if (FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(path, pattern)) || passes === undefined) {
         return true;
     }
     return passes.some((ignorePatterns) => !ignorePatterns.some((pattern) => isIgnoredByPattern(path, pattern)));

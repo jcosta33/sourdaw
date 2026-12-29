@@ -17,6 +17,9 @@ const README = 'README.md';
 const RUST = 'crates/daw-engine/src/lib.rs';
 const PACKAGE = 'package.json';
 const ROUTE_TREE = 'src/routeTree.gen.ts';
+const WASM = 'src/modules/AudioEngine/wasm/probe.js';
+const WASM_KEEP = 'src/modules/AudioEngine/wasm/keep.js';
+const WASM_IGNORE = 'src/modules/AudioEngine/wasm/*.js';
 const SCRIPT_MJS = 'scripts/tools/tool.mjs';
 const KEPT_BY_RC = 'src/helpers/kept-by-rc.ts';
 const KEPT_BY_PLUGINS = 'src/helpers/kept-by-plugins.ts';
@@ -28,17 +31,17 @@ const SPEC_AFTER = SPEC_BEFORE.replace('expect(1).toBe(1)', 'expect(2).toBe(2)')
 const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONFIGS = {
     '.oxlintrc.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY] },
+        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY] },
         null,
         4
     )}\n`,
     '.oxlint-plugins.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, KEPT_BY_RC, KEPT_BY_QUALITY] },
+        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, KEPT_BY_RC, KEPT_BY_QUALITY] },
         null,
         4
     )}\n`,
     '.oxlint-quality.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS] },
+        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS] },
         null,
         4
     )}\n`,
@@ -226,10 +229,11 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'server/index.ts',
             'src/components/Button.tsx',
             PRODUCT,
+            ROUTE_TREE,
             'tests/e2e/flow.spec.ts',
         ];
         const expectedSkips = sortByPath(
-            [README, RUST, PACKAGE, ROUTE_TREE].map((path) => ({ path, reason: 'not-a-lint-target' as const }))
+            [README, RUST, PACKAGE].map((path) => ({ path, reason: 'not-a-lint-target' as const }))
         );
 
         expect(fixture.plan()).toEqual({
@@ -323,26 +327,50 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         });
     });
 
-    it('skips a changed source file that all three lint passes ignore', () => {
+    it('lints an ESLint-scope target that all three Oxlint passes ignore', () => {
         const fixture = integrationFixture(
             { [ROUTE_TREE]: 'export const routes = 1;\n' },
             { [ROUTE_TREE]: 'export const routes = 2;\n' }
         );
 
         expect(fixture.plan()).toEqual({
-            mode: 'skipped',
+            mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
             changes: [{ path: ROUTE_TREE, status: 'M' }],
-            skipped: [{ path: ROUTE_TREE, reason: 'not-a-lint-target' }],
+            files: [ROUTE_TREE],
+            skipped: [],
         });
+    });
+
+    it('skips a non-ESLint-scope source file that all three lint passes ignore', () => {
+        const fixture = integrationFixture(
+            { [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'skipped',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: WASM, status: 'M' }],
+            skipped: [{ path: WASM, reason: 'not-a-lint-target' }],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.invoked).toBe('');
+        expect(result.stdout).toContain(`lint: skip ${WASM} (not-a-lint-target)`);
+        expect(result.stdout).toContain('lint: no changed or added lint targets');
     });
 
     it('lints a normally skipped target when a nested oxlint config exists', () => {
         const nested = 'src/modules/Example/.oxlintrc.json';
         const fixture = integrationFixture(
-            { [nested]: '{"ignorePatterns":[]}\n', [ROUTE_TREE]: 'export const routes = 1;\n' },
-            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+            { [nested]: '{"ignorePatterns":[]}\n', [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
         );
         const plan = fixture.plan();
 
@@ -350,22 +378,22 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
-            changes: [{ path: ROUTE_TREE, status: 'M' }],
-            files: [ROUTE_TREE],
+            changes: [{ path: WASM, status: 'M' }],
+            files: [WASM],
             skipped: [],
         });
 
         const run = pnpmRunner(fixture);
         const result = run(plan, fixture.checkout);
         expect(result.status, result.stderr).toBe(7);
-        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+        expect(result.invoked).toBe(`lint\n--\n${WASM}\n`);
     });
 
     it('lints a normally skipped target when a tracked config exists above the lint roots', () => {
         const config = 'tests/.oxlintrc.json';
         const fixture = integrationFixture(
-            { [config]: '{"ignorePatterns":[]}\n', [ROUTE_TREE]: 'export const routes = 1;\n' },
-            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+            { [config]: '{"ignorePatterns":[]}\n', [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
         );
         const plan = fixture.plan();
 
@@ -373,26 +401,26 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
-            changes: [{ path: ROUTE_TREE, status: 'M' }],
-            files: [ROUTE_TREE],
+            changes: [{ path: WASM, status: 'M' }],
+            files: [WASM],
             skipped: [],
         });
 
         const run = pnpmRunner(fixture);
         const result = run(plan, fixture.checkout);
         expect(result.status, result.stderr).toBe(7);
-        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+        expect(result.invoked).toBe(`lint\n--\n${WASM}\n`);
     });
 
     it('lints a normally skipped target when a root oxlint config uses extends', () => {
         const extended = `${JSON.stringify(
-            { extends: ['./.oxlintrc.json'], ignorePatterns: [ROUTE_TREE] },
+            { extends: ['./.oxlintrc.json'], ignorePatterns: [WASM_IGNORE] },
             null,
             4
         )}\n`;
         const fixture = integrationFixture(
-            { '.oxlintrc.json': extended, [ROUTE_TREE]: 'export const routes = 1;\n' },
-            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+            { '.oxlintrc.json': extended, [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
         );
         const plan = fixture.plan();
 
@@ -400,15 +428,15 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
-            changes: [{ path: ROUTE_TREE, status: 'M' }],
-            files: [ROUTE_TREE],
+            changes: [{ path: WASM, status: 'M' }],
+            files: [WASM],
             skipped: [],
         });
 
         const run = pnpmRunner(fixture);
         const result = run(plan, fixture.checkout);
         expect(result.status, result.stderr).toBe(7);
-        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+        expect(result.invoked).toBe(`lint\n--\n${WASM}\n`);
     });
 
     it.each([
@@ -417,8 +445,8 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['oxlint.config.ts', 'export default {};\n'],
     ])('lints a normally skipped target when the root %s config exists', (config, content) => {
         const fixture = integrationFixture(
-            { [config]: content, [ROUTE_TREE]: 'export const routes = 1;\n' },
-            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+            { [config]: content, [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
         );
         const plan = fixture.plan();
 
@@ -426,15 +454,73 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
-            changes: [{ path: ROUTE_TREE, status: 'M' }],
-            files: [ROUTE_TREE],
+            changes: [{ path: WASM, status: 'M' }],
+            files: [WASM],
             skipped: [],
         });
 
         const run = pnpmRunner(fixture);
         const result = run(plan, fixture.checkout);
         expect(result.status, result.stderr).toBe(7);
-        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+        expect(result.invoked).toBe(`lint\n--\n${WASM}\n`);
+    });
+
+    it('lints a normally skipped target when a tracked eslintignore exists', () => {
+        const fixture = integrationFixture(
+            { '.eslintignore': 'dist/\n', [WASM]: 'export const probe = 1;\n' },
+            { [WASM]: 'export const probe = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: WASM, status: 'M' }],
+            files: [WASM],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${WASM}\n`);
+    });
+
+    it('lints a normally skipped target when an Oxlint ignore pattern is negated', () => {
+        const negated = `${JSON.stringify(
+            {
+                ignorePatterns: [
+                    ROUTE_TREE,
+                    WASM_IGNORE,
+                    'scripts/**/*.mjs',
+                    `!${WASM_KEEP}`,
+                    KEPT_BY_PLUGINS,
+                    KEPT_BY_QUALITY,
+                ],
+            },
+            null,
+            4
+        )}\n`;
+        const fixture = integrationFixture(
+            { '.oxlintrc.json': negated, [WASM_KEEP]: 'export const keep = 1;\n' },
+            { [WASM_KEEP]: 'export const keep = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: WASM_KEEP, status: 'M' }],
+            files: [WASM_KEEP],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${WASM_KEEP}\n`);
     });
 
     it.each([
@@ -711,6 +797,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['the eslint config', 'eslint.config.mjs', 'export default [];\n', 'export default [{ rules: {} }];\n'],
         ['the oxlint quality baseline', 'oxlint-quality-baseline.json', '{"rules":[]}\n', '{"rules":["x"]}\n'],
         ['the eslint suppressions', 'eslint-suppressions.json', '{}\n', '{"rule":1}\n'],
+        ['the eslint ignore file', '.eslintignore', 'dist/\n', 'build/\n'],
         ['the oxlint suppressions', 'oxlint-suppressions.json', '{}\n', '{"rule":1}\n'],
         [
             'the alternate JSONC oxlint config',
