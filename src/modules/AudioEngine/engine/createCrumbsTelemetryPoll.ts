@@ -18,6 +18,10 @@ export function createCrumbsTelemetryPoll(port: MessagePort, lease: TelemetryLea
         if (!slot || stopped) {
             return;
         }
+        if (!lease.isCurrent()) {
+            stopped = true;
+            return;
+        }
         const before = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
         if (lease.isNativeOwned()) {
             if (!native) {

@@ -20,6 +20,7 @@ type CrumbsLoadState = {
     publishedNode: BuiltinDeviceNode | null;
     publishedResult: CrumbsNodeResult | null;
     runtimeFailureHandled: boolean;
+    stopTelemetry: () => void;
 };
 
 type CrumbsPublishContext = {
@@ -60,9 +61,8 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
         result.setParam(name, value);
     }
     const preparation = createCrumbsPreparation(deviceId, deviceType, result.workletNode.port, signal);
-    let stopTelemetry = (): void => context.telemetry.release();
     const destroy = (): void => {
-        stopTelemetry();
+        state.stopTelemetry();
         preparation.dispose();
         result.destroy();
     };
@@ -103,7 +103,7 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
     }
     state.publishedNode = loadedNode;
     state.publishedResult = result;
-    stopTelemetry = createCrumbsTelemetryPoll(result.workletNode.port, context.telemetry);
+    state.stopTelemetry = createCrumbsTelemetryPoll(result.workletNode.port, context.telemetry);
     context.applyRuntimeFailure();
     if (state.runtimeFailureHandled) {
         onContentLoadSettled?.('failed');
@@ -143,6 +143,7 @@ export const crumbsDescriptor: WasmDeviceDescriptor = {
             publishedNode: null,
             publishedResult: null,
             runtimeFailureHandled: false,
+            stopTelemetry: () => {},
         };
         const applyRuntimeFailure = (): void => {
             const publishedNode = crumbsFailureNode(state);
@@ -150,6 +151,7 @@ export const crumbsDescriptor: WasmDeviceDescriptor = {
                 return;
             }
             state.runtimeFailureHandled = true;
+            state.stopTelemetry();
             if (publishedNode.controller) {
                 publishedNode.controller.ready = false;
             }
@@ -187,7 +189,8 @@ export const crumbsDescriptor: WasmDeviceDescriptor = {
             destroy: () => {},
         };
         const telemetry = getAudioDeviceRuntimeSink().acquireCrumbsTelemetry(deviceId);
-        signal?.addEventListener('abort', telemetry.release, { once: true });
+        state.stopTelemetry = telemetry.release;
+        signal?.addEventListener('abort', () => state.stopTelemetry(), { once: true });
         const publishContext: CrumbsPublishContext = {
             telemetry,
             state,

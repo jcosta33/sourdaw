@@ -1,4 +1,4 @@
-import { crumbsStore, setMetering } from './crumbsStore';
+import { crumbsStore, setMetering } from '../stores/crumbsStore';
 
 const owners = new Map<string, object>();
 
@@ -18,6 +18,7 @@ export function acquireCrumbsTelemetry(deviceId: string) {
 
     clear();
     return {
+        isCurrent: () => owners.get(deviceId) === owner,
         publish(reading: { peakLeft: number; peakRight: number; activeVoices: number }): void {
             if (owners.get(deviceId) !== owner) {
                 return;

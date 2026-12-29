@@ -70,6 +70,7 @@ export type AudioDeviceRuntimeSink = {
     unregisterLevainDevice: (deviceId: string, port: MessagePort) => void;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
     acquireCrumbsTelemetry: (deviceId: string) => {
+        isCurrent: () => boolean;
         publish: (reading: { peakLeft: number; peakRight: number; activeVoices: number }) => void;
         clear: () => void;
         release: () => void;

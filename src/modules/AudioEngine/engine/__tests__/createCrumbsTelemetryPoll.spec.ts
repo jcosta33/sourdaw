@@ -23,6 +23,7 @@ describe('Crumbs live telemetry polling', () => {
         };
         let native = false;
         const lease = {
+            isCurrent: () => true,
             isNativeOwned: () => native,
             publish: vi.fn(),
             clear: vi.fn(),

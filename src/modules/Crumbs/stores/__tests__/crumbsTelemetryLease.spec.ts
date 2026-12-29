@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { crumbsStore, defaultCrumbsState } from '../crumbsStore';
-import { acquireCrumbsTelemetry, retireCrumbsTelemetry } from '../crumbsTelemetryLease';
+import { acquireCrumbsTelemetry, retireCrumbsTelemetry } from '../../useCases/acquireCrumbsTelemetry';
 
 describe('Crumbs telemetry ownership', () => {
     afterEach(() => {
