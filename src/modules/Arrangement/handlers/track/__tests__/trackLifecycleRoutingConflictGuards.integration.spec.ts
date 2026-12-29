@@ -262,6 +262,7 @@ describe('track lifecycle, grouping, and routing conflict guards (#8414 Slice 4e
                 inputId: 'in-a',
                 midiOutputTrackId: null,
             }),
+            TrackDummy.create({ id: 'midi-1', name: 'Keys', kind: 'midi', midiOutputTrackId: null }),
             TrackDummy.create({ id: 'dest-a', name: 'Synth A', kind: 'midi' }),
             TrackDummy.create({ id: 'dest-b', name: 'Synth B', kind: 'midi' }),
         ]);
@@ -281,28 +282,28 @@ describe('track lifecycle, grouping, and routing conflict guards (#8414 Slice 4e
 
         await executeAppAction({
             type: 'setMidiOutput',
-            payload: { trackId: 't1', destinationTrackId: 'dest-a' },
+            payload: { trackId: 'midi-1', destinationTrackId: 'dest-a' },
         });
         await executeAppAction({
             type: 'setMidiOutput',
-            payload: { trackId: 't1', destinationTrackId: 'dest-b' },
+            payload: { trackId: 'midi-1', destinationTrackId: 'dest-b' },
         });
 
         const undoMidi = await executeAppActionBatch(
             [
                 {
                     type: 'restoreMidiOutput',
-                    payload: { trackId: 't1', expected: 'dest-b', replacement: 'dest-a' },
+                    payload: { trackId: 'midi-1', expected: 'dest-b', replacement: 'dest-a' },
                 },
                 {
                     type: 'restoreMidiOutput',
-                    payload: { trackId: 't1', expected: 'dest-a', replacement: null },
+                    payload: { trackId: 'midi-1', expected: 'dest-a', replacement: null },
                 },
             ],
             { groupLabel: 'Undo MIDI out', skipUndo: true }
         );
         expect(undoMidi.status).toBe('committed');
-        expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.midiOutputTrackId).toBeNull();
+        expect(trackStore.value?.tracks.find((t) => t.id === 'midi-1')?.midiOutputTrackId).toBeNull();
     });
 
     it('refuses explicit guarded removeAllTracks when a peer added a track', async () => {
