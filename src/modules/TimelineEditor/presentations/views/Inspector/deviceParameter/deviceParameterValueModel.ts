@@ -74,7 +74,7 @@ export function formatDeviceParameterDisplay(value: number, param: DeviceParamet
     const isShortAttack =
         param.id === 'attack' && (param.deviceId === 'faust-1176-compressor' || param.deviceId === 'faust-noise-gate');
     if (isShortAttack) {
-        return { value: (value * 1000).toFixed(3), unit: 'ms' };
+        return { value: (value * 1000).toFixed(5), unit: 'ms' };
     }
     return { value: formatDisplayValue(value, param), unit: param.unit };
 }

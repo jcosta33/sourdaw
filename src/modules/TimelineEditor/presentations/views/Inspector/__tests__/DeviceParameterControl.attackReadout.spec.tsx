@@ -54,13 +54,23 @@ describe('Attack readout', () => {
 
             const knob = screen.getByRole('slider', { name: 'Attack' });
             fireEvent.keyDown(knob, { key: 'Home' });
-            expect(screen.getByText('0.100 ms')).toBeInTheDocument();
+            expect(screen.getByText('0.10000 ms')).toBeInTheDocument();
 
             fireEvent.keyDown(knob, { key: 'ArrowUp' });
-            expect(screen.getByText('0.101 ms')).toBeInTheDocument();
+            expect(screen.getByText('0.10069 ms')).toBeInTheDocument();
+
+            fireEvent.keyDown(knob, { key: 'ArrowUp' });
+            expect(screen.getByText('0.10139 ms')).toBeInTheDocument();
+
+            fireEvent.keyDown(knob, { key: 'Home' });
+            fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+            expect(screen.getByText('0.10007 ms')).toBeInTheDocument();
+
+            fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+            expect(screen.getByText('0.10014 ms')).toBeInTheDocument();
 
             fireEvent.keyDown(knob, { key: 'End' });
-            expect(screen.getByText('100.000 ms')).toBeInTheDocument();
+            expect(screen.getByText('100.00000 ms')).toBeInTheDocument();
         }
     );
 
