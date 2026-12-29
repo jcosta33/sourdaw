@@ -515,7 +515,12 @@ export async function scheduleTrackClips({
         const children = allTracks?.filter((candidate) => candidate.parentId === track.id) ?? [];
         for (let index = 0; index < 16; index++) {
             const child = children[index];
-            if (!child || withheldPadTrackIds?.has(child.id)) {
+            // The clip path already keeps a disabled pad out of the kit. A
+            // direct host note bypasses that path, so the withheld index set
+            // carries the same disabled/withheld rule (minus pad mute) or a
+            // disabled sibling still sounds through the shared kit while the
+            // host is withheld by solo.
+            if (!child || isPadKeptOutOfKit(child, false, withheldPadTrackIds)) {
                 withheldPadIndexes.add(index);
             }
         }
