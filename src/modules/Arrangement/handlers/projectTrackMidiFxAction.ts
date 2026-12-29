@@ -76,3 +76,10 @@ export function projectUpdatedMidiFxParam(action: ActionOf<'updateMidiFxParam'>,
         return { ...fx, parameterValues: nextParameterValues };
     });
 }
+
+export const midiFxTrackProjectionByActionType = {
+    addMidiFx: projectAddedMidiFx,
+    removeMidiFx: projectRemovedMidiFx,
+    bypassMidiFx: projectBypassedMidiFx,
+    updateMidiFxParam: projectUpdatedMidiFxParam,
+};

@@ -825,7 +825,7 @@ describe('MIDI FX session replay contracts', () => {
                 expectedValuePresent: false,
             },
         };
-        const guardedDelete = { ...deleteForward };
+        const guardedDelete = deleteForward;
         const validate = (action: AppAction, inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
             contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
 
