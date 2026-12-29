@@ -327,7 +327,6 @@
                 "scripts/download-levain-samples-direct.ts",
                 "scripts/measureBrowserAiModelStorage.ts",
                 "scripts/measureTransportClock.ts",
-                "scripts/publishLane.ts",
                 "scripts/pullRequestMutationLock.ts",
                 "scripts/releaseProof.ts",
                 "scripts/resourceGuard.ts",

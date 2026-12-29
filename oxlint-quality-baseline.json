@@ -774,14 +774,6 @@
             "count": 1
         }
     },
-    "scripts/publishLane.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 23
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
-        }
-    },
     "scripts/publishReview.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

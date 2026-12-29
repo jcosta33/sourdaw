@@ -469,7 +469,6 @@
                 "scripts/measureBrowserAiModelStorage.ts",
                 "scripts/nativeCommand.ts",
                 "scripts/packagedAppSession.ts",
-                "scripts/publishLane.ts",
                 "scripts/pullRequestMutationLock.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/recoverPublishReviewLock.ts",

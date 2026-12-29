@@ -164,6 +164,17 @@ const laneRemovalModuleFiles = [
     'scripts/lane-removal/shell.ts',
     'scripts/lane-removal/cli.ts',
 ];
+const publishLaneModuleFiles = [
+    'scripts/publish-lane/contracts.ts',
+    'scripts/publish-lane/cli-args.ts',
+    'scripts/publish-lane/metadata.ts',
+    'scripts/publish-lane/lane-selection.ts',
+    'scripts/publish-lane/authorship.ts',
+    'scripts/publish-lane/publication.ts',
+    'scripts/publish-lane/github-queries.ts',
+    'scripts/publish-lane/adoption.ts',
+    'scripts/publish-lane/ports.ts',
+];
 
 function removeTemporaryDirectory(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
@@ -1236,7 +1247,7 @@ describe('package scripts and gitignore', () => {
             'utf8'
         );
         expect(identityPermissions).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
-        const publish = readFileSync(join(import.meta.dirname, '../publishLane.ts'), 'utf8');
+        const publish = readFileSync(join(import.meta.dirname, '../publish-lane/ports.ts'), 'utf8');
         expect(publish).toMatch(/'--base',\s+base \?\? REQUIRED_BASE_BRANCH,/);
         const deliver = readFileSync(join(import.meta.dirname, '../deliverPullRequest.ts'), 'utf8');
         expect(deliver).toMatch(/baseRefName !== REQUIRED_BASE_BRANCH/);
@@ -1246,6 +1257,7 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            ...publishLaneModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestReadiness.ts',
             'prepareReview.ts',
             'publishReview.ts',
@@ -1846,6 +1858,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    ...publishLaneModuleFiles,
                     'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
@@ -2164,6 +2177,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            ...publishLaneModuleFiles,
             'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
