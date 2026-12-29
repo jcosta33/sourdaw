@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
     getAddedDeviceParameterValues,
     normalizeTrack,
     projectTrackToLiveStrip,
     runtimeGraphTopology,
 } from '#/modules/Arrangement/useCases';
-import { trackStore } from '#/modules/Arrangement/stores';
 import {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
@@ -62,8 +62,7 @@ describe('Bacteria construction revision in project files', () => {
             ],
         });
 
-        const onDisk: unknown = JSON.parse(
-            JSON.stringify({
+        const project = {
                 version: CURRENT_PROJECT_VERSION,
                 meta: {
                     projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
@@ -75,8 +74,9 @@ describe('Bacteria construction revision in project files', () => {
                     tuning: { name: '12-TET', frequencies: [440] },
                 },
                 arrangement: { tracks: serializeArrangementTracks([track]) },
-            })
-        );
+        };
+        const bytes = new TextEncoder().encode(JSON.stringify(project));
+        const onDisk: unknown = JSON.parse(new TextDecoder().decode(bytes));
         if (!isHydratableProjectData(onDisk)) {
             throw new Error('Bacteria project was rejected by the import validator');
         }
