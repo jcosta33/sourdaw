@@ -66,6 +66,8 @@ export async function createFaustDevice({
     const scheduleCall = offlineContext
         ? makeOfflineFrameScheduler(offlineContext)
         : makeLiveScheduler(ctx as AudioContext);
+    const nodeKeyOn = resolveNodeKeyOn(node);
+    const keyOnAvailable = notePlan !== undefined || nodeKeyOn !== undefined;
 
     return {
         inputNode: node,
@@ -91,11 +93,12 @@ export async function createFaustDevice({
                     targetParam.setValueAtTime(value, time);
                 }
             },
+            keyOnAvailable,
             keyOn: (channel: number, pitch: number, velocity: number, time?: number) => {
                 if (notePlan) {
                     notePlan.schedule({ type: 'keyOn', channel, pitch, velocity }, time);
-                } else if ('keyOn' in node) {
-                    scheduleCall(time, () => node.keyOn(channel, pitch, velocity));
+                } else if (nodeKeyOn) {
+                    scheduleCall(time, () => nodeKeyOn(channel, pitch, velocity));
                 }
             },
             keyOff: (channel: number, pitch: number, velocity: number, time?: number) => {
@@ -115,6 +118,13 @@ export async function createFaustDevice({
             },
         },
     };
+}
+
+function resolveNodeKeyOn(node: FaustNode): ((channel: number, pitch: number, velocity: number) => void) | undefined {
+    if (!('keyOn' in node) || typeof node.keyOn !== 'function') {
+        return undefined;
+    }
+    return (channel, pitch, velocity) => node.keyOn(channel, pitch, velocity);
 }
 
 /**

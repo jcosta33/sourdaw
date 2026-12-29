@@ -8,6 +8,7 @@ import {
 
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 type MixerPopupMenuProps = ComponentPropsWithRef<'div'> & {
     position?: 'absolute' | 'fixed';
@@ -21,7 +22,8 @@ export const MixerPopupMenu = ({
 }: MixerPopupMenuProps): ReactElement => (
     <div
         className={cn(
-            'daw-floating-surface z-50 min-w-[160px] rounded-lg py-1',
+            'daw-floating-surface z-50 min-w-[160px]',
+            MENU_PANEL_CLASS_NAME,
             position === 'fixed' ? 'fixed' : 'absolute',
             className
         )}
@@ -35,6 +37,7 @@ type MixerPopupOptionProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     active?: boolean;
     tone?: 'default' | 'danger';
     shortcut?: ReactNode;
+    leadingContent?: ReactNode;
 };
 
 export const MixerPopupOption = ({
@@ -42,6 +45,7 @@ export const MixerPopupOption = ({
     tone = 'default',
     className,
     shortcut,
+    leadingContent,
     children,
     ...props
 }: MixerPopupOptionProps): ReactElement => (
@@ -49,6 +53,7 @@ export const MixerPopupOption = ({
         className={cn(active && 'text-[var(--color-accent-cyan)]', className)}
         tone={tone}
         shortcut={shortcut}
+        leadingContent={leadingContent}
         {...props}
     >
         {children}
@@ -66,5 +71,5 @@ export const MixerPopupLabel = ({ className, children, ...props }: MixerPopupLab
 );
 
 export const MixerPopupSeparator = ({ className, ...props }: HTMLAttributes<HTMLDivElement>): ReactElement => (
-    <DawMenuSeparator className={cn('border-border/50', className)} {...props} />
+    <DawMenuSeparator className={className} {...props} />
 );

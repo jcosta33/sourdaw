@@ -100,8 +100,12 @@ removes the worktree and deletes the lane's local branch with `git branch -D`;
 `git branch <name> refs/sourdaw/strands/<lane>` revives the work. `lane:remove` leaves the local branch: delete it after removal.
 Both commands accept a lane that is still registered but whose folder is gone. They resolve it from
 the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
-still refuse an in-flight operation recorded in its administration directory, and unregister it
-natively.
+and require its retained regular, nonempty index to match that head. A missing, invalid, redirected
+or changing index refuses cleanup of that lane; failed Git or filesystem reads leave inspection
+incomplete. Staged changes refuse as uncommitted work. Each preserves the registration; restore or
+recover the retained work before cleanup.
+Both commands still refuse an in-flight operation recorded in its administration directory and
+unregister the lane natively only after these proofs pass.
 When `lane:remove` unlocks an author-locked branch lane or an owned detached review lane (under
 `.agents/review-worktrees/` or expected `.agents/worktrees/` review paths, whether unlocked or
 `active:sourdaw-author`-locked) and native `git worktree remove` fails after Git has already dropped

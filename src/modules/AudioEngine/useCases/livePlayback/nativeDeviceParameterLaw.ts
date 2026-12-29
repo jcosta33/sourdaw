@@ -1,14 +1,13 @@
 /**
  * The one law device-parameter automation is held to on the native engine,
- * across both device families (#3568, #3776, #4592).
+ * across both device families.
  *
- * Two producers stamp device parameters onto the engine — the live writer
- * (`readLiveAutomationWrites.ts`) and the desktop export's native render
- * (`renderOfflineWithNativeEngine.ts`) — and a hosted plugin's lane must be
+ * Two producers stamp device parameters onto the engine — the live writer and
+ * the desktop export's native render — and a hosted plugin's lane must be
  * admitted and clamped identically by both, or a bounce prints a ride the
- * monitor never made. This is the copy they share; each hands in its own
- * source of the laws (the composition-root seam live, the export's capture
- * offline) and the built-in half `nativeBuiltinAutomation` built from it.
+ * monitor never made. This is the copy they share; each hands in its own source
+ * of the laws (the composition-root seam live, the export's capture offline) and
+ * the built-in half `nativeBuiltinAutomation` built from it.
  *
  * The seam carries one half per family, and each half is read on its own:
  * unset means no law was injected for *that* family, not "anything goes" and

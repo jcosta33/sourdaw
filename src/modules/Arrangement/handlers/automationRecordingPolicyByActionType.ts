@@ -415,6 +415,10 @@ export const automationRecordingPolicyByActionType: {
     discardRecording: noPolicy,
     restoreRecording: noPolicy,
     appendOverdubControllers: noPolicy,
+    addMidiFx: noPolicy,
+    removeMidiFx: noPolicy,
+    bypassMidiFx: noPolicy,
+    updateMidiFxParam: noPolicy,
     removeOverdubControllers: noPolicy,
 };
 

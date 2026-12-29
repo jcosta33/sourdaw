@@ -1130,6 +1130,24 @@ describe('PianoRollContextMenu', () => {
         expect(screen.getByText('=64')).toBeDisabled();
     });
 
+    it('keeps disabled velocity buttons at the quiet label colour, not opacity', () => {
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        const minus20 = screen.getByRole('button', { name: '-20%' });
+        expect(minus20).toBeDisabled();
+        expect(minus20).toHaveClass('disabled:text-label-unavailable', 'disabled:opacity-100');
+        expect(minus20).not.toHaveClass('disabled:opacity-50');
+    });
+
+    it('hands disabled velocity and strum pills to the system grey under forced colours', () => {
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} notes={[]} />);
+
+        for (const name of ['-20%', '+20%', '=100', '=64', '↑ Up', '↓ Down']) {
+            const pill = screen.getByRole('button', { name });
+            expect(pill).toBeDisabled();
+            expect(pill).toHaveClass('forced-colors:disabled:text-[GrayText]');
+        }
+    });
+
     it('onClose is called after triggering actions', () => {
         const notes = [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }];
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} notes={notes} />);

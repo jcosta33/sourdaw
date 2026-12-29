@@ -11,8 +11,7 @@ let registeredContent: NeuralModelContent | null = null;
 
 /**
  * AudioEngine may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can build a native body.
+ * fills this once at boot, before anything can build a native body.
  */
 export const neuralModelContent = {
     /**

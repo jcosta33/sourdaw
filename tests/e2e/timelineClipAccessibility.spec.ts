@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_timeline_clips, setupWorkspace } from './e2eUtils';
 
 test('timeline clips are browsable and selectable without triggering background shortcuts', async ({ page }) => {
     await setupWorkspace(page);
@@ -14,9 +14,9 @@ test('timeline clips are browsable and selectable without triggering background 
     await canvas.click({ button: 'right', position: { x: 200, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
 
-    const browse = page.getByRole('button', { name: 'Browse timeline clips' });
-    await expect(browse).toBeVisible();
-    await browse.click();
+    const optionsKey = page.getByRole('button', { name: 'Playback options' });
+    await expect(optionsKey).toBeVisible();
+    await open_timeline_clips(page);
 
     const listbox = page.getByRole('listbox', { name: 'Timeline clips' });
     await expect(page.getByRole('searchbox', { name: 'Search clips' })).toBeFocused();
@@ -37,7 +37,9 @@ test('timeline clips are browsable and selectable without triggering background 
 
     await listbox.press('Escape');
     await expect(listbox).not.toBeVisible();
-    await expect(browse).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Clips in the Timeline' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(optionsKey).toBeFocused();
 
     await canvas.focus();
     await canvas.press('Space');
@@ -45,7 +47,7 @@ test('timeline clips are browsable and selectable without triggering background 
 });
 
 for (const width of [1440, 1024]) {
-    test(`Browse stays outside the canvas and available with the track list hidden at width ${width}`, async ({
+    test(`clip browsing stays outside the canvas and available with the track list hidden at width ${width}`, async ({
         page,
     }) => {
         await page.setViewportSize({ width, height: 900 });
@@ -56,25 +58,23 @@ for (const width of [1440, 1024]) {
         await addMidiTrack.click();
 
         const canvas = page.getByLabel('Timeline editor surface');
-        const browse = page.getByRole('button', { name: 'Browse timeline clips' });
+        const optionsKey = page.getByRole('button', { name: 'Playback options' });
         await expect(canvas).toBeVisible();
-        await expect(browse).toBeVisible();
+        await expect(optionsKey).toBeVisible();
         await expect(
-            page
-                .getByRole('toolbar', { name: 'Transport controls' })
-                .getByRole('button', { name: 'Browse timeline clips' })
+            page.getByRole('toolbar', { name: 'Transport controls' }).getByRole('button', { name: 'Playback options' })
         ).toBeVisible();
-        await expect(browse).toHaveCount(1);
+        await expect(optionsKey).toHaveCount(1);
         const canvasBox = await canvas.boundingBox();
-        const browseBox = await browse.boundingBox();
-        if (canvasBox === null || browseBox === null) {
-            throw new Error('Required canvas or Browse control has no rendered bounds');
+        const keyBox = await optionsKey.boundingBox();
+        if (canvasBox === null || keyBox === null) {
+            throw new Error('Required canvas or playback options key has no rendered bounds');
         }
         const intersects =
-            browseBox.x < canvasBox.x + canvasBox.width &&
-            browseBox.x + browseBox.width > canvasBox.x &&
-            browseBox.y < canvasBox.y + canvasBox.height &&
-            browseBox.y + browseBox.height > canvasBox.y;
+            keyBox.x < canvasBox.x + canvasBox.width &&
+            keyBox.x + keyBox.width > canvasBox.x &&
+            keyBox.y < canvasBox.y + canvasBox.height &&
+            keyBox.y + keyBox.height > canvasBox.y;
         expect(intersects).toBe(false);
 
         for (const position of [
@@ -104,14 +104,11 @@ for (const width of [1440, 1024]) {
             await page.getByRole('button', { name: 'Toggle track list', exact: true }).click();
         }
         await expect(page.getByRole('grid', { name: 'Track list' })).not.toBeVisible();
-        await expect(browse).toBeVisible();
+        await expect(optionsKey).toBeVisible();
 
-        if (width === 1024) {
-            await page.getByRole('button', { name: 'More transport controls' }).click();
-            await expect(page.getByRole('dialog', { name: 'More transport controls' })).toBeVisible();
-        }
-        await browse.focus();
-        await browse.press('Enter');
+        await optionsKey.focus();
+        await optionsKey.press('Enter');
+        await page.getByRole('button', { name: 'Clips in the Timeline' }).press('Enter');
         const listbox = page.getByRole('listbox', { name: 'Timeline clips' });
         await expect(page.getByRole('searchbox', { name: 'Search clips' })).toBeFocused();
         await listbox.focus();
@@ -119,13 +116,11 @@ for (const width of [1440, 1024]) {
         const option = listbox.getByRole('option', { name: /New midi clip/i });
         await expect(option).toHaveAttribute('aria-setsize', '1');
         await expect(option).toHaveAttribute('aria-selected', 'false');
-        if (width === 1024) {
-            await expect(page.getByRole('dialog', { name: 'More transport controls' })).not.toBeVisible();
-        }
         await listbox.press('Space');
         await expect(option).toHaveAttribute('aria-selected', 'true');
         await listbox.press('Escape');
         await expect(listbox).not.toBeVisible();
-        await expect(browse).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(optionsKey).toBeFocused();
     });
 }
