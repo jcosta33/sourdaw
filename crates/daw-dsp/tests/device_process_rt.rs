@@ -1119,14 +1119,11 @@ fn fermenter_scheduled_note_offsets_do_not_allocate() {
 /// Eight steals per block also exhausts all 16 crossfade slots well inside the
 /// first 10 ms fade, covering the slot-recycling branch.
 ///
-/// Unison is set above 1 deliberately, and it is the whole point of the guard
-/// rather than incidental configuration. A steal hands the incoming note a
-/// `Voice` taken from `steal_tails`, which `Voice::new` built with a
-/// single-element unison `Vec`; `note_on` then calls `set_unison(count, ..)` on
-/// it, and `UnisonOsc::set_voices` grows that `Vec`. At the default unison of 1
-/// the early return fires and nothing happens, so a guard left at the default
-/// exercises the steal path and still reports clean while `process` allocates
-/// for every user who ever turned unison up.
+/// Unison is set above 1 deliberately: a steal hands the incoming note a
+/// `Voice` whose `UnisonOsc` starts with one voice, and `note_on` then calls
+/// `set_unison(count, ..)` on it. `UnisonOsc::new` reserves capacity for the
+/// whole accepted 1–16 range, so `set_voices` resizes within existing storage;
+/// this guard pins that resize as allocation-free.
 #[test]
 fn fermenter_voice_stealing_does_not_allocate() {
     use daw_dsp::fermenter::FermenterInstance;
@@ -2007,7 +2004,7 @@ fn stage_two_mic_levain_zones(instance: &mut daw_dsp::levain::LevainInstance, sa
             1,
             mic_id,
             false,
-            1,                 // loop_mode: forward, so a held note never runs out of sample
+            1, // loop_mode: forward, so a held note never runs out of sample
             0,
             frame_count,
             0,

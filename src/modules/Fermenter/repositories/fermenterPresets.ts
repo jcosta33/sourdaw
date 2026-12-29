@@ -1513,6 +1513,9 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
+    // Each acoustic instrument uses the synthesis engine best suited to its physics.
+    // Grand piano uses FM (DX7 piano algorithm: stacked operators with fast-decaying mod).
+    // The key is ratio 1:1 with moderate mod index decaying faster than carrier.
     p(
         'grand-piano',
         'Steinway Sourdough',
@@ -1602,6 +1605,7 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
+    // Karplus-Strong: the physics naturally model vibrating strings.
     p(
         'acoustic-guitar',
         'Wheat Guitar',
@@ -1781,6 +1785,8 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
+    // Brass: saw + filter envelope simulates the lip reed excitation opening the spectrum.
+    // Woodwinds: filtered noise + sine/square (tube resonance) with breath noise.
     p(
         'trumpet',
         'Trumpet Loaf',
@@ -2005,6 +2011,7 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         reverbMix: 0.2,
     }),
 
+    // Marimba/xylophone: FM with inharmonic ratios + fast decay. Additive for bells.
     p(
         'marimba',
         'Marimba Multigrain',
@@ -2351,6 +2358,7 @@ export const FERMENTER_PRESETS: SoundPreset[] = [
         }
     ),
 
+    // Bowed strings: saw + vibrato + slow attack (simulates bow pressure buildup).
     p(
         'cello-solo',
         'Rye Cello Solo',
