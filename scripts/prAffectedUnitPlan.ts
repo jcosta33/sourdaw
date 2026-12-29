@@ -163,12 +163,7 @@ export async function buildAffectedUnitPlan(
     if (bounded.selectedSpecs.length === 0) {
         return make(
             'error',
-            [
-                ...bounded.reasons,
-                { code: 'budget-subset-empty' },
-                ...coverageGaps,
-                ...classification.outsideV1Reasons,
-            ],
+            [...bounded.reasons, { code: 'budget-subset-empty' }, ...coverageGaps, ...classification.outsideV1Reasons],
             [],
             bounded.affectedCount
         );

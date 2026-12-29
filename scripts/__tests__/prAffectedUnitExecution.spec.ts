@@ -1061,13 +1061,7 @@ describe('affected unit execution', () => {
         const { root, head } = temporaryGitRoot();
         writePlan(
             root,
-            sealedPlan(
-                head,
-                'error',
-                [],
-                [{ code: 'budget-estimated-cost' }, { code: 'budget-subset-empty' }],
-                2
-            )
+            sealedPlan(head, 'error', [], [{ code: 'budget-estimated-cost' }, { code: 'budget-subset-empty' }], 2)
         );
         const { runner, calls } = createRunner();
 

@@ -1529,10 +1529,10 @@ describe('affected unit plan classification', () => {
             'outcome=full\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\n'
         );
 
-        const { content: notApplicableContent } = await planFor(
-            [change('src/modules/Sample/models/uncovered.ts')],
-            { unitSpecs: [SPEC_A], combined: [] }
-        );
+        const { content: notApplicableContent } = await planFor([change('src/modules/Sample/models/uncovered.ts')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
         const notApplicable = sealAffectedUnitPlan(notApplicableContent);
         expect(notApplicable.affectedCount).toBe(0);
         expect(renderAffectedUnitOutputs(notApplicable)).toBe(
