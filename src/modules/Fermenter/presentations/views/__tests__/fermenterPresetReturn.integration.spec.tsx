@@ -19,23 +19,10 @@ const presetBrowserMock = vi.hoisted(() =>
                 <button type="button" onClick={() => onLoadPreset('fermenter-init')}>
                     Load Init
                 </button>
-                <button type="button" onClick={() => onLoadPreset('fermenter-sub-bass')}>
-                    Load Sub Bass
-                </button>
-                <button type="button" onClick={() => onLoadPreset('nonexistent-preset')}>
-                    Load Missing
-                </button>
             </div>
         )
     )
 );
-/**
- * Functional knob mock: renders a clickable button addressed by `paramId` that
- * invokes the real `onChange` prop the panel wired up. This lets tests verify the
- * per-section param routing (onParam('oscLevel', v) etc.) without the real
- * pointer-drag machinery. A fixed increment is emitted so the routed value is
- * deterministic and assertable.
- */
 const midiLearnRotaryKnobMock = vi.hoisted(() =>
     vi.fn(({ value, onChange, paramId }: { value: number; onChange: (v: number) => void; paramId?: string }) => (
         <button
@@ -130,34 +117,38 @@ function renderPanel(deviceId = 'fermenter-1') {
 
 describe('Fermenter preset return', () => {
     it('returns from presets to the selected editor tab and keeps keyboard navigation available', () => {
-            storeState.value = makeState();
-            renderPanel();
+        storeState.value = makeState();
+        renderPanel();
 
-            const tabs = screen.getByRole('tablist', { name: 'Fermenter sections' });
-            const filter = within(tabs).getByRole('tab', { name: 'Filter' });
-            fireEvent.click(filter);
+        const tabs = screen.getByRole('tablist', { name: 'Fermenter sections' });
+        const filter = within(tabs).getByRole('tab', { name: 'Filter' });
+        fireEvent.click(filter);
 
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
-            const revealBench = vi.fn();
-            Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
-            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
-            expect(browser).toHaveFocus();
-            expect(revealBench).toHaveBeenCalledOnce();
-            fireEvent.click(within(browser).getByRole('button', { name: 'Load Init' }));
-
-            const revealFilter = vi.fn();
-            Object.defineProperty(filter, 'scrollIntoView', { value: revealFilter });
-            const editor = screen.getByRole('button', { name: 'Editor' });
-            editor.focus();
-            fireEvent.click(editor);
-
-            expect(filter).toHaveFocus();
-            expect(filter).toHaveAttribute('aria-selected', 'true');
-            expect(revealFilter).toHaveBeenCalledOnce();
-            expect(screen.getByRole('tabpanel', { name: 'Filter' })).toBeInTheDocument();
-
-            fireEvent.keyDown(filter, { key: 'ArrowRight' });
-            expect(within(tabs).getByRole('tab', { name: 'Envelopes' })).toHaveFocus();
+        const browser = screen.getByRole('complementary', { name: 'Preset bench' });
+        const revealBench = vi.fn();
+        Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        expect(browser).toHaveFocus();
+        expect(revealBench).toHaveBeenCalledOnce();
+        fireEvent.click(within(browser).getByRole('button', { name: 'Load Init' }));
+        expect(commitFermenterPatchMock).toHaveBeenCalledWith({
+            deviceId: 'fermenter-1',
+            patch: expect.objectContaining({ name: expect.any(String) }),
+            label: 'Audition Fermenter preset',
         });
 
+        const revealFilter = vi.fn();
+        Object.defineProperty(filter, 'scrollIntoView', { value: revealFilter });
+        const editor = screen.getByRole('button', { name: 'Editor' });
+        editor.focus();
+        fireEvent.click(editor);
+
+        expect(filter).toHaveFocus();
+        expect(filter).toHaveAttribute('aria-selected', 'true');
+        expect(revealFilter).toHaveBeenCalledExactlyOnceWith({ block: 'start', inline: 'nearest' });
+        expect(screen.getByRole('tabpanel', { name: 'Filter' })).toBeInTheDocument();
+
+        fireEvent.keyDown(filter, { key: 'ArrowRight' });
+        expect(within(tabs).getByRole('tab', { name: 'Envelopes' })).toHaveFocus();
+    });
 });
