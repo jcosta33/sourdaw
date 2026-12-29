@@ -434,7 +434,7 @@ describe('the navigation lockdown', () => {
         }
 
         const viewFiles = [
-            'src/modules/WorkspaceShell/presentations/views/Prompt/LlmStatusBadge.tsx',
+            'src/modules/WorkspaceShell/presentations/views/Prompt/ModelLegalLinks.tsx',
             'src/modules/WorkspaceShell/presentations/views/StatusBar.tsx',
         ];
         const literals: string[] = [];
@@ -447,7 +447,7 @@ describe('the navigation lockdown', () => {
             }
         }
 
-        expect(literals.length).toBeGreaterThan(0);
+        expect(literals.length).toBeGreaterThanOrEqual(4);
         for (const literal of literals) {
             const basename = literal.slice('/legal/'.length);
             expect(decideWindowOpen(`${APP_ORIGIN}${literal}`)).toEqual({
