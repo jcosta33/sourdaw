@@ -292,8 +292,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                     () =>
                         page.evaluate(
                             async ({ entry, trackId }) => {
-                                const monitorWindow = window as GlutenMonitorWindow;
-            const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
+                                const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
                                 return audio.getLatencyReport().tracks.find((track) => track.trackId === trackId)
                                     ?.deviceLatencyMs;
                             },
