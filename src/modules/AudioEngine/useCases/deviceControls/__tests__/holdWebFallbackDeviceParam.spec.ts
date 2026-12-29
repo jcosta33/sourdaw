@@ -1,5 +1,5 @@
 /**
- * The door a carried built-in's tick-grid automation takes (#3893).
+ * The door a carried built-in's tick-grid automation takes.
  *
  * `updateDeviceParam` writes the Web Audio node *and* sends the carried native
  * body; this one deliberately stops at the node, because while the session
@@ -114,8 +114,7 @@ describe('holdWebFallbackDeviceParam', () => {
 
     // A type the engine builds no body for is never carried, so its curve
     // belongs on the ordinary door rather than on this one. Crumbs is the
-    // bodiless stand-in: `BuiltinEffectType::from_name`
-    // (`crates/daw-engine/src/scheduler.rs`) names no `builtin-crumbs` arm, so
+    // bodiless stand-in: the native registry names no `builtin-crumbs` arm, so
     // the mapper has no native body to carry it with.
     it('writes nothing for a built-in the engine builds no native body for', () => {
         projectHolding(createDevice({ id: 'd1', type: 'builtin-crumbs' }));

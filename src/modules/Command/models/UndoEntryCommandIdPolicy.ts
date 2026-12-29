@@ -402,5 +402,9 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };

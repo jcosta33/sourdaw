@@ -565,6 +565,10 @@ const plannedSendByActionType: {
     discardRecording: unchangedSend,
     restoreRecording: unchangedSend,
     appendOverdubControllers: unchangedSend,
+    addMidiFx: unchangedSend,
+    removeMidiFx: unchangedSend,
+    bypassMidiFx: unchangedSend,
+    updateMidiFxParam: unchangedSend,
     removeOverdubControllers: unchangedSend,
 };
 

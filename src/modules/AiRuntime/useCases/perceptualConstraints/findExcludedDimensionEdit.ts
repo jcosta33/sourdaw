@@ -583,6 +583,10 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     discardRecording: readEffectDeclaredEdits,
     restoreRecording: readEffectDeclaredEdits,
     appendOverdubControllers: readEffectDeclaredEdits,
+    addMidiFx: readAddedDeviceEdits,
+    removeMidiFx: readRemovedDeviceEdits,
+    bypassMidiFx: readRemovedDeviceEdits,
+    updateMidiFxParam: readParameterEdits,
     removeOverdubControllers: readEffectDeclaredEdits,
 };
 

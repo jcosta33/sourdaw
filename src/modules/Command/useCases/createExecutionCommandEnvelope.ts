@@ -444,6 +444,10 @@ const seedMaterializerByActionType: {
     discardRecording: leaveSeedUnminted,
     restoreRecording: leaveSeedUnminted,
     appendOverdubControllers: leaveSeedUnminted,
+    addMidiFx: leaveSeedUnminted,
+    removeMidiFx: leaveSeedUnminted,
+    bypassMidiFx: leaveSeedUnminted,
+    updateMidiFxParam: leaveSeedUnminted,
     removeOverdubControllers: leaveSeedUnminted,
 };
 

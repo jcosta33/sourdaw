@@ -1,11 +1,9 @@
 /**
- * A device that reports its own lookahead reaches plugin-delay compensation
- * (RT-4).
+ * A device that reports its own lookahead reaches plugin-delay compensation.
  *
  * The device under test is a WASM built-in, because that is what Web Audio still
  * hosts and still delays for. An `external-plugin` is sounded by the native
- * engine and costs this graph nothing at all — that law, and the reasons for it,
- * live in `externalPluginCompensation.spec.ts`.
+ * engine and costs this graph nothing at all.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -37,8 +35,8 @@ const mockTrackStore = trackStore as unknown as MutableTrackStore;
 
 /**
  * A linear-phase EQ's worth of lookahead: 1500 samples @48k, the golden-standard
- * example RT-4 cites. Expressed in ms because a device reports its figure in ms,
- * converted at the rate it is running at rather than the webview context rate.
+ * example. Expressed in ms because a device reports its figure in ms, converted
+ * at the rate it is running at rather than the webview context rate.
  */
 const LIN_PHASE_MS = (1500 / 48_000) * 1000;
 

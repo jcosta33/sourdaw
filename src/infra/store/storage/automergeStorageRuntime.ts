@@ -380,6 +380,20 @@ export function countPendingAutomergeStorageWrites(): number {
     return runtimeState.pendingWrites.size;
 }
 
+/**
+ * A read-only fingerprint of the durable value carried by pending writes on
+ * `docId`. Transient-only store writes contribute nothing, so a caller that
+ * captures this before a transition cannot mistake a loading or dirty flag
+ * publication for an edit. A pending durable write participates before its
+ * animation frame flushes, which is the state a hard switch must not discard.
+ */
+export function capturePendingAutomergeStorageDurableWrites(docId: string): string {
+    const matchingWrites = Array.from(runtimeState.pendingWrites).filter((pending) => pending.docId === docId);
+    const durableWitnesses = matchingWrites.map((pending) => pending.readDurableWitness());
+    const witnesses = durableWitnesses.filter((witness): witness is string => witness !== null);
+    return JSON.stringify(witnesses);
+}
+
 /** Pending writes from another owner can make projected stores newer than the committed document. */
 export function hasForeignPendingAutomergeStorageWrites(docId: string): boolean {
     return hasForeignPendingWritesForOwner(docId, getCurrentAutomergeStorageMutationOwner());

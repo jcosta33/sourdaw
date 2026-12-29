@@ -521,6 +521,10 @@ const projectClipActionByActionType: {
     discardRecording: keepState,
     restoreRecording: keepState,
     appendOverdubControllers: keepState,
+    addMidiFx: keepState,
+    removeMidiFx: keepState,
+    bypassMidiFx: keepState,
+    updateMidiFxParam: keepState,
     removeOverdubControllers: keepState,
 };
 

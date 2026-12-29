@@ -472,6 +472,10 @@ export const trackNameProjectionByActionType: {
     discardRecording: keepTrackNames,
     restoreRecording: keepTrackNames,
     appendOverdubControllers: keepTrackNames,
+    addMidiFx: keepTrackNames,
+    removeMidiFx: keepTrackNames,
+    bypassMidiFx: keepTrackNames,
+    updateMidiFxParam: keepTrackNames,
     removeOverdubControllers: keepTrackNames,
 };
 

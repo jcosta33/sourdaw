@@ -1,6 +1,5 @@
 /**
- * The device-parameter lane the native export would silently drop, if any
- * (#3776).
+ * The device-parameter lane the native export would silently drop, if any.
  *
  * The native render stamps a lane only when it resolves, under the built-in
  * law, to a device on its strip. A lane that names a device the strip holds
@@ -9,10 +8,10 @@
  * otherwise print a file with that lane missing, while the Web Audio render
  * may well carry it. So the export declines instead, and the caller's
  * fallback renders it through Web Audio with a warning; the live producer
- * names the same lanes as exclusions (`projectLiveAutomationWrites.ts`).
+ * names the same lanes as exclusions.
  *
  * An orphan lane — its device removed from the chain, which
- * `prepareRemoveDevice.ts` does without deleting the lane — names no device the
+ * device removal does without deleting the lane — names no device the
  * strip holds, and both engines already write nothing for it, so it declines
  * nothing. "Names a device the strip holds" is read the way the scheduler
  * resolves a lane (`resolveDeviceAutomationTargetIndex`): a canonical lane by

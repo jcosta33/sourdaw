@@ -17,6 +17,8 @@ import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
+import { midiFxTrackProjectionByActionType } from './projectTrackMidiFxAction';
+
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 function keepTrack(): void {
@@ -629,6 +631,7 @@ export const trackProjectionByActionType: {
     discardRecording: keepTrack,
     restoreRecording: keepTrack,
     appendOverdubControllers: keepTrack,
+    ...midiFxTrackProjectionByActionType,
     removeOverdubControllers: keepTrack,
 };
 

@@ -422,6 +422,10 @@ const tempoScalarTransitionByActionType: {
     discardRecording: notATempoAction,
     restoreRecording: notATempoAction,
     appendOverdubControllers: notATempoAction,
+    addMidiFx: notATempoAction,
+    removeMidiFx: notATempoAction,
+    bypassMidiFx: notATempoAction,
+    updateMidiFxParam: notATempoAction,
     removeOverdubControllers: notATempoAction,
 };
 

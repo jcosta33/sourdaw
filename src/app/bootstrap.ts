@@ -62,13 +62,13 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { configureCollaborationAssetOwner, configureSharedProjectOpener } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
     configureDurableAssetCommitProof,
     getAssetTransfer,
-    leaveSession,
+    leaveSessionForProjectSwitch,
 } from '#/modules/Collaboration/useCases';
 import { registerMidiTransforms } from '#/modules/Command/stores';
 import {
@@ -120,6 +120,7 @@ import {
     initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
+    openSharedProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
@@ -214,6 +215,7 @@ function registerCorePorts(): void {
     configureDurableAssetCommitProof({
         getDisposition: getVersionedCommandBatchCommitDisposition,
     });
+    configureSharedProjectOpener({ openSharedProject });
 }
 
 function recoverInterruptedAgentWork(): void {
@@ -291,7 +293,7 @@ function configureProjectTimeAndIdentity(): void {
     });
     configureProjectOriginalMediaPort();
     setProjectIdentityTransitionDependencies({
-        leaveCollaborationSession: leaveSession,
+        leaveCollaborationSession: leaveSessionForProjectSwitch,
         resumeDurableAssetOwnerHandoffsAfterProjectLoad: async (authority) => {
             const isCurrentOwner = () =>
                 !authority.signal.aborted && authority.isCurrent() && getDurableProjectOwnerId() === authority.ownerId;

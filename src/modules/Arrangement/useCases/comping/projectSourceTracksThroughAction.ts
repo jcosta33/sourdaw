@@ -437,6 +437,10 @@ const sourceTrackStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

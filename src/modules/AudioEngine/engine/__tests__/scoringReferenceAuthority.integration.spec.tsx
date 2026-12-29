@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 
 // Only the asset-fetch seam is replaced. Both generated bindings and the
-// production processor execute the committed Scoring binary below.
+// production processor execute the Scoring binary below.
 const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/scoring/scoring_bg.wasm')));
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
@@ -186,7 +186,7 @@ function expectedPitch(reference: number): { midi: number; cents: number } {
 /**
  * Pump known PCM straight through the real processor, not through a model of
  * Web Audio's graph. Stop on the actual published detection, with a two-second
- * sample budget matching the real-Rust reference oracle.
+ * sample budget.
  */
 function detect(reference: number): TunerTelemetry {
     const host = workletHosts.at(-1);
@@ -269,7 +269,7 @@ beforeEach(async () => {
     runtime.commandStores.clearHandlerRegistry();
     runtime.commandStores.registerHandlerMap(runtime.arrangement.getArrangementHandlers());
     runtime.command.resetActionReplayAuthority();
-    // Same metadata writer and published-history consumer as bootstrap.ts.
+    // Same metadata writer and published-history consumer the composition root wires.
     runtime.command.setActionHistoryMetadataPort({
         record: runtime.crdt.recordActionHistoryEntry,
         recordBatch: runtime.crdt.recordActionHistoryEntries,
