@@ -40,6 +40,15 @@ import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+
+function getTimelineCanvasClass(pointerInteraction: boolean): string {
+    if (pointerInteraction) {
+        return 'peer absolute inset-0 touch-none outline-none';
+    }
+
+    return 'peer absolute inset-0 touch-none outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:daw-forced-focus';
+}
+
 const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
     transportStore,
     timelineViewStore,
@@ -512,9 +521,7 @@ export const TimelineSurface = (): ReactElement => {
                 key={canvasGeneration}
                 ref={canvasRef}
                 // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
-                className={pointerInteraction
-                    ? 'peer absolute inset-0 touch-none outline-none'
-                    : 'peer absolute inset-0 touch-none outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:daw-forced-focus'}
+                className={getTimelineCanvasClass(pointerInteraction)}
                 style={{ cursor: interactions.getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
