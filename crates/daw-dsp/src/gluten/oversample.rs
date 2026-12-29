@@ -35,8 +35,8 @@ const HB: f32 = 0.5625; //  9/16
 ///   at unity — i.e. normalize the kernel by `SUM / L`. Here `SUM == L == 2`,
 ///   so the correct factor is exactly 1.0 and the kernel as written is already
 ///   interpolation-normalized. It is spelled out rather than omitted because a
-///   stray `* 2.0` applied to one phase only would add +6.31 dB round trip and
-///   make the phases asymmetric on top of that.
+///   stray `* 2.0` applied to one phase only would add about +3.5 dB round trip
+///   and make the phases asymmetric on top of that.
 /// * **Decimation** filters the *dense* 2x-rate stream — no zeros — so its FIR
 ///   must have DC gain 1, i.e. normalize by `SUM`, giving 0.5.
 ///

@@ -3,9 +3,9 @@
 //! Supports: soft clip, hard clip, foldback, wavefold, bitcrush,
 //! tube emulation, smudge (spectral transient blur into the base shaper).
 //!
-//! `Breakdown` is selectable in the panel but has no distinct algorithm: the
-//! `BreakdownProcessor` it would route to is a stub with no pitch shift. It
-//! renders as `SoftClip`.
+//! `Breakdown` and `Custom` are selectable in the panel but have no distinct
+//! algorithm: Breakdown's processor is a stub with no pitch shift, and
+//! Custom's waveshaper is not wired; both render as `SoftClip`.
 
 use super::stft::SmudgeProcessor;
 use crate::params::DRIVE;
