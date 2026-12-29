@@ -72,10 +72,10 @@ export function captureSavedClapDetectorStart() {
     }
 
     observeAttachment();
-    const releaseAttachment =
-        targetInstanceId === undefined
-            ? () => undefined
-            : externalPluginParameterStore.subscribe(() => observeAttachment());
+    let releaseAttachment: () => void = () => undefined;
+    if (targetInstanceId !== undefined) {
+        releaseAttachment = externalPluginParameterStore.subscribe(() => observeAttachment());
+    }
     const releaseEndpoints = trackStore.subscribe(() => observeEndpoints());
     let changed = false;
     const releaseRoute = sidechainStore.subscribe((value) => {
