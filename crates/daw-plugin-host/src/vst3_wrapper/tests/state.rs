@@ -18,11 +18,11 @@ fn both_state_chunks_round_trip_through_the_seams_single_blob() {
 
     let restored = FakeState::new();
     let mut wrapper = load(&restored, SPLIT_COMPONENT_CID);
-    restored.state_calls.lock().expect("state calls mutex").clear();
+    restored.state_calls.lock().expect("state calls").clear();
     wrapper.set_state(&saved).expect("the blob is this host's");
 
     assert_eq!(
-        *restored.state_calls.lock().expect("state calls mutex"),
+        *restored.state_calls.lock().expect("state calls"),
         [
             StateCall::Component,
             StateCall::ControllerComponent,
@@ -227,7 +227,7 @@ fn an_empty_blob_is_refused_rather_than_read_as_two_empty_chunks() {
 fn a_refused_split_restore_does_not_reach_the_controller() {
     let state = FakeState::new();
     let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
-    state.state_calls.lock().expect("state calls mutex").clear();
+    state.state_calls.lock().expect("state calls").clear();
     state.refuses_set_state.store(true, Ordering::Release);
 
     wrapper
@@ -235,7 +235,7 @@ fn a_refused_split_restore_does_not_reach_the_controller() {
         .expect_err("the processor refused the chunk");
 
     assert_eq!(
-        *state.state_calls.lock().expect("state calls mutex"),
+        *state.state_calls.lock().expect("state calls"),
         [StateCall::Component]
     );
 }
@@ -245,14 +245,14 @@ fn an_empty_controller_chunk_preserves_the_split_controllers_state() {
     let state = FakeState::new();
     let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
     *state.controller_chunk.lock().expect("chunk mutex") = b"existing-editor-state".to_vec();
-    state.state_calls.lock().expect("state calls mutex").clear();
+    state.state_calls.lock().expect("state calls").clear();
 
     wrapper
         .set_state(&encode_state(b"processor-state", b""))
         .expect("the processor takes the chunk");
 
     assert_eq!(
-        *state.state_calls.lock().expect("state calls mutex"),
+        *state.state_calls.lock().expect("state calls"),
         [StateCall::Component, StateCall::ControllerComponent]
     );
     assert_eq!(

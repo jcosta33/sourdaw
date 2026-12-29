@@ -91,7 +91,7 @@ macro_rules! fake_controller_impls {
                 self.state
                     .state_calls
                     .lock()
-                    .expect("state calls mutex")
+                    .expect("state calls")
                     .push(StateCall::ControllerComponent);
                 kResultOk
             }
@@ -107,7 +107,7 @@ macro_rules! fake_controller_impls {
                 self.state
                     .state_calls
                     .lock()
-                    .expect("state calls mutex")
+                    .expect("state calls")
                     .push(StateCall::Controller);
                 kResultOk
             }

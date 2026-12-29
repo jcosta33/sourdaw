@@ -264,7 +264,7 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_set_state(
     state
         .state_calls
         .lock()
-        .expect("state calls mutex")
+        .expect("state calls")
         .push(StateCall::Component);
     if state.refuses_set_state.load(Ordering::Acquire) {
         return kResultFalse;
