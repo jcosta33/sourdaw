@@ -1,11 +1,18 @@
 //! Shared fader gesture law, observed through the mapped native command and PCM.
 
-use super::*;
+use crate::commands::graph::offline::*;
+use crate::commands::graph::registry::*;
+use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool, strip_state};
+use crate::commands::offline_plugins::InFlightRender;
+use serde_json::json;
+use serde_json::Value;
 
 #[test]
 fn fader_parity_maps_gestures_to_stereo_pcm_at_each_rate() {
-    let fixture: Value =
-        serde_json::from_str(include_str!("../../../../tests/fixtures/fader_parity.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/fader_parity.json"
+    ))
+    .unwrap();
     let time_constant = fixture["timeConstantSeconds"].as_f64().unwrap();
     for rate in fixture["rates"].as_array().unwrap() {
         let rate = rate.as_u64().unwrap() as usize;
