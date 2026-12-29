@@ -95,8 +95,8 @@ function filePolicy(entry: SizeEntry, members: readonly string[]): FilePolicy | 
     return undefined;
 }
 
-function samePolicy(first: FilePolicy, second: FilePolicy | undefined): boolean {
-    return second !== undefined && first.language === second.language && first.limits === second.limits;
+function samePolicy(first: FilePolicy | undefined, second: FilePolicy | undefined): boolean {
+    return first?.language === second?.language && first?.limits === second?.limits;
 }
 
 function countSource(policy: FilePolicy, path: string, source: string): number {
@@ -159,11 +159,15 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
     const findings = [`File size advisory (JS/TS and Rust source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);
-        if (entry.generated || (old?.mode === entry.mode && old.oid === entry.oid)) {
+        if (entry.generated) {
             continue;
         }
 
         const policy = filePolicy(entry, candidateMembers);
+        const previousPolicy = old ? filePolicy(old, baseMembers) : undefined;
+        if (old?.mode === entry.mode && old.oid === entry.oid && samePolicy(policy, previousPolicy)) {
+            continue;
+        }
         if (!policy) {
             if (entry.category === 'production') {
                 findings.push(`unmeasured ${JSON.stringify(entry.path)}: unsupported production source`);
@@ -175,7 +179,7 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
         const limits = policy.limits;
         const after = countSource(policy, entry.path, readSource(entry.path, entry.oid));
         let before: number | undefined;
-        if (old && samePolicy(policy, filePolicy(old, baseMembers))) {
+        if (old && samePolicy(policy, previousPolicy)) {
             before = countSource(policy, old.path, readSource(old.path, old.oid));
         }
         const result = evaluateFileGrowth(after, before, limits);

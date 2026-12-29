@@ -168,6 +168,8 @@ describe('file growth advisory CLI', () => {
             'fileSizeRatchet.ts',
             'dependencyLicenseInputProjection.ts',
             'canonicalRecord.ts',
+            'prContract.ts',
+            'guardFailureReceipt.ts',
             'rustSourceLineCount.ts',
             'prSizeMeasurement.ts',
             'strictJson.ts',
@@ -243,7 +245,6 @@ describe('file growth advisory CLI', () => {
             write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
             write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
             write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "../escape"]\n');
-            write('crates/added/src/lib.rs', 'fn item() {}\n'.repeat(651));
             write('crates/example-extra/src/lib.rs', 'invalid unlisted Rust /*');
             write('escape/src/lib.rs', 'invalid unlisted Rust /*');
             write('upstream/proof.rs', 'not valid Rust /*');
@@ -284,7 +285,7 @@ describe('file growth advisory CLI', () => {
                 'unmeasured "crates/example-extra/src/lib.rs": unsupported production source'
             );
             expect(warning.stdout).toContain(
-                'growth advice "crates/added/src/lib.rs": 651 source lines; size limit 600; previous absent'
+                'growth advice "crates/added/src/lib.rs": 650 source lines; size limit 600; previous absent'
             );
             expect(warning.stdout).toContain('warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent');
             expect(warning.stdout).toContain(
