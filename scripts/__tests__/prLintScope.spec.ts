@@ -148,6 +148,7 @@ function runLintRunner(targets: readonly string[], scope: boolean) {
     roots.push(directory);
     const log = join(directory, 'pnpm-invocations.log');
     writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
+    mkdirSync(join(directory, 'server/node_modules'), { recursive: true });
     writeFileSync(
         join(directory, 'pnpm'),
         [
@@ -173,11 +174,12 @@ function runLintRunner(targets: readonly string[], scope: boolean) {
             [PR_LINT_SCOPE_ENV]: scope ? '1' : '',
         },
     });
-    const invocations = existsSync(log)
-        ? readFileSync(log, 'utf8')
-              .split('\n')
-              .filter((line) => line !== '')
-        : [];
+    let invocations: string[] = [];
+    if (existsSync(log)) {
+        invocations = readFileSync(log, 'utf8')
+            .split('\n')
+            .filter((line) => line !== '');
+    }
     return { result, invocations };
 }
 
@@ -604,7 +606,14 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
     });
 
     it('gives ESLint only its full-scope files in a PR-focused lint run', () => {
-        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const targets = [
+            'src/a.ts',
+            'tests/e2e/flow.spec.ts',
+            'server/index.ts',
+            'scripts/lint/sourdaw.mjs',
+            'tests/e2e/fixtures/hmrDisconnect/App.js',
+            'scripts/tool.mjs',
+        ];
         const { result, invocations } = runLintRunner(targets, true);
         expect(result.status, result.stderr).toBe(0);
 
@@ -613,9 +622,28 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
         const quality = invocations.find((line) => line.includes('--config=.oxlint-quality.json')) ?? '';
 
-        expect(eslint).toContain('src/a.ts');
+        for (const target of ['src/a.ts', 'tests/e2e/flow.spec.ts', 'server/index.ts', 'scripts/lint/sourdaw.mjs']) {
+            expect(eslint).toContain(target);
+        }
         expect(eslint).not.toContain('tests/e2e/fixtures/hmrDisconnect/App.js');
         expect(eslint).not.toContain('scripts/tool.mjs');
+
+        for (const line of [native, plugins, quality]) {
+            for (const target of targets) {
+                expect(line).toContain(target);
+            }
+        }
+    });
+
+    it('runs only the Oxlint passes when a PR-focused run has no ESLint-scope files', () => {
+        const targets = ['tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const { result, invocations } = runLintRunner(targets, true);
+        expect(result.status, result.stderr).toBe(0);
+        expect(invocations.some((line) => line.startsWith('exec eslint '))).toBe(false);
+
+        const native = invocations.find((line) => line.startsWith('exec oxlint --no-error-on-unmatched-pattern')) ?? '';
+        const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const quality = invocations.find((line) => line.includes('--config=.oxlint-quality.json')) ?? '';
 
         for (const line of [native, plugins, quality]) {
             for (const target of targets) {
