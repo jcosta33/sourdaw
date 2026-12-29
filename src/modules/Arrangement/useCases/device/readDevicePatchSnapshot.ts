@@ -9,6 +9,8 @@ type Input = {
     parameterIds: readonly string[];
     /** Only these `deviceState.data` keys participate in the captured expectation. */
     deviceStateDataKeys?: DevicePatchStateFieldScope;
+    /** Reject present device-state envelopes outside this version during validation. */
+    supportedDeviceStateVersion?: number;
 };
 type Located = { trackId: string; device: Record<string, unknown> };
 type TrackCapture = { present: false } | { present: true; deviceIds: unknown[]; frozen: unknown };
@@ -41,6 +43,15 @@ function captureDeviceOwners(snapshot: Snapshot, trackId: string, rows: readonly
         }
         if (!isRecord(device.parameterValues)) {
             return false;
+        }
+        if (input.supportedDeviceStateVersion !== undefined && Object.hasOwn(device, 'deviceState')) {
+            const chunk = device.deviceState;
+            if (
+                chunk !== null &&
+                (!isRecord(chunk) || chunk.version !== input.supportedDeviceStateVersion || !isRecord(chunk.data))
+            ) {
+                return false;
+            }
         }
         const parameters: Record<string, unknown> = {};
         for (const key of input.parameterIds) {

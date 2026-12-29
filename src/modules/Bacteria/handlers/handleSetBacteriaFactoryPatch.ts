@@ -10,6 +10,7 @@ import { type HandlerExecutionResult, type HandlerValidationContext } from '#/ut
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
+import { BACTERIA_DEVICE_STATE_VERSION } from '../models/BacteriaModAssignmentsState';
 import { isSupportedBacteriaDeviceState } from '../models/isSupportedBacteriaDeviceState';
 import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
@@ -97,6 +98,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
+        supportedDeviceStateVersion: BACTERIA_DEVICE_STATE_VERSION,
         deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
     });
     if (!authority) {
