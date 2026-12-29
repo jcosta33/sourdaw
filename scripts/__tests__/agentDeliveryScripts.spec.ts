@@ -256,7 +256,7 @@ async function expectAmbiguousDeliveryMutationRetainsOwner(
             withPullRequestDeliveryLock(root, number, async () => {
                 reacquired = true;
             })
-        ).rejects.toThrow(/already being delivered/);
+        ).rejects.toThrow(/mutation lock held/);
         expect(reacquired).toBe(false);
         expect(readDeliveryLockOid(root, number)).toBe(retainedOwnerOid);
     } finally {
@@ -3125,7 +3125,7 @@ describe('package scripts and gitignore', () => {
 
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/already being delivered/);
+                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/mutation lock held/);
             });
             expect(entered).toEqual([]);
         } finally {
@@ -3213,7 +3213,7 @@ describe('package scripts and gitignore', () => {
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
                 await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(
-                    /already being delivered/
+                    /mutation lock held/
                 );
                 expect(entered).toEqual(['publish:authenticate']);
                 expect(deliveryLockExists(root, 2495)).toBe(true);
@@ -3347,7 +3347,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     delivered = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(delivered).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(originalOid);
             expect(runGit(root, ['cat-file', 'blob', originalOid])).toBe(contents);
@@ -3404,7 +3404,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     reacquired = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(reacquired).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(retainedOwnerOid);
         } finally {
@@ -3716,7 +3716,7 @@ describe('package scripts and gitignore', () => {
                 expect(deliveryLockExists(root, 2495)).toBe(true);
                 expect(deliveryLockExists(root, 2496)).toBe(false);
                 await expect(withPullRequestDeliveryLock(root, 2495, async () => undefined)).rejects.toThrow(
-                    /already being delivered/
+                    /mutation lock held/
                 );
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
@@ -3834,7 +3834,9 @@ describe('package scripts and gitignore', () => {
             expect(values).toEqual(
                 expect.arrayContaining([
                     'entered',
-                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                    expect.stringMatching(
+                        /^refused:PR #2495 mutation lock held by recorded operation delivery, owner [0-9a-f]{40}, recorded PID [1-9]\d* \(liveness unverified\)\./u
+                    ),
                 ])
             );
             expect(deliveryLockExists(root, 2495)).toBe(false);

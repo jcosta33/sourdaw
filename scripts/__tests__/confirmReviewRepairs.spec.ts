@@ -2214,7 +2214,7 @@ describe('serialized reviewer confirmation transaction', () => {
                     authenticateReviewer: competitorAuth,
                     port: competitorPort,
                 })
-            ).rejects.toThrow(`PR #${PR} is already being delivered`);
+            ).rejects.toThrow(`PR #${PR} mutation lock held`);
             expect(competitorAuth).not.toHaveBeenCalled();
             expect(competitorPort).not.toHaveBeenCalled();
             await expect(

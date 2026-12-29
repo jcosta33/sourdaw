@@ -2777,7 +2777,7 @@ describe('shellPort postReview state verification', () => {
                 withPullRequestMutationLock(primaryRoot, number, async () => {
                     reacquired = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(reacquired).toBe(false);
             expect(runGit(primaryRoot, ['show-ref', '--verify', '--hash', ref])).toBe(retainedOwnerOid);
         } finally {
