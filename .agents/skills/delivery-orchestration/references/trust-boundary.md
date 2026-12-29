@@ -68,6 +68,12 @@ absolute `PATH` entries; an empty or relative entry is skipped.
 
 ## Lane tools without a credential
 
+`lane:resume` runs through the pinned primary launcher and reads GitHub with the verified existing
+operator session. Its only durable write is a private create-only local admission receipt; the
+tracker lease serializes that observation with native tracker mutations. It never loads an App
+credential, restores lane data, mutates Git custody or calls a GitHub mutation. See
+[same-owner admission](lane-operations.md#resume-a-missing-unpublished-lane).
+
 `lane:open` and `lane:identity` hold no GitHub credential and run outside the launcher. Each refuses
 unless its whole relative-import closure matches `origin/main`. A file with no blob there refuses as
 unverifiable. Their reference is the local tracking ref, not the commit GitHub reports. The check runs

@@ -30,28 +30,7 @@ export const TRUSTED_POWERSHELL_PATH_ENV = 'SOURDAW_TRUSTED_POWERSHELL_PATH';
 export const TRUSTED_ORIGIN_COMMIT_ENV = 'SOURDAW_TRUSTED_ORIGIN_COMMIT';
 export const TRUSTED_GATE_WORKFLOW_ENV = 'SOURDAW_TRUSTED_GATE_WORKFLOW';
 
-export type TrustedGithubWriteCommand =
-    | 'deliver'
-    | 'issue:claim'
-    | 'issue:release'
-    | 'issue:migrate-status'
-    | 'issue:handback'
-    | 'issue:reconcile'
-    | 'session-board'
-    | 'lane:publish'
-    | 'lane:sync-parent'
-    | 'pr:supersede'
-    | 'review:accept'
-    | 'review:publish'
-    | 'review:publish:recover'
-    | 'review:repair'
-    | 'review:confirm'
-    | 'review:resolve'
-    | 'review:shadow-status'
-    | 'pr:retire'
-    | 'ruleset:harden'
-    | 'branch:prune'
-    | 'release:cut';
+export type TrustedGithubWriteCommand = keyof typeof commandEntries;
 
 export const BOOTSTRAP_PATH = 'scripts/trustedGithubWriteBootstrap.ts';
 export const HEALTH_GATES_WORKFLOW_PATH = '.github/workflows/health-gates.yml';
@@ -354,6 +333,23 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     // prettier-ignore
     'session-board': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/sessionBoard.ts', 'scripts/sessionBoardGithub.ts',
         'scripts/githubAppIdentity.ts', 'scripts/tokenBearingChildPlacement.ts', ...prContractSources],
+    'lane:resume': [
+        'scripts/trustedGithubWriteBootstrap.ts',
+        'scripts/resumeUnpublishedLane.ts',
+        'scripts/resumeUnpublishedLaneLocal.ts',
+        'scripts/claimTrackerIssue.ts',
+        'scripts/issueStatus.ts',
+        'scripts/laneOperationProbe.ts',
+        'scripts/customLanePath.ts',
+        'scripts/stackedLanes.ts',
+        'scripts/laneStackForkMarkers.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
+        'scripts/githubAppIdentity.ts',
+        'scripts/tokenBearingChildPlacement.ts',
+        'scripts/canonicalRecord.ts',
+        ...prContractSources,
+    ],
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
@@ -534,8 +530,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     ],
 };
 
-export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; runner: string }> = {
-    'pr:supersede': { path: 'scripts/supersedePullRequest.ts', runner: 'runSupersedePullRequestCli' },
+export const commandEntries = {
     deliver: { path: 'scripts/deliverPullRequest.ts', runner: 'runDeliverCli' },
     'issue:claim': { path: 'scripts/claimTrackerIssue.ts', runner: 'runClaimTrackerIssueCli' },
     'issue:release': { path: 'scripts/releaseTrackerIssue.ts', runner: 'runReleaseTrackerIssueCli' },
@@ -544,7 +539,9 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
     'session-board': { path: 'scripts/sessionBoard.ts', runner: 'runSessionBoardCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
+    'lane:resume': { path: 'scripts/resumeUnpublishedLane.ts', runner: 'runResumeUnpublishedLaneCli' },
     'lane:sync-parent': { path: 'scripts/syncParentLane.ts', runner: 'runSyncParentCli' },
+    'pr:supersede': { path: 'scripts/supersedePullRequest.ts', runner: 'runSupersedePullRequestCli' },
     'review:accept': { path: 'scripts/acceptReview.ts', runner: 'runAcceptReviewCli' },
     'review:publish': { path: 'scripts/publishReview.ts', runner: 'runPublishReviewCli' },
     'review:publish:recover': { path: 'scripts/recoverPublishReviewLock.ts', runner: 'runRecoverPublishReviewLockCli' },
@@ -552,11 +549,11 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'review:confirm': { path: 'scripts/confirmReviewRepairs.ts', runner: 'runConfirmReviewRepairsCli' },
     'review:resolve': { path: 'scripts/resolveThread.ts', runner: 'runResolveReviewThreadCli' },
     'review:shadow-status': { path: 'scripts/reviewShadowStatus.ts', runner: 'runReviewShadowStatusCli' },
-    'ruleset:harden': { path: 'scripts/rulesetHardening.ts', runner: 'runRulesetHardeningCli' },
     'pr:retire': { path: 'scripts/retirePullRequest.ts', runner: 'runRetirePullRequestCli' },
+    'ruleset:harden': { path: 'scripts/rulesetHardening.ts', runner: 'runRulesetHardeningCli' },
     'branch:prune': { path: 'scripts/pruneRemoteBranches.ts', runner: 'runPruneRemoteBranchesCli' },
     'release:cut': { path: 'scripts/cutRelease.ts', runner: 'runCutReleaseCli' },
-};
+} as const;
 
 export function trustedDependencyPaths(command: TrustedGithubWriteCommand): readonly string[] {
     return trustedDependencyGraphs[command];
@@ -2003,34 +2000,16 @@ export function defaultPort(binding: TrustedLauncherBinding): TrustedSourcePort 
     };
 }
 
+function isTrustedCommand(value: string | undefined): value is TrustedGithubWriteCommand {
+    return value !== undefined && Object.hasOwn(commandEntries, value);
+}
+
 function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
-    if (
-        value === 'deliver' ||
-        value === 'issue:claim' ||
-        value === 'issue:release' ||
-        value === 'issue:migrate-status' ||
-        value === 'issue:handback' ||
-        value === 'issue:reconcile' ||
-        value === 'session-board' ||
-        value === 'lane:publish' ||
-        value === 'lane:sync-parent' ||
-        value === 'pr:supersede' ||
-        value === 'review:accept' ||
-        value === 'review:publish' ||
-        value === 'review:publish:recover' ||
-        value === 'review:repair' ||
-        value === 'review:confirm' ||
-        value === 'review:resolve' ||
-        value === 'review:shadow-status' ||
-        value === 'pr:retire' ||
-        value === 'ruleset:harden' ||
-        value === 'branch:prune' ||
-        value === 'release:cut'
-    ) {
+    if (isTrustedCommand(value)) {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        `usage: trustedGithubWriteBootstrap.ts <${Object.keys(commandEntries).join('|')}> [args...]`
     );
 }
 
