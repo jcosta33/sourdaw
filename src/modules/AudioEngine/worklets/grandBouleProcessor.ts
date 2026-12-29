@@ -46,9 +46,8 @@ import { publishGrandBouleConsumerClock } from './grandBouleConsumerClock';
  * two clocks separate permanently at every dropout.
  */
 /**
- * Int32 slot indices of the shared dropout SAB (audit RT-10) — mirrored by
- * literal from `engine/dropoutCounter.ts`, since worklet code stays isolated
- * from app modules.
+ * Int32 slot indices of the shared dropout SAB, mirrored by literal from the
+ * main-thread counter, since worklet code stays isolated from app modules.
  */
 const DROPOUT_BLOCKS_IDX = 0;
 const DROPOUT_SILENT_FRAMES_IDX = 1;
