@@ -41,7 +41,11 @@ const regularMode = /^100(?:644|755)$/u;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 export function classifySizePath(path: string): Category {
-    if (/(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path) || /\.(?:md|mdx|rst)$/iu.test(path)) {
+    const source = sourceExtension.test(path);
+    if (
+        /\.(?:md|mdx|rst)$/iu.test(path) ||
+        (!source && /(^|\/)(?:docs|\.agents)(?:\/|$)/u.test(path))
+    ) {
         return 'docs';
     }
     if (
@@ -50,7 +54,7 @@ export function classifySizePath(path: string): Category {
     ) {
         return 'test';
     }
-    if (sourceExtension.test(path)) {
+    if (source) {
         return 'production';
     }
     return 'other';

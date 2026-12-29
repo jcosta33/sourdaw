@@ -130,14 +130,19 @@ describe('PR size source classification', () => {
         'vite.config.ts',
         'eslint.config.mjs',
         'index.html',
+        'src/synth/docs/filter.ts',
+        '.agents/tool.sh',
     ])('counts supported production source %s', (path) => {
         expect(classifySizePath(path)).toBe('production');
     });
 
     it.each([
-        ['docs/tests/example.ts', 'docs'],
+        ['docs/tests/example.ts', 'test'],
         ['src/example.md', 'docs'],
-        ['.agents/fixtures/example.ts', 'docs'],
+        ['.agents/fixtures/example.ts', 'test'],
+        ['.agents/tool.test.sh', 'test'],
+        ['.agents/example.md', 'docs'],
+        ['docs/assets/image.png', 'docs'],
         ['crates/engine/tests/audio.rs', 'test'],
         ['scripts/__tests__/size.spec.ts', 'test'],
         ['tests/e2e/workflow.ts', 'test'],
@@ -273,6 +278,28 @@ describe('immutable PR size evidence', () => {
             category: 'other',
             source: false,
         });
+    });
+
+    it('counts supported source inside documentation paths while retaining docs and asset categories', () => {
+        const { root, base } = fixture();
+        write(root, 'src/synth/docs/filter.ts', 'filter\n');
+        write(root, '.agents/tool.sh', 'tool\n');
+        write(root, '.agents/tool.test.sh', 'test\n');
+        write(root, '.agents/example.md', 'example\n');
+        write(root, 'docs/assets/image.png', 'asset\n');
+        write(root, 'package.json', '{}\n');
+        const head = commit(root);
+        const trees = readSizeTrees(base, head, root);
+
+        expect(trees.candidate.entries.filter((entry) => entry.source).map((entry) => entry.path)).toEqual([
+            '.agents/tool.sh', '.agents/tool.test.sh', 'src/synth/docs/filter.ts',
+        ]);
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/tool.test.sh')).toMatchObject({ category: 'test', source: true });
+        expect(trees.candidate.entries.find((entry) => entry.path === '.agents/example.md')).toMatchObject({ category: 'docs', source: false });
+        const result = measure(base, head, root);
+        expect(result.categories.production).toMatchObject({ files: 2, added: 2 });
+        expect(result.categories.test).toMatchObject({ files: 1, added: 1 });
+        expect(result.categories.other).toMatchObject({ files: 1, added: 1 });
     });
 
     it.each(['exact', 'copy', 'duplicate', 'edited', 'mode', 'category'])('qualifies the %s move case', (kind) => {
