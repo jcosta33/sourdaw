@@ -119,6 +119,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         hostsPadOutputs: actual.hostsPadOutputs,
         findMidiTransformDevice: actual.findMidiTransformDevice,
