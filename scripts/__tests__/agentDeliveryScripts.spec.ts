@@ -3756,6 +3756,7 @@ describe('package scripts and gitignore', () => {
 
     it.each(['prepared', 'remote-mutation-attempted'] as const)(
         'reports a recorded review-publication %s owner when delivery contends for the shared ref',
+        { timeout: 30_000 },
         async (phase) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
             initializeDeliveryLockRepository(root);
@@ -3791,19 +3792,17 @@ describe('package scripts and gitignore', () => {
                 await expect(refusal).rejects.toThrow('bundle');
                 await expect(refusal).rejects.toThrow('remote');
                 await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
-                if (phase === 'remote-mutation-attempted') {
-                    await expect(refusal).rejects.toThrow('independently prove no review landed');
-                    await expect(refusal).rejects.toThrow('--attest-absent');
-                } else {
-                    await expect(refusal).rejects.not.toThrow('--attest-absent');
-                }
+                const attestationGuidance =
+                    phase === 'prepared'
+                        ? /^(?!.*--attest-absent)/u
+                        : /independently prove no review landed.*--attest-absent/u;
+                await expect(refusal).rejects.toThrow(attestationGuidance);
                 expect(contenderEntered).toBe(false);
                 expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
             } finally {
                 removeTemporaryDirectory(root);
             }
-        },
-        30_000
+        }
     );
 
     it('does not invent a generic recovery command for a legacy owner with unknown operation', async () => {
