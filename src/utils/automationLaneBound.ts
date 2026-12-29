@@ -8,28 +8,21 @@
  *  - the live apply path (Transport `applyAutomation` → Automation
  *    `getAutomationValueAtBeat` → this bound, per segment, before the link
  *    scale), and
- *  - the offline compile path (AudioEngine offlineScheduler
- *    `compileAutomationEvents`' `valueBound` → this bound, per segment, before
+ *  - the offline compile path (AudioEngine `compileAutomationEvents`'
+ *    `valueBound` → this bound, per segment, before
  *    `valueScale`/`valueTransform`) — on every lane family: gain, pan, sends,
- *    and device parameters (#2538/#2539).
+ *    and device parameters.
  *
  * Non-linear interpolation is why the law exists at all: Catmull-Rom ('smooth')
  * overshoots between control points by construction, so an interior segment can
  * briefly produce a value the lane says it cannot hold — and the declared range
  * is a contract every downstream reader (device-param clamps, AudioParam
- * schedulers) assumes already holds. Before the kernel was shared, only the
- * gain branch of the offline scheduler transcribed this math and the other
- * branches printed the overshoot the monitor had clamped away; the two bodies
- * could drift with no gate between them — the exact shape that already bit the
- * curve math (PR #616 deleted the curve-conformance spec and the copies
- * drifted). Do not fork this law back into any path; the automation
- * lane-bound-conformance specs guard re-divergence.
+ * schedulers) assumes already holds. Do not fork this law back into any path.
  *
- * This kernel lives in `src/utils/` for the same reason the curve kernel
- * (`automationCurve.ts`) does: it is the only home both a module `useCases/`
- * file (live) and a module `repositories/` file (offline) may import under the
- * dependency-boundary rules. The derived ceiling arrives as a parameter rather
- * than being computed here because it is the Automation module's law
+ * This kernel lives in shared utils because it is the only home both a live
+ * service and an offline repository may import under the dependency-boundary
+ * rules. The derived ceiling arrives as a parameter rather than being computed
+ * here because it is the Automation module's law
  * (`getAutomationLaneCeiling`); live passes its own derivation and the offline
  * render passes the same law injected by its caller.
  *
@@ -85,9 +78,9 @@ export type BoundAutomationLaneValueInput = {
  * peak that is not in it — the monitor holds it at the declared ceiling while
  * the bounce prints the overshoot, at the same playhead position.
  *
- * A non-finite declared bound disables the law: several specs and legacy
- * fixtures construct lanes with only the fields their assertions touch, and a
- * `NaN` bound would silence the render rather than degrade gracefully.
+ * A non-finite declared bound disables the law: some callers and legacy fixtures
+ * build lanes with only the fields they exercise, and a `NaN` bound would
+ * silence the render rather than degrade gracefully.
  */
 export function boundAutomationLaneValue({
     value,

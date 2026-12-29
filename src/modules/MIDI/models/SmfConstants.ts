@@ -1,8 +1,7 @@
 /**
  * Standard MIDI File wire constants: the status bytes and meta-event ids the
  * exporter writes and the import worker decodes. The worker is a separately
- * bundled realm and restates these with pointer comments (see
- * `workers/midiImportWorker.ts`); a parity spec pins the two spellings equal.
+ * bundled realm and restates these; a parity test pins the two spellings equal.
  */
 
 /** Channel-voice status: note on (velocity 0 doubles as note off on receive). */

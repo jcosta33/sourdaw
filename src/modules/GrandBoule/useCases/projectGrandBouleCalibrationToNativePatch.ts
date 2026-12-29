@@ -21,33 +21,30 @@ function readCalibration({ deviceId, projectOnly = false }: ProjectGrandBouleCal
 
 /**
  * A Grand Boule device's engine-consumed MIDI calibration as the numeric
- * record its native body needs merged into `parameterValues` (#4302).
+ * record its native body needs merged into `parameterValues`.
  *
  * MIDI calibration is not `deviceState` at all — it lives only in the
- * per-device store `createGrandBouleStore(deviceId)` — so unlike Toaster's
- * kit or Levain's articulation, this projection cannot decode a chunk it is
- * handed; it has to look the store up itself by `deviceId`. This is the
- * build-time half of carrying calibration to the native body: a device
- * splice (re)builds a native `GrandBouleBody` from scratch at every Play, and
- * without this it would always start on the DSP's own defaults —
- * `DEFAULT_HALF_PEDAL_LOW` and default smoothing — regardless of what the
- * panel had calibrated. `resolveGrandBouleEngine.ts` is the live half,
- * mirroring a calibration write onto a body already carried the moment it is
- * set; this half covers the body that comes up afterward.
+ * per-device store — so unlike Toaster's kit or Levain's articulation, this
+ * projection cannot decode a chunk it is handed; it has to look the store up
+ * itself by `deviceId`. This is the build-time half of carrying calibration to
+ * the native body: a device splice rebuilds a native `GrandBouleBody` from
+ * scratch at every Play, and without this it would always start on the DSP's own
+ * defaults regardless of what the panel had calibrated. The live engine handle
+ * is the other half, mirroring a calibration write onto a body already carried
+ * the moment it is set; this half covers the body that comes up afterward.
  *
- * `peekGrandBouleStore` rather than `createGrandBouleStore`: a projection
- * asked about a device with no open panel must not bring a store into
- * existence, or building a native body would leave behind a stray
- * default-valued store no panel ever opened. The per-device store is the
- * calibration's single source of truth for every body once it exists —
- * `reconcileGrandBouleDeviceStateFromProject.ts` hydrates one for every
- * Grand Boule device on load, so a store "never given a calibration" still
- * holds real values (the same defaults `createDefaultMidiCalibration`
- * gives every fresh store) and this projects them like any other. `null`
- * answers only the one case where no store exists at all — the same
- * "nothing to project" answer Toaster and Levain give for a state-free
- * chunk — unless the caller renders a supplied document (`projectOnly`),
- * where a device no store backs yet is one that load has not reached.
+ * `peekGrandBouleStore` rather than `createGrandBouleStore`: a projection asked
+ * about a device with no open panel must not bring a store into existence, or
+ * building a native body would leave behind a stray default-valued store no
+ * panel ever opened. The per-device store is the calibration's single source of
+ * truth for every body once it exists — project load hydrates one for every
+ * Grand Boule device, so a store "never given a calibration" still holds real
+ * values (the same defaults a fresh store starts with) and this projects them
+ * like any other. `null` answers only the one case where no store exists at all
+ * — the same "nothing to project" answer Toaster and Levain give for a
+ * state-free chunk — unless the caller renders a supplied document
+ * (`projectOnly`), where a device no store backs yet is one that load has not
+ * reached.
  */
 export function projectGrandBouleCalibrationToNativePatch(
     input: ProjectGrandBouleCalibrationToNativePatchInput

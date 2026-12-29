@@ -4,7 +4,7 @@ import { type BuiltinDeviceType, resolveBuiltinDeviceType } from '#/utils/builti
  * Whether a built-in device has its own internal preset explorer, so the
  * sidebar's Sounds list leaves its factory presets to that explorer. Exhaustive
  * over the vocabulary, so a new built-in id fails to compile here until someone
- * decides which browser lists its presets (ADR 0063).
+ * decides which browser lists its presets.
  */
 const HAS_OWN_PRESET_EXPLORER_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: boolean } = {
     'builtin-eq': false,
