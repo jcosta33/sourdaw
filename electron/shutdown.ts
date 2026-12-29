@@ -1,5 +1,5 @@
 /**
- * The quit path (REQ-012).
+ * The quit path.
  *
  * Node does not reliably run destructors at process exit, so shutdown is
  * explicit: `before-quit` calls the addon's `shutdown()`, which retires
@@ -12,11 +12,10 @@
  * destructor releases it afterwards either — quit ends at `app.exit()`, so no
  * Rust `Drop` on the host state runs on this path, whatever `AppState`'s field
  * order guarantees on the paths where it does. What keeps the still-open stream
- * off a freed CLAP
- * runtime is the cascade's own `Arc` discipline
- * (`crates/sourdaw-native/src/shutdown.rs`): a runtime's removal from the
- * scheduler is queued first, the runtime is retired, and it is freed only once
- * every other holder — the scheduler included — has let go of its reference.
+ * off a freed CLAP runtime is the cascade's own `Arc` discipline: a runtime's
+ * removal from the scheduler is queued first, the runtime is retired, and it is
+ * freed only once every other holder — the scheduler included — has let go of
+ * its reference.
  * One the scheduler never releases inside the waiting budget is retained rather
  * than freed, and reported as an unreclaimed retirement. Leaking it past exit is
  * the deliberate trade: the process is ending regardless, and freeing memory a
@@ -140,7 +139,7 @@ export const runShutdownWithDeadline = async ({
 export type BeforeQuitCascadeInput = {
     /** Close shell admission for plugin runtime commands. */
     readonly refusePluginCommands: () => void;
-    /** Release the power-save blocker, if the shell still holds one (#2165). */
+    /** Release the power-save blocker, if the shell still holds one. */
     readonly releasePowerSave?: () => void;
     /** Kill the out-of-process scan worker, if one is running. */
     readonly disposeScanSupervisor?: () => void;
@@ -226,7 +225,7 @@ const runAfterQuiesceWithinDeadline = async (
             // deadline instead of stranding the process behind failed repair.
         } catch {
             // The shell's force-destroy fallback failed. The native cascade is
-            // still safer than leaving plugin admission open.
+            // still safer than leaving plugin commands reachable.
         }
         // A late editor teardown must never begin native shutdown after the
         // deadline has already force-quit the process.

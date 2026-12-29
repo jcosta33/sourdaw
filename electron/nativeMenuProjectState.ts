@@ -29,11 +29,10 @@ const isControlCodePoint = (codePoint: number): boolean =>
  * dialog message.
  *
  * `NATIVE_MENU_PROJECT_STATE_CHANNEL` carries renderer-authored project state
- * straight into `createApplicationMenuTemplate`'s "Open Recent" labels
- * (electron/applicationMenu.ts), `window.setTitle`, and — through
- * `updateCloseState` — `askToSaveBeforeClose`'s dialog message
- * (electron/windowCloseDialog.ts). Without this, a control character or an
- * unbounded length reaches native OS chrome unfiltered.
+ * straight into the application menu's "Open Recent" labels, `window.setTitle`,
+ * and — through `updateCloseState` — the close-confirmation dialog message.
+ * Without this, a control character or an unbounded length reaches native OS
+ * chrome unfiltered.
  */
 export const boundShellLabel = (value: string): string => {
     const codePoints = Array.from(value);
