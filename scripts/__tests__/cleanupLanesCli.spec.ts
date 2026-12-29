@@ -114,7 +114,7 @@ describe('lane:cleanup status', () => {
         } finally {
             f.dispose();
         }
-    }, 30_000);
+    }, 40_000);
 });
 
 describe('lane:cleanup saved status', () => {
@@ -197,8 +197,25 @@ describe('lane:cleanup saved status', () => {
             expect(replacedLine).toContain('preserve');
             expect(f.git(['worktree', 'list', '--porcelain'])).toBe(registrations);
             expect(readFileSync(absentIndex)).toEqual(index);
+
+            writeFileSync(join(directory, 'inspection-backoff.json'), JSON.stringify({ nextAttemptAt: 0 }));
+            const presentKey = createHash('sha256').update(JSON.stringify(presentIdentity)).digest('hex');
+            const presentRecordPath = join(directory, `${presentKey}.json`);
+            const presentRecord = JSON.parse(readFileSync(presentRecordPath, 'utf8'));
+            presentRecord.nextAttemptAt = 0;
+            writeFileSync(presentRecordPath, JSON.stringify(presentRecord));
+            writeFileSync(absent, 'replacement file');
+            const due = f.run(['--status']);
+
+            expect(due.error).toBeUndefined();
+            expect(due.status).toBe(0);
+            const dueLines = due.stdout.split('\n');
+            expect(dueLines.find((line) => line.includes(present))).toContain('next native worker run');
+            expect(dueLines.find((line) => line.includes(absent))).toContain('path present, not a canonical directory');
+            expect(dueLines.find((line) => line.includes(absent))).toContain('preserve');
+            expect(readFileSync(absentIndex)).toEqual(index);
         } finally {
             f.dispose();
         }
-    }, 30_000);
+    }, 40_000);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { lstatSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { cleanupFailureReason, readCleanupStatusState, runCleanup } from './cleanupLanes.ts';
@@ -15,53 +15,78 @@ import {
 import { laneIdentity, parseWorktrees, sameLaneIdentity } from './removeLane.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
-async function main(): Promise<number> {
-    try {
-        const args = process.argv.slice(2);
-        const primaryRoot = resolvePrimaryRoot();
-        if (args[0] === '--status' && args.length === 1) {
-            const { records, backoffUntil } = readCleanupStatusState(primaryRoot);
-            const worktrees = parseWorktrees(
-                spawnCapture('git', ['worktree', 'list', '--porcelain', '-z'], {
-                    cwd: primaryRoot,
-                    env: githubAuthorizationGitEnv(),
-                    trim: false,
-                })
-            );
-            for (const record of records) {
-                const path = record.identity.path;
-                const entry = lstatSync(path, { throwIfNoEntry: false });
-                const lane = worktrees.find((item) => item.path === path);
-                const pathKind = entry === undefined ? 'path absent' : 'path present';
-                let registration = 'unregistered';
-                if (lane !== undefined) {
-                    registration = `registered branch ${JSON.stringify(lane.branch ?? 'detached')} ` +
-                        `head ${JSON.stringify(lane.head)}`;
-                }
-                const owner = lane?.lockReason === AUTHOR_LOCK_REASON ? 'Sourdaw author' : 'owner unknown';
-                let action = 'preserve and ask the lane owner to reconcile custody';
-                if (record.status === 'removed') {
-                    action = 'saved record removed; preserve any current path and reconcile custody';
-                } else if (
-                    entry !== undefined &&
+function reportCleanupStatus(primaryRoot: string): void {
+    const { records, backoffUntil } = readCleanupStatusState(primaryRoot);
+    const worktrees = parseWorktrees(
+        spawnCapture('git', ['worktree', 'list', '--porcelain', '-z'], {
+            cwd: primaryRoot,
+            env: githubAuthorizationGitEnv(),
+            trim: false,
+        })
+    );
+    const byPath = new Map(worktrees.map((lane) => [lane.path, lane]));
+    const now = Date.now();
+    for (const record of records) {
+        const path = record.identity.path;
+        const lane = byPath.get(path);
+        let pathKind = 'path unknown';
+        let action = 'preserve and ask the lane owner to reconcile custody';
+        let inspection = '';
+        try {
+            const entry = lstatSync(path, { throwIfNoEntry: false });
+            if (entry === undefined) {
+                pathKind = 'path absent';
+            } else if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
+                pathKind = 'path present, not a canonical directory';
+            } else {
+                pathKind = 'path present';
+                if (
+                    record.status !== 'removed' &&
                     lane !== undefined &&
                     !lane.prunable &&
                     (!lane.locked || lane.lockReason === AUTHOR_LOCK_REASON)
                 ) {
-                    const customId = readCustomLaneId(primaryRoot, path);
-                    const current = laneIdentity(lane, customId);
+                    const current = laneIdentity(lane, readCustomLaneId(primaryRoot, path));
                     if (sameLaneIdentity(record.identity, current)) {
-                        const retry = new Date(Math.max(record.nextAttemptAt, backoffUntil));
-                        if (Number.isFinite(retry.getTime())) {
-                            action = `earliest retry ${retry.toISOString()}; native worker re-proves eligibility`;
+                        const deadline = Math.max(record.nextAttemptAt, backoffUntil);
+                        if (deadline <= now) {
+                            action = 'next native worker run re-proves eligibility';
+                        } else {
+                            const retry = new Date(deadline);
+                            if (Number.isFinite(retry.getTime())) {
+                                action = `earliest retry ${retry.toISOString()}; native worker re-proves eligibility`;
+                            }
                         }
                     }
                 }
-                console.log(
-                    `${record.status} ${JSON.stringify(path)}: ${pathKind}; ${registration}; ${owner}; ` +
-                    `last reason ${JSON.stringify(cleanupFailureReason(record.reason))}; ${action}`
-                );
             }
+        } catch (error) {
+            inspection = `; inspection error ${JSON.stringify(cleanupFailureReason(error))}`;
+        }
+        if (record.status === 'removed') {
+            action = 'saved record removed; preserve any current path and reconcile custody';
+        }
+        let registration = 'unregistered';
+        if (lane !== undefined) {
+            registration =
+                `registered branch ${JSON.stringify(lane.branch ?? 'detached')} ` +
+                `head ${JSON.stringify(lane.head)}`;
+        }
+        const owner = lane?.lockReason === AUTHOR_LOCK_REASON ? 'Sourdaw author' : 'owner unknown';
+        console.log(
+            `${record.status} ${JSON.stringify(path)}: ${pathKind}; ${registration}; ${owner}; ` +
+                `last reason ${JSON.stringify(cleanupFailureReason(record.reason))}; ${action}${inspection}`
+        );
+    }
+}
+
+async function main(): Promise<number> {
+    const args = process.argv.slice(2);
+    const status = args[0] === '--status' && args.length === 1;
+    try {
+        const primaryRoot = resolvePrimaryRoot();
+        if (status) {
+            reportCleanupStatus(primaryRoot);
             return 0;
         }
         if (args.length > 0) {
@@ -74,7 +99,8 @@ async function main(): Promise<number> {
         await runCleanup(primaryRoot);
         return 0;
     } catch (error) {
-        console.error(cleanupFailureReason(error));
+        const reason = cleanupFailureReason(error);
+        console.error(status ? JSON.stringify(reason) : reason);
         return 1;
     }
 }
