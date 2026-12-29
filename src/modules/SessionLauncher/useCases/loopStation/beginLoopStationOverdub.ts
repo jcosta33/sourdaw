@@ -218,11 +218,7 @@ function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     return result;
 }
 
-function prepareOverdubTake(
-    pass: Pass,
-    slot: LoopSlot,
-    terminal: Awaited<Capture['terminal']>
-): PreparedOverdubTake {
+function prepareOverdubTake(pass: Pass, slot: LoopSlot, terminal: Awaited<Capture['terminal']>): PreparedOverdubTake {
     const result = requireCompletedPcm(pass, terminal);
     const { playback, context, snapshot, playbackDelay } = pass;
     const mixed = prepareLoopStationOverdub({
