@@ -114,7 +114,7 @@ describe('lane:cleanup status', () => {
         } finally {
             f.dispose();
         }
-    }, 40_000);
+    }, 30_000);
 });
 
 describe('lane:cleanup saved status', () => {

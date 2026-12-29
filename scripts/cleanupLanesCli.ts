@@ -16,9 +16,10 @@ import { laneIdentity, parseWorktrees, sameLaneIdentity } from './removeLane.ts'
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 function quoteStatus(value: string): string {
-    return JSON.stringify(value).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (character) =>
-        `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
-    );
+    const unsafeDisplay = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+    return JSON.stringify(value).replace(unsafeDisplay, (character) => {
+        return `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    });
 }
 
 function reportCleanupStatus(primaryRoot: string): void {
@@ -80,9 +81,7 @@ function reportCleanupStatus(primaryRoot: string): void {
         }
         let registration = 'unregistered';
         if (lane !== undefined) {
-            registration =
-                `registered branch ${quoteStatus(lane.branch ?? 'detached')} ` +
-                `head ${quoteStatus(lane.head)}`;
+            registration = `registered branch ${quoteStatus(lane.branch ?? 'detached')} head ${quoteStatus(lane.head)}`;
         }
         const owner = lane?.lockReason === AUTHOR_LOCK_REASON ? 'Sourdaw author' : 'owner unknown';
         console.log(
