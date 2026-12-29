@@ -233,6 +233,7 @@ const plannedBusByActionType: {
     removeShortMidiOverlaps: unchangedBus,
     createDrumPreviewBranches: unchangedBus,
     deleteDrumPreviewBranches: unchangedBus,
+    pruneUnreachableYeastRacks: unchangedBus,
     copyMidiArticulations: unchangedBus,
     restoreMidiClipNotes: unchangedBus,
     quantizeNoteLengths: unchangedBus,
@@ -486,6 +487,10 @@ const plannedBusByActionType: {
     discardRecording: unchangedBus,
     restoreRecording: unchangedBus,
     appendOverdubControllers: unchangedBus,
+    addMidiFx: unchangedBus,
+    removeMidiFx: unchangedBus,
+    bypassMidiFx: unchangedBus,
+    updateMidiFxParam: unchangedBus,
     removeOverdubControllers: unchangedBus,
 };
 

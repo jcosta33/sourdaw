@@ -15,6 +15,7 @@ const mockRuntime = vi.hoisted(() => ({
     state: {
         peerManager: null as PeerConnectionManager | null,
     },
+    captureOwner: () => null,
 }));
 
 vi.mock('../sessionManagement', () => ({ sessionRuntimePrimitives: mockRuntime }));

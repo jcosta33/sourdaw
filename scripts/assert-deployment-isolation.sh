@@ -6,17 +6,16 @@ set -eu
 #
 # SharedArrayBuffer — and therefore the audio engine's shared memory — is
 # unavailable to a document that is not cross-origin isolated, and the two
-# headers below are the whole of what makes it so. They are configured in
-# `vercel.json`.
+# headers below are the whole of what makes it so.
 #
 # Only production domains are public. Standard Protection restricts every
 # generated deployment URL behind Vercel Authentication, so a request to one
-# answers a redirect to `https://vercel.com/sso-api`; run 33850467688 followed
-# that redirect, graded the vercel.com login page, and reported the deployment
-# missing a header it was in fact serving. Nothing here follows a redirect, and
-# an alias answering the Vercel Authentication redirect is skipped rather than
-# graded — but a run in which no alias was graded fails, because a check that
-# silently grades nothing is indistinguishable from one that passed.
+# answers a redirect to `https://vercel.com/sso-api`; grading that login page
+# reports the deployment missing a header it was in fact serving. Nothing here
+# follows a redirect, and an alias answering the Vercel Authentication redirect
+# is skipped rather than graded — but a run in which no alias was graded fails,
+# because a check that silently grades nothing is indistinguishable from one
+# that passed.
 #
 # The alias list comes from the deployment record, so it proves the deployment
 # took these aliases and no domain it never reached is graded. It does not

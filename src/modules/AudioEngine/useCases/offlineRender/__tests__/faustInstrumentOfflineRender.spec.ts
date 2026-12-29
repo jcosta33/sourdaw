@@ -46,6 +46,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: mocks.isFaustModule,

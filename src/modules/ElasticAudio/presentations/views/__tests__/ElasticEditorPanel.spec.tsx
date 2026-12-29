@@ -2228,6 +2228,63 @@ describe('ElasticEditorPanel', () => {
         expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', ['m1']);
     });
 
+    describe('displayed selected clip when BottomDock opens the Elastic tab without an explicit open', () => {
+        // BottomDock renders ElasticEditorPanel for the selected audio clip without calling openElasticEditor,
+        // so the panel displays c1 while the store keeps openClipId null.
+        const DISPLAYED_SNAP = 0.75;
+        const SAVED_SENSITIVITY = 0.63;
+        const SELECTED_MARKER_IDS = ['m2', 'm1'];
+
+        function renderDisplayedSelectedClipWithoutExplicitOpen(): HTMLElement {
+            mocks.elasticStoreValue = {
+                openClipId: null,
+                tool: 'select',
+                selectedMarkerIds: SELECTED_MARKER_IDS,
+                redetectingClipId: null,
+            };
+            mocks.timelineEditingValue = { snapValue: DISPLAYED_SNAP };
+            preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: SAVED_SENSITIVITY });
+            render(<ElasticEditorPanel />);
+            const canvas = screen.getByTestId('elastic-waveform-canvas');
+            canvas.focus();
+            expect(document.activeElement).toBe(canvas);
+            return canvas;
+        }
+
+        it.each(['t', 'T'])(
+            'sets the add-marker tool from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.setElasticTool).toHaveBeenCalledWith('add-marker');
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each(['g', 'G'])(
+            'quantizes at the displayed snap and saved sensitivity from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.quantizeTransients).toHaveBeenCalledWith('c1', DISPLAYED_SNAP, SAVED_SENSITIVITY);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each(['Delete', 'Backspace'])(
+            'removes the selected markers from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', SELECTED_MARKER_IDS);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+    });
+
     it('disables the Quantize button when there are no markers', () => {
         mocks.warpStates.set('c1', {
             enabled: true,

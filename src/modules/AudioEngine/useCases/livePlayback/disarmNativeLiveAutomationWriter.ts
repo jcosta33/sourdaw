@@ -1,9 +1,8 @@
 /**
- * End the live automation writer's current pass (#3068, D3.c.4b).
+ * End the live automation writer's current pass.
  *
- * The third verb of the writer's lifecycle, beside `armNativeLiveAutomationWriter`
- * and `pumpNativeLiveAutomationWriter`; `nativeLiveAutomationWriterState.ts`
- * holds the state the three share.
+ * The third verb of the writer's lifecycle, beside arming it and pumping it;
+ * the writer state holds what the three share.
  */
 
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';

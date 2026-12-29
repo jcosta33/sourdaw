@@ -8,7 +8,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { PlayheadDisplay } from '../PlayheadDisplay';
 
 const playheadPosition = vi.hoisted(() => ({ current: 0 }));
-const { transportState, timeSignatureState, markerState } = vi.hoisted(() => {
+const { transportState, timeSignatureState, tempoMapState, markerState } = vi.hoisted(() => {
     function createTestStore<T>(initial: T) {
         let value = initial;
         const listeners = new Set<() => void>();
@@ -45,6 +45,9 @@ const { transportState, timeSignatureState, markerState } = vi.hoisted(() => {
         timeSignatureState: createTestStore<{
             changes: Array<{ id: string; beat: number; numerator: number; denominator: number }>;
         }>({ changes: [] }),
+        tempoMapState: createTestStore<{
+            changes: Array<{ id: string; beat: number; tempo: number; curve: 'instant' | 'linear' }>;
+        }>({ changes: [] }),
         markerState: createTestStore<{
             markers: never[];
             sections: Array<{ id: string; name: string; startBeat: number; endBeat: number; color: string }>;
@@ -62,6 +65,7 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     transportStore: transportState,
     timeSignatureMapStore: timeSignatureState,
+    tempoMapStore: tempoMapState,
     playheadPositionRef: playheadPosition,
     readBarStartBeat: vi.fn(() => {
         throw new Error('Unexpected named-bar lookup in a PlayheadDisplay test');
@@ -98,6 +102,7 @@ describe('PlayheadDisplay', () => {
             loopEnd: 0,
         };
         timeSignatureState.value = { changes: [] };
+        tempoMapState.value = { changes: [] };
         markerState.value = { markers: [], sections: [] };
         vi.clearAllMocks();
     });
@@ -417,6 +422,79 @@ describe('PlayheadDisplay', () => {
     });
 
     describe('wall-clock identity', () => {
+        const stepped = [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' as const },
+            { id: 'step', beat: 8, tempo: 60, curve: 'instant' as const },
+        ];
+
+        it.each([
+            { beat: 0, text: '00:00.000' },
+            { beat: 4, text: '00:02.000' },
+            { beat: 8, text: '00:04.000' },
+            { beat: 16, text: '00:12.000' },
+        ])('integrates the stepped clock at beat $beat', ({ beat, text }) => {
+            tempoMapState.value = { changes: stepped };
+            playheadPosition.current = beat;
+            renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="time" />);
+            expect(screen.getByTestId('transport-playhead')).toHaveTextContent(text);
+        });
+
+        it.each([
+            { beat: 0, text: '00:00.000' },
+            { beat: 4, text: '00:02.301' },
+            { beat: 8, text: '00:05.545' },
+            { beat: 12, text: '00:09.545' },
+        ])('integrates a linear ramp at beat $beat', ({ beat, text }) => {
+            tempoMapState.value = {
+                changes: [
+                    { id: 'base', beat: 0, tempo: 120, curve: 'linear' },
+                    { id: 'target', beat: 8, tempo: 60, curve: 'instant' },
+                ],
+            };
+            playheadPosition.current = beat;
+            renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="time" />);
+            expect(screen.getByTestId('transport-playhead')).toHaveTextContent(text);
+        });
+
+        it('repaints the parked clock when the tempo map changes', () => {
+            playheadPosition.current = 16;
+            renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="time" />);
+            const readout = screen.getByTestId('transport-playhead');
+            expect(readout).toHaveTextContent('00:08.000');
+            act(() => {
+                tempoMapState.value = { changes: stepped };
+            });
+            expect(readout).toHaveTextContent('00:12.000');
+        });
+
+        it('reads the tempo map on playback frames without a React render', () => {
+            const frameStart = 1_000;
+            vi.spyOn(performance, 'now').mockReturnValue(frameStart);
+            let animationFrameCallback: FrameRequestCallback | null = null;
+            vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+                animationFrameCallback = callback;
+                return 1;
+            });
+            vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+            tempoMapState.value = { changes: stepped };
+            transportState.value = { ...transportState.value, isPlaying: true };
+            const onRender = vi.fn();
+            render(
+                <Profiler id="playhead" onRender={onRender}>
+                    <TooltipProvider>
+                        <PlayheadDisplay tempo={120} timeDisplayMode="time" />
+                    </TooltipProvider>
+                </Profiler>
+            );
+            const rendersAtStart = onRender.mock.calls.length;
+            playheadPosition.current = 16;
+            act(() => {
+                animationFrameCallback!(frameStart + 17);
+            });
+            expect(screen.getByTestId('transport-playhead')).toHaveTextContent('00:12.000');
+            expect(onRender).toHaveBeenCalledTimes(rendersAtStart);
+        });
+
         it('keeps the playhead test id in wall-clock mode', () => {
             playheadPosition.current = 125;
             renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="time" />);

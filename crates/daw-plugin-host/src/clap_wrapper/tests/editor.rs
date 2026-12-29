@@ -3,17 +3,14 @@
 use super::support::*;
 use super::*;
 
-// ── Plugin-initiated host requests: editor resize + state dirty ─────
-
 /// The size a plugin asks for has to arrive at the host window intact.
 /// Asserting the dimensions rather than the call is the whole point: the
-/// old callback answered `true` and dropped them, which a "the resizer ran"
-/// assertion would have accepted.
+/// callback could answer `true` and drop them, and a "the resizer ran"
+/// assertion would accept that.
 #[test]
 fn a_resize_request_reaches_the_host_window_carrying_its_dimensions() {
     // The accepted ask raises the process-wide resize hint, so this test
-    // must serialise against every asserter of that hint, which all live
-    // in the host module's tests.
+    // must serialise against every asserter of that hint.
     let _guard = RESIZE_SIGNAL_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -101,11 +98,8 @@ fn a_state_dirty_signal_crosses_to_the_control_path_and_is_consumed_once() {
     assert!(!AudioPlugin::take_state_dirty(&mut wrapper));
 }
 
-// ── The editor is told the host's display scale ───────────────────────
-
 /// The host states its display scale before the editor opens; a plugin
-/// told 1.0 on a 2.0 screen lays its editor out at half size. The old code
-/// hardcoded 1.0 and dropped whatever the host had stated.
+/// told 1.0 on a 2.0 screen lays its editor out at half size.
 ///
 /// The expectation is the platform's, because the open path this drives is:
 /// win32 and x11 are told the host's scale, and cocoa — whose logical sizes
@@ -166,7 +160,7 @@ fn an_unusable_scale_is_ignored_rather_than_stored() {
     );
 }
 
-/// gui.h's own rule: set_scale is for physical-pixel window APIs, and
+/// The CLAP GUI contract: set_scale is for physical-pixel window APIs, and
 /// cocoa "uses logical size, don't call set_scale". The OS already applied
 /// the scale in a cocoa editor's logical size, so a host that passes its
 /// 2.0 on top of that double-sizes the editor — and JUCE wrappers honor
@@ -193,8 +187,6 @@ fn a_size_crossing_the_unit_boundary_is_rounded_and_never_reaches_zero() {
     );
     assert_eq!(ClapWrapper::scaled_size((1, 1), 1.0 / 100.0), (1, 1));
 }
-
-// ── The host's window and the editor's size move together ─────────────
 
 /// The user drags the window; the plugin decides what it will run at. A host
 /// that applies its own number leaves the editor drawing outside its window,
@@ -225,8 +217,8 @@ fn a_host_window_resize_lands_on_the_size_the_plugin_adjusted_it_to() {
     );
 }
 
-/// `can_resize` is the plugin's own answer, and gui.h defines the whole
-/// host-driven sequence as reachable only through it. A host that asks
+/// `can_resize` is the plugin's own answer, and the CLAP GUI contract defines
+/// the whole host-driven sequence as reachable only through it. A host that asks
 /// anyway drags a fixed-layout editor into a shape it never agreed to.
 #[test]
 fn a_fixed_size_editor_is_never_asked_for_a_size_the_host_chose() {
@@ -253,8 +245,6 @@ fn a_fixed_size_editor_is_never_asked_for_a_size_the_host_chose() {
         "neither the plugin nor the window may move for a refused resize"
     );
 }
-
-// ── Aspect ratio from clap_plugin_gui.get_resize_hints ────────────────
 
 #[test]
 fn resize_hints_preserve_aspect_ratio_when_both_axes_and_positive_dimensions_apply() {
@@ -416,7 +406,7 @@ fn a_display_scale_change_restates_the_scale_and_resizes_the_window_to_what_it_p
     );
 }
 
-/// The host chooses in the units its window seam speaks, and gui.h states
+/// The host chooses in the units its window seam speaks, and the CLAP GUI contract states
 /// the plugin's in physical pixels for win32 and x11. A host that skips the
 /// conversion asks a plugin on a 2.0 display for half the size the user
 /// dragged to, and then sizes the window to twice what the plugin granted.

@@ -4,9 +4,9 @@
  * Creates and manages the WASM-powered worklet. Provides noteOn/noteOff/setParam
  * methods that forward via MessagePort. Caches the compiled WASM module and worklet registration.
  *
- * Telemetry (peaks + oscilloscope) comes back through a SAB slot, not the port
- * (audit RT-3) — the worklet publishes under the shared seqlock and this node
- * polls it, so the render thread neither allocates nor sends a message.
+ * Telemetry (peaks + oscilloscope) comes back through a SAB slot, not the port:
+ * the worklet publishes under the shared seqlock and this node polls it, so the
+ * render thread neither allocates nor sends a message.
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
@@ -41,11 +41,10 @@ import type { AudioProcessorLifecycleState } from '../models/AudioEngineState';
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 
 /**
- * Re-exported from `models/FermenterAutomationParams` so this node stays the
- * single import site for consumers, while the table itself lives where the
- * AudioWorklet processor may also read it — `services/` cannot import
- * `engine/`, and the worklet's ordinal guard has to be *derived* from this
- * table rather than restate its length. See that file for the ordinal contract.
+ * Re-exported so this node stays the single import site for consumers, while
+ * the table lives where the AudioWorklet processor may also read it — the
+ * worklet cannot import the engine layer, and its ordinal guard has to be
+ * *derived* from this table rather than restate its length.
  */
 export { FERMENTER_AUTOMATION_PARAM_IDS };
 
@@ -216,11 +215,10 @@ export async function createFermenterNode(
     let bypassed = false;
 
     // Fermenter's scope waveform (128 floats) does not fit the pooled 32-float
-    // telemetry slot, so it owns a wide one. Unlike Gluten/Scoring this is NOT a
-    // hard requirement: without cross-origin isolation there is no SAB, the
-    // worklet skips its publish, and the device still plays — only the scope and
-    // peak meters stay flat. Failing the flagship instrument over a meter would
-    // be a worse trade than the previous port-based path allowed.
+    // telemetry slot, so it owns a wide one. This is NOT a hard requirement:
+    // without cross-origin isolation there is no SAB, the worklet skips its
+    // publish, and the device still plays — only the scope and peak meters stay
+    // flat. Failing the flagship instrument over a meter would be the worse trade.
     let slot: TelemetrySlot | null = createWideTelemetrySlot({
         floats: FERMENTER_SLOT_FLOATS,
         deviceName: 'Fermenter',
@@ -319,7 +317,7 @@ export async function createFermenterNode(
             }
         },
         // `channel` narrows the release to one MPE member channel; omit it
-        // and every voice at that pitch is released, as before.
+        // and every voice at that pitch is released.
         noteOff(note: number, sampleFrame?: number, channel?: number) {
             postNote({ type: 'noteOff', note, sampleFrame, channel });
         },
@@ -331,8 +329,8 @@ export async function createFermenterNode(
             slide: number,
             sampleFrame?: number
         ) {
-            // MPE per-note expression (audit MD-2). Bypass gates new notes but
-            // not expression on voices already sounding, matching noteOff.
+            // MPE per-note expression. Bypass gates new notes but not
+            // expression on voices already sounding, matching noteOff.
             if (note < 0 || note > 127) {
                 return;
             }
@@ -352,8 +350,8 @@ export async function createFermenterNode(
         allNotesOff() {
             // Single-message voice release the Fermenter worklet honors: drops
             // queued notes and releases all held voices. Called by the
-            // transport-stop path and by TrackNode.updateBypass on bypass entry
-            // (TrackNode owns bypass-entry release semantics).
+            // transport-stop path and by `TrackNode.updateBypass` on bypass
+            // entry, which owns bypass-entry release semantics.
             if (offlineNotes !== null) {
                 offlineNotes.length = 0;
             }
@@ -393,7 +391,7 @@ export async function createFermenterNode(
         },
         setBypass(state: boolean) {
             // Only gates *new* noteOn. Releasing voices already held on bypass
-            // entry is owned by TrackNode.updateBypass via controller.allNotesOff.
+            // entry is owned by `TrackNode.updateBypass` via `controller.allNotesOff`.
             bypassed = state;
         },
         processorLifecycle() {
@@ -417,10 +415,10 @@ export async function createFermenterNode(
             if (isNodeStopped() || !slot) {
                 return;
             }
-            // Read under the slot seqlock (audit RT-2): peaks and the 128 waveform
-            // samples are published as one block, so a raw read could pair a new
-            // peak with a half-overwritten waveform. Built once, outside the poll,
-            // since it retains the last consistent snapshot.
+            // Read under the slot seqlock: peaks and the 128 waveform samples are
+            // published as one block, so a raw read could pair a new peak with a
+            // half-overwritten waveform. Built once, outside the poll, since it
+            // retains the last consistent snapshot.
             const readTelemetry = createTelemetryReader({ slot, project: projectFermenterTelemetry });
             const seqView = slot.seqView;
             // The worklet publishes every ~46 ms but rAF fires every ~16 ms. Emit
@@ -478,7 +476,7 @@ export async function createFermenterNode(
             try {
                 node.disconnect();
             } catch {
-                // ignore
+                // Already disconnected.
             }
             if (!portClosed && !runtimeFaulted) {
                 // Signal the 0-input worklet to return `false` from `process()`

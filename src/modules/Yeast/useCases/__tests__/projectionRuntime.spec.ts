@@ -18,8 +18,13 @@ vi.mock('../../stores/yeastStore', () => ({
     // Groove-assignment reconcile reads the union of every rack; the mocked
     // store's value is the only one these tests carry.
     readAllYeastRacks: () => [store.value ?? { processors: [], uiLevel: 1 }],
+    readAllYeastRackEntries: () => [{ deviceId: 'device-a', state: store.value ?? { processors: [], uiLevel: 1 } }],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
     // Every edit addresses the active rack the mocked store holds.
     nonActiveYeastDeviceId: () => null,
+}));
+vi.mock('../readReachableYeastDeviceIds', () => ({
+    readReachableYeastDeviceIds: () => new Set(['device-a']),
 }));
 
 vi.mock('../../engine/yeastRuntime', () => ({

@@ -97,7 +97,7 @@ function lastEntry(): PushedUndoEntry {
 /** Applies a later edit to one lane, written straight to the store. Mirrors
  *  how lane mutations land without routing through the entry under test's own
  *  undo capture — exactly the interleaved state a whole-store snapshot replay
- *  erased (#4081, same shape as the #4072 spec). */
+ *  erased. */
 function editLaneLater(trackId: string, renamedTakeName: string): void {
     const state = mocks.takeLaneStoreValue.value;
     if (!state) {
@@ -227,8 +227,8 @@ describe('targeted take-lane undo entries (#4081)', () => {
         flattenEntry.undo();
         expect(getLane('t1').takes.map((take) => take.name)).toEqual(['t1 take']);
 
-        // The projection shape the replay specs model: a take for another live clip,
-        // written onto the lane the track owns — the one the undo just placed.
+        // A take for another live clip, written onto the lane the track owns —
+        // the one the undo just placed.
         addTake('t1', 'clip-new', 'New take', 4, 8);
         expect(getLane('t1').takes).toHaveLength(2);
 
@@ -251,8 +251,6 @@ describe('targeted take-lane undo entries (#4081)', () => {
         });
         expect(mocks.pushedUndoEntries).toHaveLength(previousUndoCount);
         expect(mocks.takeLaneStoreValue.value).toEqual(before);
-        // Real registered removal/Undo/Redo with later edits to another lane
-        // is maintained in audioCompSourceInterval.integration.spec.ts.
     });
 
     it('does not replay a take back through the lane addition when its clip is gone', () => {

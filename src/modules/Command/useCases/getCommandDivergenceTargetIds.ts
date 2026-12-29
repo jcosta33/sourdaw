@@ -199,6 +199,7 @@ const extraTargetsByActionType: {
     removeShortMidiOverlaps: noExtraTargets,
     createDrumPreviewBranches: noExtraTargets,
     deleteDrumPreviewBranches: noExtraTargets,
+    pruneUnreachableYeastRacks: noExtraTargets,
     copyMidiArticulations: noExtraTargets,
     restoreMidiClipNotes: noExtraTargets,
     quantizeNoteLengths: noExtraTargets,
@@ -452,6 +453,10 @@ const extraTargetsByActionType: {
     discardRecording: noExtraTargets,
     restoreRecording: noExtraTargets,
     appendOverdubControllers: noExtraTargets,
+    addMidiFx: noExtraTargets,
+    removeMidiFx: noExtraTargets,
+    bypassMidiFx: noExtraTargets,
+    updateMidiFxParam: noExtraTargets,
     removeOverdubControllers: noExtraTargets,
 };
 

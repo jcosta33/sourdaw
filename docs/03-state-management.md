@@ -1,6 +1,6 @@
 # State management
 
-This document explains our approach to client-side state management for UI and domain state. For server state and other fetched data, use TanStack Query, installed and wired via `src/app/queryClient.ts` and mounted by `QueryClientProvider` in `src/app/App.tsx`. The current query reads the user's Fermenter patches (`loadUserPatches` in `src/modules/Fermenter/presentations/views/FermenterPanel.tsx`); saving a patch invalidates that query key. Treat wider adoption as gradual. For cross-domain UI updates, use [domain events](./04-events.md).
+This document explains our approach to client-side state management for UI and domain state. For server state and other fetched data, use TanStack Query, installed and wired via `src/app/queryClient.ts` and mounted by `QueryClientProvider` in `src/app/App.tsx`. The current query reads the user's Fermenter patches (`loadUserPatches` in `src/modules/Fermenter/presentations/views/useFermenterUserPatches.ts`); saving a patch invalidates that query key. Treat wider adoption as gradual. For cross-domain UI updates, use [domain events](./04-events.md).
 
 ---
 

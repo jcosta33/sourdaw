@@ -301,6 +301,7 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         registerFaustDSP: actual.registerFaustDSP,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
@@ -1011,6 +1012,7 @@ describe('startPlayheadScheduler stored controllers at the seam-edit wrap', () =
     const stored: string[] = [];
 
     const grandBouleControls = {
+        ready: true,
         noteOn: vi.fn(),
         noteOff: vi.fn(),
         noteExpression: vi.fn(),

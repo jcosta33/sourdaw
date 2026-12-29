@@ -156,6 +156,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     removeShortMidiOverlaps: 'none',
     createDrumPreviewBranches: 'none',
     deleteDrumPreviewBranches: 'none',
+    pruneUnreachableYeastRacks: 'none',
     copyMidiArticulations: 'none',
     restoreMidiClipNotes: 'none',
     quantizeNoteLengths: 'none',
@@ -409,5 +410,9 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     discardRecording: 'none',
     restoreRecording: 'none',
     appendOverdubControllers: 'none',
+    addMidiFx: 'none',
+    removeMidiFx: 'none',
+    bypassMidiFx: 'none',
+    updateMidiFxParam: 'none',
     removeOverdubControllers: 'none',
 };
