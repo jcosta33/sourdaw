@@ -168,6 +168,7 @@ const tempoScalarTransitionByActionType: {
     removeShortMidiOverlaps: notATempoAction,
     createDrumPreviewBranches: notATempoAction,
     deleteDrumPreviewBranches: notATempoAction,
+    pruneUnreachableYeastRacks: notATempoAction,
     copyMidiArticulations: notATempoAction,
     restoreMidiClipNotes: notATempoAction,
     quantizeNoteLengths: notATempoAction,
