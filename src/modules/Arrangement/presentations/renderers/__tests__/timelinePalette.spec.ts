@@ -688,12 +688,10 @@ function expectDeepTakeReadable(palette: TimelinePalette, trackColor: string, st
             `${label} outline under comp`
         ).toBe(true);
 
-        if (chosen) {
-            for (const ground of names) {
-                const behind = over(take.fill.rgba, take.fillAlpha, ground);
-                expect(contrast(name, behind), 'chosen name').toBeGreaterThanOrEqual(4.5);
-                expect(contrast(name, comp(behind)), 'chosen name under comp').toBeGreaterThanOrEqual(4.5);
-            }
+        for (const ground of names) {
+            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+            expect(contrast(name, behind), `${label} name`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(name, comp(behind)), `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
         }
     }
 }
@@ -1290,12 +1288,8 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
             ];
         });
 
-        if (theme === 'dark') {
-            expect(channels(take.fill.rgba)).toEqual([208, 31, 41]);
-            expect(channels(nameOnly)).toEqual([222, 49, 53]);
-        } else {
-            expect(channels(take.fill.rgba)).toEqual(channels(nameOnly));
-        }
+        expect(channels(take.fill.rgba)).toEqual(theme === 'dark' ? [208, 31, 41] : channels(nameOnly));
+        expect(channels(nameOnly)).toEqual(theme === 'dark' ? [222, 49, 53] : channels(take.fill.rgba));
         expect(Math.min(...nameRatios)).toBeGreaterThanOrEqual(4.5);
         expect(Math.min(...lineRatios)).toBeGreaterThanOrEqual(3);
     });
