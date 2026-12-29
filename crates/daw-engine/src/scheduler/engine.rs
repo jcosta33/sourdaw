@@ -15,13 +15,16 @@ use crate::scheduler::effects::table::MasterWorkList;
 use crate::scheduler::effects::table::SlotWorkSet;
 use crate::scheduler::effects::table::CRUMBS_CAPTURE_RESERVE;
 use crate::scheduler::effects::table::EFFECT_TABLE_CAPACITY;
+#[cfg(test)]
 use crate::scheduler::telemetry::graph_progress_channel;
+#[cfg(test)]
 use crate::scheduler::telemetry::meter_channel;
+#[cfg(test)]
 use crate::scheduler::telemetry::transport_position_channel;
 use crate::scheduler::telemetry::GraphProgressSnapshot;
 use crate::scheduler::telemetry::MeterSnapshot;
 use crate::scheduler::telemetry::TransportPositionSnapshot;
-use crate::scheduler::telemetry::PEAK_HOLD_RELEASES_PER_SECOND;
+use crate::scheduler::PEAK_HOLD_RELEASES_PER_SECOND;
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::LoopPass;

@@ -8,7 +8,6 @@ use crate::plugin_slot::MidiChannelMessage;
 use crate::plugin_slot::MidiControlEvent;
 use crate::plugin_slot::MidiNoteEvent;
 use crate::scheduler::devices::instruments::grand_boule::GrandBouleBody;
-use crate::scheduler::tests::support::*;
 // @generated-imports-end
 
 /// A hosted Grand Boule sounds a note and renders without allocating.

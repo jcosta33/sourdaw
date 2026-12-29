@@ -5,10 +5,21 @@
 //! consumed its queued events.
 
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
+use crate::plugin_slot::ClapAuxOutputs;
+use crate::plugin_slot::DetectorInput;
 use crate::plugin_slot::MidiNoteEvent;
 use crate::plugin_slot::PluginAudioPorts;
 use crate::plugin_slot::TransportState;
 use crate::scheduler::devices::registry::PluginCore;
+
+/// The audio pair and plugin ports one device pass is handed.
+pub(in crate::scheduler) struct DeviceAudioSpan<'a> {
+    pub(in crate::scheduler) left: &'a mut [f32],
+    pub(in crate::scheduler) right: &'a mut [f32],
+    pub(in crate::scheduler) frames: usize,
+    pub(in crate::scheduler) detector: Option<DetectorInput<'a>>,
+    pub(in crate::scheduler) auxiliary: ClapAuxOutputs<'a>,
+}
 
 impl PluginCore {
     /// Run one block through the body this core holds.
@@ -20,14 +31,21 @@ impl PluginCore {
     #[inline]
     pub(in crate::scheduler) fn process_block(
         &mut self,
-        left: &mut [f32],
-        right: &mut [f32],
-        frames: usize,
+        DeviceAudioSpan {
+            left,
+            right,
+            frames,
+            detector,
+            auxiliary,
+        }: DeviceAudioSpan<'_>,
         events: &[MidiNoteEvent],
         transport: &TransportState,
         diagnostics: &mut ActiveMidiRtDiagnostics,
-        ports: PluginAudioPorts<'_>,
     ) -> bool {
+        let ports = PluginAudioPorts {
+            detector,
+            auxiliary,
+        };
         match self {
             Self::TransientShaper(body) => {
                 body.process(left, right, frames);

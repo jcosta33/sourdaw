@@ -6,5 +6,4 @@ mod render;
 #[cfg(debug_assertions)]
 mod alloc_guards;
 
-use super::*;
 use fixtures::*;

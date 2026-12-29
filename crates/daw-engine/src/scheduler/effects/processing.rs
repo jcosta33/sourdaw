@@ -7,10 +7,8 @@
 
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
 use crate::midi_fx::MidiFx;
-use crate::plugin_slot::ClapAuxOutputs;
-use crate::plugin_slot::DetectorInput;
-use crate::plugin_slot::PluginAudioPorts;
 use crate::plugin_slot::TransportState;
+use crate::scheduler::devices::processing::DeviceAudioSpan;
 use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::effects::effect::ActiveEffect;
 
@@ -72,15 +70,6 @@ pub(in crate::scheduler) fn feed_dry_delay(
     }
 }
 
-/// The audio pair and plugin ports one device pass is handed.
-pub(in crate::scheduler) struct DeviceAudioSpan<'a> {
-    pub(in crate::scheduler) left: &'a mut [f32],
-    pub(in crate::scheduler) right: &'a mut [f32],
-    pub(in crate::scheduler) frames: usize,
-    pub(in crate::scheduler) detector: Option<DetectorInput<'a>>,
-    pub(in crate::scheduler) auxiliary: ClapAuxOutputs<'a>,
-}
-
 /// Run a device's own pass: the MIDI it is holding, then its audio.
 ///
 /// The dry line is not touched here. What a device's line holds is decided by
@@ -126,16 +115,16 @@ pub(in crate::scheduler) fn process_device(
     effect.spared_midi_prefix = 0;
 
     let consumed = effect.instance.process_block(
-        left,
-        right,
-        frames,
-        effect.pending_midi.as_slice(),
-        transport,
-        midi_rt_diagnostics,
-        PluginAudioPorts {
+        DeviceAudioSpan {
+            left,
+            right,
+            frames,
             detector,
             auxiliary,
         },
+        effect.pending_midi.as_slice(),
+        transport,
+        midi_rt_diagnostics,
     );
     if consumed {
         effect.pending_midi.clear();

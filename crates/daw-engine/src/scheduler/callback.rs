@@ -1,11 +1,11 @@
 //! The audio callback entry point and its block rendering order.
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
+use crate::scheduler::devices::processing::DeviceAudioSpan;
 use crate::scheduler::effects::effect::EffectPlacement;
 use crate::scheduler::effects::processing::feed_dry_delay;
 use crate::scheduler::effects::processing::process_device;
 use crate::scheduler::effects::processing::run_dry_delay;
-use crate::scheduler::effects::processing::DeviceAudioSpan;
 use crate::scheduler::engine::AudioScheduler;
 use crate::timeline::MonitorInput;
 

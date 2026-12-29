@@ -11,5 +11,4 @@ mod live_control;
 #[cfg(debug_assertions)]
 mod alloc_guards;
 
-use super::*;
 use fixtures::*;

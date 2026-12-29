@@ -10,5 +10,4 @@ mod alloc_guards;
 #[cfg(debug_assertions)]
 mod alloc_guards_control;
 
-use super::*;
 use fixtures::*;
