@@ -219,7 +219,10 @@ describe('mixer snapshots', () => {
             expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
         );
         act(() => {
-            setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]);
+            setSnapshots([
+                { id: 'verse', name: 'Drum bus' },
+                { id: 'chorus', name: 'Chorus' },
+            ]);
         });
         expect(item('Drum bus')).toHaveFocus();
     });
@@ -306,7 +309,10 @@ describe('mixer snapshots', () => {
             expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
         );
         act(() => {
-            setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]);
+            setSnapshots([
+                { id: 'verse', name: 'Drum bus' },
+                { id: 'chorus', name: 'Chorus' },
+            ]);
         });
         expect(item('Drum bus')).toHaveFocus();
     });
