@@ -34,13 +34,9 @@ export type GrandBouleState = {
     config: GrandBouleConfig;
     parameters: GrandBoulePresetParameters;
     pedals: GrandBoulePedalState;
-    /** MIDI controller calibration. */
     midiCalibration: GrandBouleMidiCalibration;
-    /** Per-note parameter overrides. */
     perNoteOverrides: GrandBoulePerNoteMap;
-    /** Morph/layer state. */
     morph: GrandBouleMorphState;
-    /** Active historical temperament. */
     temperament: TemperamentIndex;
 };
 

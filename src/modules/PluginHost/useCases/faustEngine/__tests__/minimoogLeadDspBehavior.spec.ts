@@ -145,7 +145,6 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
                 const endSample = Math.floor(1.0 * sampleRate);
 
                 const fundMag = computeSinusoidalAmplitude(output, sampleRate, 440, startSample, endSample);
-                // Fundamental should cleanly pass.
                 expect(fundMag).toBeGreaterThan(0.05);
 
                 // 8th harmonic is 3520 Hz (approx 1 octave above 1800 Hz cutoff).
