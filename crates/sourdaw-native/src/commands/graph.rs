@@ -992,6 +992,10 @@ pub struct StripStatePayload {
     pub pan: f64,
     pub muted: bool,
     pub solo_gated: bool,
+    /// Whether `solo_gated` is the shared planner's resolved gate and must be
+    /// used as-is instead of re-derived from the raw solo fields below.
+    #[serde(default)]
+    pub solo_gate_authoritative: bool,
     pub vca_multiplier: f64,
     #[serde(default)]
     pub soloed: bool,
@@ -5306,6 +5310,7 @@ fn map_batch(
         strip_id: String,
         initial_muted: bool,
         initial_solo_gated: bool,
+        initial_solo_gate_authoritative: bool,
     }
 
     let mut playing = false;
@@ -5349,6 +5354,7 @@ fn map_batch(
                         strip_id: track_id.clone(),
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
+                        initial_solo_gate_authoritative: state.solo_gate_authoritative,
                     });
                 }
                 GraphCommandPayload::CreateBusStrip {
@@ -5362,6 +5368,7 @@ fn map_batch(
                         strip_id: bus_id.clone(),
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
+                        initial_solo_gate_authoritative: state.solo_gate_authoritative,
                     });
                 }
                 GraphCommandPayload::SetTransportMaps { .. } => {
@@ -5390,7 +5397,9 @@ fn map_batch(
             let vca = strip.vca_id.as_ref().and_then(|id| registry.vcas.get(id));
             let settled_mute_closed = created.initial_muted || vca.is_some_and(|v| v.muted);
             let effectively_soloed = strip.soloed || vca.is_some_and(|v| v.soloed);
-            let settled_solo_closed = if created.initial_solo_gated {
+            let settled_solo_closed = if created.initial_solo_gate_authoritative {
+                created.initial_solo_gated
+            } else if created.initial_solo_gated {
                 true
             } else if strip.solo_safe || !any_solo {
                 false
@@ -5717,6 +5726,7 @@ fn map_command(
                     InitialStripGates {
                         muted: initial_muted,
                         solo_gated: state.solo_gated,
+                        solo_gate_authoritative: state.solo_gate_authoritative,
                     },
                 ),
             ));
@@ -5857,6 +5867,7 @@ fn map_command(
                 InitialStripGates {
                     muted: initial_muted,
                     solo_gated: state.solo_gated,
+                    solo_gate_authoritative: state.solo_gate_authoritative,
                 },
             )));
             if let Some(vca_entry) = &vca_entry {
@@ -26252,6 +26263,262 @@ mod tests {
         assert!(
             settled_l.iter().all(|sample| *sample == 0.0),
             "Strip B created after Strip A soloed: true must start settled closed at frame 0"
+        );
+    }
+
+    #[test]
+    fn planner_resolved_open_gates_keep_a_soloed_sources_bus_audible_in_the_full_mix() {
+        let state = AppState::default();
+        register_constant_sample(&state, "src-planner-solo", 0.5, 256);
+        let batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "source",
+                    "name": "Source",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0, "soloed": true
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "bus",
+                    "name": "Bus",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-track-output", "trackId": "source", "target": { "kind": "bus", "busId": "bus" } },
+                schedule_clip_json("source", "c1", "src-planner-solo")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("planner-resolved solo source offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            (left[48] - 0.5).abs() < 1e-6,
+            "a soloed source's planner-resolved open bus must stay audible, got {}",
+            left[48]
+        );
+    }
+
+    #[test]
+    fn planner_resolved_open_gates_keep_a_vca_soloed_members_bus_audible_in_the_full_mix() {
+        let state = AppState::default();
+        register_constant_sample(&state, "src-planner-vca", 0.5, 256);
+        let batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-vca-track",
+                    "vcaId": "vca-1",
+                    "name": "Drums",
+                    "gain": 1.0,
+                    "muted": false,
+                    "soloed": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "member",
+                    "name": "Member",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0, "vcaId": "vca-1"
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "bus",
+                    "name": "Bus",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-track-output", "trackId": "member", "target": { "kind": "bus", "busId": "bus" } },
+                schedule_clip_json("member", "c1", "src-planner-vca")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("planner-resolved VCA member offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            (left[48] - 0.5).abs() < 1e-6,
+            "a VCA-soloed member's planner-resolved open bus must stay audible, got {}",
+            left[48]
+        );
+    }
+
+    #[test]
+    fn a_live_solo_toggle_does_not_close_a_planner_resolved_open_bus() {
+        let samples = sample_pool();
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(48_000.0, 128);
+        admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "source",
+                    "name": "Source",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "bus",
+                    "name": "Bus",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-track-output", "trackId": "source", "target": { "kind": "bus", "busId": "bus" } },
+                { "kind": "schedule-clip", "playback": {
+                    "trackId": "source", "clipId": "c1",
+                    "source": { "kind": "sample", "sourceId": "source-a" },
+                    "startTime": 0.0, "sourceOffsetSeconds": 0.0, "durationSeconds": 1.0,
+                    "playbackRate": 1.0, "gain": 1.0, "fade": { "microFadeSeconds": 0.0 }
+                } },
+                { "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false }
+            ]),
+            &samples,
+        )
+        .unwrap();
+        let (before, _) = renderer.render(64);
+        assert!(
+            (before[63] - 0.5).abs() < 1e-6,
+            "the initial open bus must be audible, got {}",
+            before[63]
+        );
+
+        admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([{ "kind": "set-strip-solo", "trackId": "source", "soloed": true }]),
+            &samples,
+        )
+        .unwrap();
+        let (after, _) = renderer.render(4_096);
+        assert!(
+            (after[4_095] - 0.5).abs() < 1e-6,
+            "a live solo toggle must keep the planner-resolved open bus audible, got {}",
+            after[4_095]
+        );
+    }
+
+    #[test]
+    fn a_live_vca_solo_toggle_does_not_close_a_planner_resolved_open_bus() {
+        let samples = sample_pool();
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(48_000.0, 128);
+        admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([
+                {
+                    "kind": "create-vca-track",
+                    "vcaId": "vca-1",
+                    "name": "Drums",
+                    "gain": 1.0,
+                    "muted": false,
+                    "soloed": false
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "member",
+                    "name": "Member",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0, "vcaId": "vca-1"
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "bus",
+                    "name": "Bus",
+                    "state": {
+                        "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false,
+                        "soloGateAuthoritative": true, "vcaMultiplier": 1.0
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-track-output", "trackId": "member", "target": { "kind": "bus", "busId": "bus" } },
+                { "kind": "schedule-clip", "playback": {
+                    "trackId": "member", "clipId": "c1",
+                    "source": { "kind": "sample", "sourceId": "source-a" },
+                    "startTime": 0.0, "sourceOffsetSeconds": 0.0, "durationSeconds": 1.0,
+                    "playbackRate": 1.0, "gain": 1.0, "fade": { "microFadeSeconds": 0.0 }
+                } },
+                { "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false }
+            ]),
+            &samples,
+        )
+        .unwrap();
+        let (before, _) = renderer.render(64);
+        assert!(
+            (before[63] - 0.5).abs() < 1e-6,
+            "the initial open bus must be audible, got {}",
+            before[63]
+        );
+
+        admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([{ "kind": "set-vca-solo", "vcaId": "vca-1", "soloed": true }]),
+            &samples,
+        )
+        .unwrap();
+        let (after, _) = renderer.render(4_096);
+        assert!(
+            (after[4_095] - 0.5).abs() < 1e-6,
+            "a live VCA solo toggle must keep the planner-resolved open bus audible, got {}",
+            after[4_095]
         );
     }
 
