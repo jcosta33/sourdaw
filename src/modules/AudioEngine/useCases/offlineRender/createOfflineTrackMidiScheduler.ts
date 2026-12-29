@@ -33,7 +33,7 @@ import { selectedMidiWindows } from './selectedMidiWindows';
 import { type OfflineScheduleTally, type ScheduledMidiNote } from './types';
 import { yieldToMain } from './yieldToMain';
 
-type SchedulerControllerRow = NonNullable<MidiStoreState>['ccByClipId'][string];
+type SchedulerControllerRow = NonNullable<MidiStoreState>['ccByClipId'][string][number];
 
 type ScheduledControllerRow = {
     beat: number;
@@ -182,7 +182,6 @@ function projectChannelBendMoves({
 
 function scheduleInstrumentNote(
     context: OfflineTrackMidiSchedulerContext,
-    route: Extract<OfflineTrackNoteTargetRoute, { kind: 'instrument' }>,
     note: ScheduledMidiNote,
     { startTime, endTime, duration }: ScheduleNoteTiming
 ): boolean {
@@ -363,7 +362,7 @@ function scheduleResolvedRouteNote(
         return false;
     }
     if (route.kind === 'instrument') {
-        return scheduleInstrumentNote(context, route, note, timing);
+        return scheduleInstrumentNote(context, note, timing);
     }
     if (route.kind === 'kitDef' || route.kind === 'drumKit') {
         return scheduleSamplerNote(context, route, note, timing);

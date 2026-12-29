@@ -397,7 +397,7 @@ export async function prepareYeastTrackNotes(
     midiState: MidiStoreState,
     fromBeat: number,
     toBeat: number,
-    changes: NonNullable<typeof tempoMapStore.value>['changes'],
+    changes: Readonly<NonNullable<typeof tempoMapStore.value>['changes']>,
     transport: TransportState,
     cancellation?: SchedulerCancellation
 ) {

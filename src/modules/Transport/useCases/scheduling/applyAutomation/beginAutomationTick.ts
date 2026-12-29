@@ -133,7 +133,7 @@ function readLoopSeamBeat(input: LoopSeamBeatInput): number | undefined {
     const { currentBeat, now, compensation, changes, defaultTempo, unclampedBeat } = input;
     const region = transportStore.value;
     const seamAudioTime = schedulerSession.lastLoopSeamAudioTime;
-    if (region === undefined || region.isLooping !== true) {
+    if (region === null || region.isLooping !== true) {
         return undefined;
     }
     if (seamAudioTime === null) {

@@ -383,7 +383,7 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
 function scheduleOfflineAudioClipPass(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
-    clip: Extract<OfflineTrackClipPass['clip'], { type: 'audio' }>,
+    clip: OfflineTrackClipPass['clip'],
     abortSignal: AbortSignal | undefined
 ): void {
     if (!clip.audioBufferId) {

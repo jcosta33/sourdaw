@@ -92,7 +92,7 @@ export type PlannedWorkletSynthNote = PlannedNoteBase & {
     receiverId: string | undefined;
     scaledVelocity: number;
     noteChannel: number;
-    articulationId: string | null;
+    articulationId: number | null;
     mpe: ScheduledMpeParams | undefined;
     startExpression: ReturnType<typeof startNoteExpression> | undefined;
     followsChannelBend: boolean;
@@ -179,7 +179,7 @@ export type PlannedTiming = {
 export type WorkletEmissionPlan = {
     scaledVelocity: number;
     noteChannel: number;
-    articulationId: string | null;
+    articulationId: number | null;
     mpe: ScheduledMpeParams | undefined;
     startExpression: ReturnType<typeof startNoteExpression> | undefined;
     followsChannelBend: boolean;
