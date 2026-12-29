@@ -1015,14 +1015,13 @@ WebGPU hardware proof.
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
 with the selected profile and lint plan and the reasons per path. Documentation and known
-review tooling take the narrow profiles: a documentation-only pull request runs the standing static
-type, script and contract checks plus the security jobs; explicitly known review tooling also runs
-script types, lint, static contracts and security checks. Nightly owns application builds and the
-native checks, and the complete application unit suite. Unknown scripts, build configuration and
-mixed product changes keep broad coverage. A change that touches only `tests/e2e/**` or
-`playwright.config.ts` still selects lint. Required validation also runs the bounded `Affected unit
-tests` job: an affected selection executes the sealed changed product unit specs and fails `Gate`
-when it fails;
+review tooling take the narrow profiles: a documentation-only pull request runs the standing
+script-type and contract checks plus the security jobs; explicitly known review tooling also runs
+script types, lint, static contracts and security checks. Nightly owns the complete application
+build, native checks and unit suite. Unknown scripts, build configuration and mixed product changes
+keep broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still selects
+lint. Required validation also runs the bounded `Affected unit tests` job: an affected selection
+executes the sealed changed product unit specs and fails `Gate` when it fails;
 `not-applicable` and `full` run no unit tests, and `full` explicitly states that Nightly owns the
 complete unit suite. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.

@@ -5,9 +5,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION, effectGuidance, referenceSignalGuidance 
  * Per-parameter guidance declarations for the native DSP effect descriptors
  * (Dutch Oven, native scoring).
  *
- * Split out of NativeDspDescriptors.ts to keep both files under the
- * repository's max-lines ceiling; this file owns only the guidance data,
- * never descriptor parameter shape.
+ * This file owns only the guidance data, never descriptor parameter shape.
  */
 
 export const NATIVE_DSP_DESCRIPTORS_GUIDANCE = [

@@ -3,12 +3,9 @@
  * NIGHTLY-ONLY conformance suite for loudness normalisation of the export path.
  *
  * PR CI must not run it: it exports and meters several minutes of audio. The gate is off by
- * default, so a normal `pnpm test:run` collects zero cases here and loads no product code (the
+ * default, so a normal test run collects zero cases here and loads no product code (the
  * product is imported inside `beforeAll`, behind the gate). The nightly job sets
- * `SOURDAW_EXPORT_CONFORMANCE=1`. To run it locally:
- *
- *   SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *       pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.loudness.spec.ts
+ * `SOURDAW_EXPORT_CONFORMANCE=1`.
  *
  * References.
  *   - EBU R 128 v4.0 (2020), "Loudness normalisation and permitted maximum level of audio
@@ -27,9 +24,9 @@
  *     trusted to the same +-0.1 LU.
  *
  * Every export measurement reads the WRITTEN file: the bytes `streamExport` committed, decoded
- * with the shipped symphonia decoder and metered with the product's own BS.1770 implementation
- * from `#/utils/audioMetering`. The programmes are built so that no export is limited by the
- * ceiling unless the case says so; each case also asserts `onLimited` accordingly.
+ * with the shipped symphonia decoder and metered with the product's own BS.1770
+ * implementation. The programmes are built so that no export is limited by the ceiling unless
+ * the case says so; each case also asserts `onLimited` accordingly.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 

@@ -18,28 +18,28 @@ const measuredScriptBudgets = new Map<string, number>([
     ['add', 3072 * 1024 ** 2],
     // Directory lints peaked at 4528, 5787 and 6010 MiB under the guard; one was killed at 6184 MiB still climbing.
     ['lint', 7168 * 1024 ** 2],
-    // lint:fix runs the same lint pipeline with --fix, so it carries the same budget.
+    // The autofix variant runs the same lint pipeline with --fix, so it carries the same budget.
     ['lint:fix', 7168 * 1024 ** 2],
-    // A full lint (node scripts/runLint.ts --full) peaked at 6201 MiB under the guard.
+    // A full lint peaked at 6201 MiB under the guard.
     ['lint:full', 6500 * 1024 ** 2],
-    // The agent campaign harness and acceptance corpora specs run together peaked at 6794 MiB.
+    // The agent campaign harness and acceptance corpora tests run together peaked at 6794 MiB.
     ['test:run', 7680 * 1024 ** 2],
-    // A focused single-crate cargo:test filter peaked at about 4710 MiB under the guard.
+    // A focused single-crate test filter peaked at about 4710 MiB under the guard.
     ['cargo:test', 5632 * 1024 ** 2],
     ['test:command-schema', 2 * 1024 ** 3],
-    // A guarded pnpm typecheck peaked at 4101 MiB under the guard.
+    // A guarded typecheck peaked at 4101 MiB under the guard.
     ['typecheck', 4864 * 1024 ** 2],
-    // A guarded pnpm typecheck:test on main peaked at 8574 MiB under the guard on 2026-12-18.
+    // A guarded typecheck of the test projects on main peaked at 8574 MiB under the guard on 2026-12-18.
     ['typecheck:test', 10240 * 1024 ** 2],
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],
     ['test:e2e:browser-ai-webgpu-admission', 5.5 * 1024 ** 3],
-    // A guarded pnpm deps:validate peaked at 8001 MiB phys_footprint on 2026-12-25 (RSS read 4567-5438 MiB under macOS swap).
+    // A guarded dependency validation peaked at 8001 MiB phys_footprint on 2026-12-25 (RSS read 4567-5438 MiB under macOS swap).
     ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
 const measuredExecToolBudgets = new Map<string, number>([
-    // A focused pnpm exec eslint invocation over seven files peaked at 4015 MiB.
+    // A focused eslint invocation over seven files peaked at 4015 MiB.
     ['eslint', 4608 * 1024 ** 2],
 ]);
 

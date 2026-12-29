@@ -279,6 +279,7 @@ const projectTakeLaneOwnersByActionType: {
     removeShortMidiOverlaps: keepOwners,
     createDrumPreviewBranches: keepOwners,
     deleteDrumPreviewBranches: keepOwners,
+    pruneUnreachableYeastRacks: keepOwners,
     copyMidiArticulations: keepOwners,
     restoreMidiClipNotes: keepOwners,
     quantizeNoteLengths: keepOwners,

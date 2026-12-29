@@ -161,6 +161,7 @@ export const recordingHostEffectByActionType: {
     removeShortMidiOverlaps: leaveHosts,
     createDrumPreviewBranches: leaveHosts,
     deleteDrumPreviewBranches: leaveHosts,
+    pruneUnreachableYeastRacks: leaveHosts,
     copyMidiArticulations: leaveHosts,
     restoreMidiClipNotes: leaveHosts,
     quantizeNoteLengths: leaveHosts,

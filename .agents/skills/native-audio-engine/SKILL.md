@@ -23,7 +23,7 @@ The RT path is `DeviceRenderer::render_with_timing` in `crates/daw-engine/src/au
 
 **Why:** any of these can take longer than a device period, and a missed deadline is an audible dropout.
 
-**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`src/scheduler.rs`, `src/audio_thread.rs`, `src/timeline.rs`, `src/capture.rs`, `src/retrospective.rs`) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
+**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`src/scheduler/`, `src/audio_thread.rs`, `src/timeline.rs`, `src/capture.rs`, `src/retrospective.rs`) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
 
 ### 2. Change the graph only through `GraphCommand` on the command ring
 
@@ -41,7 +41,7 @@ Every owning payload — instance, delay line, clip buffer, note batch, tempo ma
 
 ### 4. Fixed capacity: refuse and count, never grow
 
-Callback tables are reserved once (`EFFECT_TABLE_CAPACITY` and `CRUMBS_CAPTURE_RESERVE` in `scheduler.rs`, `MAX_TIMELINE_TRACKS` and `MAX_TIMELINE_BUSES` in `timeline.rs`). Past capacity the callback refuses, retires the payload, and counts it in `TimelineRtDiagnosticsSnapshot` or `ActiveMidiRtDiagnosticsSnapshot`. The control side admits first (`EngineHandle::ensure_effect_table_headroom`, batch admission) so the caller receives an `Err` the callback cannot return.
+Callback tables are reserved once (`EFFECT_TABLE_CAPACITY` and `CRUMBS_CAPTURE_RESERVE` in `scheduler/effects/table.rs`, `MAX_TIMELINE_TRACKS` and `MAX_TIMELINE_BUSES` in `timeline.rs`). Past capacity the callback refuses, retires the payload, and counts it in `TimelineRtDiagnosticsSnapshot` or `ActiveMidiRtDiagnosticsSnapshot`. The control side admits first (`EngineHandle::ensure_effect_table_headroom`, batch admission) so the caller receives an `Err` the callback cannot return.
 
 **Why:** a push past a reserve reallocates inside the deadline, and a silent drop plays a project the user did not make.
 

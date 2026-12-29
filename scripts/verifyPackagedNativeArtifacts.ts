@@ -43,7 +43,7 @@ function imageReader(file: FileHandle, size: number): ImageReader {
     };
 }
 
-// Layouts: Apple mach-o/loader.h, the ELF gABI, and Microsoft's PE format.
+// Layouts: Apple Mach-O, the ELF gABI, and Microsoft's PE format.
 async function verifyMachO(reader: ImageReader, header: Buffer, addon: boolean): Promise<void> {
     requireImage(header.readUInt32LE(0) === 0xfeedfacf, 'expected thin little-endian 64-bit Mach-O');
     requireImage(header.readUInt32LE(4) === 0x0100000c, 'Mach-O CPU does not match arm64');
