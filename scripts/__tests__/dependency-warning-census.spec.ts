@@ -448,20 +448,16 @@ describe('parseWarningCensus', () => {
         ).toThrow('unsupported warning rule');
         expect(() =>
             parseWarningCensus(
-                JSON.stringify([
-                    { ...row, evidence: [{ file: 'src/__tests__/legacy.spec.ts', reference: 'bogus' }] },
-                ])
+                JSON.stringify([{ ...row, evidence: [{ file: 'src/__tests__/legacy.spec.ts', reference: 'bogus' }] }])
             )
         ).toThrow('unsupported reference');
         expect(() => parseWarningCensus(JSON.stringify([row, row]))).toThrow('duplicate row');
-        expect(() =>
-            parseWarningCensus(JSON.stringify([{ ...row, evidence: [testEvidence, testEvidence] }]))
-        ).toThrow('duplicates');
+        expect(() => parseWarningCensus(JSON.stringify([{ ...row, evidence: [testEvidence, testEvidence] }]))).toThrow(
+            'duplicates'
+        );
         expect(() =>
             parseWarningCensus(
-                JSON.stringify([
-                    { ...row, evidence: [{ file: '/tmp/legacy.spec.ts', reference: 'import' }] },
-                ])
+                JSON.stringify([{ ...row, evidence: [{ file: '/tmp/legacy.spec.ts', reference: 'import' }] }])
             )
         ).toThrow('repo-relative');
         expect(() =>
