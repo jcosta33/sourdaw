@@ -10,6 +10,14 @@ import { type Clip, type Track, type TrackStoreState } from '../stores/trackStor
 import { createTrack } from './createTrack';
 import { getNextClipId } from './getNextClipId';
 import { getTrackStoreState } from './getTrackStoreState';
+import {
+    allocateTargetTrackClipId,
+    canInsertClipOnTargetTrack,
+    createTargetTrackMidiClip,
+    findCompatibleMidiTargetTrack,
+    withClipAppendedToTargetTrack,
+    withClipRemovedFromTargetTrack,
+} from './planImportedMidiTargetTrack';
 import { setTrackState } from './setTrackState';
 
 type ApplyImportedTracksInput = {
@@ -24,6 +32,7 @@ type ImportedTrackIdentities = {
 
 type ImportMidiFileOptions = {
     shouldContinue: () => boolean;
+    targetTrackId?: string;
 };
 
 type ImportMidiFileOutput = 'completed' | 'superseded';
@@ -89,9 +98,161 @@ function removeImportedTracks(identities: ImportedTrackIdentities): void {
     });
 }
 
+type ImportedMidiTrack = Awaited<ReturnType<typeof readMidiFile>>['tracks'][number];
+
+type TargetTrackCandidate = {
+    targetTrackId: string;
+    parsedTrack: ImportedMidiTrack;
+    endBeat: number;
+};
+
+type TargetTrackMidiImportInput = TargetTrackCandidate & {
+    file: File;
+    shouldContinue: () => boolean;
+};
+
+type TargetTrackImportUndoInput = {
+    fileName: string;
+    targetTrackId: string;
+    clip: Clip;
+    midiChange: ReturnType<typeof mergeImportedMidiClipNotes>;
+};
+
+function getTargetTrackCandidate(
+    parsedTracks: readonly ImportedMidiTrack[],
+    clipEnds: readonly (number | null)[],
+    targetTrackId: string | undefined
+): TargetTrackCandidate | null {
+    if (!targetTrackId || parsedTracks.length !== 1) {
+        return null;
+    }
+
+    const parsedTrack = parsedTracks[0];
+    const endBeat = clipEnds[0];
+    if (!parsedTrack || endBeat === null || endBeat === undefined) {
+        return null;
+    }
+
+    return { targetTrackId, parsedTrack, endBeat };
+}
+
+function applyTargetTrackClip(targetTrackId: string, clip: Clip): void {
+    const state = getTrackStoreState();
+    if (state) {
+        setTrackState(withClipAppendedToTargetTrack(state, targetTrackId, clip));
+    }
+}
+
+function removeTargetTrackClip(targetTrackId: string, clipId: string): void {
+    const state = getTrackStoreState();
+    if (state) {
+        setTrackState(withClipRemovedFromTargetTrack(state, targetTrackId, clipId));
+    }
+}
+
+function registerTargetTrackImportUndo({
+    fileName,
+    targetTrackId,
+    clip,
+    midiChange,
+}: TargetTrackImportUndoInput): void {
+    pushUndoEntry(
+        `Import MIDI: ${clip.name}`,
+        () => {
+            batchStoreUpdates(() => {
+                removeTargetTrackClip(targetTrackId, clip.id);
+                try {
+                    midiChange.undo();
+                } catch (error) {
+                    applyTargetTrackClip(targetTrackId, clip);
+                    throw error;
+                }
+            });
+        },
+        () => {
+            return batchStoreUpdates(() => {
+                if (!canInsertClipOnTargetTrack(getTrackStoreState(), targetTrackId, clip.id)) {
+                    notifyUser(
+                        `Failed to redo MIDI import for "${fileName}" - track or clip IDs now conflict`,
+                        'error'
+                    );
+                    return REDO_NOT_APPLIED;
+                }
+
+                midiChange.redo();
+                try {
+                    applyTargetTrackClip(targetTrackId, clip);
+                } catch {
+                    midiChange.undo();
+                    notifyUser(`Failed to redo MIDI import for "${fileName}"`, 'error');
+                    return REDO_NOT_APPLIED;
+                }
+                return undefined;
+            });
+        }
+    );
+}
+
+async function importSingleTrackToTarget(input: TargetTrackMidiImportInput): Promise<ImportMidiFileOutput | null> {
+    const { file, targetTrackId, parsedTrack, endBeat, shouldContinue } = input;
+    const initialState = getTrackStoreState();
+    if (!initialState) {
+        return null;
+    }
+
+    const target = findCompatibleMidiTargetTrack(initialState, targetTrackId);
+    if (!target) {
+        return null;
+    }
+
+    const clipId = allocateTargetTrackClipId(initialState);
+    if (!clipId) {
+        return null;
+    }
+
+    const clip = createTargetTrackMidiClip({ targetTrackId: target.id, clipId, name: parsedTrack.name, endBeat });
+    if (!shouldContinue()) {
+        return 'superseded';
+    }
+
+    let midiChange: ReturnType<typeof mergeImportedMidiClipNotes>;
+    try {
+        midiChange = batchStoreUpdates(() => {
+            const change = mergeImportedMidiClipNotes({
+                notesByClipId: { [clip.id]: parsedTrack.notes },
+                ccByClipId: { [clip.id]: parsedTrack.ccs },
+            });
+            try {
+                if (!canInsertClipOnTargetTrack(getTrackStoreState(), target.id, clip.id)) {
+                    throw new Error('Target track is no longer available for the imported MIDI clip');
+                }
+                applyTargetTrackClip(target.id, clip);
+            } catch (error) {
+                change.undo();
+                throw error;
+            }
+            return change;
+        });
+    } catch {
+        notifyUser(`Failed to import "${file.name}" - project state could not be updated`, 'error');
+        return 'completed';
+    }
+
+    if (!shouldContinue()) {
+        batchStoreUpdates(() => {
+            removeTargetTrackClip(target.id, clip.id);
+            midiChange.undo();
+        });
+        return 'superseded';
+    }
+
+    registerTargetTrackImportUndo({ fileName: file.name, targetTrackId: target.id, clip, midiChange });
+    return 'completed';
+}
+
 export async function importMidiFile(
     file: File,
-    { shouldContinue }: ImportMidiFileOptions
+    { shouldContinue, targetTrackId }: ImportMidiFileOptions
 ): Promise<ImportMidiFileOutput> {
     let parsed: Awaited<ReturnType<typeof readMidiFile>>;
     try {
@@ -164,6 +325,14 @@ export async function importMidiFile(
     if (clipEnds.some((endBeat) => endBeat === null)) {
         notifyUser(`Failed to import "${file.name}" - project meter or MIDI position is invalid`, 'error');
         return 'completed';
+    }
+
+    const targetCandidate = getTargetTrackCandidate(parsedTracks, clipEnds, targetTrackId);
+    if (targetCandidate) {
+        const targetResult = await importSingleTrackToTarget({ file, ...targetCandidate, shouldContinue });
+        if (targetResult !== null) {
+            return targetResult;
+        }
     }
 
     const tracksWithClips = parsedTracks.map((parsedTrack, index) => {
