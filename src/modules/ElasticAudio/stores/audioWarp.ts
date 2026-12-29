@@ -16,9 +16,9 @@
 import { createStore } from '#/infra/store/createStore';
 
 export type WarpAlgorithm =
-    | 'repitch'
-    | 'phase-vocoder'
-    | 'wsola';
+    | 'repitch' // Resample — pitch follows tempo (the only mode that runs today)
+    | 'phase-vocoder' // In-house spectral stretch — reserved, not yet available
+    | 'wsola'; // In-house time-domain stretch — reserved, not yet available
 
 export const WARP_ALGORITHMS: readonly WarpAlgorithm[] = ['repitch', 'phase-vocoder', 'wsola'];
 
