@@ -150,7 +150,6 @@ const SECONDS_PER_BEAT = 0.5;
 const RENDER_SECONDS = DURATION_BEATS * SECONDS_PER_BEAT;
 const MATERIAL_FRAMES = RENDER_SECONDS * SAMPLE_RATE;
 
-
 const mocks = vi.hoisted(() => {
     const state: {
         /** The project this render resolves; assigned per test run. */
@@ -203,7 +202,6 @@ vi.mock('#/modules/Automation/stores', async (importOriginal) => {
         automationStore: { value: { lanes: mocks.lanes }, subscribe: actual.automationStore.subscribe },
     };
 });
-
 
 /** The napi surface the in-process transport drives — `SourdawNative`. */
 type NativeHostAddon = {
@@ -368,7 +366,6 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
     };
 }
 
-
 /**
  * What `renderOfflineWithNativeEngine` builds its answer in. Structural,
  * because jsdom has no `AudioBuffer`; `instanceof` on the render result is the
@@ -402,7 +399,6 @@ class StubAudioBuffer {
         this.getChannelData(channel).set(source);
     }
 }
-
 
 // Field-identical replica of a track fixture — foreign test fixtures have no
 // compliant cross-module path (models are not re-exported).
@@ -681,14 +677,12 @@ function toMono(material: HarnessAudioBuffer): AudioBuffer {
     return nativeAudioBuffer({ ...material, numberOfChannels: 1, getChannelData: () => channel });
 }
 
-
 type LegMeasurement = {
     buffer: AudioBuffer;
     durationMs: number;
     /** `process.memoryUsage().rss` right after the render resolves. */
     rssBytes: number;
 };
-
 
 /**
  * What the live writer sends the engine for the same project the export bakes

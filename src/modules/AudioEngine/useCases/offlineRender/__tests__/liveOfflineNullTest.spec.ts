@@ -889,7 +889,6 @@ describe('live/offline null test — determinism', () => {
     });
 });
 
-
 /**
  * The seam a real backend B occupies.
  *
@@ -1384,7 +1383,6 @@ describe('live/offline null test — the backend axis', () => {
     });
 });
 
-
 /**
  * Everything above this line renders **one strip**, the blind spot the four
  * behaviors the `AudioGraphBackend` contract was widened to carry cannot reach.
@@ -1414,7 +1412,6 @@ function expectPerturbedRed(input: { result: NullTestResult; band: ResidualBand;
     // the wrong reason and is refused here rather than counted as coverage.
     expect(result.residualPeakDbfs).toBeLessThan(band === 'inaudible' ? RESIDUAL_DEFECT_DBFS : 0);
 }
-
 
 const KEEPER_TRACK_ID = 'track-2';
 const SEND_BUS_ID = 'bus-1';
@@ -1722,7 +1719,6 @@ describe('live/offline null test — sends, solo gates and bus chains', () => {
     });
 });
 
-
 /**
  * A fader written by something other than a step, and what a backend that got
  * one thing wrong would have written instead.
@@ -1860,7 +1856,6 @@ describe('live/offline null test — automation writes across the backend seam',
         );
     });
 });
-
 
 /** The clip's material. Deterministic, broadband, and asymmetric across channels. */
 const CLIP_MATERIAL = createFixtureAudioBuffer({ frames: RENDER_FRAMES, sampleRate: SAMPLE_RATE });
