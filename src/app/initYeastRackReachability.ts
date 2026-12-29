@@ -26,9 +26,6 @@ export function initYeastRackReachability(): () => void {
         const settlement = waitForBranchTransitionSettlement();
         if (settlement !== null) {
             await settlement;
-            if (!subscribed) {
-                return;
-            }
             scheduleSweep();
             return;
         }
