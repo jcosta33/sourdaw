@@ -88,7 +88,12 @@ async function deleteProjectRecord(page: Page, databaseName: string, storeName: 
 }
 
 async function prepareFreshRealmForFolderReopen(page: Page, appRootUrl: string, name: string): Promise<string> {
-    await page.goto(new URL('/src/modules/CrdtDocument/models/CrdtRootLineage.ts', appRootUrl).toString());
+    const neutralDocument = await page.goto(new URL('/legal/SOURDAW-NOTICE.txt', appRootUrl).toString());
+    if (neutralDocument === null) {
+        throw new Error('The saved-project test did not load its neutral document');
+    }
+    expect(neutralDocument.ok()).toBe(true);
+    expect(neutralDocument.headers()['content-type']).toMatch(/^text\/plain(?:;|$)/);
     const key = await recentProjectKey(page, name);
     await clearCrdtDatabase(page);
     await deleteProjectRecord(page, 'sourdaw-projects', 'projects', key);
