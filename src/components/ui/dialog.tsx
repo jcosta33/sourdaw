@@ -144,8 +144,8 @@ const DIALOG_SIZE_CLASS_NAMES = {
 } as const;
 
 const DIALOG_FRAME_CLASS_NAMES = {
-    sheet: 'daw-floating-surface [--sheet-shadow:var(--shadow-sheet-dialog)]',
-    flush: 'daw-floating-surface p-0 gap-0 overflow-hidden [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    sheet: 'daw-floating-surface [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    flush: 'daw-floating-surface p-0 gap-0 overflow-hidden [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-dialog)]',
     none: 'p-0 border-none bg-transparent bg-none shadow-none',
 } as const;
 

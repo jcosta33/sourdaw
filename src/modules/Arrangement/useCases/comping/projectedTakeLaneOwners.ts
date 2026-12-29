@@ -5,7 +5,7 @@ import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { preparedClipSplits } from '../clipEditing/preparedClipSplit';
 import { getTrackStoreState } from '../getTrackStoreState';
 
