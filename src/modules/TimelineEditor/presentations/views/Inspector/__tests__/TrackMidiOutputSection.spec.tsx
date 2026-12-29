@@ -102,7 +102,7 @@ describe('TrackMidiOutputSection', () => {
     });
 
     const getDestinationSelect = () =>
-        screen.getByRole('combobox', { name: 'MIDI output destination' }) as HTMLSelectElement;
+        screen.getByRole<HTMLSelectElement>('combobox', { name: 'MIDI output destination' });
     const getFollowChordCheckbox = () => screen.getByRole('checkbox', { name: 'Follow chord track' });
 
     it('should render without crashing', () => {
@@ -280,7 +280,7 @@ describe('TrackMidiOutputSection', () => {
             const select = getDestinationSelect();
             expect(select.value).toBe(scenario.targetId);
             expect(select.selectedIndex).toBeGreaterThan(0);
-            const fallbackOption = screen.getByRole('option', { name: scenario.label }) as HTMLOptionElement;
+            const fallbackOption = screen.getByRole<HTMLOptionElement>('option', { name: scenario.label });
             expect(fallbackOption.disabled).toBe(true);
             expect(screen.getByText(/MIDI routing unavailable/i)).toBeInTheDocument();
             expect(screen.queryByText(/MIDI events from this track are routed/i)).not.toBeInTheDocument();
