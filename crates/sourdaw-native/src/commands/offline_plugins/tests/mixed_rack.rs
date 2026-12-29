@@ -281,3 +281,118 @@ fn monitored_mixed_rack_preserves_clap_order_and_hosted_tail() {
 fn monitored_mixed_rack_preserves_vst3_order_and_hosted_tail() {
     monitored_mixed_rack_preserves_order_and_hosted_tail(Format::Vst3);
 }
+
+#[test]
+fn stock_gain_bypassed_while_stopped_resumes_with_dry_stereo_output() {
+    const BLOCK: usize = 1_024;
+    const MARKER: usize = 173;
+    const PULSE: [f32; 2] = [0.03125, -0.0625];
+
+    for bypass in [false, true] {
+        let (engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = AppState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        state.timeline_samples.lock().unwrap().insert(
+            "pulse".into(),
+            TimelineSample {
+                left: vec![PULSE[0], 0.0].into(),
+                right: vec![PULSE[1], 0.0].into(),
+                sample_rate: LIVE_RATE as f32,
+            },
+        );
+
+        let setup = |bypassed| {
+            let mut commands = vec![
+                strip(
+                    "track",
+                    json!([{ "id": "gain", "type": "builtin-gain",
+                    "bypassed": bypassed, "parameterValues": { "gain_db": 20 } }]),
+                ),
+                json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            ];
+            for frame in [MARKER, BLOCK + MARKER] {
+                commands.push(json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": "track", "source": { "sourceId": "pulse" },
+                    "startTime": frame as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+                    "fade": { "microFadeSeconds": 0 } } }));
+            }
+            batch(commands)
+        };
+        let crumbs = CrumbsState::default();
+        let apply = |commands| {
+            let result = block_on_test(apply_graph_commands(commands, &state, &crumbs)).unwrap();
+            assert_eq!(result["application"], "applied", "{result}");
+        };
+        let position = || {
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap()
+        };
+
+        apply(setup(false));
+        output.service_owner_commands();
+        let first = output.render_pcm(BLOCK).unwrap();
+        let mut expected = vec![0.0; 2 * BLOCK];
+        expected[2 * MARKER..2 * MARKER + 2].copy_from_slice(&PULSE.map(|sample| sample * 10.0));
+        assert_frames_equal(first, &expected);
+        assert!(position().playing);
+        assert_eq!(position().playhead_frame, BLOCK as f64);
+
+        let transport = |playing| {
+            json!({ "kind": "set-transport", "playing": playing,
+            "positionSeconds": BLOCK as f64 / LIVE_RATE, "locate": false })
+        };
+        apply(batch(vec![transport(false)]));
+        output.service_owner_commands();
+        assert!(output
+            .render_pcm(BLOCK)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
+        assert!(!position().playing);
+        assert_eq!(position().playhead_frame, BLOCK as f64);
+
+        if bypass {
+            apply(batch(vec![
+                json!({ "kind": "set-device-bypass", "trackId": "track",
+                "deviceId": "gain", "bypassed": true }),
+            ]));
+        }
+        output.service_owner_commands();
+        assert!(output
+            .render_pcm(BLOCK)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
+        assert!(!position().playing);
+        assert_eq!(position().playhead_frame, BLOCK as f64);
+
+        apply(batch(vec![transport(true)]));
+        output.service_owner_commands();
+        let resumed = output.render_pcm(BLOCK).unwrap().to_vec();
+        assert!(position().playing);
+        assert_eq!(position().playhead_frame, (2 * BLOCK) as f64);
+        let gain = if bypass { 1.0 } else { 10.0 };
+        expected[2 * MARKER..2 * MARKER + 2].copy_from_slice(&PULSE.map(|sample| sample * gain));
+        assert_frames_equal(&resumed, &expected);
+
+        let print = block_on_test(crate::commands::graph::render_graph_offline(
+            setup(bypass),
+            (2 * BLOCK) as u32,
+            LIVE_RATE,
+            None,
+            None,
+            Arc::new(RecordingUiThread::start()),
+            &state,
+        ))
+        .unwrap();
+        let (samples, remainder) = print.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        let print: Vec<f32> = samples
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes))
+            .collect();
+        assert_eq!(print.len(), 4 * BLOCK);
+        assert_frames_equal(&resumed, &print[2 * BLOCK..]);
+    }
+}
