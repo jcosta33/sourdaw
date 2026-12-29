@@ -415,5 +415,9 @@ export const automationReferenceByActionType: {
     discardRecording: automationReferenceRules.namesLaneOrContent,
     restoreRecording: automationReferenceRules.namesLaneOrContent,
     appendOverdubControllers: automationReferenceRules.namesLaneOrContent,
+    addMidiFx: automationReferenceRules.namesLaneOrContent,
+    removeMidiFx: automationReferenceRules.namesLaneOrContent,
+    bypassMidiFx: automationReferenceRules.namesLaneOrContent,
+    updateMidiFxParam: automationReferenceRules.namesLaneOrContent,
     removeOverdubControllers: automationReferenceRules.namesLaneOrContent,
 };
