@@ -10,7 +10,6 @@ import {
     hasContradictoryLinkedWritePolicy,
     type LinkedParameterPlan,
     type LinkedParameterReplay,
-    keptLinkedParameterValues,
     planLinkedParameterWrites,
 } from '../../../models/LinkedParameterWrites';
 import { getTrackState } from '../../../repositories/track/getTrackState';
@@ -133,27 +132,32 @@ function planSkippedLinkedEngineWrites(
     value: number,
     options: SetDeviceParameterOptions
 ): LinkedParameterPlan {
-    const replay = keptLinkedParameterValues(device, paramId);
-    if (replay === undefined) {
-        return { writes: [], changesProject: false };
-    }
+    // Saved targets stay as project truth; unsaved targets derive from the source after this write.
     const planned = planLinkedParameterWrites({
         device,
         paramId,
         value,
         deleteParameter: options.deleteParameter,
-        replay,
+        replay: {},
     });
     return { writes: planned.writes, changesProject: false };
 }
 
-function planEngineLinkedParameters(
-    device: Track['devices'][number],
-    paramId: string,
-    value: number,
-    options: SetDeviceParameterOptions,
-    linked: LinkedParameterPlan
-): LinkedParameterPlan {
+type EngineLinkedWriteInput = {
+    device: Track['devices'][number];
+    paramId: string;
+    value: number;
+    options: SetDeviceParameterOptions;
+    linked: LinkedParameterPlan;
+};
+
+function planEngineLinkedParameters({
+    device,
+    paramId,
+    value,
+    options,
+    linked,
+}: EngineLinkedWriteInput): LinkedParameterPlan {
     if (options.skipLinkedParameters === true && options.restoreSkippedLinkedEngineValues === true) {
         return planSkippedLinkedEngineWrites(device, paramId, value, options);
     }
@@ -214,7 +218,13 @@ export function setDeviceParameter(
     const clamped = clampDeviceParameterValue({ deviceType: targetDevice.type, paramId, value });
 
     const linked = planLinkedParametersForWrite(targetDevice, paramId, clamped, options);
-    const engineLinked = planEngineLinkedParameters(targetDevice, paramId, clamped, options, linked);
+    const engineLinked = planEngineLinkedParameters({
+        device: targetDevice,
+        paramId,
+        value: clamped,
+        options,
+        linked,
+    });
 
     if (!options.projectOnly) {
         writeToEngine({ device: targetDevice, linked: engineLinked, options, paramId, target, value: clamped });

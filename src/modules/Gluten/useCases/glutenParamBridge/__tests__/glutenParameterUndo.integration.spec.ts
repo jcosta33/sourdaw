@@ -304,7 +304,7 @@ function linkedEngineAfterWrites(
     initial: LinkedEngineSettings,
     writes: readonly Readonly<{ paramId: string; value: number }>[]
 ): LinkedEngineSettings {
-    const engine = { ...initial };
+    const engine = { amount: initial.amount, threshold: initial.threshold, ratio: initial.ratio };
     for (const { paramId, value } of writes) {
         if (paramId === 'amount') {
             const clamped = Math.min(100, Math.max(0, value));
@@ -377,6 +377,19 @@ function noopThresholdEntry() {
         kind: 'action' as const,
         id: 'noop-threshold',
         label: 'Threshold already at its value',
+        timestamp: 0,
+        source: 'manual' as const,
+        action: { type: 'setDeviceParameter' as const, payload },
+        inverseAction: { type: 'setDeviceParameter' as const, payload },
+    };
+}
+
+function writingParameterEntry(id: string, paramId: string, value: number) {
+    const payload = { deviceId: DEVICE_ID, paramId, value };
+    return {
+        kind: 'action' as const,
+        id,
+        label: `${paramId} edit`,
         timestamp: 0,
         source: 'manual' as const,
         action: { type: 'setDeviceParameter' as const, payload },
@@ -941,6 +954,51 @@ describe('Gluten parameter changes are undoable', () => {
         }
     );
 
+    it.each(['undo', 'redo'] as const)(
+        'keeps a newer Threshold preview after an unrelated writing $direction',
+        async (direction) => {
+            const release = await holdThresholdCommitWithNewerPreview();
+            const revision = currentNavigationRevision();
+            const entry = writingParameterEntry(`unrelated-${direction}`, 'attack', 25);
+            undoHistoryStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+
+            await (direction === 'undo' ? undo() : redo());
+
+            expect(storedParam('attack')).toBe(25);
+            expect(currentNavigationRevision()).toBeGreaterThan(revision);
+            expect(storedThreshold()).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+            expect(lastEngineWrite('threshold')).toBe(-30);
+
+            release.resolve();
+            await vi.waitFor(() => {
+                expect(storedThreshold()).toBe(-9);
+                expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+                expect(lastEngineWrite('threshold')).toBe(-30);
+            });
+        }
+    );
+
+    it.each(['undo', 'redo'] as const)(
+        'lets a writing $direction of Threshold win over its newer preview',
+        async (direction) => {
+            const release = await holdThresholdCommitWithNewerPreview();
+            const revision = currentNavigationRevision();
+            const entry = writingParameterEntry(`writing-threshold-${direction}`, 'threshold', -24);
+            undoHistoryStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+
+            await (direction === 'undo' ? undo() : redo());
+
+            expect(currentNavigationRevision()).toBeGreaterThan(revision);
+            expect(storedThreshold()).toBe(-24);
+            release.resolve();
+            await vi.waitFor(() => {
+                expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+                expect(lastEngineWrite('threshold')).toBe(-24);
+            });
+        }
+    );
+
     it('leaves a newer preview when an inert-only undo changes no project truth', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
@@ -1273,5 +1331,64 @@ describe('Gluten parameter changes are undoable', () => {
         ]);
         const redoEngine = linkedEngineAfterWrites({ amount: 50, threshold: -12, ratio: 3 }, engineWrites);
         expect(redoEngine).toEqual({ amount: 50, threshold: -12, ratio: 3 });
+    });
+
+    it('keeps unsaved linked targets aligned when a deleted-source skip write is undone and redone', async () => {
+        trackStore.set({
+            tracks: [glutenBus({})],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 50, skipLinkedParameters: true },
+        });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(storedParam('amount')).toBe(50);
+        expect(storedParam('threshold')).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(50);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-22.5);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(5);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([['amount', 50]]);
+
+        engineWrites.length = 0;
+        await undo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(storedParam('amount')).toBeUndefined();
+        expect(storedParam('threshold')).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(50);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-18);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(4);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 50],
+            ['threshold', -18],
+            ['ratio', 4],
+        ]);
+        const undoEngine = linkedEngineAfterWrites({ amount: 50, threshold: -18, ratio: 4 }, engineWrites);
+        expect(undoEngine).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+
+        engineWrites.length = 0;
+        await redo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(storedParam('amount')).toBe(50);
+        expect(storedParam('threshold')).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(50);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-22.5);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(5);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 50],
+            ['threshold', -22.5],
+            ['ratio', 5],
+        ]);
+        const redoEngine = linkedEngineAfterWrites({ amount: 50, threshold: -18, ratio: 4 }, engineWrites);
+        expect(redoEngine).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
     });
 });

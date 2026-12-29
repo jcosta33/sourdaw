@@ -332,14 +332,13 @@ function createRuntimeParameterRollbackFailure(input: {
  */
 function engineRestoreWrites(
     device: Device | undefined,
-    paramId: string,
-    value: number,
-    skipLinkedParameters: boolean,
-    restoreSkippedLinkedEngineValues: boolean
+    action: { payload: { paramId: string; value: number; skipLinkedParameters?: boolean } },
+    context: HandlerValidationContext | undefined
 ): readonly Readonly<{ paramId: string; engine: number }>[] {
     if (!device) {
         return [];
     }
+    const { paramId, value, skipLinkedParameters } = action.payload;
     const previousValue = device.parameterValues[paramId];
     const restoredValue =
         previousValue ??
@@ -355,7 +354,7 @@ function engineRestoreWrites(
         value: previousValue ?? value,
         deleteParameter: previousValue === undefined,
         replay: {},
-        skipLinkedParameters: skipLinkedParameters && !restoreSkippedLinkedEngineValues,
+        skipLinkedParameters: skipLinkedParameters === true && context?.replaysRecordedHistory !== true,
     }).writes;
     return [{ paramId, engine: restoredValue }, ...savedLinked];
 }
@@ -549,13 +548,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
             track.devices.some((device) => device.id === action.payload.deviceId)
         );
         const device = owner?.devices.find((candidate) => candidate.id === action.payload.deviceId);
-        const restoreWrites = engineRestoreWrites(
-            device,
-            action.payload.paramId,
-            action.payload.value,
-            action.payload.skipLinkedParameters === true,
-            context?.replaysRecordedHistory === true
-        );
+        const restoreWrites = engineRestoreWrites(device, action, context);
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];
             if (owner && restoreWrites.length > 0 && (!runtimeAuthority || runtimeAuthority.isCurrent())) {

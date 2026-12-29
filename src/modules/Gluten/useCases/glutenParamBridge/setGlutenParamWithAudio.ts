@@ -26,13 +26,31 @@ const parameterMoveHolders = new Map<string, number>();
 /** Pending direct commits holding each exact move sequence of a parameter. */
 const directMoveHolders = new Map<string, Map<number, number>>();
 
-/** The undo-navigation revision when the newest move of each parameter was made. */
-const latestMoveNavigationRevision = new Map<string, number>();
+/** The replay epoch when the newest move of each parameter was made. */
+const latestMoveTruthRevision = new Map<string, number>();
+
+/** The replay epoch when a history replay last changed a parameter's project truth. */
+const parameterTruthReplayRevision = new Map<string, number>();
+
+type TrackedParameterTruth = {
+    deviceId: string;
+    paramId: keyof GlutenPatch;
+    value: number | undefined;
+};
+
+/** The parameter behind each newest move, so a replay can compare its project truth. */
+const trackedParameters = new Map<string, { deviceId: string; paramId: keyof GlutenPatch }>();
+
+/** Project truth of tracked parameters during the active history replay. */
+const parameterTruthBeforeReplay = new Map<string, TrackedParameterTruth>();
+
+let parameterTruthRevisionCounter = 0;
+let replayTruthTracking = false;
 
 type ParameterMoveRecord = {
     sequence: number;
     preview: number | undefined;
-    navigationRevision: number;
+    truthRevision: number;
     /** The source gesture that previewed this parameter as a linked value. */
     gestureId: number | null;
 };
@@ -56,12 +74,52 @@ function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
 }
 
-function currentNavigationRevision(): number {
-    return undoNavigationStore.value?.revision ?? 0;
-}
-
 function navigationIsActive(): boolean {
     return (undoNavigationStore.value?.active ?? 0) > 0;
+}
+
+function snapshotTrackedParameterTruth(): void {
+    for (const key of latestParameterMove.keys()) {
+        const target = trackedParameters.get(key);
+        if (target === undefined) {
+            continue;
+        }
+        parameterTruthBeforeReplay.set(key, {
+            ...target,
+            value: savedGlutenValue(target.deviceId, target.paramId),
+        });
+    }
+}
+
+function recordReplayTruthChanges(): void {
+    for (const [key, before] of parameterTruthBeforeReplay) {
+        const value = savedGlutenValue(before.deviceId, before.paramId);
+        if (Object.is(before.value, value)) {
+            continue;
+        }
+        before.value = value;
+        parameterTruthRevisionCounter += 1;
+        parameterTruthReplayRevision.set(key, parameterTruthRevisionCounter);
+    }
+}
+
+function trackReplayTruth(): void {
+    if (navigationIsActive()) {
+        if (!replayTruthTracking) {
+            replayTruthTracking = true;
+            parameterTruthBeforeReplay.clear();
+            snapshotTrackedParameterTruth();
+            return;
+        }
+        recordReplayTruthChanges();
+        return;
+    }
+    if (!replayTruthTracking) {
+        return;
+    }
+    recordReplayTruthChanges();
+    replayTruthTracking = false;
+    parameterTruthBeforeReplay.clear();
 }
 
 type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
@@ -114,11 +172,19 @@ function noteParameterMove(
     const sequence = (latestParameterMove.get(key) ?? 0) + 1;
     latestParameterMove.set(key, sequence);
     rememberParameterPreview(deviceId, paramId, preview);
-    const navigationRevision = currentNavigationRevision();
-    latestMoveNavigationRevision.set(key, navigationRevision);
+    const truthRevision = parameterTruthRevisionCounter;
+    latestMoveTruthRevision.set(key, truthRevision);
+    trackedParameters.set(key, { deviceId, paramId });
+    if (replayTruthTracking) {
+        parameterTruthBeforeReplay.set(key, {
+            deviceId,
+            paramId,
+            value: savedGlutenValue(deviceId, paramId),
+        });
+    }
 
     const history = parameterMoveHistory.get(key) ?? { moves: [] };
-    history.moves.push({ sequence, preview, navigationRevision, gestureId });
+    history.moves.push({ sequence, preview, truthRevision, gestureId });
     parameterMoveHistory.set(key, history);
     if (gestureId !== null) {
         const targets = gestureLinkedTargets.get(gestureId) ?? new Set<string>();
@@ -168,7 +234,7 @@ function setLatestMoveFromHistory(key: string, history: ParameterMoveHistory): v
     if (latest === undefined) {
         latestParameterMove.delete(key);
         latestParameterPreview.delete(key);
-        latestMoveNavigationRevision.delete(key);
+        latestMoveTruthRevision.delete(key);
         return;
     }
     latestParameterMove.set(key, latest.sequence);
@@ -177,7 +243,7 @@ function setLatestMoveFromHistory(key: string, history: ParameterMoveHistory): v
     } else {
         latestParameterPreview.set(key, latest.preview);
     }
-    latestMoveNavigationRevision.set(key, latest.navigationRevision);
+    latestMoveTruthRevision.set(key, latest.truthRevision);
 }
 
 /** Drop the linked previews this source gesture made before it settles at project truth. */
@@ -221,7 +287,7 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     parameterMoveHolders.delete(key);
     latestParameterMove.delete(key);
     latestParameterPreview.delete(key);
-    latestMoveNavigationRevision.delete(key);
+    latestMoveTruthRevision.delete(key);
     parameterMoveHistory.delete(key);
 }
 
@@ -261,14 +327,23 @@ function pendingDirectMoveOwns(deviceId: string, paramId: keyof GlutenPatch, ges
     return (directMoveHolders.get(key)?.get(move.sequence) ?? 0) > 0;
 }
 
-function classifyRestingSource(
-    deviceId: string,
-    key: keyof GlutenPatch,
-    encodedValue: number,
-    gestureId: number,
-    linked: ReturnType<typeof planStoredLinkedParameterWrites>,
-    linkedWrites: readonly GlutenLinkedWrite[]
-): { restsAtProjectValue: boolean; pendingDirectTargets: Set<GlutenLinkedParamId> } {
+type RestingSourceInput = {
+    deviceId: string;
+    key: keyof GlutenPatch;
+    encodedValue: number;
+    gestureId: number;
+    linked: ReturnType<typeof planStoredLinkedParameterWrites>;
+    linkedWrites: readonly GlutenLinkedWrite[];
+};
+
+function classifyRestingSource({
+    deviceId,
+    key,
+    encodedValue,
+    gestureId,
+    linked,
+    linkedWrites,
+}: RestingSourceInput): { restsAtProjectValue: boolean; pendingDirectTargets: Set<GlutenLinkedParamId> } {
     const restingSource =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
     const pendingDirectTargets = new Set(
@@ -305,11 +380,7 @@ function movesForCommit(
     ];
 }
 
-function holdCommitMoves(
-    deviceId: string,
-    key: keyof GlutenPatch,
-    moves: readonly SettledParameterMove[]
-): void {
+function holdCommitMoves(deviceId: string, key: keyof GlutenPatch, moves: readonly SettledParameterMove[]): void {
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
         if (move.paramId === key) {
@@ -318,11 +389,7 @@ function holdCommitMoves(
     }
 }
 
-function releaseCommitMoves(
-    deviceId: string,
-    key: keyof GlutenPatch,
-    moves: readonly SettledParameterMove[]
-): void {
+function releaseCommitMoves(deviceId: string, key: keyof GlutenPatch, moves: readonly SettledParameterMove[]): void {
     for (const move of moves) {
         if (move.paramId === key) {
             releaseDirectMove(deviceId, key, move.sequence);
@@ -340,8 +407,14 @@ function settleLatestMove(deviceId: string, move: SettledParameterMove, resting:
     previewParameter(deviceId, move.paramId, resting.encoded);
 }
 
-function newestMoveSurvivedUndo(deviceId: string, paramId: keyof GlutenPatch): boolean {
-    return Object.is(latestMoveNavigationRevision.get(parameterKey(deviceId, paramId)), currentNavigationRevision());
+function newestMoveSurvivedReplay(deviceId: string, paramId: keyof GlutenPatch): boolean {
+    const key = parameterKey(deviceId, paramId);
+    const moveRevision = latestMoveTruthRevision.get(key);
+    if (moveRevision === undefined) {
+        return false;
+    }
+    const replayRevision = parameterTruthReplayRevision.get(key);
+    return replayRevision === undefined || moveRevision >= replayRevision;
 }
 
 function restoreParameterFromTruth(deviceId: string, paramId: keyof GlutenPatch): void {
@@ -359,7 +432,7 @@ function reconcilePreviewDecision(deviceId: string, paramId: keyof GlutenPatch):
         return;
     }
     const key = parameterKey(deviceId, paramId);
-    if (!newestMoveSurvivedUndo(deviceId, paramId)) {
+    if (!newestMoveSurvivedReplay(deviceId, paramId)) {
         restoreParameterFromTruth(deviceId, paramId);
         return;
     }
@@ -408,6 +481,7 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
 }
 
 undoNavigationStore.subscribe(() => {
+    trackReplayTruth();
     drainPendingSettlements();
 });
 
@@ -474,12 +548,8 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
         // An undo before the frame restores the saved value and the engine; this preview is then stale.
         const savedAtGesture = savedGlutenValue(deviceId, key);
-        const navigationRevisionAtGesture = currentNavigationRevision();
         paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
-            if (
-                Object.is(savedGlutenValue(deviceId, key), savedAtGesture) &&
-                Object.is(navigationRevisionAtGesture, currentNavigationRevision())
-            ) {
+            if (Object.is(savedGlutenValue(deviceId, key), savedAtGesture)) {
                 previewParam(scheduledKey, scheduled);
             }
         });
@@ -491,14 +561,14 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // the last preview here. Writing an unsaved default would derive over the values that play.
     // While an earlier source commit is still saving, where the project rests is about to move,
     // unless that earlier source would overwrite a newer direct target commit.
-    const { restsAtProjectValue, pendingDirectTargets } = classifyRestingSource(
+    const { restsAtProjectValue, pendingDirectTargets } = classifyRestingSource({
         deviceId,
         key,
         encodedValue,
         gestureId,
         linked,
-        linkedWrites
-    );
+        linkedWrites,
+    });
     let linkedWritesForCommit = linkedWrites;
     if (restsAtProjectValue) {
         // A resting source writes nothing. Its transient linked previews must not outrank a pending
