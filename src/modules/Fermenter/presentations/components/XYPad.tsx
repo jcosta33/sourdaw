@@ -5,8 +5,7 @@ type XYPadProps = {
     yValue: number;
     xLabel?: string;
     yLabel?: string;
-    onXChange: (value: number) => void;
-    onYChange: (value: number) => void;
+    onChange: (x: number, y: number) => void;
     size?: number;
 };
 
@@ -15,8 +14,7 @@ export const XYPad = ({
     yValue,
     xLabel = 'X',
     yLabel = 'Y',
-    onXChange,
-    onYChange,
+    onChange,
     size = 120,
 }: XYPadProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -27,8 +25,7 @@ export const XYPad = ({
         const nextX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
         const nextY = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
 
-        onXChange(nextX);
-        onYChange(nextY);
+        onChange(nextX, nextY);
     }
 
     useEffect(() => {

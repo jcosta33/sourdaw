@@ -205,6 +205,8 @@ const reviewPublicationVerificationSources = [
     'scripts/workspaceManifestFingerprint.ts',
 ] as const;
 
+const diffReportSources = ['scripts/reviewDiffSummary.ts', 'scripts/prSizeMeasurement.ts', 'scripts/uniqueKeyJson.ts'];
+
 export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly string[]> = {
     'pr:supersede': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -232,7 +234,6 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/deliverGithubRest.ts',
         'scripts/deliverLedgerMeasurement.ts',
         'scripts/deliverLedgerMeasurementShell.ts',
-        'scripts/deliverStaleBaseSpecs.ts',
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',
         'scripts/cleanupLanes.ts',
@@ -253,7 +254,6 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/laneRemovalOwnershipStore.ts',
         'scripts/lintLedgerCrossing.ts',
         'scripts/pnpmModulesPreflight.ts',
-        'scripts/lintTargets.ts',
         ...prContractSources,
         'scripts/processSnapshot.ts',
         'scripts/pullRequestMutationLock.ts',
@@ -269,8 +269,8 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/resourceGuardE2eStop.ts',
         'scripts/resourceGuardLintRecovery.ts',
         'scripts/resourceGuardProcessStart.ts',
-        'scripts/resourceGuardProcessTree.ts',
-        'scripts/resourceGuardStorage.ts',
+        ...['scripts/resourceGuardProcessTree.ts', 'scripts/resourceGuardRecovery.ts'],
+        ...['scripts/resourceGuardTestFilterRecovery.ts', 'scripts/resourceGuardStorage.ts'],
         'scripts/reviewBundleLocator.ts',
         'scripts/reviewPolicyMarker.ts',
         'scripts/reviewDiffSummary.ts',
@@ -370,7 +370,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/testInstructionValidation.ts',
         'scripts/stackedLanes.ts',
         'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
+        ...diffReportSources,
         'scripts/wasm-artifacts.ts',
         'scripts/wasmToolchainPins.ts',
         'scripts/workspaceManifestFingerprint.ts',
@@ -392,7 +392,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/testInstructionValidation.ts',
         'scripts/stackedLanes.ts',
         'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
+        ...diffReportSources,
         'scripts/wasm-artifacts.ts',
         'scripts/wasmToolchainPins.ts',
         'scripts/workspaceManifestFingerprint.ts',

@@ -15,7 +15,18 @@ describe('menuShape', () => {
 
     it('gives every entry the same height and label start, ticked or not', () => {
         expect(MENU_ENTRY_CLASS_NAME).toBe(
-            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid disabled:text-label-unavailable disabled:opacity-100'
+            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid disabled:text-label-unavailable disabled:opacity-100 forced-colors:disabled:text-[GrayText] forced-colors:disabled:[&_*]:text-[GrayText] forced-colors:data-[disabled]:text-[GrayText] forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+        );
+    });
+
+    it('hands a disabled entry and everything in it to the system grey under forced colours', () => {
+        expect(MENU_ENTRY_CLASS_NAME.split(' ')).toEqual(
+            expect.arrayContaining([
+                'forced-colors:disabled:text-[GrayText]',
+                'forced-colors:disabled:[&_*]:text-[GrayText]',
+                'forced-colors:data-[disabled]:text-[GrayText]',
+                'forced-colors:data-[disabled]:[&_*]:text-[GrayText]',
+            ])
         );
     });
 

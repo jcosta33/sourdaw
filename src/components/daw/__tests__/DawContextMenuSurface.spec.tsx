@@ -48,7 +48,7 @@ describe('DawContextMenuSurface', () => {
         expect(menu).not.toHaveClass('py-1');
     });
 
-    it('never draws a focus ring on the menu sheet itself', () => {
+    it('draws a keyboard focus ring on the menu surface', () => {
         render(
             <DawContextMenuSurface role="menu" x={10} y={20}>
                 <span>Item</span>
@@ -57,7 +57,12 @@ describe('DawContextMenuSurface', () => {
 
         const menu = screen.getByRole('menu');
         expect(menu).toHaveFocus();
-        expect(menu.className).not.toMatch(/focus-visible:outline/);
+        expect(menu).toHaveClass(
+            'focus-visible:outline-1',
+            'focus-visible:-outline-offset-1',
+            'focus-visible:outline-ring'
+        );
+        expect(menu).not.toHaveClass('outline-none');
     });
 
     it('leaves the focused entry its own outline, so keyboard focus stays visible', () => {

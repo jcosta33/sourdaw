@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 describe('a menu entry rendered through the Button primitive', () => {
     it('starts its label at the left edge instead of centring it', () => {
@@ -45,5 +46,18 @@ describe('a menu entry rendered through the Button primitive', () => {
         expect(entry).toHaveClass('justify-between');
         expect(entry).not.toHaveClass('justify-start');
         expect(entry).not.toHaveClass('justify-center');
+    });
+
+    it('hands a disabled menu button and its contents to the system grey under forced colours', () => {
+        render(
+            <Button variant="bare" size="bare" className={menuBtnClass} disabled>
+                Delete chord
+            </Button>
+        );
+
+        expect(screen.getByRole('button', { name: 'Delete chord' })).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]',
+            'forced-colors:disabled:[&_*]:text-[GrayText]'
+        );
     });
 });

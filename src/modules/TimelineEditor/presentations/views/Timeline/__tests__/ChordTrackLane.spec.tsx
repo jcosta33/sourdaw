@@ -423,15 +423,6 @@ describe('ChordTrackLane', () => {
         const menuHeight = 300;
         const windowWidth = 800;
         const windowHeight = 600;
-        const originalRect = HTMLElement.prototype.getBoundingClientRect;
-        const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-            this: HTMLElement
-        ) {
-            if (this.getAttribute('role') === 'menu') {
-                return { left: 0, top: 0, width: menuWidth, height: menuHeight } as DOMRect;
-            }
-            return originalRect.call(this);
-        });
         const originalWidth = window.innerWidth;
         const originalHeight = window.innerHeight;
         window.innerWidth = windowWidth;
@@ -444,10 +435,43 @@ describe('ChordTrackLane', () => {
             fireEvent.contextMenu(region, { clientX: 790, clientY: 590 });
 
             const menu = screen.getByRole('menu', { name: 'Add chord' });
+            expect(menu.style.left).toBe('600px');
+            expect(menu.style.top).toBe('');
+            expect(menu.style.bottom).toBe('10px');
+            expect(menu.style.maxHeight).toBe('calc(-18px + 100vh)');
+            expect(menu.style.overflowY).toBe('auto');
             expect(Number.parseFloat(menu.style.left) + menuWidth).toBeLessThanOrEqual(windowWidth);
-            expect(Number.parseFloat(menu.style.top) + menuHeight).toBeLessThanOrEqual(windowHeight);
+            expect(Number.parseFloat(menu.style.bottom) + menuHeight).toBeLessThanOrEqual(windowHeight);
         } finally {
-            rectSpy.mockRestore();
+            window.innerWidth = originalWidth;
+            window.innerHeight = originalHeight;
+        }
+    });
+
+    it('keeps the chord-event menu inside the window at the lower and right edge', () => {
+        const originalWidth = window.innerWidth;
+        const originalHeight = window.innerHeight;
+        window.innerWidth = 800;
+        window.innerHeight = 600;
+        try {
+            executeAppAction.mockResolvedValue(undefined);
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 48 }] };
+            chordTrackStore.set({ enabled: false, events: [{ ...oneEvent, beat: 48 }] });
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const region = screen.getByRole('region', { name: 'Chord track' });
+            region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+            fireEvent.contextMenu(region, { clientX: 790, clientY: 590 });
+
+            const menu = screen.getByRole('menu', { name: /^Chord actions for/ });
+            expect(menu).not.toHaveClass('w-max');
+            expect(menu).toHaveClass('max-w-[calc(100vw-16px)]');
+            expect(menu.style.left).toBe('600px');
+            expect(menu.style.top).toBe('');
+            expect(menu.style.bottom).toBe('10px');
+            expect(menu.style.maxHeight).toBe('calc(-18px + 100vh)');
+            expect(menu.style.overflowY).toBe('auto');
+        } finally {
             window.innerWidth = originalWidth;
             window.innerHeight = originalHeight;
         }
@@ -843,6 +867,56 @@ describe('ChordTrackLane', () => {
         expect(screen.queryByText('Beat 12')).not.toBeInTheDocument();
         resolveAction();
         await waitFor(() => expect(screen.queryByText('Delete Chord')).not.toBeInTheDocument());
+    });
+
+    it('quiets pending chord choices and marks only the chosen values', () => {
+        renderChordLane();
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+        fireEvent.click(screen.getByText('min7'));
+
+        for (const name of ['Quality', 'Root']) {
+            const options = within(screen.getByRole('group', { name })).getAllByRole('menuitemradio');
+            const chosen = options.filter((option) => option.getAttribute('aria-checked') === 'true');
+            const chosenWithQuietClass = chosen.filter((option) => option.classList.contains('daw-quiet-chosen'));
+            const unchosenWithQuietClass = options
+                .filter((option) => option.getAttribute('aria-checked') !== 'true')
+                .filter((option) => option.classList.contains('daw-quiet-chosen'));
+
+            expect(options.length).toBeGreaterThan(0);
+            expect(chosen).toHaveLength(1);
+            expect(chosenWithQuietClass).toHaveLength(1);
+            expect(unchosenWithQuietClass).toHaveLength(0);
+            for (const option of options) {
+                expect(option).toBeDisabled();
+                expect(option).toHaveClass('daw-key-quiet', 'disabled:opacity-100');
+                expect(option).not.toHaveClass('disabled:opacity-50');
+            }
+        }
+    });
+
+    it('keeps a chosen Harmonic following quiet while pending and an unchosen disabled entry unavailable', () => {
+        mockChordState = { enabled: true, events: [] };
+        chordTrackStore.set({ enabled: true, events: [] });
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add C' }));
+
+        const following = screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' });
+        expect(following).toHaveAttribute('aria-checked', 'true');
+        expect(following).toBeDisabled();
+        expect(following).toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
+        expect(following.className).not.toMatch(/disabled:opacity-50/u);
+
+        const clear = screen.getByRole('menuitem', { name: 'Clear all chords' });
+        expect(clear).toBeDisabled();
+        expect(clear).toHaveClass('disabled:text-label-unavailable', 'disabled:opacity-100');
+        expect(clear).not.toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
     });
 
     it('implements APG menu navigation, dismissal, and opener focus restoration', () => {

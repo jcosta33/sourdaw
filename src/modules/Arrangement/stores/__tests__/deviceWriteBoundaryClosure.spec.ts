@@ -635,14 +635,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 10 — six `compileAgentRiskApproval`
-        // references (import identifier and path, two ReturnType projections and
-        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
-        // and two `compileSelectedSubset` (declaration and call). The
-        // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
-        // recording why an original command's position is its action's.
-        // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
+        // Isolated Command preview supplies the selection token; the partial compiler
+        // closes group dependencies and serializes a new envelope without a device write.
+        // Three matches: partial compiler import and call, plus subset helper definition.
+        'src/modules/AiRuntime/useCases/agentRequestOrchestration/compileSelectedReproposal.ts': 3,
+        // Eleven matches: six risk-approval references, two compileSelection uses,
+        // and the subset helper's import, path and call. Re-preview builds and validates
+        // Command envelopes; this use case reaches no device write sink.
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every
@@ -814,12 +814,13 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // guarded write to preparation and the shared Command frame.
         'src/modules/Fermenter/useCases/fermenterParamBridge/setFermenterParamWithAudio.ts': 3,
         'src/modules/Fermenter/useCases/presetMorph/applyMorphedPatch.ts': 3,
-        // Count provenance: measured 4, was 7 — whole-patch preset auditioning
-        // now commits through Command; the remaining macro/mapping preview
-        // calls and their shared import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
+        // Count provenance: measured 5, was 4 — whole-patch preset auditioning
+        // still commits through Command; the remaining macro/mapping preview
+        // calls, including the single paired XY macro write, and their shared
+        // import are the only live engine-load route.
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
+        'src/modules/Gluten/presentations/views/useGlutenPanel.ts': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
@@ -829,7 +830,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // models onto newly loaded Grinder nodes; neither writes project truth.
         'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
-        'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
@@ -1323,9 +1324,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the

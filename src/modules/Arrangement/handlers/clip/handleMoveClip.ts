@@ -1,5 +1,6 @@
 import { isNativeProgrammeOutputOwned } from '#/modules/AudioEngine/useCases';
 import { getClipAutomationMoveState } from '#/modules/Automation/useCases';
+import { readMusicalPositionAtBeat } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
 
 import { type ClipMoveActionSnapshot } from '../../events/arrangementClipAppActions';
@@ -71,9 +72,13 @@ export const handleMoveClip = createHandler<'moveClip'>({
             candidate.clips.some((clip) => clip.id === action.payload.clipId)
         );
         const clip = track?.clips.find((candidate) => candidate.id === action.payload.clipId);
+        const targetTrack = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        const position = readMusicalPositionAtBeat({ beat: action.payload.startBeat });
         if (!track || !clip) {
             return {
-                label: `Move clip ${action.payload.clipId} to track ${action.payload.trackId} at beat ${action.payload.startBeat}`,
+                label: targetTrack
+                    ? `Move clip to track "${targetTrack.name}" at ${position}`
+                    : `Move clip at ${position}`,
                 inverseAction: null,
             };
         }
@@ -83,7 +88,6 @@ export const handleMoveClip = createHandler<'moveClip'>({
             targetTrackId: action.payload.trackId,
             beatDelta,
         });
-        const targetTrack = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         let targetSlot: ReturnType<typeof captureSlot> | undefined;
         if (track.id !== action.payload.trackId && targetTrack) {
             targetSlot = captureSlot(targetTrack.clips, targetTrack.clips.length);
@@ -105,7 +109,9 @@ export const handleMoveClip = createHandler<'moveClip'>({
             targetSlot
         );
         return {
-            label: `Move clip "${clip.name}" (${clip.id}) to track ${action.payload.trackId} at beat ${action.payload.startBeat}`,
+            label: targetTrack
+                ? `Move clip "${clip.name}" to track "${targetTrack.name}" at ${position}`
+                : `Move clip "${clip.name}" at ${position}`,
             inverseAction: {
                 type: 'restoreClipPlacement',
                 payload: { clipId: clip.id, expected: next, replacement: previous },

@@ -30,9 +30,9 @@ here. If the pinned configuration does not cover a primitive, treat it as out of
 scope rather than introducing a build break; adding the named lib entry or
 changing the toolchain pin is a separate, deliberate change.
 
-Run a focused local test (`pnpm guard --profile focused -- pnpm test:run <path>`)
-before relying on any swap — a standardized primitive on paper is still a build
-break if the configured lib or toolchain does not cover it.
+Let PR CI's affected tests verify a swap before relying on it — a standardized
+primitive on paper is still a build break if the configured lib or toolchain
+does not cover it.
 
 These are performance and ergonomics swaps, not behavior changes. A SIMD or
 `const`-block rewrite can compile and still change numeric output, so verify

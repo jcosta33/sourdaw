@@ -95,8 +95,13 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
-    // still moves focus as it goes.
+    // still moves focus as it goes. Focus return runs after Radix unmounts the content and tries, in order, the
+    // Preferences opener, the trigger of the popover that held it, then the workspace focus landmark. Slider
+    // Home visits 0.5 scale first, which switches the transport to its wide layout and unmounts that captured
+    // trigger; returning to 1, 1.25 or 2 mounts a new one, so the opener and trigger are both detached and the
+    // landmark receives focus. Wait for that restore before the next keyboard action.
     await expect(dialog).toHaveCount(0);
+    await expect(app.locator('[data-focus-landmark]')).toBeFocused();
 }
 
 async function runPaletteCommand(page: Page, app: FrameLocator, label: string): Promise<void> {

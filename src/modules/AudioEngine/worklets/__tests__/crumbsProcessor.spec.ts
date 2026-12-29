@@ -29,15 +29,21 @@ const memory: GrowableMemory = createGrowableMemory(HEAP_BYTES);
 const calls: Array<{ method: string; args: unknown[] }> = [];
 let sampleLoadFailure: Error | null = null;
 let droppedSampleWrites = 0;
+let activeVoices = 0;
 
 class CrumbsInstanceMock {
+    active_voices(): number {
+        return activeVoices;
+    }
     free(): void {
         calls.push({ method: 'free', args: [] });
     }
     note_on(note: number, velocity: number): void {
+        activeVoices++;
         calls.push({ method: 'note_on', args: [note, velocity] });
     }
     note_off(note: number): void {
+        activeVoices = Math.max(0, activeVoices - 1);
         calls.push({ method: 'note_off', args: [note] });
     }
     all_notes_off(): void {
@@ -110,11 +116,34 @@ describe('CrumbsProcessor scheduled note queue', () => {
         calls.length = 0;
         sampleLoadFailure = null;
         droppedSampleWrites = 0;
+        activeVoices = 0;
         vi.stubGlobal('currentFrame', 0);
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    it('publishes measured voices for held, released and bypassed notes', async () => {
+        const proc = await loadProcessor();
+        const sab = new SharedArrayBuffer(32 * Float32Array.BYTES_PER_ELEMENT);
+        const view = new Float32Array(sab);
+        const seq = new Int32Array(sab);
+        const output = [[new Float32Array(FRAMES), new Float32Array(FRAMES)]];
+        send(proc, { type: 'init' });
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+        send(proc, { type: 'noteOn', note: 60, velocity: 100 });
+        proc.process([], output);
+        expect(view[0]).toBe(2);
+        expect(Atomics.load(seq, 31)).toBe(2);
+        vi.stubGlobal('currentFrame', 2048);
+        send(proc, { type: 'noteOff', note: 60 });
+        proc.process([], output);
+        expect(view[0]).toBe(1);
+        vi.stubGlobal('currentFrame', 4096);
+        send(proc, { type: 'bypass', bypassed: true });
+        proc.process([], output);
+        expect(view[0]).toBe(1);
     });
 
     it('contains a scheduled note trap and does not dispatch it again', async () => {

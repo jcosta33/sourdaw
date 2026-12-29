@@ -155,12 +155,12 @@ describe('PunchRecordingControls', () => {
 
         it('commits the Pre field to setPreRoll and Post to setPostRoll', () => {
             renderUi();
-            const pre = screen.getByLabelText('Pre-roll in beats');
+            const pre = screen.getByLabelText<HTMLInputElement>('Pre-roll in beats');
             fireEvent.change(pre, { target: { value: '8' } });
             fireEvent.blur(pre);
             expect(setPreRoll).toHaveBeenCalledWith(8);
 
-            const post = screen.getByLabelText('Post-roll in beats');
+            const post = screen.getByLabelText<HTMLInputElement>('Post-roll in beats');
             fireEvent.change(post, { target: { value: '3' } });
             fireEvent.blur(post);
             expect(setPostRoll).toHaveBeenCalledWith(3);

@@ -15,20 +15,22 @@ Agents cannot hear. They capture what the product renders (offline mixdown expor
 
 Two commands: `pnpm listen` analyzes one WAV. `pnpm listen:run` drives the app, captures and then analyzes every capture through the same code path as `pnpm listen`.
 
+Listening runs are optional human verification, never a required check or delivery gate.
+
 ## Host prerequisites
 
 - macOS with BlackHole 2ch and `SwitchAudioSource` installed.
-- The lane's unpackaged app built. The runner never builds and refuses, naming the missing output, when the renderer bundle, Electron main, preload or native addon is absent. Build in the lane with these guarded commands, in order:
+- The lane's unpackaged app built. The runner never builds and refuses, naming the missing output, when the renderer bundle, Electron main, preload or native addon is absent. Build in the lane with these commands, in order:
 
 ```bash
-pnpm guard --profile focused --show-output -- pnpm exec install-electron
-pnpm guard --profile focused --show-output -- pnpm exec vite build --sourcemap false
-pnpm guard --profile focused --show-output -- pnpm exec tsc -p electron/tsconfig.build.json
-pnpm guard --profile focused --show-output -- node scripts/buildElectronPreload.ts
-pnpm guard --profile broad --show-output -- node scripts/buildNativeAddon.ts
+pnpm exec install-electron
+pnpm exec vite build --sourcemap false
+pnpm exec tsc -p electron/tsconfig.build.json
+node scripts/buildElectronPreload.ts
+node scripts/buildNativeAddon.ts
 ```
 
-These are the `desktop:build` steps minus packaging. The native addon step uses `broad` (30 min) instead of `focused` (10 min) because a cold Rust build in a fresh lane can exceed `focused`'s 10-minute timeout. `BUILD_COMMANDS` in `scripts/listening/runner/buildInputs.ts` is the source if they drift.
+These are the `desktop:build` steps minus packaging. `BUILD_COMMANDS` in `scripts/listening/runner/buildInputs.ts` is the source if they drift.
 
 ## Capture
 
@@ -41,26 +43,29 @@ A run that ends with the output held on BlackHole leaves the host silent. Once n
 `--out` must be outside the git checkout; use the artifact workspace `/Volumes/Development/.agents/artifacts/sourdaw/listening/`. Scenarios run one after another. Each run writes `<out>/<scenario id>/<UTC timestamp>/` holding:
 
 - `run.json`: the record. It has the lane HEAD, build input mtimes, every step with timing, device snapshots before, during and after, registry verification, engine observation per capture, the Play press time and each analysis. From the first step on it is rewritten at every step's start and end, and a step still running has `finishedAt: null`; it is written again once the output has settled. So a run killed after its first step started still shows where it stopped, and a SIGKILL before that step leaves only `progress.log`.
-- `progress.log`: one line per step start and end, plus an export heartbeat every 30 s (elapsed time, the dialog's progress bar value and its status line). The same lines go to the console, but the resource guard holds a command's output until it exits, so read this file to follow a guarded run.
+- `progress.log`: one line per step start and end, plus an export heartbeat every 30 s (elapsed time, the dialog's progress bar value and its status line). The same lines go to the console; read this file when a run is long or its console output is buffered.
 - `captures/<id>.wav`: export captures (stereo, float or 24-bit) and loopback captures (mono).
 - `analysis/<id>/`: `report.json`, `report.md`, `spectrogram.png` and, for a null, `difference-spectrogram.png`.
 - `summary.md`: the verdict per expectation. Start here, then Read the PNGs.
 
 Exit codes: 0 every applicable expectation passed, 1 an expectation failed or none was applicable, 2 a harness or setup failure (also a changed real app-data location, a failed output restore or a broken analysis).
 
-### Guard profile and export time
+### Run time and export sizing
 
-Run each live scenario under the broad profile, one scenario per guarded command:
+Run each live scenario as one foreground command:
 
 ```bash
-pnpm guard --profile broad --max-rss-mib 6144 --show-output -- node --import tsx scripts/listenRun.ts <scenario.json> --out <dir>
+node --import tsx scripts/listenRun.ts <scenario.json> --out <dir>
 ```
 
-Keep pnpm out of the guarded command: through pnpm, a guard stop can leave the output on BlackHole, and `pnpm listen:restore` recovers it.
-
-Use `--max-rss-mib 8192` instead for a scenario with a live capture of Glass Canopy (`glass-canopy-loop-seam`, `glass-canopy-transport-long`); every other scenario keeps 6144. The live-capture lock serializes live runs, so only one such budget is reserved at a time.
-
-The focused profile stops a command at 10 minutes, and one export can take that long. Broad allows 30 minutes. The runner has no total export-time cap: it ends an export as stalled only after 3 minutes with no change in the dialog text (`EXPORT_NO_PROGRESS_MS` in `scripts/listening/runner/exportDriver.ts`), matching the product's no-progress abort. The broad guard's 30-minute profile is therefore what bounds a whole run, so size a scenario's exports from their end beat, as below, to finish inside it; the runner will not fail a slow-but-progressing export before the guard does. A guard kill skips the runner's analysis and summary. With the command above, its SIGTERM starts the bounded emergency path (see Isolation and safety invariants), which restores the default output or holds it on BlackHole. A SIGKILL that cuts that path off can leave the output held on BlackHole with the pending-restore record, and the next `pnpm listen:run` or `pnpm listen:restore` recovers it or refuses as Serialization describes. Never let the guard be the stop: size the RSS budget above the measured peak, and read the default output after any guard failure. Measured guard peaks on the wave-1 demos: 2.7 to 4.9 GiB for runs that only export, 3.5 to 5.0 GiB for Concrete Pulse runs with a live capture, and 5.9 GiB (loop seam) to over 6 GiB (90 s from bar 1) for Glass Canopy live captures; the guard killed the latter at 6148 MiB against a 6144 MiB budget.
+The runner has no total export-time cap: it ends an export as stalled only after 3 minutes with no
+change in the dialog text (`EXPORT_NO_PROGRESS_MS` in `scripts/listening/runner/exportDriver.ts`),
+matching the product's no-progress abort. Size a scenario's exports from their end beat, as below,
+so the whole run finishes in a practical time. A SIGTERM starts the bounded emergency path (see
+Isolation and safety invariants), which restores the default output or holds it on BlackHole. A
+SIGKILL that cuts that path off can leave the output held on BlackHole with the pending-restore
+record, and the next `pnpm listen:run` or `pnpm listen:restore` recovers it or refuses as
+Serialization describes. Read the default output after any stopped run.
 
 An export renders from timeline zero and crops the history before the requested range afterwards, so stateful devices hear the same prior events as a full playthrough. Its cost therefore follows the range's end beat, not its length: a 4-bar and an 8-bar loop that both end on beat 304 of Concrete Pulse took 414 s and 393 to 425 s. In single runs on one machine, measured against all the audio rendered (history, range and tail), Concrete Pulse exported at about 2.7 times real time and Glass Canopy at about 1.5 times; a whole-song Concrete Pulse export was still rendering after 600 s. Size each export from its end beat so that a scenario's exports, plus about a minute of launch and quit, finish well inside 30 minutes, and measure a new fixture with one short export first. The render-twice scenarios export eight-bar loops for this reason.
 

@@ -184,7 +184,7 @@ export function PianoRollContextMenuVelocitySection({ handlers, disabled }: Disa
                         type="button"
                         key={action.key}
                         disabled={disabled}
-                        className={pillBtnClass}
+                        className={`${pillBtnClass} disabled:text-label-unavailable disabled:opacity-100 forced-colors:disabled:text-[GrayText]`}
                         onClick={() => action.run(handlers)}
                     >
                         {action.label}
@@ -229,7 +229,7 @@ export function PianoRollContextMenuStrumSection({ handlers, disabled }: Disable
                         size="bare"
                         type="button"
                         key={direction}
-                        className={`${pillBtnClass} disabled:text-label-unavailable disabled:opacity-100`}
+                        className={`${pillBtnClass} disabled:text-label-unavailable disabled:opacity-100 forced-colors:disabled:text-[GrayText]`}
                         disabled={disabled}
                         onClick={() => handlers.strum(direction)}
                     >

@@ -49,7 +49,10 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
 - `.github/workflows/validation.yml` runs types, lint, boundaries, build, Rust,
   native checks, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
+  for every non-draft pull request. It also runs the bounded `Affected unit tests` job:
+  an affected selection executes the sealed changed product unit specs and its failure fails
+  `Gate`; `not-applicable` and `full` run no unit tests, and `full` explicitly states that
+  Nightly owns the complete unit suite. It runs no macOS native addon parity proof: that belongs to
   Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
   probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
   inventory; the release owner still assembles proof before `release:cut`.
@@ -83,7 +86,7 @@ No job outside `health-gates.yml` may be named `Gate`.
 `scripts/prValidationScope.ts` records the affected validation profile and lint
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
 everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
-the unconditional full-load end-to-end gate; rely on it instead of local E2E runs. A change that
+the unconditional full-load end-to-end gate. A change that
 touches only `tests/e2e/**` or `playwright.config.ts` still selects lint and boundaries. Required
 selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
@@ -97,14 +100,10 @@ movement alone requires no merge or new review. Take `main` only for a real conf
 requirement or a verified causal fix under [Gate recovery](../SKILL.md#recovering-a-blocked-gate).
 The new head requires fresh `Gate` and review.
 
-Independently of the ruleset, `pnpm deliver` re-validates a head whose merge base predates current
-`origin/main`. In an isolated temporary worktree it merges the head with current `origin/main` and
-runs the pull request's changed unit specs, every repository typecheck script, and lint on changed
-files within each engine's full-pass targets. Delivery's initial validation point runs the guard before the receipt, and its final
-validation point runs it again before the squash merge. A merge conflict, offline install failure,
-or failing check refuses delivery, and the pull request is not merged; the lane merges current
-`origin/main`, repairs the reported check, and publishes a fresh head for a fresh `Gate` and review.
-When the merge base already equals current `origin/main`, the guard does no work.
+Independently of the ruleset, `pnpm deliver` verifies the exact-head review approval and recorded
+authorization, the whole `Health gates` result on the live head, structural mergeability, the
+remote lint-ledger measurement and its delivery receipt before the squash merge. Delivery runs no
+local checks: required PR CI owns checking and Nightly owns the complete unit suite.
 
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
@@ -155,40 +154,12 @@ files it replaced, which keeps the chain short; it never deletes objects, packs 
 `commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
-### Manual test report
+### Optional human verification
 
-Supply the report after final approval. Use the full commit SHA from the build or checkout you
-exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
-Under `tested`, record the action and observed result of each passing check. Under
-`untested`, name each behavior you could not exercise and give its concrete reason. Use an
-empty array for the category with no entries. When every check is unavailable, explain each
-limitation. A failed check returns the change to repair and fresh review.
-
-For example, the following report describes a routing setting whose persistence was checked in
-the app while physical output remained unavailable. Replace the placeholder with the tested SHA.
-
-```json
-{
-    "head": "<full approved commit SHA>",
-    "tested": [
-        {
-            "action": "Selected outputs 3–4 for cue, saved the project and reopened it.",
-            "observed": "The mixer still showed outputs 3–4 for cue.",
-            "outcome": "passed"
-        }
-    ],
-    "untested": [
-        {
-            "behavior": "Listen to the cue mix on outputs 3–4.",
-            "reason": "The available interface exposes only outputs 1–2."
-        }
-    ]
-}
-```
-
-The report becomes public in the PR conversation. Keep its observations concise and suitable for
-the tracker. Retry an interrupted open delivery with the same report for that head. A new head
-requires new observations. Recovery of an already merged PR uses its historical receipt.
+Human verification is optional context for the pull request, never a delivery gate. Record what was
+observed and what remained unavailable in the pull request conversation when useful. Delivery
+requires the exact-head review approval, the whole exact-head `Health gates` result, mergeability,
+the delivery receipt, issue closure and cleanup.
 
 ## CI admission
 
@@ -303,20 +274,18 @@ WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is h
 a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
 artifacts when it differs.
 
-For local behavior diagnosis, run an affected WASM package with
-`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`, rewrite with
-`pnpm wasm:manifest`, stage the affected artifacts, then run
-`pnpm wasm:verify`. These local artifacts are not the canonical Ubuntu build. Use the
-[release commands](../../../../AGENTS.md#checks) for affected inventory pins. PR CI owns full
-inventory validation.
+For a targeted regeneration, run the affected package's `wasm:*` script, rewrite the manifest with
+`pnpm wasm:manifest` and commit the affected artifacts. The Hosted WASM artifacts workflow produces
+the canonical Ubuntu build, and PR CI owns the committed-surface and full inventory validation. Use
+the [release commands](../../../../AGENTS.md#checks) for affected inventory pins.
 
 ### Committed WASM
 
 For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
 names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
 closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
-gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
-artifacts, then verify after staging. A changed declared output also selects its owning package,
+gate: rebuild the package when its generated artifacts change, rewrite the manifest and commit the
+output. A changed declared output also selects its owning package,
 and a manifest-only change conservatively selects all packages, so an output-only edit cannot
 bypass the gate. Exception: root `Cargo.toml` contributes only canonical
 profile tables, the workspace package table, patch/replace tables, the resolver line, and
@@ -324,10 +293,8 @@ closure-resolved workspace dependencies; new members, comments, and unrelated de
 not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
 cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
 from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
-change, then rewrite and verify the manifest. `pnpm wasm:verify` checks artifact/schema/toolchain
-integrity, not source freshness; PR CI's required WASM artifact freshness job rebuilds affected
-packages and compares the output with committed artifacts. Do not run `pnpm wasm:all` as a broad
-local fallback.
+change, then rewrite the manifest and commit the output. PR CI's required WASM artifact freshness
+job rebuilds affected packages and compares the output with committed artifacts.
 
 ### Release tracked sets
 

@@ -1,4 +1,11 @@
-import { type ComponentPropsWithoutRef, type ElementRef, type HTMLAttributes, type Ref } from 'react';
+import {
+    type ComponentPropsWithoutRef,
+    createContext,
+    type ElementRef,
+    type HTMLAttributes,
+    type Ref,
+    use,
+} from 'react';
 
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight, Circle } from 'lucide-react';
@@ -22,7 +29,20 @@ const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
-const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
+const DropdownMenuRadioValueContext = createContext<string | undefined>(undefined);
+
+type DropdownMenuRadioGroupProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioGroup> & {
+    ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.RadioGroup>>;
+};
+
+function DropdownMenuRadioGroup({ value, ref, ...props }: DropdownMenuRadioGroupProps) {
+    return (
+        <DropdownMenuRadioValueContext value={value}>
+            <DropdownMenuPrimitive.RadioGroup ref={ref} value={value} {...props} />
+        </DropdownMenuRadioValueContext>
+    );
+}
+DropdownMenuRadioGroup.displayName = DropdownMenuPrimitive.RadioGroup.displayName;
 
 type DropdownMenuSubTriggerProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.SubTrigger>>;
@@ -122,12 +142,17 @@ type DropdownMenuCheckboxItemProps = ComponentPropsWithoutRef<typeof DropdownMen
 };
 
 function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props }: DropdownMenuCheckboxItemProps) {
+    const chosen = checked === true;
+
     return (
         <DropdownMenuPrimitive.CheckboxItem
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
+                chosen
+                    ? 'daw-quiet-chosen data-[disabled]:text-(--quiet-label)'
+                    : 'data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
@@ -150,12 +175,18 @@ type DropdownMenuRadioItemProps = ComponentPropsWithoutRef<typeof DropdownMenuPr
 };
 
 function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownMenuRadioItemProps) {
+    const radioValue = use(DropdownMenuRadioValueContext);
+    const chosen = props.value === radioValue;
+
     return (
         <DropdownMenuPrimitive.RadioItem
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
+                chosen
+                    ? 'daw-quiet-chosen data-[disabled]:text-(--quiet-label)'
+                    : 'data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
