@@ -25,7 +25,6 @@ import {
     parseHealthGateWorkflows,
     type WorkflowSnapshot,
 } from '../healthGateWorkflowContract.ts';
-import { wasmFreshnessTriggerPaths } from '../hostedWasmArtifacts.ts';
 import {
     assertLedgerMeasurementOutsideGate,
     assertLedgerMeasurementWorkflow,
@@ -34,6 +33,7 @@ import {
 import { AFFECTED_UNIT_RUNNER_TIMEOUT_MS } from '../prAffectedUnitExecute.ts';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract.ts';
 import { UNIT_SHARD_EXCLUDED_SPECS } from '../vitestUnitShardExclusions.ts';
+import { wasmFreshnessTriggerPaths } from '../wasmFreshness.ts';
 import {
     assertCredentiallessCheckouts,
     assertJobEnvironments,
@@ -2036,12 +2036,7 @@ print('fixture passed')
     });
 
     describe('pull-request static selection and Gate accuracy', () => {
-        const CODE_ONLY_STATIC_STEPS = [
-            'App types',
-            'Test types',
-            'End-to-end types',
-            'Desktop shell types',
-        ] as const;
+        const CODE_ONLY_STATIC_STEPS = ['App types', 'Test types', 'End-to-end types', 'Desktop shell types'] as const;
 
         const STANDING_STATIC_STEPS = ['Script types', 'Health gate infrastructure'] as const;
 

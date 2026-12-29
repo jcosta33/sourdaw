@@ -14,14 +14,14 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-    hostedWasmSupportedIds,
-    hostedWasmTriggerPaths,
-    selectWasmPackagesForRebuild,
-    wasmFreshnessTriggerPaths,
-} from '../hostedWasmArtifacts.ts';
+import { hostedWasmSupportedIds, selectWasmPackagesForRebuild } from '../hostedWasmArtifacts.ts';
 import { wasmArtifacts } from '../wasm-artifacts.ts';
-import { formatStaleWasmArtifacts, staleWasmArtifacts } from '../wasmFreshness.ts';
+import {
+    formatStaleWasmArtifacts,
+    hostedWasmTriggerPaths,
+    staleWasmArtifacts,
+    wasmFreshnessTriggerPaths,
+} from '../wasmFreshness.ts';
 
 const directories: string[] = [];
 afterEach(() => {

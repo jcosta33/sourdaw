@@ -54,36 +54,6 @@ export const generators: Readonly<Record<string, string>> = {
     'daw-dsp': 'scripts/gen-daw-dsp-worklet.ts',
 };
 
-/**
- * Every path whose change can make the plan select or refuse a package: the shared generation
- * inputs, each generator, the generated public/worklet output trees, the committed manifest, the
- * workspace manifest and lockfile the closure hash reads, and every crate in a package's
- * path-dependency closure.
- */
-export function hostedWasmTriggerPaths(): string[] {
-    const crateDirs = new Set(wasmArtifacts.packages.flatMap((spec) => wasmArtifacts.pathDepClosure(spec.crateDir)));
-    return [
-        ...sharedInputs,
-        ...Object.values(generators),
-        relative(wasmArtifacts.repoRoot, wasmArtifacts.manifestPath),
-        'Cargo.toml',
-        'Cargo.lock',
-        'public/wasm/**',
-        'src/modules/AudioEngine/wasm/**',
-        ...Array.from(crateDirs, (dir) => `${dir}/**`),
-    ].sort();
-}
-
-/**
- * Inputs for the required PR WASM freshness check: the same path set, plus the validation helper
- * and its pinned-toolchain installer so a change to the check always runs it.
- */
-export function wasmFreshnessTriggerPaths(): string[] {
-    return [
-        ...new Set([...hostedWasmTriggerPaths(), 'scripts/wasmFreshness.ts', 'scripts/ensurePinnedRustToolchain.sh']),
-    ].sort();
-}
-
 type Command = (command: string, args: string[]) => void;
 type Capture = (command: string, args: string[]) => string;
 type BuildIdentity = {
