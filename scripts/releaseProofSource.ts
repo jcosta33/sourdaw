@@ -570,7 +570,7 @@ export function createCorrespondingSourceProof<Reader>(io: SourceProofIO<Reader>
         output: string,
         electronSource: string,
         ffmpegSource: string,
-        runtime: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+        runtime: ElectronRuntimeContract,
         lgplCheckouts: LgplSourceCheckouts
     ): Promise<void> {
         io.assertClean(root, 'corresponding source proof');

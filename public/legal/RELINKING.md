@@ -9,9 +9,10 @@ Electron FFmpeg source and build material.
 
 Use the corresponding-source bundle produced by `scripts/releaseProof.ts assemble-source` (verified
 by `scripts/releaseProof.ts check-source`) when publishing binary releases that distribute the Faust
-compiler WASM or lamejs. That bundle carries Git source archives and commit objects for Sourdaw,
-Electron, FFmpeg, Faust (`faust`), the Faust libraries (`faustlibraries`) and `lamejs`, alongside
-`corresponding-source-proof.json`. Source releases distributing Faust compiler WASM or lamejs should
+compiler WASM or lamejs. That bundle carries Git source archives, commit objects and `.trees` Git
+tree-object packs for Sourdaw, Electron, FFmpeg, Faust (`faust`), the Faust libraries (`faustlibraries`)
+and `lamejs`, plus Electron build inputs, alongside `corresponding-source-proof.json`. Source releases
+distributing Faust compiler WASM or lamejs should
 publish the matching release corresponding-source bundle alongside the Sourdaw source archive.
 Publishing those release assets is a separate step and is not automated by `assemble-source`.
 
