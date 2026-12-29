@@ -1,7 +1,7 @@
 //! A self-sounding CLAP effect: it ignores its input and writes a 440 Hz
 //! sine at a host-controlled level so the packaged-app latency harness
-//! (#3070) can prove "plugin audio reached the master" through the real
-//! plugin scanner and host, with no clips or MIDI involved.
+//! can prove "plugin audio reached the master" through the real plugin
+//! scanner and host, with no clips or MIDI involved.
 //!
 //! Entry point: `clap_entry`, the CLAP spec's own symbol name, exported
 //! `#[no_mangle]` below. Everything it reaches is `pub(crate)` — nothing
@@ -37,8 +37,8 @@ unsafe extern "C" fn entry_deinit() {}
 
 /// # Safety
 /// `factory_id`, when non-null, must point to a NUL-terminated C string that
-/// stays live and unmodified for the duration of the call, as `clap/entry.h`
-/// requires of the host's `get_factory` argument.
+/// stays live and unmodified for the duration of the call, as the CLAP entry
+/// symbol requires of the host's `get_factory` argument.
 unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_void {
     if factory_id.is_null() {
         return ptr::null();

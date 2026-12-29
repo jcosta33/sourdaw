@@ -79,7 +79,7 @@ struct HostHandle(*const clap_host);
 
 // SAFETY: the pointer is the `clap_host` the host passed `create_plugin`, valid
 // for the instance's whole life; it is only dereferenced to make the callbacks
-// gui.h marks `[thread-safe]`.
+// the CLAP GUI extension marks `[thread-safe]`.
 unsafe impl Send for HostHandle {}
 
 impl HostHandle {
@@ -146,8 +146,8 @@ impl GuiFixture {
         RunLoopRecord::default()
     }
 
-    /// Ask the host for its `clap.gui`. From `plugin.init`, where gui.h
-    /// expects a plugin to query host extensions.
+    /// Ask the host for its `clap.gui`. From `plugin.init`, where the CLAP
+    /// lifecycle expects a plugin to query host extensions.
     fn bind_host_gui(&self) {
         let host = self.host.get();
         if host.is_null() {
@@ -195,7 +195,6 @@ impl GuiFixture {
         );
     }
 
-    /// Carry out one `Command` write.
     pub(crate) fn run_command(&self, value: f64) {
         let Some(command) = GuiCommand::from_value(value) else {
             return;
@@ -264,8 +263,6 @@ impl GuiFixture {
         });
     }
 }
-
-// ── clap.gui ────────────────────────────────────────────────────────────
 
 pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     is_api_supported: Some(gui_is_api_supported),
