@@ -172,6 +172,7 @@ function fixture() {
         health: successfulHealth(),
         beforeFence: (): void => undefined,
         afterHealth: (): void => undefined,
+        afterReviewComments: (): void => undefined,
         afterPost: (): void => undefined,
     };
     let journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] | undefined;
@@ -209,11 +210,14 @@ function fixture() {
             unresolvedThreads: state.threads,
         }),
         remoteReview: (_number, id) => remote.find((review) => review.id === id),
-        reviewComments: (_number, id) =>
-            (remote.find((review) => review.id === id)?.comments ?? []).map((comment) => ({
+        reviewComments: (_number, id) => {
+            const comments = (remote.find((review) => review.id === id)?.comments ?? []).map((comment) => ({
                 ...comment,
                 id: id + 1000,
-            })),
+            }));
+            state.afterReviewComments();
+            return comments;
+        },
         publicReviews: () => [],
         publicReviewComments: () => [],
         postReview: (document) => {
@@ -639,20 +643,35 @@ export function registerReviewReapprovalScenarios(): void {
             30_000
         );
 
-        it.each(['UNKNOWN', 'CONFLICTING'])(
-            'retains same-context interrupted recovery on %s until live mergeability is proved',
-            (mergeable) =>
+        it.each([
+            { mergeable: 'UNKNOWN', transition: 'after-post' },
+            { mergeable: 'CONFLICTING', transition: 'after-post' },
+            { mergeable: 'UNKNOWN', transition: 'review-comments' },
+            { mergeable: 'CONFLICTING', transition: 'review-comments' },
+        ])(
+            'retains same-context recovery on $mergeable after $transition until mergeability is proved',
+            ({ mergeable, transition }) =>
                 withFixture(async (f) => {
                     const originalDossier = readFileSync(join(f.bundle, 'dossier.json'));
                     const originalCaller = readFileSync(join(f.bundle, 'review.json'));
                     f.state.afterPost = () => {
-                        f.state.mergeable = mergeable;
+                        if (transition === 'after-post') {
+                            f.state.mergeable = mergeable;
+                        }
                         throw new Error('fixture interrupted after remote POST');
                     };
                     await expect(f.publish()).rejects.toThrow(/interrupted/);
                     const pendingDossier = readFileSync(join(f.round, 'dossier.json'));
                     const pendingCaller = readFileSync(join(f.round, 'review.json'));
                     const landed = JSON.stringify(f.remote);
+                    let transitionReads = 0;
+                    if (transition === 'review-comments') {
+                        f.state.afterReviewComments = () => {
+                            expect(f.state.mergeable).toBe('MERGEABLE');
+                            transitionReads++;
+                            f.state.mergeable = mergeable;
+                        };
+                    }
                     let failure: unknown;
                     try {
                         await f.recover();
@@ -663,6 +682,7 @@ export function registerReviewReapprovalScenarios(): void {
                         throw new Error('expected native recovery to refuse uncertain mergeability');
                     }
                     expect(failure.message).toContain('requires live MERGEABLE');
+                    expect(transitionReads).toBe(transition === 'review-comments' ? 1 : 0);
                     const { original, retained } = f.recoveryJournal();
                     expect(failure.message).toContain(retained.oid);
                     expect(retained.oid).not.toBe(original.oid);
@@ -688,6 +708,7 @@ export function registerReviewReapprovalScenarios(): void {
                     expect(f.state.posts).toBe(1);
 
                     f.state.mergeable = 'MERGEABLE';
+                    f.state.afterReviewComments = () => undefined;
                     await f.recover();
                     await f.publish();
                     const recovered = readDossier(f.round);

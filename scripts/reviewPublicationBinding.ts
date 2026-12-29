@@ -478,6 +478,14 @@ function requiresPublicationBinding(
     return true;
 }
 
+function assertSupplementalMergeable(roundBundle: string | undefined, mergeable: string | undefined): void {
+    if (roundBundle !== undefined && mergeable !== 'MERGEABLE') {
+        fail(
+            `supplemental approval binding requires live MERGEABLE before authorization; observed ${mergeable ?? 'unavailable'}`
+        );
+    }
+}
+
 /**
  * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
  * one `review-published` and one `finding-published` per posted comment, matched to the review
@@ -553,6 +561,7 @@ export function recordPublicationBindings(
             state.latestReviewerReviewDatabaseId === reviewId &&
             state.unresolvedThreads === 0
         ) {
+            assertSupplementalMergeable(roundBundle, currentPullRequest.mergeable);
             bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
