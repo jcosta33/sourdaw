@@ -26,7 +26,7 @@ type Range = readonly [number, number];
  * in the worklet fails here instead of silently pinning the value.
  *
  * It is read rather than imported because a spec reaching into another module's
- * models is a deep cross-module import, and the test-inclusive dependency
+ * internals is a deep cross-module import, and the test-inclusive dependency
  * cruise refuses it — it admits only public module barrels, none of which
  * re-exports this constant.
  */
@@ -424,11 +424,12 @@ describe('ProofProcessor telemetry slot initialization', () => {
         floatView = new Float32Array(sab);
     });
 
-    // ── A negative, fractional, misaligned or out-of-bounds offset would throw
+    // ── A negative, Infinity, misaligned or out-of-bounds offset would throw
     // into the onmessage catch, which marks the processor faulted for the rest
     // of its life — one malformed initialization message permanently kills a
-    // device that was passing audio perfectly well. NaN does not throw at all:
-    // it coerces to 0 and silently maps another device's slot. ──
+    // device that was passing audio perfectly well. A fractional offset
+    // truncates and NaN does not throw: it coerces to 0, so either can silently
+    // map another device's slot. ──
     it.each([
         ['negative', -4],
         ['fractional', 4.5],

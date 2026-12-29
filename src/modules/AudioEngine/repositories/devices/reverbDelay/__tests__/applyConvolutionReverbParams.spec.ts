@@ -9,7 +9,8 @@ import { applyConvolutionReverbParams, IR_NAMES } from '../applyConvolutionRever
 import { createConvolutionReverb } from '../createConvolutionReverb';
 import { IR_GENERATORS } from '../helpers';
 
-// The impulse generator uses the `new AudioBuffer(...)` constructor form; jsdom omits it.
+// The impulse generator (`generateIR`) uses the `new AudioBuffer(...)` constructor
+// form; jsdom omits it.
 vi.stubGlobal('AudioBuffer', MockAudioBuffer);
 
 function param(node: unknown, property: string): { value: number } {

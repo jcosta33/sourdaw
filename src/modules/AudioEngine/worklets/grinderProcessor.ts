@@ -93,7 +93,10 @@ const MAX_GRINDER_BLOCK_SIZE = 2048;
  * start of the value region as *the number of automatable parameters* —
  * `GRINDER_AUTOMATABLE_PARAM_COUNT + index * stride`, here in `process()` and
  * in Rust's `apply_automatable_constants` / `apply_automatable_frame`. Rust
- * derives its copy from its own parameter contract length.
+ * derives its copy from `GRINDER_AUTOMATABLE_PARAM_CONTRACT.len()`, its own
+ * parameter contract; a crate test pins that contract against this JSON
+ * contract via `include_str!`, and a WASM layout check welds this derivation to
+ * the shipped binary.
  *
  * Deriving it means the two bases cannot drift apart: a parameter added to the
  * contract moves Rust's base, and a pinned literal here would leave every

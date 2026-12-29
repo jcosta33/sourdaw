@@ -37,7 +37,8 @@ vi.stubGlobal('sampleRate', 48_000);
 const FIRST_QUANTUM_FRAME = 12_800;
 let nextQuantumFrame = FIRST_QUANTUM_FRAME;
 
-// Mirrors the main-thread dropout slot indices (worklet stays isolated).
+// Mirrors the main-thread dropout slot indices (`DROPOUT_IDX`); the worklet
+// stays isolated.
 const BLOCKS_IDX = 0;
 const SILENT_FRAMES_IDX = 1;
 const LAST_FRAME_IDX = 2;

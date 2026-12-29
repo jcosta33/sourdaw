@@ -29,10 +29,11 @@ export type {
 } from '../../models/NativeSampleBank';
 
 /**
- * Names one backend's mapping session on the native side: the kept probe
- * registry that lets `prior` stay empty across one render's applies.
- * `revision` is how many commands the caller has had accepted — the history
- * the kept registry must represent for a resume to be sound.
+ * Names one backend's mapping session on the native side
+ * (`MappingSessionKeyPayload`): the kept probe registry that lets `prior` stay
+ * empty across one render's applies. `revision` is how many commands the caller
+ * has had accepted — the history the kept registry must represent for a resume
+ * to be sound.
  */
 export type MapGraphSessionKey = Readonly<{
     sessionId: string;

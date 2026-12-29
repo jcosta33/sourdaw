@@ -14,11 +14,11 @@
  * value and no underrun (Web Audio §2.6), and §2.2 puts its rendering on "a
  * normal thread". A worklet that takes 20 ms to fill a 2.667 ms quantum offline
  * produces bit-identical audio and a slower render. The ring therefore protects
- * against a deadline that does not exist offline, while its back-pressure and
- * macrotask pacing are what starve an export into 97–99 % silence. The consumer
- * cannot even wait for the producer: `Atomics.wait` is banned in
- * `AudioWorkletGlobalScope`, and the working group explicitly refused to relax
- * that for the offline case.
+ * against a deadline that does not exist offline, while its `TARGET_AHEAD`
+ * back-pressure and macrotask pacing are what starve an export into 97–99 %
+ * silence. The consumer cannot even wait for the producer: `Atomics.wait` is
+ * banned in `AudioWorkletGlobalScope`, and the working group explicitly refused
+ * to relax that for the offline case.
  *
  * Live keeps the Worker and ring so an overload starves only Grand Boule.
  *

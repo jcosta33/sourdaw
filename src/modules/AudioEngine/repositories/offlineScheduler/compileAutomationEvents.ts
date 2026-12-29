@@ -43,7 +43,7 @@ type ActiveWindowSeconds = { startSeconds: number; endSeconds: number };
  * segment the value came from.
  *
  * The bracket is a parameter rather than something the bound closes over
- * because live's bound is segment-local: `clampToLaneRange` raises a legacy
+ * because live's bound is segment-local: `boundAutomationLaneValue` raises a legacy
  * lane's ceiling only as far as the two points on either side of the beat it is
  * evaluating actually reach. A bound handed one ceiling for the whole lane is a
  * different function — on a lane whose peak sits in one segment and whose
@@ -68,15 +68,15 @@ export type CompileAutomationEventsOptions = {
      * the segment that value came from.
      *
      * Both of those positions are the whole of what this option is for, and
-     * both are the live path's. `getAutomationValueAtBeat` runs
-     * `clampToLaneRange(interpolated, lane, points[beforeIdx].value,
-     * points[beforeIdx + 1].value)` and *then* multiplies by the resolved link
-     * scale, because `minValue`/`maxValue` describe the source lane's own
-     * points rather than the scaled result — a `linkScale: -1` lane may
-     * legitimately land outside them. Folding this into `valueTransform` would
-     * bound the scaled value and flatten exactly that case; hoisting it out of
-     * the per-segment loop into one pass over the finished events would lose
-     * the bracket and bound a segment by a peak that is not in it.
+     * both are the live path's. `getAutomationValueAtBeat` calls
+     * `evaluateAutomationLaneAtBeat`, which runs `boundAutomationLaneValue`
+     * against the two points bracketing the beat and *then* multiplies by the
+     * resolved link scale, because `minValue`/`maxValue` describe the source
+     * lane's own points rather than the scaled result — a `linkScale: -1` lane
+     * may legitimately land outside them. Folding this into `valueTransform`
+     * would bound the scaled value and flatten exactly that case; hoisting it
+     * out of the per-segment loop into one pass over the finished events would
+     * lose the bracket and bound a segment by a peak that is not in it.
      *
      * Non-linear interpolation is why it is needed at all offline: 'smooth'
      * (Catmull-Rom) overshoots between control points by construction, and this
@@ -518,7 +518,7 @@ export function compileAutomationEvents(
             continue;
         }
         const relativeStart = visibleStart - regionStartSeconds;
-        // This segment's own bracket — the pair live hands `clampToLaneRange`
+        // This segment's own bracket — the pair live hands `boundAutomationLaneValue`
         // for every beat that resolves into it.
         const segmentFirstValue = current.point.value;
         const segmentSecondValue = next.point.value;

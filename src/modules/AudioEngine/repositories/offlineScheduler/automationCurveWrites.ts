@@ -9,7 +9,7 @@ import { eventStreamFrame } from './eventStreamFrame';
 import { type ScheduleCall } from './makeOfflineFrameScheduler';
 
 /**
- * The offline half of the live path's `clampToLaneRange` — the shared
+ * The offline half of live's lane bound — the shared
  * `boundAutomationLaneValue` kernel, evaluated on the same inputs. The law and
  * its reasons live on the kernel; this wrapper resolves the lane's floor,
  * declared ceiling and derived ceiling once per lane — all three are pure
@@ -51,10 +51,10 @@ function resolveLaneValueBound(
  * caller compiles those points with the same device slew the other
  * device-parameter branches use, so they are the glided grid the monitor
  * follows rather than one write per source point. The `compensationDelaySec`
- * shift is the live write path's: clip audio is shifted by the track's latency
- * compensation, so the automation that shapes it must shift identically, and
- * the region-start seed is re-anchored at 0 so the gap the shift opens holds
- * the lane's opening value.
+ * shift is `scheduleAutomationOnParam`'s: clip audio is shifted by the track's
+ * latency compensation, so the automation that shapes it must shift
+ * identically, and the region-start seed is re-anchored at 0 so the gap the
+ * shift opens holds the lane's opening value.
  */
 type ScheduleCurveWritePointsInput = {
     targets: OfflineCurveWriteTargets;

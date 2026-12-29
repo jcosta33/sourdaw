@@ -14,7 +14,8 @@ import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture
  * `getAutomationValueAtBeat` bounds the interpolated value to it before any
  * branch sees the value. The offline pan branch applies the same bound through
  * the shared kernel at the same position — before the platform's own
- * nominal-range clamp.
+ * nominal-range clamp. `StereoPannerNode.pan` has a nominal range of [-1, 1],
+ * and the Web Audio specification clamps every AudioParam write to it.
  *
  * The platform clamp alone would make the missing lane bound unobservable for a
  * lane declaring exactly [-1, 1] (the `addAutomationLane` default), but

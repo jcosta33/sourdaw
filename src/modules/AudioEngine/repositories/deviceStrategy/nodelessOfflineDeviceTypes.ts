@@ -8,7 +8,9 @@ import { isBuiltinSynthDevice, isDrumDevice } from '../../models/NoteInputKindBy
  * the export", so it must name the same device families the schedulers do —
  * exactly, not approximately. The drum and synth families come straight from
  * the note-input table, the same answers the live and offline schedulers
- * select on, so there is only one list to keep in agreement.
+ * select on, so there is only one list to keep in agreement. The offline
+ * scheduler, `scheduleTrackClips`, resolves a drum kit through
+ * `getDrumKitDefByIndex`.
  *
  * Anything that is *not* one of those families needs an individual entry below,
  * stating which code path renders it. There is deliberately no wildcard and no

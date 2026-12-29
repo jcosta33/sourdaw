@@ -26,9 +26,10 @@ export function compiledEventsToSegments(
     // shifted clock or its worklet steps before the audio it shapes. The shift
     // is applied in seconds, on the compiled events, before the seconds→frames
     // conversion below, so rounding happens exactly once. The region-start seed
-    // re-anchors at frame 0, as the other automation write paths do, so the
-    // device does not sit on its stale base value for the first
-    // `compensationDelaySec` of the render.
+    // re-anchors at frame 0 — the same re-anchoring `scheduleAutomationOnParam`
+    // and `scheduleCurveWritePoints` apply to theirs — so the device does not
+    // sit on its stale base value for the first `compensationDelaySec` of the
+    // render.
     //
     // A lane whose window closes exactly at the region start compiles to
     // several events all sitting at time zero (the seed `set@0`, plus a

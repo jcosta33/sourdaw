@@ -1,6 +1,6 @@
 /**
- * The text every cancelled native render's error carries. A seam contract —
- * never reword one side alone.
+ * The text every cancelled native render's error carries
+ * (`OFFLINE_RENDER_CANCELLED`). A seam contract — never reword one side alone.
  */
 export const NATIVE_OFFLINE_RENDER_CANCELLED = 'offline-render-cancelled';
 

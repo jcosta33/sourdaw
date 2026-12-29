@@ -20,8 +20,8 @@ import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Runtime surface of the current daw-dsp crate's KneadInstance. The committed
- * WASM glue predates these exports, so the methods are optional here and the
+ * Runtime surface of the current daw-dsp crate's KneadInstance. An older WASM
+ * binary may lack these exports, so the methods are optional here and the
  * processor feature-detects them: with an older binary the worklet keeps
  * processing (unshifted, right channel mirrored from left) instead of throwing
  * a TypeError and faulting into permanent passthrough.
@@ -63,8 +63,9 @@ type KneadClip = {
 };
 
 /**
- * Fallbacks for a clip record that predates these fields, so a reloaded project
- * renders what its panel shows.
+ * Fallbacks for a clip record that predates these fields, matching the clip seed
+ * and the editor's own defaults so a reloaded project renders what its panel
+ * shows.
  */
 const DEFAULT_RETUNE_SPEED_MS = 25;
 const DEFAULT_FORMANT_PRESERVE = true;

@@ -31,8 +31,8 @@ const OUT_LEFT_PTR = 0;
 const OUT_RIGHT_PTR = 4096;
 const FRAMES = 128;
 
-// Must mirror the main-thread telemetry slot geometry and the processor's own
-// literals.
+// Must mirror the main-thread telemetry slot geometry (`FERMENTER_IDX` /
+// `FERMENTER_SLOT_FLOATS`) and the processor's own literals.
 const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const PEAK_R_IDX = 1;

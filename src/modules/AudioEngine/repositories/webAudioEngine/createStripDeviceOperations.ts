@@ -139,8 +139,7 @@ function pickFromDeviceNode<TValue>(
 /**
  * Release held notes on every device that can hold one, through the generic
  * `controller.allNotesOff` every instrument descriptor already publishes.
- * Reading the registry's own surface means a new instrument cannot drift from
- * this list.
+ * Reading the registry's own surface means it cannot drift.
  *
  * One message per device, not a 128-note fan-out: each engine's `allNotesOff`
  * releases every voice internally. Levain in particular uses it to skip the

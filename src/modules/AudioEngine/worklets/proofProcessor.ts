@@ -233,10 +233,10 @@ class ProofProcessor extends AudioWorkletProcessor {
      * Map the telemetry slot that starts at `byteOffset` inside `sab`.
      *
      * A malformed slot description is ignored, never thrown on. A negative,
-     * fractional, Infinity, misaligned or out-of-bounds offset would make
-     * `new Float32Array` throw into the onmessage catch, which marks the
-     * processor faulted for the rest of its life. NaN does not throw: it coerces
-     * to offset 0 and silently maps the wrong slot. A bad initialization message
+     * Infinity, misaligned or out-of-bounds offset would make `new Float32Array`
+     * throw into the onmessage catch, which marks the processor faulted for the
+     * rest of its life. A fractional offset truncates and NaN coerces to offset
+     * 0, so either can silently map the wrong slot. A bad initialization message
      * must cost telemetry, not the audio the device was passing perfectly well.
      * Both views must fit whole, so the offset is bounded by the buffer minus
      * one complete slot.
