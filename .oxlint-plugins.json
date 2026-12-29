@@ -735,7 +735,6 @@
                 "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts",
                 "src/modules/Transport/useCases/scheduling/processLiveYeastTrackBlock.ts",
                 "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts",
-                "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts",
                 "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx",

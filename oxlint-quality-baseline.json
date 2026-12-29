@@ -14932,23 +14932,8 @@
         }
     },
     "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 23
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 14
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/Transport/useCases/scheduling/selectMidiClipsForSchedulerWindow.ts": {

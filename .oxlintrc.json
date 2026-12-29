@@ -1147,7 +1147,6 @@
                 "src/modules/Transport/useCases/playheadScheduler/prepareInitialBrowserPlayback.ts",
                 "src/modules/Transport/useCases/playheadScheduler/projectLoopAudioWindows.ts",
                 "src/modules/Transport/useCases/playheadScheduler/startPlayheadScheduler.ts",
-                "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
                 "src/modules/Transport/useCases/scheduling/selectMidiNotesForLoopWindow.ts",
                 "src/modules/Transport/useCases/tempoMap/projectEngineTransportMaps.ts",
                 "src/modules/Transport/useCases/transportControls/createAutomaticPunchEnding.ts",
