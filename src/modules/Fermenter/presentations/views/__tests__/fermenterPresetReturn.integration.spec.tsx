@@ -17,7 +17,7 @@ const presetBrowserMock = vi.hoisted(() =>
             <div data-testid="preset-browser">
                 {JSON.stringify(userPatches)}
                 <button type="button" onClick={() => onLoadPreset('fermenter-init')}>
-                    Load Init
+                    Blank Dough
                 </button>
             </div>
         )
@@ -130,10 +130,10 @@ describe('Fermenter preset return', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(browser).toHaveFocus();
         expect(revealBench).toHaveBeenCalledOnce();
-        fireEvent.click(within(browser).getByRole('button', { name: 'Load Init' }));
+        fireEvent.click(within(browser).getByRole('button', { name: 'Blank Dough' }));
         expect(commitFermenterPatchMock).toHaveBeenCalledWith({
             deviceId: 'fermenter-1',
-            patch: expect.objectContaining({ name: expect.any(String) }),
+            patch: expect.objectContaining({ name: 'Blank Dough' }),
             label: 'Audition Fermenter preset',
         });
 
