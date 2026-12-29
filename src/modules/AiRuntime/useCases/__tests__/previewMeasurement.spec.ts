@@ -1063,7 +1063,7 @@ describe('what a measured comparison can still play', () => {
         vi.unstubAllGlobals();
     });
 
-    it('renders a genuinely admitted section, its excerpt and the fallback until the project changes', async () => {
+    it('renders admitted context, fallback and stale approval', async () => {
         markerStore.set({
             markers: [],
             sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
@@ -1126,9 +1126,7 @@ describe('what a measured comparison can still play', () => {
         expect(screen.queryByText(complete)).toBeNull();
         expect(screen.queryByText(excerpt)).toBeNull();
         expect(screen.queryByText(fallback)).toBeNull();
-        expect(
-            screen.getByText('Measure the exact current proposal before auditioning it.')
-        ).toBeInTheDocument();
+        expect(screen.getByText('Measure the exact current proposal before auditioning it.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
     });
@@ -1150,7 +1148,10 @@ describe('what a measured comparison can still play', () => {
         const original = keptPair(input);
         rewriteAuditionRange(input, range, false);
         expect(keptPair(input).identity).toBe(original.identity);
-        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({ available: true, measuredRange: null });
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
     });
 
     it.each([
@@ -1165,7 +1166,10 @@ describe('what a measured comparison can still play', () => {
         flushAutomergeStorageWrites();
         const input = await proposeAuditionedDrums();
         rewriteAuditionRange(input, range, true);
-        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({ available: true, measuredRange: null });
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
     });
 
     it('refuses a malformed persisted audition without throwing', async () => {
