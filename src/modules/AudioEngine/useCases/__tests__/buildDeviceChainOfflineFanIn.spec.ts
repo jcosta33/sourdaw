@@ -36,6 +36,7 @@ vi.mock('../../repositories/deviceStrategy/setupDeviceStrategies', async () => {
 });
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: () => false,
