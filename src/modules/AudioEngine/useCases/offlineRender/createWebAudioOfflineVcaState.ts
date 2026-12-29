@@ -152,11 +152,8 @@ function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaComman
         syncVcaMembers(store, command.vcaId, 'gain');
         return;
     }
-    if (command.kind === 'set-vca-mute') {
-        vca.muted = command.muted;
-        syncVcaMembers(store, command.vcaId, 'mute');
-        return;
-    }
+    vca.muted = command.muted;
+    syncVcaMembers(store, command.vcaId, 'mute');
 }
 
 export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, OfflineTrackStrip>) {

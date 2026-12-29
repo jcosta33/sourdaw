@@ -586,7 +586,7 @@ describe('playAuditionNote of a kit pad under solo', () => {
     }
 
     beforeEach(() => {
-        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+        fillAudioEngineToken(audioEngine);
         noteOn.mockClear();
         noteOff.mockClear();
         mocks.previewIntents.current?.dispose();
