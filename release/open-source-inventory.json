@@ -28,6 +28,7 @@
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
+                ".dependency-cruiser-warning-census.json",
                 ".dependency-cruiser.cjs",
                 ".editorconfig",
                 ".gitignore",
@@ -158,7 +159,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:8e5fc4d4519ca605d4dcf0ac7884900480e9c8055652ef0dba001e3d243407c3:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:efa66bfa38984c3e5ecb5ec0a5b8cc415bd089acaeeb6ca5e35aaaf8f18141c7:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -282,7 +283,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290",
+                "sha256:d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576",
                 "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
@@ -358,7 +359,7 @@
                 "sha256:45259c508c8dad298d975a2559fc2f8e0b0d707a18ccc501e74f3aa889cd281d:src/modules/BrowserAi/models/InferenceRequest.ts",
                 "sha256:c4e4e5ba9ceb16f7da586195bbc498d4235fefaae49f068f934234bf5fbb723b:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
-                "sha256:79825048a714b52c3da3ef8059f9d5ae8bbd956e9a5429b4f6cd835b9d4b34cb:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
+                "sha256:7ec2006854879a204f107d749a6e8a07b4f5ed50be66b70e14756cab334ed0a7:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
                 "sha256:4ca8247600f2ca71acaea7eb4269da043d100268b32a200eb8950f7d274c83b8:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
                 "sha256:98e7e51a748d7682e40641b0900c3d24c51841a5909b2218478bff6ab1ded4a7:src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
                 "sha256:e60470a259d6312007330c3aef12090c6a17887108ff722d5f5b6a9a8b3e7d9b:src/modules/BrowserAi/workers/tfjs/sessions.ts",
@@ -1402,7 +1403,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9:public/wasm/manifest.json"
+                "sha256:d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1676,6 +1677,8 @@
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
@@ -1931,7 +1934,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "b83b9f161ea032ecda36342dad9728c2c6e697f643fcbd4e3672053b2109f104",
+            "sha256": "167dfbb579ee7ead8e246f5d57971fbda90c2e25fa108ce5f3413f2ea2dcd73b",
             "projection": "package-json-packaging"
         },
         {
@@ -1944,7 +1947,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290"
+            "sha256": "d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576"
         },
         {
             "path": "Cargo.toml",
@@ -1961,7 +1964,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9"
+            "sha256": "d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4"
         }
     ],
     "externalReferences": [
@@ -2681,6 +2684,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx"
             ]
         },

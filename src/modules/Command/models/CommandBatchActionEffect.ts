@@ -238,6 +238,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     removeShortMidiOverlaps: NONE,
     createDrumPreviewBranches: { create: true },
     deleteDrumPreviewBranches: NONE,
+    pruneUnreachableYeastRacks: NONE,
     copyMidiArticulations: NONE,
     restoreMidiClipNotes: NONE,
     quantizeNoteLengths: NONE,
@@ -495,5 +496,9 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     discardRecording: NONE,
     restoreRecording: NONE,
     appendOverdubControllers: NONE,
+    addMidiFx: NONE,
+    removeMidiFx: NONE,
+    bypassMidiFx: NONE,
+    updateMidiFxParam: NONE,
     removeOverdubControllers: NONE,
 };

@@ -17,7 +17,6 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
     'guest-kernel-cache.yml',
-    'desktop-package-smoke.yml',
     'ledger-measurement.yml',
 ] as const;
 

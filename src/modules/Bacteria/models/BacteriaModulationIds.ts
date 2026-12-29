@@ -4,14 +4,13 @@ import { type BacteriaModAssignment } from './BacteriaPatch';
 
 /**
  * Mirrors the live worklet's own refusal in `BacteriaNode.setModAssignments`
- * and the engine's own table capacity
- * (`BacteriaEngine::MAX_MOD_ASSIGNMENTS`, `crates/daw-dsp/src/bacteria/engine.rs`).
+ * and the engine's own table capacity (`BacteriaEngine::MAX_MOD_ASSIGNMENTS`).
  */
 const MAX_MOD_ASSIGNMENTS = 64;
 
 /**
  * The string → numeric-id grammar for the engine's modulation matrix
- * (`BacteriaInstance::add_mod_assignment` in `crates/daw-dsp/src/bacteria/mod.rs`).
+ * (`BacteriaInstance::add_mod_assignment`).
  *
  * The patch model spells assignments in UI ids (`BacteriaModAssignment`), the
  * wasm boundary takes small integers. Mapping lives here — in the bridge, not
@@ -128,16 +127,10 @@ export function mapBacteriaModAssignments(assignments: BacteriaModAssignment[]):
         }
         const amount = assignment.amount * range;
         // The wire and the live worklet both carry `amount` as an `f32`
-        // (`ModAssignmentPayload.amount`, `crates/sourdaw-native/src/commands/graph.rs`;
-        // the wasm boundary here). A JS number is a finite f64 all the way up
-        // to ~1.8e308, so an amount this door would otherwise let through —
-        // one whose UI depth times `MODULATION_TARGET_RANGE` overflows f32 —
-        // stays finite over the wire and only turns into `f32::INFINITY` once
-        // the far side narrows it, tripping the native `finite()` guard after
-        // the fact and refusing the whole batch that carries it rather than
-        // just this table. Refusing here, before either carrier is asked to
-        // send it, keeps that failure a per-table refusal instead of a
-        // whole-session or whole-export one.
+        // (`ModAssignmentPayload.amount`). A JS number can stay finite as f64
+        // yet overflow once narrowed to f32, where the native `finite()` guard
+        // would reject the whole batch. Refusing here keeps the failure to
+        // this table.
         if (!Number.isFinite(Math.fround(amount))) {
             logger.warn(
                 `[bacteriaParamBridge] mapBacteriaModAssignments: scaled amount for source "${assignment.sourceId}" ` +
@@ -159,10 +152,10 @@ export function mapBacteriaModAssignments(assignments: BacteriaModAssignment[]):
  * own [`MAX_MOD_ASSIGNMENTS`]-row limit.
  *
  * Shared by `prepareOfflineBacteria` (offline export) and
- * `resolveNativeBacteriaModAssignments` (the native runtime-sink projection,
- * `src/modules/Bacteria/useCases/`) so the two carriers cannot drift on which
- * tables they refuse — an offline or native render must never apply a
- * routing the live node itself would have refused.
+ * `resolveNativeBacteriaModAssignments` (the native runtime-sink projection)
+ * so the two carriers cannot drift on which tables they refuse — an offline or
+ * native render must never apply a routing the live node itself would have
+ * refused.
  */
 export function resolveMappedBacteriaModAssignments(
     assignments: readonly BacteriaModAssignment[] | null

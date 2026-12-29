@@ -23,9 +23,8 @@ function encodedBytes(value: string): number {
 
 // Every caller of this streaming path rebuilds `system` per turn (chat context, MIDI
 // prompts), so it is never byte-identical across requests — a cache breakpoint here
-// would pay a write and never earn a read. The tool-plan request
-// (generateAnthropicToolCalls.ts) has a static system prompt and large tool schemas
-// and carries its own breakpoint instead.
+// would pay a write and never earn a read. The tool-plan request has a static system
+// prompt and large tool schemas and carries its own breakpoint instead.
 function buildRequestBody(
     input: Pick<RequestAnthropicStreamInput, 'model' | 'system' | 'messages' | 'maxTokens' | 'thinking'>
 ): string {

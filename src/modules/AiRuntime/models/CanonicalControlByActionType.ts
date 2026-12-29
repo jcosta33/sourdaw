@@ -156,6 +156,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     removeShortMidiOverlaps: ownControl,
     createDrumPreviewBranches: ownControl,
     deleteDrumPreviewBranches: ownControl,
+    pruneUnreachableYeastRacks: ownControl,
     copyMidiArticulations: ownControl,
     restoreMidiClipNotes: ownControl,
     quantizeNoteLengths: ownControl,
@@ -409,5 +410,9 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     discardRecording: ownControl,
     restoreRecording: ownControl,
     appendOverdubControllers: ownControl,
+    addMidiFx: ownControl,
+    removeMidiFx: ownControl,
+    bypassMidiFx: ownControl,
+    updateMidiFxParam: ownControl,
     removeOverdubControllers: ownControl,
 };

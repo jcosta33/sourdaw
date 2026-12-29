@@ -4,7 +4,8 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { normalizeTrack, type Clip } from '../../models/Track';
-import { defaultTrackState, sanitizeTrackSnapshot, trackStore, type TrackStoreState } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { defaultTrackState, trackStore, type TrackStoreState } from '../trackStore';
 
 type TestDoc = {
     [key: string]: unknown;

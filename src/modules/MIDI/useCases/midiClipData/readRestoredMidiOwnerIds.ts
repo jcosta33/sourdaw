@@ -164,6 +164,7 @@ const restoredMidiOwnerIdsByActionType: {
     removeShortMidiOverlaps: noOwnerIds,
     createDrumPreviewBranches: noOwnerIds,
     deleteDrumPreviewBranches: noOwnerIds,
+    pruneUnreachableYeastRacks: noOwnerIds,
     copyMidiArticulations: noOwnerIds,
     restoreMidiClipNotes: noOwnerIds,
     quantizeNoteLengths: noOwnerIds,
@@ -417,6 +418,10 @@ const restoredMidiOwnerIdsByActionType: {
     discardRecording: noOwnerIds,
     restoreRecording: noOwnerIds,
     appendOverdubControllers: noOwnerIds,
+    addMidiFx: noOwnerIds,
+    removeMidiFx: noOwnerIds,
+    bypassMidiFx: noOwnerIds,
+    updateMidiFxParam: noOwnerIds,
     removeOverdubControllers: noOwnerIds,
 };
 

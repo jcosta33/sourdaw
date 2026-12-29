@@ -180,6 +180,7 @@ export const masterGainProjectionByActionType: {
     removeShortMidiOverlaps: keepMasterPercent,
     createDrumPreviewBranches: keepMasterPercent,
     deleteDrumPreviewBranches: keepMasterPercent,
+    pruneUnreachableYeastRacks: keepMasterPercent,
     copyMidiArticulations: keepMasterPercent,
     restoreMidiClipNotes: keepMasterPercent,
     quantizeNoteLengths: keepMasterPercent,
@@ -433,6 +434,10 @@ export const masterGainProjectionByActionType: {
     discardRecording: keepMasterPercent,
     restoreRecording: keepMasterPercent,
     appendOverdubControllers: keepMasterPercent,
+    addMidiFx: keepMasterPercent,
+    removeMidiFx: keepMasterPercent,
+    bypassMidiFx: keepMasterPercent,
+    updateMidiFxParam: keepMasterPercent,
     removeOverdubControllers: keepMasterPercent,
 };
 

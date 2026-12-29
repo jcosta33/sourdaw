@@ -154,8 +154,8 @@ export function persistCanonicalReviewDossier(
 
 /**
  * Whether this run replays a review its plan-carrying bundle already records. A replay posts
- * nothing: reviewer diversity already admitted the recorded review, and `recordedPublicationReplay`
- * proves it still stands exact. The escalation warning is not logged again for a replay.
+ * nothing: the recorded review was already admitted, and `recordedPublicationReplay` proves it
+ * still stands exact. The escalation warning is not logged again for a replay.
  */
 export function bundleReplaysRecordedPublication(
     bundle: string,

@@ -953,12 +953,12 @@ minimum determines the Auto WAV length for this fixture.
 
 ### Listening tests
 
-Rendered and played audio is judged through measurements and spectrogram images, not by ear. Capture
-with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
-unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
-`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
-holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
-Live runs are not CI-collectable.
+Listening evidence is optional human verification by the owner, never a CI-collectable or agent-run
+check or delivery gate. It judges rendered and played audio through measurements and spectrogram
+images, not by ear. The owner runs it on macOS with BlackHole 2ch against a prepared unpacked lane
+build, with one live run at a time host-wide. The
+[listening-tests skill](../.agents/skills/listening-tests/SKILL.md) holds the scenario format, safety
+invariants, expectation rules and the defect-versus-owner-audition line.
 
 ### Hosted browser quantum measurements
 
@@ -1024,8 +1024,8 @@ immutable base/head revisions, including both rename paths. It publishes `pr-val
 with the selected profile and lint plan and the reasons per path. Documentation and known
 review tooling take the narrow profiles: a documentation-only pull request runs the standing static
 and security jobs; explicitly known review tooling also runs script types, lint, static contracts
-and security checks. Application builds and native checks require a product or unclassified
-change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
+and security checks. Native checks require a product or unclassified
+change; Nightly owns the complete application build and unit suite. Unknown scripts, build configuration and mixed product changes keep
 broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. Required validation also runs the bounded `Affected unit tests` job: an affected
 selection executes the sealed changed product unit specs and fails `Gate` when it fails;

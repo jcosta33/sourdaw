@@ -247,6 +247,7 @@ export const macroReplayPayloadResetByActionType: {
     removeShortMidiOverlaps: keepRecordedPayload,
     createDrumPreviewBranches: keepRecordedPayload,
     deleteDrumPreviewBranches: keepRecordedPayload,
+    pruneUnreachableYeastRacks: keepRecordedPayload,
     copyMidiArticulations: keepRecordedPayload,
     restoreMidiClipNotes: keepRecordedPayload,
     quantizeNoteLengths: keepRecordedPayload,
@@ -500,5 +501,9 @@ export const macroReplayPayloadResetByActionType: {
     discardRecording: keepRecordedPayload,
     restoreRecording: keepRecordedPayload,
     appendOverdubControllers: keepRecordedPayload,
+    addMidiFx: keepRecordedPayload,
+    removeMidiFx: keepRecordedPayload,
+    bypassMidiFx: keepRecordedPayload,
+    updateMidiFxParam: keepRecordedPayload,
     removeOverdubControllers: keepRecordedPayload,
 };

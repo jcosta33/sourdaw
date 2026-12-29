@@ -5,7 +5,7 @@ import { useStore } from '#/infra/store/useStore';
 import { addAutomationLane, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 
-import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
+import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 vi.mock('#/utils/Styles/cn', () => ({
@@ -66,7 +66,7 @@ vi.mock('../AutomationControls', () => ({
 }));
 
 vi.mock('../../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: vi.fn(() => [
+    getAutomationParameterOptions: vi.fn(() => [
         { id: 'volume', name: 'Volume' },
         { id: 'pan', name: 'Pan' },
     ]),
@@ -119,7 +119,7 @@ describe('TrackAutomationSection', () => {
         vi.clearAllMocks();
         vi.mocked(useStore).mockReturnValue({ lanes: [] });
         mockTrackStore.value = { tracks: [] };
-        vi.mocked(getAutomatableParams).mockReturnValue([
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
             { id: 'volume', name: 'Volume', min: 0, max: 2 },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
         ]);
@@ -209,7 +209,7 @@ describe('TrackAutomationSection', () => {
     });
 
     it('batches a missing built-in device base value with addAutomationLane', () => {
-        vi.mocked(getAutomatableParams).mockReturnValue([
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
             { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid', min: 0.25, max: 4 },
         ]);
         mockTrackStore.value = {

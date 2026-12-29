@@ -1,13 +1,13 @@
 /**
- * The live MIDI programme, read off project truth (#3892).
+ * The live MIDI programme, read off project truth.
  *
  * `projectLiveMidiProgramme` is pure and takes its clock, its notes and its
  * projectors as values; this is the one place that binds them to the stores —
  * the same split `readLiveGraphProgramme` makes, and the same reason: the
- * projection is what a spec drives, and the binding is what a session runs.
+ * projection is what a test drives, and the binding is what a session runs.
  *
- * The projectors are the composition root's (`bootstrap.ts`), which is what
- * keeps the engine's take, the browser's and the bounce on one groove, one
+ * The projectors are the composition root's, which is what keeps the engine's
+ * take, the browser's and the bounce on one groove, one
  * chord track and one tempo map. An unconfigured projector answers no notes
  * rather than a guessed placement, exactly as the audio programme refuses.
  */

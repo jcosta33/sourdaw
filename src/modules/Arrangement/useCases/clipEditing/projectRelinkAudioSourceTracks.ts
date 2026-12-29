@@ -4,7 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type Clip, type Track } from '../../models/Track';
 import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { planRippleDelete } from '../rippleDelete/planRippleDelete';
 
 import { resolveClipRestoreInsertionIndex } from './resolveClipRestoreInsertionIndex';
@@ -273,6 +273,7 @@ const relinkPrefixStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,
@@ -526,6 +527,10 @@ const relinkPrefixStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

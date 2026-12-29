@@ -22,7 +22,9 @@ import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadT
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 
 export type DirectorySwitchOutcome =
-    { status: 'aborted' } | { status: 'replaced'; replaced: ReplacedProject; loadingSetByThisLoad: boolean };
+    | { status: 'aborted' }
+    | { status: 'declined' }
+    | { status: 'replaced'; replaced: ReplacedProject; loadingSetByThisLoad: boolean };
 
 type SwitchDirectoryInput = {
     directory: PreparedProjectDirectoryRead;
@@ -280,6 +282,10 @@ export async function switchToDirectoryDocument({
             branchLoss: explicit ? 'confirm' : 'reload-open-project',
         });
         if (reset.status === 'refused') {
+            if (reset.reason === 'declined') {
+                restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
+                return { status: 'declined' };
+            }
             if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
                 restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
                 return { status: 'aborted' };

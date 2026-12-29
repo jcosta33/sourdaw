@@ -225,6 +225,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     removeShortMidiOverlaps: noHandlerMintedIds,
     createDrumPreviewBranches: noHandlerMintedIds,
     deleteDrumPreviewBranches: noHandlerMintedIds,
+    pruneUnreachableYeastRacks: noHandlerMintedIds,
     copyMidiArticulations: noHandlerMintedIds,
     restoreMidiClipNotes: noHandlerMintedIds,
     quantizeNoteLengths: noHandlerMintedIds,
@@ -503,6 +504,10 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     discardRecording: noHandlerMintedIds,
     restoreRecording: noHandlerMintedIds,
     appendOverdubControllers: noHandlerMintedIds,
+    addMidiFx: noHandlerMintedIds,
+    removeMidiFx: noHandlerMintedIds,
+    bypassMidiFx: noHandlerMintedIds,
+    updateMidiFxParam: noHandlerMintedIds,
     removeOverdubControllers: noHandlerMintedIds,
 };
 

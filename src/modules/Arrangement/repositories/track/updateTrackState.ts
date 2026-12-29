@@ -1,4 +1,5 @@
-import { recordTrackSelectionIntent, trackStore } from '../../stores/trackStore';
+import { recordTrackSelectionIntent } from '../../stores/trackSelectionIntent';
+import { trackStore } from '../../stores/trackStore';
 
 import { type TrackState } from './getTrackState';
 

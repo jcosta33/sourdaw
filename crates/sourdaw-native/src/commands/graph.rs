@@ -1087,9 +1087,32 @@ pub struct ClapAuxSourcePayload {
 pub struct ClapDetectorTargetPayload {
     device_id: String,
     instance_id: String,
-    engine_plugin_id: usize,
+    engine_plugin_id: Option<usize>,
     engine_incarnation: String,
     port_id: u32,
+    project_endpoint: Option<ProjectClapDetectorEndpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ProjectClapDetectorEndpoint {
+    track_id: String,
+    descriptor_id: String,
+    stopped_fence: u64,
+}
+
+fn project_clap_detector_target(
+    command: &GraphCommandPayload,
+) -> Option<&ClapDetectorTargetPayload> {
+    match command {
+        GraphCommandPayload::ConnectClapDetector { target, .. }
+        | GraphCommandPayload::DisconnectClapDetector { target }
+            if target.project_endpoint.is_some() =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -1115,18 +1138,6 @@ struct DetectorTarget {
     engine_plugin_id: usize,
     engine_incarnation: String,
     port: DetectorEndpointPort,
-}
-
-impl From<&ClapDetectorTargetPayload> for DetectorTarget {
-    fn from(target: &ClapDetectorTargetPayload) -> Self {
-        Self {
-            device_id: target.device_id.clone(),
-            instance_id: target.instance_id.clone(),
-            engine_plugin_id: target.engine_plugin_id,
-            engine_incarnation: target.engine_incarnation.clone(),
-            port: DetectorEndpointPort::Clap(target.port_id),
-        }
-    }
 }
 
 impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
@@ -4115,9 +4126,17 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
+    project_clap_effect: Option<ProjectClapEffect>,
     engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
+}
+
+/// Expected identity for the standalone saved-route edit being mapped.
+#[derive(Debug)]
+struct ProjectClapEffect {
+    engine_plugin_id: usize,
+    descriptor_id: String,
 }
 
 /// One instance a device may bind to: where it splices, the plugin's name for
@@ -4186,6 +4205,7 @@ impl HostedInstances {
                 .collect(),
             engine_incarnation: None,
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -4214,6 +4234,7 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -4232,6 +4253,37 @@ impl HostedInstances {
             registry.engine_incarnation(),
             &engine_plugins,
         ))
+    }
+
+    fn clap_detector_target(
+        &self,
+        target: &ClapDetectorTargetPayload,
+        registry: &GraphRegistry,
+    ) -> Result<DetectorTarget, GraphRefusal> {
+        let engine_plugin_id = match (&target.project_endpoint, target.engine_plugin_id) {
+            (None, Some(effect_id)) => effect_id,
+            (Some(project), None) => {
+                let device = registry
+                    .devices
+                    .get(&target.device_id)
+                    .ok_or(GraphRefusal::DetectorEndpoint)?;
+                if device.strip_id != project.track_id {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                self.project_clap_effect
+                    .as_ref()
+                    .ok_or(GraphRefusal::DetectorStale)?
+                    .engine_plugin_id
+            }
+            _ => return Err(GraphRefusal::DetectorStale),
+        };
+        Ok(DetectorTarget {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        })
     }
 
     fn detector_runtime(
@@ -4262,6 +4314,11 @@ impl HostedInstances {
         match target.port {
             DetectorEndpointPort::Clap(port_id) => runtime
                 .try_with_control(Duration::from_millis(20), |plugin| {
+                    if self.project_clap_effect.as_ref().is_some_and(|effect| {
+                        plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                    }) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
                     let binding = plugin
                         .resolve_clap_detector_input(port_id)
                         .ok_or(GraphRefusal::DetectorPort)?;
@@ -4595,10 +4652,9 @@ fn map_device(
     // registration.
     //
     // For bacteria the thread is not only a budget: one of its names allocates
-    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`,
-    // `crates/daw-engine/src/scheduler.rs`), and `BacteriaBody::load_patch`
-    // here is the only door that applies it — its audio-thread `set_param`
-    // drops it.
+    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`), and
+    // `BacteriaBody::load_patch` here is the only door that applies it — its
+    // audio-thread `set_param` drops it.
     //
     // For proof the record carries something no `SetParam` behind it could
     // stand in for either: the five `chain_order_{n}` keys spelling the module
@@ -4799,9 +4855,8 @@ fn map_device(
         //
         // A device that names no bank, or names one this process does not hold
         // committed, is refused rather than built: a body with no bank renders
-        // digital silence (`PluginCore::builtin`,
-        // `crates/daw-engine/src/scheduler.rs`), so splicing one in would put a
-        // mute device on the strip and leave the player looking for the fault
+        // digital silence (`PluginCore::builtin`), so splicing one in would put
+        // a mute device on the strip and leave the player looking for the fault
         // in their own project. The refusal travels the same door every other
         // unbuildable device takes — audible strips carry the reason back and
         // silent ones drop the device ([`refuse_or_degrade`]) — so a muted or
@@ -4874,8 +4929,8 @@ fn map_device(
     // ring applies commands in the order they are pushed.
     //
     // No dry line goes with it. A dry line is read on the bypassed pass alone
-    // (`run_dry_delay`, `crates/daw-engine/src/scheduler.rs`), and that is the
-    // pass on which this body declares 0: the pass hands the block on
+    // (`run_dry_delay`), and that is the pass on which this body declares 0:
+    // the pass hands the block on
     // untouched, which is exactly the identity a line aimed at 0 would be. So
     // there is no pass on which a line here could hold anything, and shipping
     // one would only feed a ring the mix never reads.
@@ -6024,7 +6079,7 @@ fn map_command(
         } => connect_detector(
             source_strip_id,
             *source_channel,
-            target.into(),
+            hosted.clap_detector_target(target, registry)?,
             registry,
             hosted,
             ops,
@@ -6049,7 +6104,12 @@ fn map_command(
         }
 
         GraphCommandPayload::DisconnectClapDetector { target } => {
-            disconnect_detector(target.into(), registry, ops)
+            let saved_route = target.project_endpoint.is_some();
+            let target = hosted.clap_detector_target(target, registry)?;
+            if saved_route {
+                hosted.map_detector(&target)?;
+            }
+            disconnect_detector(target, registry, ops)
         }
 
         GraphCommandPayload::DisconnectVst3Detector { target } => {
@@ -7977,6 +8037,13 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::ProjectClapDetectorStandalone.to_string(),
+        ));
+    }
+
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
         return result_json(&GraphApplyResultPayload::rejected(
@@ -8229,11 +8296,37 @@ pub(super) async fn apply_live_batch(
             .engine_plugins
             .lock()
             .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        HostedInstances::snapshot(
+        let mut hosted = HostedInstances::snapshot(
             HostedBindingLaw::Engine,
             registry_guard.engine_incarnation(),
             &instances,
-        )
+        );
+        if let Some((target, endpoint)) = project_clap_target.and_then(|target| {
+            target
+                .project_endpoint
+                .as_ref()
+                .map(|endpoint| (target, endpoint))
+        }) {
+            let Some(instance) = instances.get(&target.instance_id) else {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorEndpoint.to_string(),
+                ));
+            };
+            let entry = &instance.load_resolution.entry;
+            if entry.format != "clap"
+                || endpoint.descriptor_id.is_empty()
+                || entry.descriptor_id != endpoint.descriptor_id
+            {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorStale.to_string(),
+                ));
+            }
+            hosted.project_clap_effect = Some(ProjectClapEffect {
+                engine_plugin_id: instance.engine_plugin_id,
+                descriptor_id: endpoint.descriptor_id.clone(),
+            });
+        }
+        hosted
     };
 
     // The Crumbs instances a device may be spliced onto, read here for the
@@ -8292,7 +8385,12 @@ pub(super) async fn apply_live_batch(
     let has_detector_edit = batch.commands.iter().any(is_detector_edit);
     if has_detector_edit {
         let position = engine.transport_position_snapshot();
-        if position.playing || position.batches_applied != baseline_fence {
+        if position.playing
+            || position.batches_applied != baseline_fence
+            || project_clap_target
+                .and_then(|target| target.project_endpoint.as_ref())
+                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+        {
             return result_json(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
@@ -22430,7 +22528,7 @@ mod tests {
     /// record is its globals plus six bands' worth of band-prefixed names. It
     /// carries one more reason of its own — one of the engine's names allocates
     /// when it lands, and this thread is the only one allowed to run it
-    /// (`BACTERIA_CONTROL_THREAD_ONLY`, `crates/daw-engine/src/scheduler.rs`).
+    /// (`BACTERIA_CONTROL_THREAD_ONLY`).
     ///
     /// The render is what says the patch was applied rather than merely not
     /// sent, and the oracle is the largest sample-by-sample difference between
@@ -24543,9 +24641,9 @@ mod tests {
     /// render, built with `parameter_values` as its patch.
     ///
     /// The note is 60, which is the first pad of the machine's high bank
-    /// (`toaster_pad_for_note`, `crates/daw-engine/src/scheduler.rs`), so the
-    /// hit lands on pad 0 and what the patch did to that pad is audible here —
-    /// or the patch never reached the instance the mapper built.
+    /// (`toaster_pad_for_note`), so the hit lands on pad 0 and what the patch
+    /// did to that pad is audible here — or the patch never reached the
+    /// instance the mapper built.
     fn render_patched_toaster(parameter_values: Value) -> Vec<f32> {
         const SAMPLE_RATE: f32 = 48_000.0;
         const FRAMES: usize = 1_440;

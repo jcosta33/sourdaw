@@ -76,7 +76,9 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addGainEnvelopePoint'
+        | 'addMidiFx'
         | 'appendOverdubControllers'
+        | 'bypassMidiFx'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -89,6 +91,7 @@ function createOwnerEntryReplayContract(
         | 'moveSection'
         | 'removeChordEvent'
         | 'removeGainEnvelopePoint'
+        | 'removeMidiFx'
         | 'reorderSection'
         | 'resetClipGainEnvelope'
         | 'resizeSection'
@@ -99,6 +102,7 @@ function createOwnerEntryReplayContract(
         | 'toggleClipGainEnvelope'
         | 'unfreezeTrack'
         | 'updateChordEvent'
+        | 'updateMidiFxParam'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -161,6 +165,15 @@ function createTransportToggleReplayContracts(): readonly SessionActionContract[
  */
 function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
+}
+
+function createMidiFxReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('addMidiFx'),
+        createOwnerEntryReplayContract('removeMidiFx'),
+        createOwnerEntryReplayContract('bypassMidiFx'),
+        createOwnerEntryReplayContract('updateMidiFxParam'),
+    ];
 }
 
 function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
@@ -307,6 +320,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createMidiFxReplayContracts(),
         ...createGainEnvelopeReplayContracts(),
         ...createLoopAndSoloSafeReplayContracts(),
         ...createMarkerAndSectionReplayContracts(),

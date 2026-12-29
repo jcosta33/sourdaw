@@ -5,21 +5,18 @@ import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
 
 /**
- * #2532 conformance gate — OFFLINE side. Do not delete without replacing.
+ * Conformance gate for the offline side. Do not delete without replacing.
  *
- * The offline projector must realise every clip at the rate the shared kernel
- * (`#/utils/stretchRatioBound`) produces, because that kernel is also what
- * the live scheduler routes through — the mix you bounce is the mix you
- * monitor. The sibling spec in Transport `scheduling`
- * (`scheduleAudioClips.spec.ts`, "realises a stored stretch ratio … at
- * exactly the shared-law rate") pins the live routing against the same
- * kernel, and `src/utils/__tests__/stretchRatioBound.spec.ts` pins the law
- * itself. If either runtime re-forks its bound, one of these trips.
+ * The offline projector must realise every clip at the rate the shared stretch
+ * kernel produces, because that kernel is also what the live scheduler routes
+ * through — the mix you bounce is the mix you monitor. The live scheduler routes
+ * through the same kernel; if the offline projector re-forks its bound, this
+ * gate trips.
  *
- * Both siblings pin the same clip geometry (4 beats at 120 BPM flat, a 100 s
- * buffer) so the material-seconds numbers below are the same numbers the
- * live spec asserts against `source.start()`'s duration argument: rate and
- * material span agree across the two runtimes, not just rate.
+ * The clip geometry (4 beats at 120 BPM flat, a 100 s buffer) makes the
+ * material-seconds numbers below match what the live scheduler hands
+ * `source.start()` as its duration argument: rate and material span agree across
+ * the two runtimes, not just rate.
  */
 
 const CLIP_SPAN_SECONDS = 2; // 4 beats at 120 BPM.
@@ -77,7 +74,7 @@ describe('stretch-ratio bound conformance — offline projector applies the shar
             expect(playbacks[0]!.playbackRate).toBe(expectedRate);
             // Material seconds = min(timeline span, buffer / rate) * rate: the
             // same arithmetic `scheduleAudioClips` hands `source.start()` for
-            // this geometry (its regression rows pin these exact numbers).
+            // this geometry.
             expect(playbacks[0]!.playDuration * playbacks[0]!.playbackRate).toBeCloseTo(expectedMaterialSeconds, 9);
             // The corrupt rows really are corrupt: their raw values would have
             // divided or blown past the buffer had the bound not floor/ceilinged

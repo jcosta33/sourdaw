@@ -311,6 +311,7 @@ const plannedSendByActionType: {
     removeShortMidiOverlaps: unchangedSend,
     createDrumPreviewBranches: unchangedSend,
     deleteDrumPreviewBranches: unchangedSend,
+    pruneUnreachableYeastRacks: unchangedSend,
     copyMidiArticulations: unchangedSend,
     restoreMidiClipNotes: unchangedSend,
     quantizeNoteLengths: unchangedSend,
@@ -564,6 +565,10 @@ const plannedSendByActionType: {
     discardRecording: unchangedSend,
     restoreRecording: unchangedSend,
     appendOverdubControllers: unchangedSend,
+    addMidiFx: unchangedSend,
+    removeMidiFx: unchangedSend,
+    bypassMidiFx: unchangedSend,
+    updateMidiFxParam: unchangedSend,
     removeOverdubControllers: unchangedSend,
 };
 

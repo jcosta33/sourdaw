@@ -1,16 +1,10 @@
-/**
- * Shared generation-style type unions.
- *
- * These unions are the single source of truth for the melody / chord /
- * drum style identifiers accepted by `AiGeneration` algorithm implementations.
- */
+/** Single source of truth for the style identifiers generation algorithms accept. */
 
 export type MelodyStyle = 'simple' | 'arpeggiated' | 'stepwise' | 'rhythmic' | 'ambient';
 
 /**
- * Scale vocabulary for the melody-generation algorithm. Distinct domain from
- * the pattern-template `ScaleType` in `MidiPatternType.ts`: the two vocabularies
- * describe different consumers (melody algorithm vs pattern templates) and must
+ * Scale vocabulary for the melody-generation algorithm. Distinct from the
+ * pattern-template `ScaleType`: the two describe different consumers and must
  * not be merged or cross-assigned.
  */
 export type MelodyScaleType =
