@@ -70,7 +70,7 @@ function audioKey(app: FrameLocator): Locator {
     return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
-async function setDisplayScale(app: FrameLocator, scale: number): Promise<void> {
+async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<void> {
     await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
@@ -355,7 +355,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
 
         try {
             const { frame, app } = await openScaledApplication(page);
-            await setDisplayScale(app, scale);
+            await setDisplayScale(app, frame, scale);
             await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
             await runPaletteCommand(page, app, 'Add CV Pitch Output');
 
@@ -507,7 +507,7 @@ test('leaves focus on the status bar after a mouse user closes the audio card', 
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
-    await setDisplayScale(app, 2);
+    await setDisplayScale(app, frame, 2);
 
     const key = audioKey(app);
     await key.press('Enter');

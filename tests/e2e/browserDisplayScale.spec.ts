@@ -38,7 +38,7 @@ async function findApplicationFrame(page: Page): Promise<Frame> {
     return frame;
 }
 
-async function setDisplayScale(app: FrameLocator, scale: number): Promise<Locator> {
+async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<Locator> {
     await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
@@ -417,12 +417,12 @@ test('browser display scale preserves viewport geometry and interactions at 50%,
     await expect(page.getByTestId('app-shell')).toHaveCount(0);
     await expect(app.getByTestId('app-shell')).toHaveCount(1);
 
-    const dragPreferences = await setDisplayScale(app, 1);
+    const dragPreferences = await setDisplayScale(app, frame, 1);
     await expectUiScaleDragKeepsGeometryUntilCommit(page, frame, dragPreferences);
     await dragPreferences.getByRole('button', { name: 'Done', exact: true }).click();
 
     for (const scale of [0.5, 1, 1.25, 2]) {
-        const preferences = await setDisplayScale(app, scale);
+        const preferences = await setDisplayScale(app, frame, scale);
         await expectPreferencesUsable(app, preferences, scale);
         await expectFrameGeometry(page, frame, scale);
         await expectRestoredFrameReceivesGlobalShortcut(page, app);
