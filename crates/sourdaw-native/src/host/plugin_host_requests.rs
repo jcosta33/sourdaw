@@ -67,7 +67,7 @@ use daw_plugin_host::{
     HostedPluginRuntime, PluginFormat, PluginHostRequest,
 };
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -409,14 +409,17 @@ fn rescan_parameters(
                 if !plugin.take_parameters_rescan() {
                     return None;
                 }
-                let preserve_pending_values =
-                    plugin.format() == PluginFormat::Clap && owner.has_pending_parameter_writes();
-                Some((plugin.get_parameters(), preserve_pending_values))
+                let pending_ids = if plugin.format() == PluginFormat::Clap {
+                    owner.pending_parameter_ids()
+                } else {
+                    HashSet::new()
+                };
+                Some((plugin.get_parameters(), pending_ids))
             },
         )
         .map_err(HostRequestError::from)?;
 
-    if let Some((mut parameters, preserve_pending_values)) = rescanned {
+    if let Some((mut parameters, pending_ids)) = rescanned {
         // Audio may drain after enumeration; a newer host write must wait
         // until this snapshot's values have reached the cache.
         cache_parameters(
@@ -424,7 +427,7 @@ fn rescan_parameters(
             instance_id,
             runtime,
             &mut parameters,
-            preserve_pending_values,
+            &pending_ids,
         );
         drop(visit);
 
@@ -482,7 +485,7 @@ fn cache_parameters(
     instance_id: &str,
     runtime: &SharedHostedPlugin,
     parameters: &mut [daw_plugin_host::PluginParameter],
-    preserve_pending_values: bool,
+    pending_ids: &HashSet<u32>,
 ) {
     let Ok(mut guard) = engine_plugins.lock() else {
         eprintln!(
@@ -497,11 +500,11 @@ fn cache_parameters(
         return;
     }
 
-    if preserve_pending_values {
+    if !pending_ids.is_empty() {
         let writable_values: HashMap<_, _> = instance
             .parameters
             .iter()
-            .filter(|parameter| !parameter.is_read_only)
+            .filter(|parameter| !parameter.is_read_only && pending_ids.contains(&parameter.id))
             .map(|parameter| (parameter.id, parameter.value))
             .collect();
 
