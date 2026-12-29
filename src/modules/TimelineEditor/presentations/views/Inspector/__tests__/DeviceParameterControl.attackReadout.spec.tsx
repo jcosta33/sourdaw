@@ -5,7 +5,7 @@ import { getPluginById } from '#/modules/Arrangement/useCases';
 
 import { DeviceParameterControl } from '../DeviceParameterControl';
 
-import { type Device } from '../../../../models/TrackViewTypes';
+import type { Device } from '../../../../models/TrackViewTypes';
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: (_store: unknown, defaultState: unknown) => defaultState,
