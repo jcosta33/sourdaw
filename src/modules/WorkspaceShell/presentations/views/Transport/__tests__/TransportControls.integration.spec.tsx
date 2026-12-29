@@ -125,9 +125,9 @@ describe('TransportControls command integration', () => {
             </TooltipProvider>
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
         await act(async () => {
-            fireEvent.click(screen.getByLabelText('Count-in bars: 1. Click to cycle.'));
+            fireEvent.click(screen.getByRole('radio', { name: '2' }));
         });
         await waitFor(() => {
             expect(transportStore.value?.countInBars).toBe(2);
@@ -138,7 +138,7 @@ describe('TransportControls command integration', () => {
             await undo();
         });
         expect(transportStore.value?.countInBars).toBe(1);
-        expect(screen.getByLabelText('Count-in bars: 1. Click to cycle.')).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: '1 bar' })).toBeChecked();
 
         await act(async () => {
             await redo();

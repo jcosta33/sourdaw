@@ -367,8 +367,8 @@ syncBuiltinESMExports();
     });
 
     it('should run in every desktop packaging chain', () => {
-        // electron-builder packages whatever `crates/sourdaw-native/*.node`
-        // exists; without this step a DMG ships no native surface, silently.
+        // electron-builder packages whatever native addon has been staged; without
+        // this step a DMG ships no native surface, silently.
         const repoRoot = resolve(import.meta.dirname, '../..');
         const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
             scripts: Record<string, string>;

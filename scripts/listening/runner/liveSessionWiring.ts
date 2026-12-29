@@ -28,7 +28,7 @@ export type WiringInit = {
     record: RunRecord;
     runDir: string;
     scenarioId: string;
-    /** The lane's `electron/out/main.js`, which finds the app's processes by command line. */
+    /** The lane's Electron entry; the app's processes are found by its command line. */
     appMarker: string;
     lock: HeldLock;
     /** Where the pending-restore record lives; a temp path in specs. */
@@ -82,7 +82,7 @@ function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord, res
 }
 
 /**
- * The bookkeeping that keeps a killed or interrupted run recoverable (#8651): the pending-restore
+ * The bookkeeping that keeps a killed or interrupted run recoverable: the pending-restore
  * record, the emergency handlers and what each settlement does to them. `runScenario` only calls
  * these, so specs drive the real wiring through injected doubles and temp paths.
  */

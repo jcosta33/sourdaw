@@ -104,6 +104,7 @@ async function createEndpoint({
         },
         hasCrdtDoc: () => false,
         getCrdtDocIds: () => [],
+        readDocumentOrigins: () => [],
         persistCrdtProject: persistCurrentProject,
         runCrdtPersistenceBarrier: async (
             operation: (input: {
