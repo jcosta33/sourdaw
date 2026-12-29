@@ -1,3 +1,5 @@
+import type { StorageHydrateOptions } from './types';
+
 type PendingCandidate<TData, TWriteMetadata> = {
     value: TData | null;
     revision: number;
@@ -57,4 +59,43 @@ export function projectAutomergeStorageView<TData, TWriteMetadata>(
         value: projector.project(collectPendingViewMetadata(pending, scope?.owner, scope?.unscopedOwner)),
         revision,
     };
+}
+
+export function createAuthorityProjectors<TData>(
+    hasToCrdt: boolean,
+    projectCommittedLocalState?: (input: {
+        authorityValue: TData;
+        localValue: TData;
+        previousLocalValue?: TData;
+    }) => TData
+) {
+    const mergePartialAuthority = (localValue: TData | null, authorityValue: TData): TData => {
+        if (hasToCrdt && localValue !== null && typeof localValue === 'object' && typeof authorityValue === 'object') {
+            return { ...localValue, ...authorityValue };
+        }
+        return authorityValue;
+    };
+
+    const projectCommitLocalState = (authorityValue: TData | null, localValue: TData | null): TData | null => {
+        if (!projectCommittedLocalState || authorityValue === null || localValue === null) {
+            return authorityValue;
+        }
+        return projectCommittedLocalState({ authorityValue, localValue });
+    };
+
+    const keepLocalRuntimeState = (
+        authorityValue: TData | null,
+        localValue: TData | null,
+        options: StorageHydrateOptions | undefined
+    ): TData | null => {
+        if (!options?.keepLocalRuntimeState || !projectCommittedLocalState) {
+            return authorityValue;
+        }
+        if (authorityValue === null || localValue === null) {
+            return authorityValue;
+        }
+        return projectCommittedLocalState({ authorityValue, localValue });
+    };
+
+    return { mergePartialAuthority, projectCommitLocalState, keepLocalRuntimeState };
 }

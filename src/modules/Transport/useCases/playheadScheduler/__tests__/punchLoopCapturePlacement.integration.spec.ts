@@ -74,6 +74,7 @@ import {
     projectMidiClipPlayback,
     isValidMidiNoteSnapshot,
     setMidiInputTrack,
+    setMonitoredSynthVoicePort,
     setRecordingMidiAdmissionPort,
     triggerLiveNoteOff,
     triggerLiveNoteOn,
@@ -91,6 +92,7 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { getTransportHandlers } from '../../getTransportHandlers';
 import { projectPpqEndpoints } from '../../projectPpqEndpoints';
+import { prepareMonitoredSynthVoice } from '../../scheduling/startMonitoredSynthVoice';
 import { resolveTempoAtBeat } from '../../tempoMap/resolveTempoAtBeat';
 import { captureNativeRecordingContext } from '../../transportControls/captureNativeRecordingContext';
 import { executePlayheadSeek } from '../../transportControls/executePlayheadSeek';
@@ -4565,6 +4567,7 @@ describe('punch audio capture loop placement', () => {
                 recordingMidiSourceBeatAt,
                 isRecordingMidiInputExcluded,
             });
+            setMonitoredSynthVoicePort(prepareMonitoredSynthVoice);
             const audioEngine = readAudioEngine();
             const contextDescriptors = Object.getOwnPropertyDescriptors(audioEngine.context);
             const platform = createMockAudioContext();

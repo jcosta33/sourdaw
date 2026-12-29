@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setSectionColor } from '../../useCases/marker/sectionOperations/setSectionColor';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isSetSectionColorSessionEntry } from './markerForwardSessionEntryValidators';
 
 export const handleSetSectionColor = createHandler<'setSectionColor'>({
     canReportConflict: true,
@@ -41,4 +42,5 @@ export const handleSetSectionColor = createHandler<'setSectionColor'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetSectionColorSessionEntry,
 });

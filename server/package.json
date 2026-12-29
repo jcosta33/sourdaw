@@ -9,11 +9,11 @@
         "start": "node dist/collab-server.js"
     },
     "dependencies": {
-        "ws": "^8.23.0"
+        "ws": "^8.23.4"
     },
     "devDependencies": {
         "@types/ws": "^8.18.2",
-        "tsx": "^4.23.15",
-        "typescript": "^7.0.2"
+        "tsx": "^4.23.16",
+        "typescript": "^7.1.2"
     }
 }

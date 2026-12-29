@@ -5,6 +5,22 @@ use crate::host::ui_thread::{release_on_ui_thread, UiThread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Keep a runtime whose UI-thread release did not land in the retirement vec,
+/// deduplicated like every other retirement. The vec is the already-Arc handle
+/// an owned offline-plugin set keeps, so its drop does not need `AppState`.
+pub(crate) fn retain_retired_engine_plugin_in(
+    retired_engine_plugins: &Mutex<Vec<Arc<SharedHostedPlugin>>>,
+    runtime: Arc<SharedHostedPlugin>,
+) {
+    match retired_engine_plugins.lock() {
+        Ok(mut retired_plugins) => retain_runtime_once(&mut retired_plugins, runtime),
+        Err(poisoned) => {
+            let mut retired_plugins = poisoned.into_inner();
+            retain_runtime_once(&mut retired_plugins, runtime);
+        }
+    }
+}
+
 pub(super) fn retain_runtime_once<Runtime>(
     retired_runtimes: &mut Vec<Arc<Runtime>>,
     runtime: Arc<Runtime>,
@@ -127,15 +143,7 @@ impl Drop for InFlightReleases<'_> {
 
 impl AppState {
     pub fn retain_retired_engine_plugin(&self, runtime: Arc<SharedHostedPlugin>) {
-        match self.retired_engine_plugins.lock() {
-            Ok(mut retired_plugins) => {
-                retain_runtime_once(&mut retired_plugins, runtime);
-            }
-            Err(poisoned) => {
-                let mut retired_plugins = poisoned.into_inner();
-                retain_runtime_once(&mut retired_plugins, runtime);
-            }
-        }
+        retain_retired_engine_plugin_in(&self.retired_engine_plugins, runtime);
     }
 
     /// Reclamation point for the retirement vec. Runs off the audio thread, on
