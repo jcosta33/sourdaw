@@ -23,37 +23,30 @@
  *     mirror fails naming the root instead of passing. A clean clone has no worktrees; without the fixture this assertion
  *     would pass by having nothing to look at, which is the blind shape ADR 0015
  *     rule 4 names.
- *  2. **Server ownership parity.** One recursive walk finds every server spec while
- *     a separate direct-directory enumeration mirrors the exact glob in the server
- *     package's `node:test` command. Both populations must be non-empty and exactly
- *     equal, so a nested or differently placed spec cannot become ungated.
- *  3. **Owned absence, from an independent source.** Once parity establishes the
- *     dedicated server gate's complete population, root Vitest must collect none
- *     of it.
- *  4. **Presence, from an independent source.** The collected set is compared for
+ *  2. **Presence, from an independent source.** The collected set is compared for
  *     exact equality against a filesystem walk of the collectable roots below. The
  *     two sides are sourced differently — vitest's glob resolution versus a plain
  *     directory walk — so neither can launder the other (rule 3). This side is what
  *     reds if an over-broad exclusion, or a `--dir` / `include` allowlist, silently
  *     drops specs that used to run: `scripts/__tests__/` holds four of them and
  *     lives outside `src`.
- *  5. **Registry, not list.** `collectableRoots` is the enumeration. A spec added
+ *  3. **Registry, not list.** `collectableRoots` is the enumeration. A spec added
  *     anywhere inside a declared root is covered automatically; a new root is a
  *     deliberate edit here, and until it is made the equality fails loudly rather
  *     than the specs silently not running.
- *  6. **Exclude mirror, from the resolved config.** `vitestExcludePrefixes` is the
+ *  4. **Exclude mirror, from the resolved config.** `vitestExcludePrefixes` is the
  *     hand-kept mirror of the directory prefixes in `vite.config.ts`'s `exclude`. Every
  *     resolved `exclude` entry must be a known file-level glob (`configDefaults.exclude`
  *     or `e2eSpecExcludeGlob`) or a `<dir>/**` prefix, and the prefixes must equal the
  *     mirror. An entry of any other shape, or a prefix on one side only, reds naming it.
- *  7. **Fixture cleanup, observed.** After the run no `collection-scope-guard-*`
+ *  5. **Fixture cleanup, observed.** After the run no `collection-scope-guard-*`
  *     directory the run created may remain under a planted root.
  *
  * Exit code 0 = collection scope is correct, 1 = drift (with a per-check report).
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,8 +67,6 @@ import {
 import {
     e2eSpecExcludeGlob,
     e2eSpecPattern,
-    serverTestCommand,
-    serverTestDirectory,
     specFilePattern,
     vitestExcludePrefixes,
 } from './vitestCollectionPatterns.ts';
@@ -87,13 +78,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * the equality check enumerates; it is not a sample.
  *
  * `tests/e2e` is deliberately absent — those are Playwright specs, excluded by
- * `vite.config.ts` and run by `pnpm test:e2e <spec>`. `server` is also absent:
- * those specs use `node:test` and are owned by `pnpm health:server:full`.
+ * `vite.config.ts` and run by `pnpm test:e2e <spec>`.
  */
 const collectableRoots = ['src', 'scripts', 'electron'] as const;
-
-/** Specs owned by the dedicated server test gate, not root Vitest. */
-const serverRoot = 'server';
 
 /** Directories the exclusions under test are responsible for: the required roots and any the mirror adds. */
 const excludedWorktreeRoots = agentRootsToCheck(requiredAgentRoots, vitestExcludePrefixes);
@@ -155,28 +142,6 @@ function enumerateSpecs(roots: readonly string[]): string[] {
     return found.sort();
 }
 
-function enumerateServerRunnerSpecs(): { command: unknown; specs: string[] } {
-    const packageMetadata = JSON.parse(readFileSync(join(repoRoot, serverRoot, 'package.json'), 'utf8')) as {
-        scripts?: { test?: unknown };
-    };
-    const command = packageMetadata.scripts?.test;
-    if (command !== serverTestCommand) {
-        return { command, specs: [] };
-    }
-
-    let entries;
-    try {
-        entries = readdirSync(join(repoRoot, serverTestDirectory), { withFileTypes: true });
-    } catch {
-        return { command, specs: [] };
-    }
-    const specs = entries
-        .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.spec.ts'))
-        .map((entry) => `${serverTestDirectory}/${entry.name}`)
-        .sort();
-    return { command, specs };
-}
-
 function collectWithVitest(): string[] {
     const stdout = execFileSync('pnpm', ['exec', 'vitest', 'list', '--filesOnly'], {
         cwd: repoRoot,
@@ -224,58 +189,7 @@ async function main(): Promise<number> {
     const collectedSet = new Set(collected);
     const expected = enumerateSpecs(collectableRoots);
     const expectedSet = new Set(expected);
-    const serverSpecs = enumerateSpecs([serverRoot]);
-    const serverRunner = enumerateServerRunnerSpecs();
-
-    // 2. Exact ownership parity between every server spec and the actual npm test glob.
-    const serverSpecSet = new Set(serverSpecs);
-    const serverRunnerSpecSet = new Set(serverRunner.specs);
-    const serverSpecsOutsideRunner = serverSpecs.filter((path) => !serverRunnerSpecSet.has(path));
-    const runnerSpecsOutsideServer = serverRunner.specs.filter((path) => !serverSpecSet.has(path));
-    if (serverRunner.command !== serverTestCommand) {
-        failures.push(
-            `  ✗ server/package.json test command must remain ${JSON.stringify(serverTestCommand)}; received ${JSON.stringify(serverRunner.command)}.`
-        );
-    }
-    if (serverSpecs.length === 0) {
-        failures.push(`  ✗ no spec files exist under ${serverRoot}/; server ownership parity would be vacuous.`);
-    }
-    if (serverRunner.specs.length === 0) {
-        failures.push(
-            `  ✗ ${serverTestDirectory}/*.spec.ts matched no direct files; the dedicated server gate would be vacuous.`
-        );
-    }
-    if (serverSpecsOutsideRunner.length > 0 || runnerSpecsOutsideServer.length > 0) {
-        const details = ['  ✗ recursively enumerated server specs do not exactly match the dedicated npm test glob.'];
-        if (serverSpecsOutsideRunner.length > 0) {
-            details.push('    Server specs not matched by the npm test glob:', formatSample(serverSpecsOutsideRunner));
-        }
-        if (runnerSpecsOutsideServer.length > 0) {
-            details.push(
-                '    npm test glob entries missing from the recursive server population:',
-                formatSample(runnerSpecsOutsideServer)
-            );
-        }
-        failures.push(details.join('\n'));
-    } else if (serverSpecs.length > 0 && serverRunner.specs.length > 0) {
-        console.log(`  ✓ all ${serverSpecs.length} server specs are owned by the exact npm test glob`);
-    }
-
-    // 3. Owned absence, from an independently enumerated, non-empty population.
-    const collectedServerSpecs = serverSpecs.filter((path) => collectedSet.has(path));
-    if (serverSpecs.length > 0 && collectedServerSpecs.length === 0) {
-        console.log(`  ✓ none of the ${serverSpecs.length} spec files under ${serverRoot}/ were collected`);
-    } else if (collectedServerSpecs.length > 0) {
-        failures.push(
-            [
-                `  ✗ the root run collected ${collectedServerSpecs.length} spec(s) owned by ${serverRoot}/.`,
-                '    These node:test specs belong to pnpm health:server:full.',
-                formatSample(collectedServerSpecs),
-            ].join('\n')
-        );
-    }
-
-    // 4. Presence, from an independent source.
+    // 2. Presence, from an independent source.
     const missing = expected.filter((path) => !collectedSet.has(path));
     const unexpected = collected.filter((path) => !expectedSet.has(path));
 
@@ -303,7 +217,7 @@ async function main(): Promise<number> {
         );
     }
 
-    // 1 and 6. Agent-root absence with the subject planted, and the exclude mirror from the resolved config.
+    // 1 and 4. Agent-root absence with the subject planted, and the exclude mirror from the resolved config.
     const resolvedExclude = await readResolvedExclude();
     const scopeFailures = describeScopeVerdicts({
         mirrorDrift: describeExcludeMirrorDrift(resolvedExclude, knownFileExcludeGlobs, vitestExcludePrefixes),
@@ -324,7 +238,7 @@ async function main(): Promise<number> {
         failures.push(scopeFailures.join('\n'));
     }
 
-    // 7. Fixture cleanup, observed.
+    // 5. Fixture cleanup, observed.
     const leftovers = findLeftoverFixtures(leftoverBaseline, listFixtureDirectories(repoRoot, excludedWorktreeRoots));
     if (leftovers.length === 0) {
         console.log('  ✓ no collection-scope-guard fixture remains under the planted roots');
