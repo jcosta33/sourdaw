@@ -1,22 +1,22 @@
 {
     "schemaVersion": 1,
     "package": "electron",
-    "version": "45.6.1",
-    "specifier": "45.6.1",
-    "integrity": "sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==",
+    "version": "45.8.2",
+    "specifier": "45.8.2",
+    "integrity": "sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==",
     "license": "MIT",
     "repository": "https://github.com/electron/electron",
-    "revision": "5be310e6f2e0fe786f6496fb7cfbf113f99c8139",
+    "revision": "829b69e8cb3579771a0412e5ba35f46aabc55de8",
     "licenseSha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
     "chromium": {
-        "version": "156.0.8078.129",
+        "version": "156.0.8078.159",
         "repository": "https://chromium.googlesource.com/chromium/src",
-        "revision": "1a2e4e6fe632976b81792a677a258fff32de7c05"
+        "revision": "cabfd9f86d24cac5d80b14fe5922086df8517f4d"
     },
     "node": {
-        "version": "v24.23.0",
+        "version": "v24.24.0",
         "repository": "https://github.com/nodejs/node",
-        "revision": "77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5"
+        "revision": "5ce7963b998f5e944b6f18def1dbe23e7e2e164d"
     },
     "ffmpeg": {
         "repository": "https://chromium.googlesource.com/chromium/third_party/ffmpeg",
@@ -27,31 +27,31 @@
         {
             "platform": "darwin",
             "arch": "arm64",
-            "archive": "electron-v45.6.1-darwin-arm64.zip",
-            "sha256": "dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec",
-            "ffmpegSha256": "69293fe1de3c4dcb03790ca82646887298e5be803c8285a7863d4550b4884e18",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.2-darwin-arm64.zip",
+            "sha256": "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e",
+            "ffmpegSha256": "0459c34824d9b04804b1ca3917244eaf6f1892127b40942a8bf4836e68ac6180",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "linux",
             "arch": "arm64",
-            "archive": "electron-v45.6.1-linux-arm64.zip",
-            "sha256": "1943c907c218ad10579a0cab7b2a0e19c4ad3c3c0206f571de58b1cdba536213",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.2-linux-arm64.zip",
+            "sha256": "95495383472fad0dd0ad369db46ec53b59ec74b47ce44efc3f67011b8b31eecc",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "linux",
             "arch": "x64",
-            "archive": "electron-v45.6.1-linux-x64.zip",
-            "sha256": "c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.2-linux-x64.zip",
+            "sha256": "fac4e412c83c71d4fe78c098aba46486db84e76e7511bce28dfe914ee2c737a3",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "win32",
             "arch": "x64",
-            "archive": "electron-v45.6.1-win32-x64.zip",
-            "sha256": "e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d",
-            "noticesSha256": "18dafa1588a758ede0cd0026f2878c8d613a88b99f05930816307b4ec340228e"
+            "archive": "electron-v45.8.2-win32-x64.zip",
+            "sha256": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3",
+            "noticesSha256": "438eec3367c72097014af514ec0b7ddb3c8cc0830f7f699ab396931ed96ee888"
         }
     ]
 }

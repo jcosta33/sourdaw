@@ -30,8 +30,8 @@ export function runE2eDevServer(
     const child = spawn(command, args, {
         cwd: root,
         stdio: 'inherit',
-        // Acceptance documents must survive an editor socket disconnect. The
-        // pinned Vite patch also fences its reconnect reload when HMR is off.
+        // Acceptance documents must survive an editor socket disconnect.
+        // sourdawImmutableHmrClientPlugin fences reconnect reload when HMR is off.
         env: admission ? process.env : { ...process.env, NO_HMR: '1' },
     });
     const launchAfter = Date.now();

@@ -965,14 +965,6 @@ describe('package scripts and gitignore', () => {
         const port: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
-            verifyStaleBaseSpecs: () => ({
-                status: 'skipped-current-base',
-                mainOid: 'main',
-                mergeBase: 'main',
-                specs: [],
-                lintFiles: [],
-                typecheckScripts: [],
-            }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1036,22 +1028,9 @@ describe('package scripts and gitignore', () => {
             },
         };
 
-        deliverPullRequest(2495, port, tracker, undefined, {
-            head: initial.headRefOid,
-            tested: [
-                {
-                    action: 'Inspect the stack',
-                    observed: 'The dependent PR targets the approved branch',
-                    outcome: 'passed',
-                },
-            ],
-            untested: [],
-        });
+        deliverPullRequest(2495, port, tracker);
 
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
-        expect(receiptBody).toContain(
-            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
-        );
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([
@@ -1254,7 +1233,6 @@ describe('package scripts and gitignore', () => {
             'scripts/deliverGithubRest.ts',
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
-            'scripts/deliverStaleBaseSpecs.ts',
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
@@ -1275,7 +1253,6 @@ describe('package scripts and gitignore', () => {
             'scripts/laneRemovalOwnershipStore.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
-            'scripts/lintTargets.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
@@ -1293,6 +1270,8 @@ describe('package scripts and gitignore', () => {
             'scripts/resourceGuardLintRecovery.ts',
             'scripts/resourceGuardProcessStart.ts',
             'scripts/resourceGuardProcessTree.ts',
+            'scripts/resourceGuardRecovery.ts',
+            'scripts/resourceGuardTestFilterRecovery.ts',
             'scripts/resourceGuardStorage.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/reviewPolicyMarker.ts',
@@ -1447,7 +1426,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/deliverGithubRest.ts',
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
-                    'scripts/deliverStaleBaseSpecs.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',
@@ -1468,7 +1446,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/laneRemovalOwnershipStore.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
-                    'scripts/lintTargets.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
@@ -1486,6 +1463,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/resourceGuardLintRecovery.ts',
                     'scripts/resourceGuardProcessStart.ts',
                     'scripts/resourceGuardProcessTree.ts',
+                    'scripts/resourceGuardRecovery.ts',
+                    'scripts/resourceGuardTestFilterRecovery.ts',
                     'scripts/resourceGuardStorage.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/reviewPolicyMarker.ts',
@@ -3528,7 +3507,6 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
-                    verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -3602,7 +3580,6 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
-            verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -4260,14 +4237,6 @@ try {
         const deliveryPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
-            verifyStaleBaseSpecs: () => ({
-                status: 'skipped-current-base',
-                mainOid: 'main',
-                mergeBase: 'main',
-                specs: [],
-                lintFiles: [],
-                typecheckScripts: [],
-            }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),

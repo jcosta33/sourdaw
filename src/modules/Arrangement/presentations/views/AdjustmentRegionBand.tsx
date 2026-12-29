@@ -1,5 +1,6 @@
 import type {
     CSSProperties,
+    HTMLAttributes,
     KeyboardEvent as ReactKeyboardEvent,
     MouseEvent as ReactMouseEvent,
     ReactElement,
@@ -141,6 +142,9 @@ type RegionEdgesProps = Pick<
     'liveRegion' | 'onContextMenu' | 'onDoubleClick' | 'onDragStart' | 'onEdgeKeyDown'
 > & { gripClass: string };
 
+// A window splitter separator is focusable even though aria-query lists `separator` as a structure role.
+const SPLITTER_FOCUS_PROPS: Pick<HTMLAttributes<HTMLDivElement>, 'tabIndex'> = { tabIndex: 0 };
+
 const RegionEdges = ({
     liveRegion,
     gripClass,
@@ -152,7 +156,7 @@ const RegionEdges = ({
     <>
         <div
             role="separator"
-            tabIndex={0}
+            {...SPLITTER_FOCUS_PROPS}
             aria-orientation="vertical"
             aria-label="Region start"
             aria-valuenow={liveRegion.startBeat}
@@ -168,7 +172,7 @@ const RegionEdges = ({
         />
         <div
             role="separator"
-            tabIndex={0}
+            {...SPLITTER_FOCUS_PROPS}
             aria-orientation="vertical"
             aria-label="Region end"
             aria-valuenow={liveRegion.endBeat}

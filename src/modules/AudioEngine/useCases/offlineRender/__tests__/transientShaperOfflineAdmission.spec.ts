@@ -20,6 +20,8 @@ const transport = {
     commitLevainBank: vi.fn(),
     releaseLevainBank: vi.fn(),
     renderGraphOffline: vi.fn(),
+    beginGraphOffline: vi.fn(),
+    nextGraphOfflineSection: vi.fn(),
     mapGraphBatch: vi.fn(),
     applyGraphCommands: vi.fn(),
 };

@@ -1,7 +1,8 @@
 /**
  * Workspace-local view shape of Arrangement's PluginDescriptor / DeviceParameter
- * (AGENTS.md §95 — model isolation). These are NOT re-exports; Workspace owns
- * its own types here containing the fields its views render.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * These are NOT re-exports; Workspace owns its own types here containing the
+ * fields its views render.
  */
 
 export type DeviceParameterTypeView = 'float' | 'int' | 'bool' | 'choice';

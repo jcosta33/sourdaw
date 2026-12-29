@@ -207,7 +207,6 @@ type SequenceCursor<TDoc> = {
     document: Doc<TDoc>;
     sequence: number;
     startOp: number;
-    previousOwnHash?: string;
     previousHeads: Heads;
     time?: number;
     operationCount: number;
@@ -229,7 +228,6 @@ function readSourceHistoryNode<TDoc>(actor: string, cursor: SequenceCursor<TDoc>
     cursor.startOp = Math.max(cursor.startOp, entry.maxOp);
     if (entry.actor === actor && entry.seq > cursor.sequence) {
         cursor.sequence = entry.seq;
-        cursor.previousOwnHash = entry.hash;
     }
     for (const dependency of entry.deps) {
         if (!history.discovered.has(dependency)) {
@@ -284,10 +282,8 @@ function readSequenceChunk<TDoc>(
     let canonicalEncoding: SequenceMeasureDetail['canonicalEncoding'];
     try {
         const decoded = assertCompleteCanonicalChange(bytes);
+        // Canonical chunks depend on the previous frontier heads, not a non-head own ancestor.
         const dependencies = new Set(cursor.previousHeads);
-        if (cursor.previousOwnHash) {
-            dependencies.add(cursor.previousOwnHash);
-        }
         const validation = assertDecodedAuthority(decoded, bytes, {
             actor: input.actor,
             sequence: cursor.sequence,
@@ -376,7 +372,6 @@ function admitSequenceChunk<TDoc>(
         });
         assertCurrent();
         cursor.previousHeads = [hash];
-        cursor.previousOwnHash = hash;
         cursor.sequence++;
         cursor.startOp += span;
         cursor.operationCount += span;

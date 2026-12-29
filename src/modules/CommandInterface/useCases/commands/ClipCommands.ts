@@ -1,5 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { renameClip, splitClip } from '#/modules/Arrangement/useCases';
+import { renameClip } from '#/modules/Arrangement/useCases';
 import { transportStore, playheadPositionRef } from '#/modules/Transport/stores';
 import { promptUser } from '#/utils/Notification/promptUser';
 
@@ -51,8 +51,7 @@ export const clipCommands: CallableCommandEntry[] = [
             const clipId = getSelectedClipId();
             const beat = transportStore.value ? playheadPositionRef.current : 0;
             if (clipId) {
-                splitClip(clipId, beat);
-                onCommitted?.();
+                void executeCommandAction(onCommitted, { type: 'splitClip', payload: { clipId, beat } });
             }
         },
     },
