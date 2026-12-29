@@ -9,6 +9,7 @@ import { types } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseDocument } from 'yaml';
 
 import {
     assertNativeSourceBinding,
