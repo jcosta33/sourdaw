@@ -29,7 +29,7 @@ describe('Crumbs telemetry ownership', () => {
     });
 
     it('fences the previous owner only when the replacement is accepted', () => {
-        crumbsStore.set({ a: { ...defaultCrumbsState }, b: { ...defaultCrumbsState } });
+        crumbsStore.set({ a: defaultCrumbsState, b: defaultCrumbsState });
         const a = acquireCrumbsTelemetry('a');
         const other = acquireCrumbsTelemetry('b');
         a.promote();
@@ -48,7 +48,7 @@ describe('Crumbs telemetry ownership', () => {
     });
 
     it('rejects stale reservations and invalidates pending and active owners on retirement', () => {
-        crumbsStore.set({ a: { ...defaultCrumbsState } });
+        crumbsStore.set({ a: defaultCrumbsState });
         const a = acquireCrumbsTelemetry('a');
         a.promote();
         const b = acquireCrumbsTelemetry('a');

@@ -31,9 +31,7 @@ vi.mock('#/modules/Crumbs/useCases/positionTracking', () => ({
     subscribeToPosition: () => () => {},
 }));
 
-const wasmModule = new WebAssembly.Module(
-    readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'))
-);
+const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 const FRAMES = 128;
 
 type Processor = {

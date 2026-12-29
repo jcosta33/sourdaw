@@ -46,13 +46,19 @@ function crumbsFailureNode(state: CrumbsLoadState): BuiltinDeviceNode | null {
     return state.publishedNode;
 }
 
-function createLoadedCrumbsNode(
-    result: CrumbsNodeResult,
-    deviceId: string,
-    deviceType: string,
-    preparation: ReturnType<typeof createCrumbsPreparation>,
-    destroy: () => void
-): BuiltinDeviceNode {
+function createLoadedCrumbsNode({
+    result,
+    deviceId,
+    deviceType,
+    preparation,
+    destroy,
+}: {
+    result: CrumbsNodeResult;
+    deviceId: string;
+    deviceType: string;
+    preparation: ReturnType<typeof createCrumbsPreparation>;
+    destroy: () => void;
+}): BuiltinDeviceNode {
     return {
         deviceId,
         type: deviceType,
@@ -84,8 +90,28 @@ function createLoadedCrumbsNode(
     };
 }
 
+function acceptCrumbsNode(context: CrumbsPublishContext, node: BuiltinDeviceNode, destroy: () => void): boolean {
+    const { telemetry, onLoaded, onContentLoadSettled } = context;
+    if (!telemetry.isPending()) {
+        destroy();
+        onContentLoadSettled?.('cancelled');
+        return false;
+    }
+    if (onLoaded(node) === false) {
+        telemetry.release();
+        onContentLoadSettled?.('cancelled');
+        return false;
+    }
+    if (!telemetry.promote()) {
+        destroy();
+        onContentLoadSettled?.('cancelled');
+        return false;
+    }
+    return true;
+}
+
 async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPublishContext): Promise<void> {
-    const { state, deviceId, deviceType, signal, onLoaded, onContentLoadSettled } = context;
+    const { state, deviceId, deviceType, signal, onContentLoadSettled } = context;
     if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
         context.telemetry.release();
         return;
@@ -104,21 +130,8 @@ async function publishCrumbsResult(result: CrumbsNodeResult, context: CrumbsPubl
         preparation.dispose();
         result.destroy();
     };
-    const loadedNode = createLoadedCrumbsNode(result, deviceId, deviceType, preparation, destroy);
-    if (!context.telemetry.isPending()) {
-        destroy();
-        onContentLoadSettled?.('cancelled');
-        return;
-    }
-    const accepted = onLoaded(loadedNode);
-    if (accepted === false) {
-        context.telemetry.release();
-        onContentLoadSettled?.('cancelled');
-        return;
-    }
-    if (!context.telemetry.promote()) {
-        destroy();
-        onContentLoadSettled?.('cancelled');
+    const loadedNode = createLoadedCrumbsNode({ result, deviceId, deviceType, preparation, destroy });
+    if (!acceptCrumbsNode(context, loadedNode, destroy)) {
         return;
     }
     state.publishedNode = loadedNode;
