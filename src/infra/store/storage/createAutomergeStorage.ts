@@ -6,15 +6,15 @@ import { AutomergeStorageAdapterProjection } from './automergeStorageAdapterProj
 import { createAutomergeStorageAdapterState } from './automergeStorageAdapterState';
 import { AutomergeStorageAdapterWrites } from './automergeStorageAdapterWrites';
 import {
+    registerAutomergeStorageInboundSanitizer,
+    findAutomergeStorageRawProjectionLosses,
+} from './automergeStorageInboundSanitizers';
+import {
     clonePreviewValue,
     createAutomergeStoragePreview,
     getActiveAutomergeStoragePreview,
     registerAutomergeStorageDecoderStateSwap,
 } from './automergeStoragePreview';
-import {
-    registerAutomergeStorageInboundSanitizer,
-    findAutomergeStorageRawProjectionLosses,
-} from './automergeStorageInboundSanitizers';
 import {
     appendAutomergeStoragePublicationMetadata,
     captureAutomergeStorageMutationAuthority,
@@ -35,20 +35,20 @@ import {
     runWithAutomergeStorageTransaction,
     waitForAutomergeSnapshotTransaction,
 } from './automergeStorageRuntime';
+import { collectPendingViewMetadata } from './projectAutomergeStorageView';
+
+import type { AutomergeStorageSlotCodec as CodecOwner } from './automergeStorageAdapterCodec';
+import type { AutomergeStorageAdapterHydration as HydrationOwner } from './automergeStorageAdapterHydration';
+import type { AutomergeStorageAdapterPreparedSet as PreparedSetOwner } from './automergeStorageAdapterPreparedSet';
+import type { AutomergeStorageAdapterProjection as ProjectionOwner } from './automergeStorageAdapterProjection';
+import type { AutomergeStorageAdapterState } from './automergeStorageAdapterState';
+import type { AutomergeStorageAdapterWrites as WritesOwner } from './automergeStorageAdapterWrites';
 import type {
     AutomergeStorageAdapter,
     AutomergeStorageOptions,
     AutomergeStoragePreparationOptions,
 } from './automergeStorageTypes';
-import { collectPendingViewMetadata } from './projectAutomergeStorageView';
 import type { StorageHydrateOptions } from './types';
-
-import type { AutomergeStorageAdapterState } from './automergeStorageAdapterState';
-import type { AutomergeStorageAdapterHydration as HydrationOwner } from './automergeStorageAdapterHydration';
-import type { AutomergeStorageAdapterPreparedSet as PreparedSetOwner } from './automergeStorageAdapterPreparedSet';
-import type { AutomergeStorageSlotCodec as CodecOwner } from './automergeStorageAdapterCodec';
-import type { AutomergeStorageAdapterProjection as ProjectionOwner } from './automergeStorageAdapterProjection';
-import type { AutomergeStorageAdapterWrites as WritesOwner } from './automergeStorageAdapterWrites';
 
 export { findAutomergeStorageRawProjectionLosses, createAutomergeStoragePreview };
 export {

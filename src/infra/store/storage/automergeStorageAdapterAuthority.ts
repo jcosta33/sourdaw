@@ -1,7 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
-import type { AutomergeStorageAdapterProjection } from './automergeStorageAdapterProjection';
 import {
     forgetLastHydratedDocument,
     notifyDeferredChange,
@@ -11,15 +9,18 @@ import {
     type AdapterPendingWrite,
     type AutomergeStorageAdapterState,
 } from './automergeStorageAdapterState';
-import { captureCrdtSlotPresence } from './captureCrdtSlotPresence';
 import { MAX_PENDING_REBASE_PASSES, type AutomergeStorageReadableDoc } from './automergeStorageProtocolTypes';
+import { getAutomergeStoragePort } from './automergeStorageRuntime';
+import { captureCrdtSlotPresence } from './captureCrdtSlotPresence';
 import {
     rebaseAdapterPendingWrites,
     selectActivePendingWrites,
     type RebaseAuthoritySnapshot,
     type RebaseablePendingWrite,
 } from './rebaseAdapterPendingWrites';
-import { getAutomergeStoragePort } from './automergeStorageRuntime';
+
+import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
+import type { AutomergeStorageAdapterProjection } from './automergeStorageAdapterProjection';
 import type { StorageHydrateOptions } from './types';
 
 export type AutomergeStorageAuthorityDeps<TData, TWriteMetadata> = {

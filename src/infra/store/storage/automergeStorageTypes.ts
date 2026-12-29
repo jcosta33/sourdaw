@@ -1,5 +1,5 @@
-import type { AutomergeStorageWriteMetadataHooks } from './automergeStorageWriteMetadata';
 import type { PreparedStorageSet, AutomergeStoragePreparationOptions } from './automergeStorageProtocolTypes';
+import type { AutomergeStorageWriteMetadataHooks } from './automergeStorageWriteMetadata';
 import type { PendingViewProjector } from './projectAutomergeStorageView';
 import type { CrdtEntityIdentityByField } from './reconcileCrdtSlot';
 import type { MetadataMutation } from './runMetadataMutation';

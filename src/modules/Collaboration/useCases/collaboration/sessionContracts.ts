@@ -1,5 +1,4 @@
 import type { beginBranchSession, endBranchSession } from '#/modules/CrdtDocument/useCases';
-
 import type { PeerId } from '../../models/CollaborationTypes';
 import type { PeerConnectionManager } from '../../repositories/peerConnection';
 import type { AssetTransfer } from '../assetTransfer';

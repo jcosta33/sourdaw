@@ -2,10 +2,8 @@ import {
     applyCanonicalStorageSlotMutation,
     type CanonicalStorageSlotMutation,
 } from './applyCanonicalStorageSlotMutation';
-import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
-import type { AutomergeStorageAdapterWrites } from './automergeStorageAdapterWrites';
-import type { AutomergeStorageAdapterState } from './automergeStorageAdapterState';
 import { createAutomergeStorageChangeFn } from './automergeStorageCommitChange';
+import { getActiveAutomergeStoragePreview } from './automergeStoragePreview';
 import {
     type ActiveAutomergeStorageTransaction,
     type AutomergeStorageMutationInput,
@@ -17,7 +15,6 @@ import {
     type PreparedStorageClone,
     type PreparedStorageSet,
 } from './automergeStorageProtocolTypes';
-import { getActiveAutomergeStoragePreview } from './automergeStoragePreview';
 import {
     assertAutomergeStorageTransactionOpen,
     getActiveAutomergeStorageTransaction,
@@ -25,6 +22,10 @@ import {
     getAutomergeStoragePreparationScope,
     runWithAutomergeStorageMutationOwner,
 } from './automergeStorageRuntime';
+
+import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
+import type { AutomergeStorageAdapterState } from './automergeStorageAdapterState';
+import type { AutomergeStorageAdapterWrites } from './automergeStorageAdapterWrites';
 import type { AutomergeStoragePreparationOptions } from './automergeStorageTypes';
 import type { CrdtSlotPresence } from './reconcileCrdtSlot';
 

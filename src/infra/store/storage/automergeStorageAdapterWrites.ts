@@ -1,8 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import type { AutomergeStorageAdapterAuthority } from './automergeStorageAdapterAuthority';
-import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
-import type { AutomergeStorageAdapterProjection } from './automergeStorageAdapterProjection';
 import { type AdapterPendingWrite, type AutomergeStorageAdapterState } from './automergeStorageAdapterState';
 import {
     AutomergeStorageFlushError,
@@ -25,6 +22,10 @@ import {
     resolveAutomergeStorageMessage,
     waitForAutomergeSnapshotTransaction,
 } from './automergeStorageRuntime';
+
+import type { AutomergeStorageAdapterAuthority } from './automergeStorageAdapterAuthority';
+import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
+import type { AutomergeStorageAdapterProjection } from './automergeStorageAdapterProjection';
 
 export type AutomergeStorageAdapterWritesDeps<TData, TWriteMetadata> = {
     state: AutomergeStorageAdapterState<TData, TWriteMetadata>;

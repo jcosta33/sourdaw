@@ -142,8 +142,9 @@ export class AutomergeSyncInbound {
             return;
         }
         if (this.deps.persistence.isReceiveBlocked()) {
-            this.deps.persistence.whenReceiveBarrierDrained(() => {
+            void this.deps.persistence.whenReceiveBarrierDrained().then(() => {
                 this.receiveAcceptedSync(input);
+                return undefined;
             });
             return;
         }

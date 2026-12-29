@@ -1,19 +1,20 @@
+import { automergeSyncRules } from './automergeSyncProtocolRules';
+
 import type {
     PersistenceBarrierResult,
     RetainedSyncTransition,
     SyncPersistenceTransition,
     SyncTransitionSettlement,
 } from './automergeSyncContracts';
-import { automergeSyncRules } from './automergeSyncProtocolRules';
 
-export function getSyncTransitionFailure(result: SyncTransitionSettlement): Error | null {
+function getSyncTransitionFailure(result: SyncTransitionSettlement): Error | null {
     if (!result || result.status !== 'retry-required') {
         return null;
     }
     return automergeSyncRules.toError(result.error);
 }
 
-export function retainSyncTransition(
+function retainSyncTransition(
     retainedTransitions: Map<SyncPersistenceTransition, RetainedSyncTransition>,
     transition: SyncPersistenceTransition | undefined,
     projectId: string | undefined,
@@ -25,7 +26,7 @@ export function retainSyncTransition(
     retainedTransitions.set(transition, { projectId, settlement });
 }
 
-export function retainStartedSyncTransition(
+function retainStartedSyncTransition(
     retainedTransitions: Map<SyncPersistenceTransition, RetainedSyncTransition>,
     transition: SyncPersistenceTransition | undefined,
     projectId: string | undefined,
@@ -36,7 +37,7 @@ export function retainStartedSyncTransition(
     }
 }
 
-export function getSyncPersistenceFailure(result: PersistenceBarrierResult): Error | null {
+function getSyncPersistenceFailure(result: PersistenceBarrierResult): Error | null {
     if (result.status === 'failed') {
         return automergeSyncRules.toError(result.error);
     }
@@ -49,7 +50,7 @@ export function getSyncPersistenceFailure(result: PersistenceBarrierResult): Err
     return null;
 }
 
-export async function retryRetainedAbortTransitions(
+async function retryRetainedAbortTransitions(
     retainedTransitions: Map<SyncPersistenceTransition, RetainedSyncTransition>,
     failures: unknown[]
 ): Promise<void> {
@@ -78,8 +79,17 @@ function throwSyncRetryFailures(failures: readonly unknown[], message: string): 
     throw new AggregateError(failures, message);
 }
 
-export function throwSyncRetryFailuresIfAny(failures: readonly unknown[], message: string): void {
+function throwSyncRetryFailuresIfAny(failures: readonly unknown[], message: string): void {
     if (failures.length > 0) {
         throwSyncRetryFailures(failures, message);
     }
 }
+
+export const syncTransitionRetry = {
+    getSyncTransitionFailure,
+    retainSyncTransition,
+    retainStartedSyncTransition,
+    getSyncPersistenceFailure,
+    retryRetainedAbortTransitions,
+    throwSyncRetryFailuresIfAny,
+};

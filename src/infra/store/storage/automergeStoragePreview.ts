@@ -1,6 +1,7 @@
 import { clone, type Doc } from '@automerge/automerge';
 
 import { detachAutomergeJsonValue } from './automergeStorageJsonValue';
+
 import type { AutomergeStorageMutableDoc } from './automergeStorageProtocolTypes';
 import type { AutomergeStorageDecoderState, AutomergeStoragePreview } from './automergeStorageTypes';
 

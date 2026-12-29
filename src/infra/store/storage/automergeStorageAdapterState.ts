@@ -1,10 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AutomergeStorageOptions } from './automergeStorageTypes';
-import {
-    createAutomergeStorageWriteMetadataJournal,
-    type AutomergeStorageWriteMetadataJournal,
-} from './automergeStorageWriteMetadata';
 import { detachAutomergeJsonValue } from './automergeStorageJsonValue';
 import {
     type AutomergeStoragePort,
@@ -14,13 +9,19 @@ import {
     type PreparedStorageCandidate,
 } from './automergeStorageProtocolTypes';
 import { releaseAutomergeStoragePendingWrite } from './automergeStorageRuntime';
-import { type CrdtSlotPresence } from './reconcileCrdtSlot';
+import {
+    createAutomergeStorageWriteMetadataJournal,
+    type AutomergeStorageWriteMetadataJournal,
+} from './automergeStorageWriteMetadata';
 import { isSupersededUnscopedPending } from './rebaseAdapterPendingWrites';
+import { type CrdtSlotPresence } from './reconcileCrdtSlot';
 import {
     canUseSameHeadsStorageFastPath,
     createSameHeadsBaselineTracker,
     type SameHeadsBaselineTracker,
 } from './reconcileSameHeadsSlot';
+
+import type { AutomergeStorageOptions } from './automergeStorageTypes';
 
 export type AdapterPendingWrite<TData, TWriteMetadata> = {
     authoredWithDocumentAuthority: boolean;

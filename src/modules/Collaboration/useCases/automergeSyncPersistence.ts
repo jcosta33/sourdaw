@@ -20,14 +20,16 @@ import {
     type TransitionSettlementResult,
 } from './automergeSyncContracts';
 import { automergeSyncRules } from './automergeSyncProtocolRules';
-import {
+import { syncTransitionRetry } from './automergeSyncTransitionRetry';
+
+const {
     getSyncPersistenceFailure,
     getSyncTransitionFailure,
     retainStartedSyncTransition,
     retainSyncTransition,
     retryRetainedAbortTransitions,
     throwSyncRetryFailuresIfAny,
-} from './automergeSyncTransitionRetry';
+} = syncTransitionRetry;
 
 export type AutomergeSyncPersistenceDeps = {
     hooks: AutomergeSyncHooks;
@@ -99,8 +101,8 @@ export class AutomergeSyncPersistence {
     }
 
     /** Continue an accepted-sync delivery after the current barrier tail settles. */
-    whenReceiveBarrierDrained(callback: () => void): void {
-        void this.persistenceTail.then(callback);
+    whenReceiveBarrierDrained(): Promise<void> {
+        return this.persistenceTail;
     }
 
     /** Serialize one received-sync persistence task after the current tail and track it. */

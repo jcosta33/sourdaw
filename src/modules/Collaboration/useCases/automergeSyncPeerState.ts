@@ -1,6 +1,5 @@
-import type { PerDocSyncStateMap, SyncStateMap } from './automergeSyncContracts';
-
 import type { PeerId } from '../models/CollaborationTypes';
+import type { PerDocSyncStateMap, SyncStateMap } from './automergeSyncContracts';
 
 /**
  * The protocol's agreement state: one Automerge `SyncState` per peer and

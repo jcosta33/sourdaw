@@ -1,7 +1,8 @@
-import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
 import { notifyDeferredChange, type AutomergeStorageAdapterState } from './automergeStorageAdapterState';
-import { projectAutomergeStorageView } from './projectAutomergeStorageView';
 import { getCurrentAutomergeStorageMutationOwner } from './automergeStorageRuntime';
+import { projectAutomergeStorageView } from './projectAutomergeStorageView';
+
+import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
 
 export type AutomergeStorageProjectionDeps<TData, TWriteMetadata> = {
     state: AutomergeStorageAdapterState<TData, TWriteMetadata>;

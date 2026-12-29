@@ -1,9 +1,7 @@
-import type { Doc, Heads, SyncState } from '@automerge/automerge';
-
 import type { runCrdtPersistenceBarrier } from '#/modules/CrdtDocument/useCases';
 import type { SettledProjectIdentity } from '#/modules/Project/stores';
-
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
+import type { Doc, Heads, SyncState } from '@automerge/automerge';
 
 /** Transport surface the sync protocol drives; it never owns the transport. */
 export type PeerSyncTransport = {
@@ -192,7 +190,7 @@ export type AutomergeSyncSanitationPort = {
 
 export type AutomergeSyncPersistencePort = {
     isReceiveBlocked(): boolean;
-    whenReceiveBarrierDrained(callback: () => void): void;
+    whenReceiveBarrierDrained(): Promise<void>;
     queueRootPersistence(request: RootPersistenceRequest): void;
     persistAfterTail(task: () => Promise<void>): void;
     retainFailure(error: unknown, durable: unknown): void;

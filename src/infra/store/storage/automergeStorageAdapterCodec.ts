@@ -1,9 +1,16 @@
 import { change, getConflicts, type Doc } from '@automerge/automerge';
 
+import { detachAutomergeJsonValue } from './automergeStorageJsonValue';
+import { clonePreviewValue, getActiveAutomergeStoragePreview } from './automergeStoragePreview';
+import { getAutomergeStoragePort } from './automergeStorageRuntime';
+import { captureCrdtSlotPresence } from './captureCrdtSlotPresence';
+import { createAuthorityProjectors } from './projectAutomergeStorageView';
+import { canonicalProjectionKey } from './projectionPreservesRawValue';
+import { reconcileCrdtSlot, type CrdtSlotPresence } from './reconcileCrdtSlot';
+import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
+
 import type { AutomergeStorageAdapterState } from './automergeStorageAdapterState';
 import type { AutomergeStoragePreviewContext } from './automergeStoragePreview';
-import { clonePreviewValue, getActiveAutomergeStoragePreview } from './automergeStoragePreview';
-import { captureCrdtSlotPresence } from './captureCrdtSlotPresence';
 import type {
     AutomergeStorageMutationInput,
     AutomergeStorageMutableDoc,
@@ -11,13 +18,7 @@ import type {
     AutomergeStorageReadableDoc,
     ClaimedAutomergeStorageWrite,
 } from './automergeStorageProtocolTypes';
-import { getAutomergeStoragePort } from './automergeStorageRuntime';
-import { detachAutomergeJsonValue } from './automergeStorageJsonValue';
 import type { AutomergeStorageOptions } from './automergeStorageTypes';
-import { createAuthorityProjectors } from './projectAutomergeStorageView';
-import { canonicalProjectionKey } from './projectionPreservesRawValue';
-import { reconcileCrdtSlot, type CrdtSlotPresence } from './reconcileCrdtSlot';
-import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import type { StorageHydrateOptions } from './types';
 
 export type AutomergeStorageSlotCodecDeps<TData, TWriteMetadata> = {
