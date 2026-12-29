@@ -17,8 +17,8 @@ import { normalizeGrandBoulePersistedParamValue } from '../normalizeGrandBoulePe
  * and round-trip through persistence, the translated name must reach an engine
  * parameter, and the types tie the list to the config fields.
  *
- * The remaining knobs on the panel — Stretch, Bite, Velocity Curve, Morph —
- * declare no descriptor parameter, so they do not ride `Device.parameterValues`.
+ * Panel knobs without a descriptor parameter — such as Stretch, Bite, Velocity
+ * Curve and Morph — do not ride `Device.parameterValues`.
  */
 export const GRAND_BOULE_PERSISTED_PARAM_IDS = [
     'masterGain',
