@@ -1204,6 +1204,68 @@ describe('interrupted review bundle preparation', () => {
         30_000
     );
 
+    it.each(['root document', 'nested file', 'nested directory'])(
+        'retains caller and foreign evidence when recovery contains a linked %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-caller-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'caller.txt'), 'Original regular caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'caller.txt',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-caller');
+                mkdirSync(foreign);
+                const foreignBytes = Buffer.from([0xff, 0x00, 0x52, 0x0a]);
+                const foreignFile = join(foreign, 'caller.bin');
+                writeFileSync(foreignFile, foreignBytes);
+                mkdirSync(join(previous, 'evidence'));
+                let link = join(previous, 'review.json');
+                if (condition !== 'root document') {
+                    link = join(previous, 'evidence', 'linked');
+                }
+                let target = foreignFile;
+                if (condition === 'nested directory') {
+                    target = foreign;
+                }
+                const linkType = condition === 'nested directory' ? 'junction' : 'file';
+                symlinkSync(target, link, linkType);
+                const originalLink = readlinkSync(link);
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(readlinkSync(link)).toBe(originalLink);
+                expect(realpathSync(link)).toBe(realpathSync(target));
+                expect(readFileSync(foreignFile)).toEqual(foreignBytes);
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
     it.each(['contracts', 'contracts/.agents'])(
         'retains matching foreign contracts behind a linked %s parent',
         (linkedParent) => {

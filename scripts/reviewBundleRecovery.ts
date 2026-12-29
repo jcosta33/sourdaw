@@ -157,6 +157,18 @@ function assertGeneratedMaterial(
     }
 }
 
+function assertRecoverableTree(directory: string, message: string): void {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+            assertRecoverableTree(join(directory, entry.name), message);
+            continue;
+        }
+        if (!entry.isFile()) {
+            fail(message);
+        }
+    }
+}
+
 export function recoverInterruptedBundle(
     destination: string,
     files: BundleFiles,
@@ -173,6 +185,7 @@ export function recoverInterruptedBundle(
     }
     assertComparison(previous, destination, files, readers, message);
     assertGeneratedMaterial(previous, files, readers, message);
+    assertRecoverableTree(previous, message);
     renameSync(previous, destination);
     return true;
 }
