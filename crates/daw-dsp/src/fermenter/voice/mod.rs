@@ -41,7 +41,7 @@ const SEMITONES_PER_OCTAVE: f32 = 12.0;
 /// Equal-tempered frequency of a MIDI note, A4 = 440 Hz.
 ///
 /// Shared so that the pitch a note glides *to* and the pitch a later note glides
-/// *from* are computed by one expression: `Layer` records a played note's
+/// *from* are computed by one expression: `MasterSynth` records a played note's
 /// frequency as the next glide's origin, and an origin that disagreed with the
 /// destination formula by even a rounding step would put an audible sub-cent
 /// ramp on a note that should have snapped.

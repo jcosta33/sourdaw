@@ -24,7 +24,7 @@
 //!
 //! # The convention, and where it comes from
 //!
-//! **The glide source is a single last-played pitch held by the layer, not
+//! **The glide source is a single last-played pitch held by the synth, not
 //! per-voice slot state**, and **with no history the source equals the
 //! destination, so the note snaps.**
 //!

@@ -196,7 +196,7 @@ fn an_octave_above_the_root_reads_the_sample_at_double_rate() {
 ///
 /// The kernel grows with the ratio, so the first output frames read through
 /// the lower mirror rather than the source directly; those are skipped, the
-/// way `tune_of_minus_twelve` compares a documented subset.
+/// way the -12 st test compares a documented subset.
 #[test]
 fn wider_ratio_kernels_keep_whole_frame_reads_accurate() {
     for (note, stride, radius, bound) in [(84u8, 4usize, 32usize, 1.0e-4_f32), (96, 8, 48, 1.0e-3)]

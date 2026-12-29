@@ -407,7 +407,7 @@ fn a_gluten_that_is_sent_no_detector_settings_uses_the_ones_it_declares() {
     // passed the entire rest of these tests.
     //
     // The declared defaults are `detection: 0` (rms) and `stereoLink: 1`
-    // (`DEFAULT_GLUTEN_PATCH`). A device that is added and never patched has to
+    // (`DEFAULT_PATCH`). A device that is added and never patched has to
     // render as those, not as whatever the topologies happened to be
     // constructed with.
     let untouched = render(
