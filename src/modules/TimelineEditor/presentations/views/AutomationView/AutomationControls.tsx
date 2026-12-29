@@ -84,7 +84,10 @@ const AutomationModeOption = ({
                 onSelect();
             }}
         >
-            <span className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'rounded-full')} style={{ backgroundColor: config.color }} />
+            <span
+                className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'rounded-full')}
+                style={{ backgroundColor: config.color }}
+            />
             <span style={{ color: selected ? config.textColor : undefined }}>{option.label}</span>
         </Button>
     );
