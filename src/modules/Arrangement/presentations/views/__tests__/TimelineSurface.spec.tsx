@@ -366,6 +366,26 @@ describe('TimelineSurface', () => {
         expect(canvas).toHaveClass('focus-visible:outline-ring');
     });
 
+    it('restores focus styling when a pointer interaction did not focus the canvas', () => {
+        const { container } = renderWithTooltip(
+            <>
+                <button>Other control</button>
+                <TimelineSurface />
+            </>
+        );
+        const canvas = container.querySelector('canvas')!;
+        const button = screen.getByRole('button', { name: 'Other control' });
+
+        button.focus();
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        expect(button).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        canvas.focus();
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
+    });
+
     it('keeps the measured canvas viewport free of the Browse control', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
 

@@ -519,6 +519,7 @@ export const TimelineSurface = (): ReactElement => {
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
                 tabIndex={0}
+                onFocus={() => setPointerInteraction(false)}
                 onBlur={() => setPointerInteraction(false)}
                 onKeyDown={() => setPointerInteraction(false)}
                 onMouseDown={(e) => {
