@@ -128,7 +128,8 @@ for (const withAudio of [true, false]) {
         await wait_for_launch_first_paint(page);
         const chooser = page.waitForEvent('filechooser');
         await page.locator('#launch-import-dawproject').click();
-        await (await chooser).setFiles({
+        const fileChooser = await chooser;
+        await fileChooser.setFiles({
             name: 'stereo-asset.dawproject',
             mimeType: 'application/zip',
             buffer: buildArchive(withAudio),
