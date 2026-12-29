@@ -1,3 +1,4 @@
+import { clearAppliedMixerValues } from './appliedMixerValues';
 import { automationState } from './automationState';
 
 export const reassertedModulationLeaves = new Map<string, Set<string>>();
@@ -34,8 +35,9 @@ export const reassertedModulationLeaves = new Map<string, Set<string>>();
  */
 export const appliedAutomationBases = new Map<string, Map<string, number>>();
 
-/** Empty every per-device map in place, keeping the maps themselves allocated. */
+/** Clear this tick’s mixer readings and device bases, retaining the per-device maps. */
 export function clearAppliedAutomationBases(): void {
+    clearAppliedMixerValues();
     reassertedModulationLeaves.clear();
     automationState.deliveredLanes.clear();
     automationState.deliveredLaneSnapshot = undefined;

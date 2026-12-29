@@ -10,6 +10,7 @@ import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
+import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -148,6 +149,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                                 />
                             </div>
                         </Row>
+                        <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="gain" />
                     </Stack>
                 </SurfaceCard>
                 {track.kind === 'vca' ? null : (
@@ -161,6 +163,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                                 <Row gap={1.5} className="mt-0.5">
                                     <MidiLearnButton targetType="trackPan" trackId={track.id} />
                                 </Row>
+                                <PlayingMixerValue trackId={track.id} automationMode={track.automationMode} parameter="pan" />
                             </Stack>
                             <Row
                                 justify="center"
