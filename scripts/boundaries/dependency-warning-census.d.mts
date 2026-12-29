@@ -42,9 +42,15 @@ export type WarningCensusRow = {
 };
 export function collectWarningReferences(input: {
     sourceFiles: readonly string[];
+    candidateFiles?: readonly string[];
     readSource: (repoPath: string) => string;
     resolveSpecifier: (specifier: string, fromRepoPath: string) => string | null;
 }): WarningReference[];
+export function selectWarningReferenceSources(input: {
+    warnings: readonly WarningRow[];
+    sourceFiles: readonly string[];
+    readSource: (repoPath: string) => string;
+}): string[];
 export function classifyWarningRows(input: {
     warnings: readonly WarningRow[];
     references: readonly WarningReference[];

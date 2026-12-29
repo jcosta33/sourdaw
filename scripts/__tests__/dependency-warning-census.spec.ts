@@ -7,6 +7,7 @@ import {
     collectWarningReferences,
     judgeWarningCensus,
     parseWarningCensus,
+    selectWarningReferenceSources,
     warningCensusText,
     type WarningCensusRow,
     type WarningEvidence,
@@ -321,6 +322,32 @@ describe('collectWarningReferences', () => {
         );
     });
 
+    it('matches module globs against every known source when parsing only candidates', () => {
+        const sources: Record<string, string> = {
+            'src/globber.ts': "import.meta.glob('./*.ts');",
+            'src/legacy.ts': 'export const legacy = 1;',
+            'src/other.ts': 'export const other = 1;',
+        };
+        const warnings = [orphanRow(legacyPath)];
+        const candidateFiles = selectWarningReferenceSources({
+            warnings,
+            sourceFiles: Object.keys(sources),
+            readSource: (repoPath) => sources[repoPath] ?? '',
+        });
+
+        expect(candidateFiles).toEqual(['src/globber.ts']);
+        const references = collectWarningReferences({
+            sourceFiles: Object.keys(sources),
+            candidateFiles,
+            readSource: (repoPath) => sources[repoPath] ?? '',
+            resolveSpecifier: resolveFixtureSpecifier,
+        });
+
+        expect(references).toContainEqual(
+            expect.objectContaining({ from: 'src/globber.ts', to: legacyPath, specifier: './*.ts', form: 'glob' })
+        );
+    });
+
     it('treats non-type import forms in declaration files as type-only evidence', () => {
         const references = scanSources({
             'src/ambient.d.ts': ["import './imported.ts';", "export { value } from './exported.ts';"].join('\n'),
@@ -366,6 +393,96 @@ describe('collectWarningReferences', () => {
                 form: 'import',
                 sourceKind: 'production',
             }),
+        ]);
+    });
+});
+
+describe('selectWarningReferenceSources', () => {
+    it('keeps only sources that can reference a warning target or peer package', () => {
+        const sources: Record<string, string> = {
+            'src/target.ts': 'export const target = 1;',
+            'src/consumer.ts': "import './target.ts?url';",
+            'src/test-helper.ts': "import './target';",
+            'src/__tests__/target.spec.ts': "import '../target';",
+            'src/globber.ts': "import.meta.glob('./*.ts');",
+            'src/peer-user.ts': "import 'react';",
+            'src/unrelated.ts': "import './other';",
+            'src/target-like.ts': "const targetLike = 1;\nconst path = 'other-target';",
+        };
+        const warnings: WarningRow[] = [
+            orphanRow('src/target.ts'),
+            {
+                type: 'dependency',
+                from: 'src/peer-user.ts',
+                to: 'node_modules/react/index.js',
+                unresolvedTo: 'react',
+                rule: { severity: 'warn', name: 'peer-deps-used' },
+            },
+        ];
+        const selected = selectWarningReferenceSources({
+            warnings,
+            sourceFiles: Object.keys(sources),
+            readSource: (repoPath) => sources[repoPath] ?? '',
+        });
+
+        expect(selected).toEqual([
+            'src/__tests__/target.spec.ts',
+            'src/consumer.ts',
+            'src/globber.ts',
+            'src/peer-user.ts',
+            'src/test-helper.ts',
+        ]);
+    });
+
+    it('matches dotted target names literally', () => {
+        const sources: Record<string, string> = {
+            'src/routeTree.gen.ts': '',
+            'src/imports.ts': "import './routeTree.gen';",
+            'src/decoy.ts': "import './routeTreeXgen';",
+        };
+        const selected = selectWarningReferenceSources({
+            warnings: [orphanRow('src/routeTree.gen.ts')],
+            sourceFiles: Object.keys(sources),
+            readSource: (repoPath) => sources[repoPath] ?? '',
+        });
+
+        expect(selected).toEqual(['src/imports.ts']);
+    });
+
+    it('keeps references to index modules and declaration files', () => {
+        const sources: Record<string, string> = {
+            'src/index.ts': 'export const app = 1;',
+            'src/root-alias-user.ts': "import '#/';",
+            'src/root-dot-user.ts': "import '.';",
+            'src/modules/Foo/index.ts': 'export const foo = 1;',
+            'src/modules/Foo/inside.ts': "import '.';",
+            'src/directory-user.ts': "import './modules/Foo';",
+            'src/trailing-user.ts': "import './modules/Foo/';",
+            'src/alias-user.ts': "import './modules/Foo/index.ts';",
+            'src/types/bar.d.ts': 'export type Bar = string;',
+            'src/declaration-user.ts': "import type { Bar } from './types/bar';",
+            'src/declaration-extension-user.ts': "import './types/bar.d';",
+            'src/unrelated.ts': "import './modules/Other';",
+        };
+        const selected = selectWarningReferenceSources({
+            warnings: [
+                orphanRow('src/index.ts'),
+                orphanRow('src/modules/Foo/index.ts'),
+                orphanRow('src/types/bar.d.ts'),
+            ],
+            sourceFiles: Object.keys(sources),
+            readSource: (repoPath) => sources[repoPath] ?? '',
+        });
+
+        expect(selected).toEqual([
+            'src/alias-user.ts',
+            'src/declaration-extension-user.ts',
+            'src/declaration-user.ts',
+            'src/directory-user.ts',
+            'src/modules/Foo/inside.ts',
+            'src/root-alias-user.ts',
+            'src/root-dot-user.ts',
+            'src/trailing-user.ts',
         ]);
     });
 });

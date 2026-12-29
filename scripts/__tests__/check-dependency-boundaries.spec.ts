@@ -946,7 +946,7 @@ describe('check-dependency-boundaries', () => {
                 (candidate): candidate is IRegularForbiddenRuleType => 'from' in candidate && 'to' in candidate
             );
             const warnedRules = dependencyRules.filter((candidate) => candidate.severity === 'warn');
-            return warnedRules.map((candidate) => candidate.name).sort();
+            return warnedRules.map((candidate) => candidate.name ?? '').sort();
         };
 
         expect(warnRuleNames(mainConfig)).toEqual(['no-orphans', 'peer-deps-used']);

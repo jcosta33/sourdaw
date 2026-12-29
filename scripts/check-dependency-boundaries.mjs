@@ -12,6 +12,7 @@ import {
     collectWarningReferences,
     judgeWarningCensus,
     parseWarningCensus,
+    selectWarningReferenceSources,
     warningCensusText,
 } from './boundaries/dependency-warning-census.mjs';
 
@@ -2871,9 +2872,12 @@ function currentWarningCensusRows(cruise, repositoryRoot) {
         return [];
     }
     const sourceFiles = warningReferenceSourceFiles(repositoryRoot);
+    const readSource = (repoPath) => readFileSync(resolve(repositoryRoot, repoPath), 'utf8');
+    const candidateSources = selectWarningReferenceSources({ warnings, sourceFiles, readSource });
     const references = collectWarningReferences({
         sourceFiles,
-        readSource: (repoPath) => readFileSync(resolve(repositoryRoot, repoPath), 'utf8'),
+        candidateFiles: candidateSources,
+        readSource,
         resolveSpecifier: warningReferenceResolver(repositoryRoot),
     });
     return classifyWarningRows({ warnings, references });
