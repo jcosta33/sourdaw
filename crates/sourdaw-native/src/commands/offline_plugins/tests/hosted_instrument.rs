@@ -386,17 +386,14 @@ fn hosted_instruments_audition_while_stopped_and_release_on_key_off_or_stop() {
 #[test]
 fn hosted_instruments_sound_scheduled_notes_at_exact_callback_frames() {
     const BLOCK: usize = 128;
-    const NOTES: [(usize, usize, u8, u8); 3] = [
-        (3, 5, 60, 32),
-        (127, 130, 64, 64),
-        (192, 200, 67, 96),
-    ];
+    const NOTES: [(usize, usize, u8, u8); 3] =
+        [(3, 5, 60, 32), (127, 130, 64, 64), (192, 200, 67, 96)];
 
     for format in [Format::Clap, Format::Vst3] {
         for silent in [false, true] {
             let fx = InstalledFx::create(&format!("scheduled-callback-{format:?}-{silent}"));
-            let (mut engine, mut output) =
-                daw_engine::capture_lifecycle_fixture(BLOCK, false).expect("native output callback");
+            let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(BLOCK, false)
+                .expect("native output callback");
             // The state's command producer drops before the driver's consumer.
             let (state, hosted) = state_with_live_instrument(&fx, format);
             engine
@@ -428,7 +425,9 @@ fn hosted_instruments_sound_scheduled_notes_at_exact_callback_frames() {
 
             for block in 0..3 {
                 output.service_owner_commands();
-                let pcm = output.render_pcm(BLOCK).expect("native stereo callback PCM");
+                let pcm = output
+                    .render_pcm(BLOCK)
+                    .expect("native stereo callback PCM");
                 assert_eq!(pcm.len(), BLOCK * 2, "{format:?} block {block}");
                 for (offset, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
                     let frame = block * BLOCK + offset;
@@ -440,7 +439,10 @@ fn hosted_instruments_sound_scheduled_notes_at_exact_callback_frames() {
                             }
                         }
                     }
-                    assert_eq!(*stereo, [expected; 2], "{format:?} silent={silent} frame {frame}");
+                    assert_eq!(
+                        *stereo, [expected; 2],
+                        "{format:?} silent={silent} frame {frame}"
+                    );
                 }
             }
         }
