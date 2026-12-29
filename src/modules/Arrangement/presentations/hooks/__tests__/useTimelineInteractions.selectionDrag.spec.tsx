@@ -25,10 +25,11 @@ import { useTimelineInteractions } from '../useTimelineInteractions';
  * real selection, move, and duplicate use cases against the real
  * track/selection stores — geometry (hit testing, snapping, render model),
  * useTimelineFileDrop, removeClipSatelliteData, and other side-effect sinks
- * are mocked. Each commit test captures the dispatched action and applies it
- * through the real registered handler — describe, execute, inverse — mirroring
- * the two kernel calls the dispatch pipeline would make. Undo/redo round trips
- * therefore prove the handler pair, not a gesture-internal callback.
+ * are mocked. A mocked-out suite cannot see selection collapse or per-clip
+ * undo behavior at all. Each commit test captures the dispatched action and
+ * applies it through the real registered handler — describe, execute, inverse —
+ * mirroring the two kernel calls the dispatch pipeline would make. Undo/redo
+ * round trips therefore prove the handler pair, not a gesture-internal callback.
  */
 
 const mocks = vi.hoisted(() => {

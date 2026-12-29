@@ -82,6 +82,8 @@ describe('faustInstrumentPresets', () => {
         // `delay-time`) spreading into `parameterValues` alongside the real
         // Faust param ids the compiled node accepts (`decay_time`, `delay`, …).
         // A stray key is an authored value that silently never reaches the DSP.
+        // Checked against `scanRealFaustDeviceParamIds()`'s registered addresses,
+        // not this module's own descriptor catalog.
         //
         // Additive Synth authors no envelope keys: its compiled DSP hardcodes
         // the envelope, so no real id exists for them to map to.
