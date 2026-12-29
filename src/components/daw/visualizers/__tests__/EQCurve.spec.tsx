@@ -97,7 +97,7 @@ describe('EQCurve', () => {
         { width: 220, midGain: 0 },
         { width: 220, midGain: -12 },
         { width: 220, midGain: 0, lowFreq: 30 },
-    ])('keeps the zero reference clear of the response at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
+    ])('backs the zero reference at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
         applyTokens(LIGHT_THEME_TOKENS);
 
         const ctx = document.createElement('canvas').getContext('2d')!;
@@ -126,7 +126,16 @@ describe('EQCurve', () => {
         const arc = vi.spyOn(ctx, 'arc');
         spyOnGetContext(ctx);
 
-        render(<EQCurve {...baseEqProps} lowFreq={lowFreq} midGain={midGain} width={width} height={100} onParamChange={vi.fn()} />);
+        render(
+            <EQCurve
+                {...baseEqProps}
+                lowFreq={lowFreq}
+                midGain={midGain}
+                width={width}
+                height={100}
+                onParamChange={vi.fn()}
+            />
+        );
 
         const labelIndex = fillText.mock.calls.findIndex(([text]) => text === '0 dB');
         expect(labelIndex).toBeGreaterThanOrEqual(0);
