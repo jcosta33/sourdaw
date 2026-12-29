@@ -575,10 +575,12 @@ function recoverInterruptedBundle(
     const siblings = readdirSync(parentDir, { withFileTypes: true });
     const recoveryMessage = `review bundle recovery uncertain: ${destination}; inspect preserved siblings before retrying`;
     const stagingPrefix = `${basename(destination)}.staging-`;
+    let hasStaging = false;
     for (const entry of siblings) {
         if (!entry.name.startsWith(stagingPrefix)) {
             continue;
         }
+        hasStaging = true;
         const pid = bundleSiblingPid(entry.name, stagingPrefix);
         if (!entry.isDirectory() || pid === undefined || checkProcessAlive(pid)) {
             fail(recoveryMessage);
@@ -587,6 +589,9 @@ function recoverInterruptedBundle(
     const prefix = `${basename(destination)}.previous-`;
     const candidates = siblings.filter((entry) => entry.name.startsWith(prefix));
     if (candidates.length === 0) {
+        if (hasStaging) {
+            fail(recoveryMessage);
+        }
         return false;
     }
     const candidate = candidates[0];

@@ -53,7 +53,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
-import { installBundleAtomically, prepareReview, type PrepareReviewPort } from '../prepareReview.ts';
+import { installBundleAtomically, prepareReview, reviewBundlePath, type PrepareReviewPort } from '../prepareReview.ts';
 import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import {
     coordinatePublishReview,
@@ -1309,6 +1309,31 @@ describe('interrupted review bundle preparation', () => {
             expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
             for (const { path, bytes } of originalFiles) {
                 expect(readFileSync(join(retained, path))).toEqual(bytes);
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('repeatedly retains an inactive stage as the sole remaining bundle evidence', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-only-stage-'));
+        const port = recoveryPort(root);
+        const destination = reviewBundlePath(root, 42, 'a'.repeat(40));
+        const staging = `${destination}.staging-99997-3000`;
+        try {
+            mkdirSync(staging, { recursive: true });
+            const callerBytes = Buffer.from([0x52, 0x00, 0xff, 0x0a]);
+            writeFileSync(join(staging, 'review.json'), callerBytes);
+            writeFileSync(join(staging, 'manifest.json'), 'Only staged manifest evidence\n');
+
+            for (const attempt of [1, 2]) {
+                expect(() => prepareReview(42, port), `preparation attempt ${attempt}`).toThrow(
+                    'inspect preserved siblings before retrying'
+                );
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(join(staging, 'review.json'))).toEqual(callerBytes);
+                expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('Only staged manifest evidence\n');
             }
         } finally {
             removeTemporaryDirectory(root);
