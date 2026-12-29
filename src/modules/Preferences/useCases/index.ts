@@ -1,5 +1,5 @@
-// Preferences/useCases — public contract surface for cross-module preference operations.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for cross-module preference operations.
+// Re-exports only from files within this folder.
 
 export { updatePreferences } from './updatePreferences';
 export { resetPreferences } from './resetPreferences';

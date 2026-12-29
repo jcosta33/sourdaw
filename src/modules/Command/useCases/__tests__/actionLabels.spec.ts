@@ -15,8 +15,8 @@ describe('ACTION_LABELS', () => {
         expect(ACTION_LABELS.addTrack).toBe('Add track');
         expect(ACTION_LABELS.togglePlayback).toBe('Play/pause');
         expect(ACTION_LABELS.undo).toBe('Undo');
-        // #3623 — cutClip refusals describe through this map; a missing entry
-        // surfaces the raw action token in the user-facing warning.
+        // cutClip refusals describe through this map; a missing entry falls back
+        // to a humanized action name in the user-facing warning.
         expect(ACTION_LABELS.cutClip).toBe('Cut clip');
         expect(ACTION_LABELS.copyClip).toBe('Copy clip');
         expect(ACTION_LABELS.pasteClip).toBe('Paste clip');
@@ -24,27 +24,25 @@ describe('ACTION_LABELS', () => {
     });
 
     it('labels every app action the shortcut pipeline can dispatch', () => {
-        // Admission refusals describe through `ACTION_LABELS[type] ?? type`
-        // (see describeRefusal in executeUserAppAction), so every action type
-        // dispatched on that seam needs a label or the warning shows the raw
-        // token. This pin derives only the SHORTCUT PIPELINE: the store's
+        // Admission refusals describe through `ACTION_LABELS[type] ?? humanizeActionType(type)`,
+        // so every action type dispatched on that seam needs a label or the warning
+        // shows a humanized fallback instead of the designed label. This pin derives
+        // only the SHORTCUT PIPELINE: the store's
         // `appAction` definitions, the `callbackAppActionTypes` table below,
         // and the four AI-chord literals. Component-keyboard seams (e.g. the
         // track-list row Delete dispatching removeTrack) and the
-        // command-palette Enter dispatch sit OUTSIDE this pin — tracked
-        // separately in #3829.
+        // command-palette Enter dispatch sit OUTSIDE this pin.
         const definitions = realShortcutStores.shortcutStore.value?.definitions ?? [];
 
-        // Shortcut definitions that dispatch an app action directly.
         const fromDefinitions = definitions.flatMap((def) =>
             def.action.type === 'appAction' ? [def.action.action.type] : []
         );
 
-        // Callback definitions whose handleKeydown branch settles into an
-        // executeUserAppAction dispatch. Keyed by callback id; keep in sync
-        // with the callback switch in handleKeydown.ts. Every other callback
-        // calls a domain use case directly instead of the action seam, so
-        // admission can never refuse it and it needs no label.
+        // Callback definitions whose handler settles into an executeUserAppAction
+        // dispatch. Keyed by callback id; keep in sync with the callback shortcut
+        // tables. The table is not exhaustive: the `duplicateTrack` callback
+        // dispatches through executeUserAppAction but is missing here and has no
+        // label yet. Callbacks that stay off the action seam need no label.
         const callbackAppActionTypes: Record<string, string[]> = {
             // `deleteSelection` deletes selected clips (`removeClip`) or a
             // marquee range (`deleteTime`).
@@ -55,9 +53,9 @@ describe('ACTION_LABELS', () => {
             def.action.type === 'callback' ? (callbackAppActionTypes[def.action.id] ?? []) : []
         );
 
-        // The `g`-leader AI chord resolves in `dispatchAiChord` in
-        // handleKeydown.ts, not in a shortcut definition, so its action types
-        // cannot be derived from the store. Pinned here; keep in sync with
+        // The `g`-leader AI chord resolves in `dispatchAiChord` in the keyboard
+        // handler, not in a shortcut definition, so its action types cannot be
+        // derived from the store. Pinned here; keep in sync with
         // `dispatchAiChord`.
         const aiChordActionTypes = [
             'generateBassline',

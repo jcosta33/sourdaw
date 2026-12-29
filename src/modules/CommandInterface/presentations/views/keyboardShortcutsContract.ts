@@ -108,8 +108,8 @@ function closestButton(target: EventTarget | null): HTMLButtonElement | null {
 
 function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
     // Portaled dialogs and menus keep shortcuts like Delete from reaching the
-    // arrangement behind them (#3618). They share the input policy, including
-    // the command palette exception.
+    // arrangement behind them. They share the input policy, including the
+    // command palette exception.
     // A native select owns its navigation keys here. Native Edit routing
     // retains the narrower shared editable-target contract.
     return (
@@ -153,10 +153,9 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     //   • Elastic editor — its Delete is a `window` listener and its
     //     canvas is not focusable, so no React handler can claim it.
     //     Its double-fire with the global clip-delete needs a
-    //     different mechanism — see
-    //     FINDING-inventory-decisions-backlog.md (#21 residual).
+    //     different mechanism.
     //   • Mixer — has no keyboard Delete of its own, so claiming
-    //     would disable delete with no replacement (same finding).
+    //     would disable delete with no replacement.
     if (event.defaultPrevented) {
         return;
     }
@@ -164,7 +163,7 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     const target = event.target;
     const isTextEntry = isShortcutTextEntryTarget(target);
     // A focused canvas editor (`data-canvas-editor`) keeps only the
-    // editor-safe global shortcuts; see NOTE_EDITOR_SHORTCUT_IDS.
+    // editor-safe global shortcuts.
     const keyTarget = resolveKeyTarget(isTextEntry, target);
 
     const shouldPreventDefault = handleKeydown({
