@@ -181,7 +181,9 @@ impl GraphRegistry {
     }
 
     #[cfg(test)]
-    pub(in crate::commands::graph) fn pending_hosted_touch_receipts(&self) -> &[PendingHostedTouch] {
+    pub(in crate::commands::graph) fn pending_hosted_touch_receipts(
+        &self,
+    ) -> &[PendingHostedTouch] {
         &self.hosted_touch_pending
     }
 

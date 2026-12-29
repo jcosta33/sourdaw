@@ -1,9 +1,8 @@
 use super::super::device::{
     admit_grinder_preset_parameters, bacteria_mod_assignment_route_refusal, builtin_parameter,
     grinder_preset_parameter_phase, immediate_device_parameters, insert_device_op, map_device,
-    normalized_builtin_parameter_value, proof_parameter_writes, strip_device_capacity, HostedBindingLaw,
-    HostedInstances, MapEnv,
-    MAX_BACTERIA_MOD_ASSIGNMENTS,
+    normalized_builtin_parameter_value, proof_parameter_writes, strip_device_capacity,
+    HostedBindingLaw, HostedInstances, MapEnv, MAX_BACTERIA_MOD_ASSIGNMENTS,
 };
 use super::super::ledger::QueueBudgets;
 use super::super::registry::{remove_device_op, touch, DeviceEntry, DeviceOrigin, GraphRegistry};
@@ -195,9 +194,13 @@ pub(in crate::commands::graph) fn hosted_parameter_touch(
             command: "hosted-parameter-touch",
             device_id: device_id.clone(),
         })?;
-    let instance = hosted.instances.get(&touch.instance_id).ok_or(
-        GraphRefusal::HostedTouchUnavailable("The hosted Touch instance is unavailable"),
-    )?;
+    let instance =
+        hosted
+            .instances
+            .get(&touch.instance_id)
+            .ok_or(GraphRefusal::HostedTouchUnavailable(
+                "The hosted Touch instance is unavailable",
+            ))?;
     let parameter_id = hosted_parameter_id(parameter_id)?;
     if hosted.law != HostedBindingLaw::Engine
         || device.origin() != DeviceOrigin::Hosted

@@ -417,7 +417,7 @@ describe('recorded automation ride project authority and guarded action history'
                     throw new Error('Expected the real recording handler result');
                 }
                 return {
-                    ...result,
+                    status: result.status,
                     commitValidation: {
                         documentId: 'root',
                         beforeCommit: () => null,

@@ -47,7 +47,10 @@ fn a_refused_processing_start_disallows_touch_until_a_real_block_recovers() {
     assert!(!processing.is_processing());
     let start_calls = state.set_processing_calls.load(Ordering::Acquire);
     assert!(!runtime.accepts_live_parameter_touch());
-    assert_eq!(state.set_processing_calls.load(Ordering::Acquire), start_calls);
+    assert_eq!(
+        state.set_processing_calls.load(Ordering::Acquire),
+        start_calls
+    );
     assert_eq!(state.process_calls.load(Ordering::Acquire), 0);
 
     state

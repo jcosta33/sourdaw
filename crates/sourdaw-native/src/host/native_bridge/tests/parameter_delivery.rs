@@ -334,8 +334,12 @@ fn touch_takes_over_a_write_retained_by_an_unserved_hosted_block() {
 fn an_unserved_touch_refuses_before_mutating_selected_or_neighboring_pending_writes() {
     let (mut slot, shared, processed) = process_recording_slot();
     assert!(slot.apply_parameter_on_audio_thread(4, 0.1, 2));
-    shared.enqueue_parameter(4, 0.2).expect("selected live write");
-    shared.enqueue_parameter(9, 0.5).expect("neighbor live write");
+    shared
+        .enqueue_parameter(4, 0.2)
+        .expect("selected live write");
+    shared
+        .enqueue_parameter(9, 0.5)
+        .expect("neighbor live write");
     assert!(slot.apply_parameter_on_audio_thread(8, 0.8, 3));
     shared
         .with_control(Duration::from_millis(50), |plugin| {
