@@ -10,6 +10,7 @@ import {
     windowsProcessStartedAtArguments,
 } from '../resourceGuardProcessStart.ts';
 import { processIsGone, type ProcessRow, type ProcessTreeHost } from '../resourceGuardProcessTree.ts';
+
 import { PROCESS_SESSION_ENV } from './contracts.ts';
 
 import type { ProcessGroupSnapshot } from '../processSnapshot.ts';
