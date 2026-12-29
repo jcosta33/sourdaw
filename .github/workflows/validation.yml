@@ -137,6 +137,7 @@ jobs:
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/resourceGuardRuntimePressure.spec.ts'
               - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
               - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
               - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
@@ -313,6 +314,7 @@ jobs:
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/resourceGuardRuntimePressure.spec.ts'
               - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
               - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
               - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
@@ -1689,6 +1691,11 @@ jobs:
         env:
           VITEST_MAX_WORKERS: 1
         run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
+
+      - name: Run guard runtime pressure specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardRuntimePressure.spec.ts
 
   dependency-review:
     name: Dependency review
