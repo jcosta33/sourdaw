@@ -1002,11 +1002,12 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
         write(join(root, STAGED_ELECTRON_FFMPEG_PATH), stagedBytes);
         const checkContract: ElectronRuntimeContract = {
             ...runtimeContract,
-            targets: runtimeContract.targets.map((target) =>
-                target.platform === 'darwin' && target.arch === 'arm64'
-                    ? { ...target, ffmpegSha256: createHash('sha256').update(stagedBytes).digest('hex') }
-                    : target
-            ),
+            targets: runtimeContract.targets.map((target) => {
+                if (target.platform !== 'darwin' || target.arch !== 'arm64') {
+                    return target;
+                }
+                return { ...target, ffmpegSha256: createHash('sha256').update(stagedBytes).digest('hex') };
+            }),
         };
         let networkCalls = 0;
         const offlineFetcher: typeof fetch = () => {
