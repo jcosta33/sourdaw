@@ -9114,12 +9114,16 @@ describe('pull-request delivery', () => {
      */
     it('refuses an UNSTABLE head whose cancellation is skipped beside under another gating name', () => {
         expect(gatingCheckNames.has('Validation / Lint')).toBe(true);
-        expect(gatingCheckNames.has('Validation / Production build')).toBe(true);
+        expect(gatingCheckNames.has('Validation / Affected unit tests')).toBe(true);
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
-                checkRun({ name: 'Validation / Production build', conclusion: 'SKIPPED', startedAt: REVIEW_RUN_START }),
+                checkRun({
+                    name: 'Validation / Affected unit tests',
+                    conclusion: 'SKIPPED',
+                    startedAt: REVIEW_RUN_START,
+                }),
                 checkRun(),
             ],
         });
@@ -10006,7 +10010,7 @@ describe('Gate provenance', () => {
                             ...cancelledAttemptWith('cancelled'),
                             jobs: [
                                 ...cancelledAttemptWith('cancelled').jobs,
-                                { id: 1098, name: 'Validation / Build', conclusion: 'success' },
+                                { id: 1098, name: 'Validation / Types and contracts', conclusion: 'success' },
                                 { id: 1099, name: 'Validation / Native audio backend (macOS)', conclusion: 'skipped' },
                             ],
                         },
