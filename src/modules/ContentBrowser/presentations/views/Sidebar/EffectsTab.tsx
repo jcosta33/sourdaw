@@ -39,6 +39,8 @@ type EffectsTabProps = {
     selectedTrackId: string | null;
     searchQuery: string;
     currentRoute: SidebarRoute;
+    /** Durable opener row id from the browser's per-tab route stack. */
+    openedBy?: string | null;
     pushRoute: (route: SidebarRoute) => void;
     favorites: Set<string>;
     onToggleFavorite: (id: string) => void;
@@ -51,13 +53,14 @@ export const EffectsTab = ({
     selectedTrackId,
     searchQuery,
     currentRoute,
+    openedBy,
     pushRoute,
     favorites,
     onToggleFavorite,
     preview,
     panelActions,
 }: EffectsTabProps): ReactElement => {
-    const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute);
+    const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute, openedBy);
     const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);

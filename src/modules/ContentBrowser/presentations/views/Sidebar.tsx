@@ -48,6 +48,12 @@ type SidebarProps = {
     panelActions?: SidebarPanelActions;
 };
 
+type SidebarNavEntry = {
+    route: SidebarRoute;
+    /** The opener row's data-route-id, which is also the pushed route id; null at a tab root. */
+    openedBy: string | null;
+};
+
 /** User-imported samples only — no placeholder data */
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
@@ -73,22 +79,24 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         'instruments'
     );
     const [libSubTab, setLibSubTab] = useState<'mine' | 'find' | 'folders'>('folders');
-    const [navStacks, setNavStacks] = useState<Record<string, SidebarRoute[]>>({
-        library: [{ id: 'library', title: 'Library' }],
-        instruments: [{ id: 'instruments', title: 'Instruments' }],
-        effects: [{ id: 'effects', title: 'Effects' }],
-        macros: [{ id: 'macros', title: 'Macros' }],
-        project: [{ id: 'project', title: 'Project' }],
+    const [navStacks, setNavStacks] = useState<Record<string, SidebarNavEntry[]>>({
+        library: [{ route: { id: 'library', title: 'Library' }, openedBy: null }],
+        instruments: [{ route: { id: 'instruments', title: 'Instruments' }, openedBy: null }],
+        effects: [{ route: { id: 'effects', title: 'Effects' }, openedBy: null }],
+        macros: [{ route: { id: 'macros', title: 'Macros' }, openedBy: null }],
+        project: [{ route: { id: 'project', title: 'Project' }, openedBy: null }],
     });
 
     const browserPanelId = `browser-panel-${activeTab}`;
     const currentStack = navStacks[activeTab] ?? [];
-    const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
+    const currentEntry = currentStack[currentStack.length - 1] as SidebarNavEntry;
+    const currentRoute = currentEntry.route;
+    const currentOpenedBy = currentEntry.openedBy;
 
     const pushRoute = (route: SidebarRoute) => {
         setNavStacks((prev) => ({
             ...prev,
-            [activeTab]: [...(prev[activeTab] ?? []), route],
+            [activeTab]: [...(prev[activeTab] ?? []), { route, openedBy: route.id }],
         }));
     };
 
@@ -315,6 +323,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                             onToggleFavorite={toggleFavorite}
                             preview={preview}
                             currentRoute={currentRoute}
+                            openedBy={currentOpenedBy}
                             pushRoute={pushRoute}
                             panelActions={panelActions}
                         />
@@ -326,6 +335,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                             selectedTrackId={selectedTrackId}
                             searchQuery={searchQuery}
                             currentRoute={currentRoute}
+                            openedBy={currentOpenedBy}
                             pushRoute={pushRoute}
                             panelActions={panelActions}
                             favorites={favorites}
