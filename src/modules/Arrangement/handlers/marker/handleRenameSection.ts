@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { renameSection } from '../../useCases/marker/sectionOperations/renameSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isRenameSectionSessionEntry } from './markerForwardSessionEntryValidators';
 
 export const handleRenameSection = createHandler<'renameSection'>({
     canReportConflict: true,
@@ -44,4 +45,5 @@ export const handleRenameSection = createHandler<'renameSection'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isRenameSectionSessionEntry,
 });

@@ -255,7 +255,7 @@ async function runAgentProjectSectionRenders(input: RenderAgentProjectSectionsIn
                 receipts.emitFailure('attachment-refused');
                 throw new Error(attachmentRefusal);
             }
-            if (buffer.sampleRate !== job.sampleRate || buffer.length <= 0 || buffer.numberOfChannels <= 0) {
+            if (buffer.sampleRate !== job.sampleRate || buffer.length === 0 || buffer.numberOfChannels <= 0) {
                 receipts.emitFailure('invalid-buffer');
                 throw new Error('Offline renderer returned an invalid section artifact');
             }

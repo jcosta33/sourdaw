@@ -103,8 +103,15 @@ export const getLoopRangeLabel = (input: { loopAvailable: boolean; loopStart: nu
         ? `Loop region (beat ${input.loopStart.toFixed(2)} → ${input.loopEnd.toFixed(2)})`
         : 'Loop region (set a loop first)';
 
-export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string =>
-    selection ? `Marquee selection (${selection.endBeat - selection.startBeat} beats)` : 'Marquee selection (none)';
+export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string => {
+    if (!selection) {
+        return 'Marquee selection (none)';
+    }
+
+    const duration = selection.endBeat - selection.startBeat;
+
+    return `Marquee selection (${duration.toFixed(2)} beats)`;
+};
 
 export const getReadyExportLabel = (): string =>
     isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser';

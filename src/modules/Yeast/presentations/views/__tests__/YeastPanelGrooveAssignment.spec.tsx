@@ -76,7 +76,7 @@ describe('YeastPanel groove assignment reactivity', () => {
         // groove state instead.
         render(<YeastPanel />);
         expandGrooveRow();
-        const combobox = screen.getByRole('combobox', { name: 'Groove template' }) as HTMLSelectElement;
+        const combobox = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Groove template' });
         expect(combobox.value).toBe('groove-straight');
         expect(screen.queryByRole('textbox', { name: 'Groove template name' })).not.toBeInTheDocument();
 
@@ -117,7 +117,7 @@ describe('YeastPanel groove assignment reactivity', () => {
 
         render(<YeastPanel />);
         expandGrooveRow();
-        const combobox = screen.getByRole('combobox', { name: 'Groove template' }) as HTMLSelectElement;
+        const combobox = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Groove template' });
         expect(combobox.value).toBe(USER_TEMPLATE_ID);
         expect(screen.getByRole('textbox', { name: 'Groove template name' })).toHaveValue('User pocket');
     });

@@ -37,6 +37,7 @@ import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
 import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
+import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
@@ -266,9 +267,7 @@ export function buildTimelineRenderModel(
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
-            const hasAudibleProgramme =
-                compLane !== undefined &&
-                (compLane.activeCompRegions.length > 0 || (compLane.baseGapAudioSources?.length ?? 0) > 0);
+            const hasAudibleProgramme = hasAudibleCompProgramme(compLane, track.clips);
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {

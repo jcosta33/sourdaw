@@ -19,10 +19,11 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { createYeastAutomergeStorage, defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
+import { createYeastAutomergeStorage } from './yeastAutomergeStorage';
+import { defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastRackSlotFormat';
 
 export type { YeastProcessorInfo, YeastProcessorType, YeastState } from '../models/YeastState';
-export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
+export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastRackSlotFormat';
 
 // Single source for the empty rack: the store seeds with it and the storage
 // adapter projects it when the document has no `yeast` slot (audit CC-2).
