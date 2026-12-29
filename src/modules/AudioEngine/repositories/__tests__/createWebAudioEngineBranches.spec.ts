@@ -1019,7 +1019,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
     });
 
     // ── handleDeviceRemoved: route.controls differs from the removed device's
-    //    controls (continue).
+    //    controls.
     describe('handleDeviceRemoved stale-controls skip', () => {
         it('skips a pad whose controls object differs from the removed device', () => {
             engine.ensureTrackStrip('sp1');
@@ -1053,7 +1053,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
     });
 
     // ── reconnectRoutingForTrack: sidechain belonging to a different source
-    //    track is skipped (continue).
+    //    track is skipped.
     describe('reconnectRoutingForTrack sidechain skip', () => {
         it('re-attaches the matching sidechain and skips one from another track', () => {
             engine.ensureTrackStrip('sc-main');
@@ -1077,7 +1077,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             vi.mocked(mainNode.defaultDestinationNode.disconnect).mockClear();
 
             // Rebuild sc-main: its sidechain (devA) re-attaches, sc-other's
-            // sidechain (devB) is skipped (continue).
+            // sidechain (devB) is skipped.
             mainNode.rebuildChain();
             // sc-main's analyserNode got a new connect to its keyDelay.
             expect(mainNode.defaultDestinationNode).toBeDefined();

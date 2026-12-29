@@ -21,9 +21,10 @@ import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForS
  *    because it was bound to `ba.if`'s last argument rather than its
  *    condition, so the compiled node carried no such parameter;
  *  - the LUFS meter metered each channel separately, giving two parameters
- *    named `momentary` and two named `short_term`; faustDeviceFactory keys by
- *    the last path segment and keeps the first, so the reachable reading was
- *    the left channel's, not the BS.1770 programme loudness it claims.
+ *    named `momentary` and two named `short_term`; the Faust device factory
+ *    keys by the last path segment and keeps the first, so the reachable
+ *    reading was the left channel's, not the BS.1770 programme loudness it
+ *    claims.
  */
 
 const COMPILE_TIMEOUT_MS = 120_000;

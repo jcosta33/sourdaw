@@ -1828,7 +1828,7 @@ describe('AudioEngine', () => {
         sourceDisconnect: Mock<(...args: unknown[]) => void>;
     };
 
-    /** Seeds one settled monitor capture exactly as inputMonitoring leaves it. */
+    /** Seeds one settled monitor capture exactly as starting input monitoring leaves it. */
     function seedMonitorCapture(key: string | null, trackId: string, stripGain: unknown): MonitorCaptureFixture {
         const trackStop = vi.fn<() => void>();
         const sourceConnect = vi.fn<(...args: unknown[]) => void>();

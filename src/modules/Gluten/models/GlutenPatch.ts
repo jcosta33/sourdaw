@@ -189,8 +189,8 @@ export const DEFAULT_PATCH: GlutenPatch = {
     // an oversampled path that does not run, with the click back to 1× refused —
     // and engaging a FET or Diode Stage two would have made a 2× nobody chose
     // real. The seven FET and Diode presets state `oversampling: 2` themselves
-    // so none of them changes what it renders. `GlutenDescriptor`'s declared
-    // default moves with this.
+    // so none of them changes what it renders. The Arrangement descriptor's
+    // declared default moves with this.
     oversampling: 1,
     lookahead: 0,
     scLpfFreq: 20000,
