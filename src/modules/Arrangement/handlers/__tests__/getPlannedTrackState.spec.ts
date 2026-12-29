@@ -6,8 +6,6 @@ import { createTrack, type MidiFxDevice } from '../../models/Track';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { getPlannedTrackState, plannedTrackByActionType } from '../getPlannedTrackState';
-import { readPlannedDisplayTracks } from '../track/readPlannedDisplayTrack';
-import { handleZoomTracksVertical } from '../track/zoomTracksVertical';
 import { trackCreationByActionType } from '../trackCreationByActionType';
 
 function plan(prior: readonly AppAction[], trackId: string) {
@@ -22,63 +20,9 @@ describe('getPlannedTrackState', () => {
         trackStore.set(defaultTrackState);
     });
 
-    it('lists and zooms only surviving tracks across removals and bulk restores', () => {
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: [
-                createTrack({ id: 'master', name: 'Master', kind: 'master' }),
-                createTrack({ id: 'bass', name: 'Bass', kind: 'audio' }),
-            ],
-        });
-        const snapshot = captureTrackRemovalSnapshot('bass');
-        if (!snapshot) {
-            throw new Error('Expected a track removal snapshot');
-        }
-        const zoom = { type: 'zoomTracksVertical', payload: { delta: 10 } } as const;
-        const actions = [
-            { type: 'discardCreatedTracks', payload: { trackIds: ['bass'] } },
-            { type: 'restoreTracks', payload: { restores: [snapshot] } },
-            { type: 'removeAllTracks' },
-            { type: 'restoreTracks', payload: { restores: [snapshot] } },
-            zoom,
-        ] as const;
-        expect(readPlannedDisplayTracks({ actions, actionIndex: 1 }).map((track) => track.id)).toEqual(['master']);
-        expect(readPlannedDisplayTracks({ actions, actionIndex: 3 }).map((track) => track.id)).toEqual(['master']);
-        const context = { actions, actionIndex: 4 };
-        expect(readPlannedDisplayTracks(context).map((track) => track.id)).toEqual(['master', 'bass']);
-        expect(handleZoomTracksVertical.describe(zoom, context).inverseAction).toMatchObject({
-            type: 'restoreTrackHeights',
-            payload: { replacement: [{ trackId: 'master' }, { trackId: 'bass' }] },
-        });
-    });
-
-    it('projects a bulk-restored track through subsequent renames', () => {
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: [createTrack({ id: 'track-1', name: 'Bass', kind: 'audio' })],
-        });
-        const snapshot = captureTrackRemovalSnapshot('track-1');
-        if (!snapshot) {
-            throw new Error('Expected a track removal snapshot');
-        }
-        const planned = plan(
-            [
-                { type: 'removeAllTracks' },
-                { type: 'restoreTracks', payload: { restores: [snapshot] } },
-                { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Restored bass' } },
-            ],
-            'track-1'
-        );
-        expect(planned?.name).toBe('Restored bass');
-    });
-
-    it('plans single-track creators and resolves bulk restores by id', () => {
+    it('plans a track for exactly the actions that create one', () => {
         const none = plannedTrackByActionType.selectTrack;
-        expect(plannedTrackByActionType.restoreTracks).not.toBe(none);
-        expect(trackCreationByActionType.restoreTracks).toBe('unplanned');
-        const creatingEntries = Object.entries(plannedTrackByActionType).filter(
-            ([type, entry]) => type !== 'restoreTracks' && entry !== none
-        );
+        const creatingEntries = Object.entries(plannedTrackByActionType).filter(([, entry]) => entry !== none);
         const creating = creatingEntries.map(([type]) => type).sort();
         expect(creating).toEqual(['addTrack', 'createBus', 'createFolder', 'duplicateTrack', 'restoreTrack']);
         const classifiedEntries = Object.entries(trackCreationByActionType).filter(

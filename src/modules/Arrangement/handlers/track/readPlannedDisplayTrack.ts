@@ -3,7 +3,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { type Track } from '../../stores/trackStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
-import { getPlannedTrackState, removesPlannedTrack } from '../getPlannedTrackState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 import { trackCreationByActionType } from '../trackCreationByActionType';
 
 /**
@@ -22,28 +22,19 @@ function describeUnplannableCreation(actionType: string): string {
     return `${actionType} creates a track whose id is not known before it runs, so the batch's track list cannot be planned`;
 }
 
-function readTrackIdAfter(
-    trackIds: readonly string[],
-    action: AppAction,
-    prefix: HandlerValidationContext
-): readonly string[] {
-    const remaining = trackIds.filter((id) => {
-        const track = action.type === 'removeAllTracks' ? getPlannedTrackState(prefix, id) : null;
-        return !removesPlannedTrack(action, id, track);
-    });
-    if (action.type === 'restoreTracks') {
-        const restoredIds = action.payload.restores.map((restore) => restore.trackId);
-        return [...new Set([...remaining, ...restoredIds])];
+function readTrackIdAfter(trackIds: readonly string[], action: AppAction): readonly string[] {
+    if (action.type === 'removeTrack') {
+        return trackIds.filter((id) => id !== action.payload.trackId);
     }
     const creation = trackCreationByActionType[action.type];
     if (creation === 'none') {
-        return remaining;
+        return trackIds;
     }
     const createdId = creation === 'planned' ? (readCreatedTrackIdFromAction(action) ?? null) : null;
     if (createdId === null) {
         throw new Error(describeUnplannableCreation(action.type));
     }
-    return remaining.includes(createdId) ? remaining : [...remaining, createdId];
+    return trackIds.includes(createdId) ? trackIds : [...trackIds, createdId];
 }
 
 /**
@@ -56,8 +47,8 @@ export function readPlannedDisplayTracks(context?: HandlerValidationContext): Tr
     if (!context) {
         return live;
     }
-    const trackIds = context.actions.slice(0, context.actionIndex).reduce<readonly string[]>(
-        (ids, action, actionIndex) => readTrackIdAfter(ids, action, { ...context, actionIndex }),
+    const trackIds = context.actions.slice(0, context.actionIndex).reduce(
+        readTrackIdAfter,
         live.map((track) => track.id)
     );
     return trackIds.map((id) => {

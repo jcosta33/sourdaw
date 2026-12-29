@@ -1,5 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { getPlannedTrackState } from '#/modules/Arrangement/useCases';
+import { getPlannedDisplayTrackState } from '#/modules/Arrangement/useCases';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import {
@@ -13,6 +13,6 @@ export function describeMappingTarget(target: MappingTarget, context?: HandlerVa
     if (!context) {
         return formatModulationDestination(target, describeModulationDestination(tracks, target));
     }
-    const track = getPlannedTrackState(context, target.targetTrackId);
+    const track = getPlannedDisplayTrackState(context, target.targetTrackId);
     return formatModulationDestination(target, describeModulationDestination(track ? [track] : [], target));
 }

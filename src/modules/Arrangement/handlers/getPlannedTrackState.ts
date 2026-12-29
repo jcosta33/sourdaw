@@ -130,19 +130,6 @@ function planRestoredTrack(
     return projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1, getPlannedTrackState);
 }
 
-function planRestoredTracks(
-    action: ActionOf<'restoreTracks'>,
-    context: HandlerValidationContext,
-    actionIndex: number,
-    trackId: string
-): Track | null {
-    const restore = action.payload.restores.find((snapshot) => snapshot.trackId === trackId);
-    if (!restore) {
-        return null;
-    }
-    return planRestoredTrack({ type: 'restoreTrack', payload: restore }, context, actionIndex, trackId);
-}
-
 // Every action type states whether it creates the planned track: a new action does not compile until it does.
 export const plannedTrackByActionType: {
     readonly [Type in AppActionType]: (
@@ -423,7 +410,7 @@ export const plannedTrackByActionType: {
     restoreTimeOperationState: noPlannedTrack,
     restoreTrackHeights: noPlannedTrack,
     restoreTrackGroupMemberships: noPlannedTrack,
-    restoreTracks: planRestoredTracks,
+    restoreTracks: noPlannedTrack,
     restoreTrackClipStates: noPlannedTrack,
     discardCreatedTracks: noPlannedTrack,
     discardCreatedCompGroup: noPlannedTrack,
@@ -566,22 +553,6 @@ function lookup<Type extends AppActionType>(
     return plannedTrackByActionType[action.type](action, context, actionIndex, trackId);
 }
 
-export function removesPlannedTrack(action: AppAction, trackId: string, track: Track | null | undefined): boolean {
-    switch (action.type) {
-        case 'removeTrack':
-        case 'discardCreatedTrack':
-            return action.payload.trackId === trackId;
-        case 'discardCreatedTracks':
-            return action.payload.trackIds.includes(trackId);
-        case 'discardImportedStemSet':
-            return action.payload.folderId === trackId || action.payload.stemTrackIds.includes(trackId);
-        case 'removeAllTracks':
-            return track?.kind !== 'master';
-        default:
-            return false;
-    }
-}
-
 /**
  * The track as the earlier actions of the batch leave it. The earlier actions are read in order: a
  * removal makes the track no track, and a later creator or restore plans it again.
@@ -589,9 +560,8 @@ export function removesPlannedTrack(action: AppAction, trackId: string, track: T
 export function getPlannedTrackState(context: HandlerValidationContext, trackId: string): Track | null {
     let present = getTrackStoreState()?.tracks.some((track) => track.id === trackId) ?? false;
     let planned: Track | null = null;
-    const live = getTrackStoreState()?.tracks.find((track) => track.id === trackId);
     for (const [actionIndex, action] of context.actions.slice(0, context.actionIndex).entries()) {
-        if (removesPlannedTrack(action, trackId, planned ?? live)) {
+        if (action.type === 'removeTrack' && action.payload.trackId === trackId) {
             present = false;
             planned = null;
             continue;
@@ -605,7 +575,7 @@ export function getPlannedTrackState(context: HandlerValidationContext, trackId:
     if (planned) {
         return planned;
     }
-    const current = present ? live : undefined;
+    const current = present ? getTrackStoreState()?.tracks.find((track) => track.id === trackId) : undefined;
     if (!current) {
         return null;
     }

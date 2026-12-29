@@ -7,7 +7,7 @@ export { addTrack } from './addTrack';
 export { setArrangementEventBus } from './arrangementEventBus';
 export { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 export { createTrack } from './createTrack';
-export { getPlannedTrackState } from './getPlannedTrackState';
+export { getPlannedDisplayTrackState } from './getPlannedTrackState';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';
 export { removeTrack } from './removeTrack';
