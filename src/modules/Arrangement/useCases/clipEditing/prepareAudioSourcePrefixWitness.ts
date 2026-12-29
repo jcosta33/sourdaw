@@ -164,7 +164,7 @@ export function prepareAudioSourcePrefixWitness(
     } else {
         actions = [current];
     }
-    let state = projectClipReplayPrefix([], {
+    const state = projectClipReplayPrefix([], {
         tracks: projectAudioSourcePrefixTracks(rawTracks),
         takeLanes,
         automationLanes: [],

@@ -1185,6 +1185,44 @@ describe('clip edits batched with actions the plan does not project', () => {
         expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 6 });
     });
 
+    it('undoes a grouped recorded keyless leftward trim after a content-offset anchor mint restores it', async () => {
+        seedMidiClip({
+            startBeat: 6,
+            endBeat: 14,
+            loopEnabled: true,
+            loopLength: LOOP_LENGTH_BEATS,
+            midiOffsetBeats: 2,
+        });
+        const clip = clipA();
+        if (!clip) {
+            throw new Error('Expected the seeded MIDI clip');
+        }
+        delete clip.loopOriginBeat;
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                [CLIP_ID]: [{ id: 'pre-offset-note', pitch: 60, startBeat: 1, duration: 1, velocity: 80 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        flushAutomergeStorageWrites();
+        const before = structuredClone(clip);
+
+        const result = await executeAppActionBatch([trimStartTo(10), trimStartTo(4)], {
+            ...ATOMIC_OPTIONS,
+            undoEntryIds: ['content-offset-anchor-mint', 'content-offset-leftward-trim'],
+        });
+        expect(result.status).toBe('committed');
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 4 });
+
+        await undo();
+        expect(clipA()).toEqual(before);
+
+        await redo();
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 4 });
+    });
+
     it('splits an audio clip after a fade of it and restores it on undo', async () => {
         seedAudioClip();
         const { observed, expected } = await runBatchRoundTrip([

@@ -114,11 +114,9 @@ describe('projectClipFields', () => {
         });
         const projected = trackWith(recorded, fresh);
 
-        projectClipFields(
-            { type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } },
-            projected,
-            { replaysRecordedHistory: true }
-        );
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } }, projected, {
+            replaysRecordedHistory: true,
+        });
         expect(recorded).toMatchObject({ startBeat: 4, loopEnabled: true });
         expect(Object.hasOwn(recorded, 'loopOriginBeat')).toBe(false);
 

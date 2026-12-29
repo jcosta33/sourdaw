@@ -30,6 +30,7 @@ import { projectClipReplayPrefix } from './projectClipReplayPrefix';
 import { readClipSplitSourceAuthority } from './readClipSplitSourceAuthority';
 
 type Root = Readonly<Record<string, unknown>>;
+type SplitSourceTransitions = NonNullable<PreparedClipSplit['takeReKeyTransitions']>;
 
 function readSplitSourceOwners(
     document: Root,
@@ -153,8 +154,7 @@ function matchesAuthoritativeSplitPrefix(input: {
         return false;
     }
     return (
-        prefixClipMatchesPlan(prefix, input.plan, input.clock) &&
-        prefixTakeLanesMatchPlan(prefix.takeLanes, input.plan)
+        prefixClipMatchesPlan(prefix, input.plan, input.clock) && prefixTakeLanesMatchPlan(prefix.takeLanes, input.plan)
     );
 }
 
@@ -190,6 +190,34 @@ function matchesWrittenSplitSource(
         }
     }
     return true;
+}
+
+function stageSplitSourceValidation(input: {
+    plan: PreparedClipSplit;
+    undoEntryId: string;
+    reference: CommandSourceProof;
+    transitions: SplitSourceTransitions;
+    observation: ReturnType<typeof observeClipSplitSource>;
+}): HandlerCommitValidation {
+    const { plan, undoEntryId, reference, transitions, observation } = input;
+    try {
+        const publish = stageCommandSourcePublication(
+            clipSplitSource.kind,
+            clipSplitSource.projection(undoEntryId, plan.previous, plan.next, transitions),
+            reference
+        );
+        return {
+            documentId: 'root',
+            beforeCommit: observation.beforeCommit,
+            beforeMutation: observation.beforeMutation,
+            validateDocument: observation.validateDocument,
+            release: observation.release,
+            afterPublication: publish,
+        };
+    } catch (error) {
+        observation.release();
+        throw error;
+    }
 }
 
 /** Only the retained forward plan in its entered command owner can attest this event. */
@@ -251,17 +279,7 @@ export function captureClipSplitSource({
         return null;
     }
     const observation = observeClipSplitSource({ root, before, identity, owner, read, projected, readOwners });
-    let publish: () => void;
-    try {
-        publish = stageCommandSourcePublication(
-            clipSplitSource.kind,
-            clipSplitSource.projection(undoEntryId, plan.previous, plan.next, transitions),
-            reference
-        );
-    } catch (error) {
-        observation.release();
-        throw error;
-    }
+    const validation = stageSplitSourceValidation({ plan, undoEntryId, reference, transitions, observation });
     return {
         captureWrittenState: () => {
             const current = projected();
@@ -270,13 +288,6 @@ export function captureClipSplitSource({
             }
             return observation.recordWrittenState(current);
         },
-        validation: {
-            documentId: 'root',
-            beforeCommit: observation.beforeCommit,
-            beforeMutation: observation.beforeMutation,
-            validateDocument: observation.validateDocument,
-            release: observation.release,
-            afterPublication: publish,
-        },
+        validation,
     };
 }

@@ -6,6 +6,7 @@ import { type Track } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
 
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
+import { clipHasNotesBeforeOffset } from './clipHasNotesBeforeOffset';
 import { planClipNudge } from './planClipNudge';
 import { planEndTrim } from './planEndTrim';
 import { planMidiSlip } from './planMidiSlip';
@@ -178,6 +179,7 @@ function projectMidiClipStart(
         anchorBeat: readStartTrimAnchorWrite(action.payload, clip, replayContext?.replaysRecordedHistory === true),
         audioOffsetBeats: action.payload.audioOffsetBeats,
         midiOffsetBeats: action.payload.midiOffsetBeats,
+        hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, Math.max(0, action.payload.newStartBeat)),
     });
     if (plan !== null && plan !== 'refused') {
         projected.clips[index] = plan.clip;
