@@ -4,8 +4,8 @@
 //! thing across the Dutch Oven rather than one thing per engine. Without an
 //! arm for it, the Early/Late knob — which the panel drives and which
 //! reaches Rust intact — would fall through a plate's default match arm and
-//! do nothing on the *default* algorithm. Sharing the stage is what makes
-//! the control mean the same thing on every algorithm.
+//! do nothing on the *default* algorithm. Sharing the stage keeps the
+//! control consistent on every algorithm with an early-reflection stage.
 //!
 //! RT-safe once constructed: `process` and `update_room_size` index a
 //! preallocated buffer and a fixed tap table, and neither allocates, locks nor

@@ -8,8 +8,8 @@
 //! engine, while the descriptor advertises it on every algorithm.
 //!
 //! This is the same extraction that gave `early_late` one implementation, and
-//! for the same reason: a control the panel renders on every algorithm must
-//! mean one thing across the device, which it cannot do while its only
+//! for the same reason: a control offered on several algorithms must mean
+//! the same thing across the device, which it cannot do while its only
 //! implementation is a private field of one engine.
 //!
 //! RT-safe: `new` allocates nothing beyond the struct itself, and `set_param`

@@ -1,9 +1,9 @@
 //! Does moving Hi Cut, Lo Cut or Width change what each algorithm renders?
 //!
-//! `ProofChamberPanel` gates nothing on `params.algorithm`, so all three
-//! controls render on every algorithm. `FdnReverb`, `SpringReverb` and
-//! `ReverseReverb` share the same wet-path stage, and each must answer to all
-//! three rather than drop them through `_ => {}`.
+//! `FdnReverb`, `SpringReverb` and `ReverseReverb` share the tone stage and
+//! must answer to both tone filters rather than drop them through `_ => {}`.
+//! Reverse is structurally width-less, so the panel gates Width there and
+//! only stereo engines must answer to it.
 //!
 //! The load-bearing assertion is an offline render **delta**, and **per
 //! engine**: a stage that works on the FDN and not the spring is exactly the
