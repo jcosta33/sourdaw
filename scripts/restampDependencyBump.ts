@@ -129,10 +129,7 @@ function hasSatisfyingEvidence(record: DependencyLicenseRecord): boolean {
 export function resolveInstalledDependencies(root: string): InstalledDependencies {
     const cargo = collectCargoDependencyLicensesFromInstalledMetadata(root);
     return {
-        records: mergeDependencyLicenseRecords([
-            ...collectNpmDependencyLicenses(root),
-            ...cargo.records,
-        ]),
+        records: mergeDependencyLicenseRecords([...collectNpmDependencyLicenses(root), ...cargo.records]),
         cargoSourceDirectories: Object.fromEntries(
             cargo.metadata.packages.map((pkg) => [
                 packageId({ ecosystem: 'cargo', name: pkg.name, version: pkg.version }),

@@ -16,6 +16,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { type Linter } from 'eslint';
 
 import { readNativeSizeBaseline } from '../../lintSizeCeilings.ts';
+
 type Diagnostic = { ruleId: string; message: string; severity: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

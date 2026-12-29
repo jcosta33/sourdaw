@@ -25,10 +25,7 @@ import {
     type ReleaseInventory,
 } from '../checkReleaseInventory.ts';
 import { licenceInputDigest } from '../dependencyLicenseInputProjection.ts';
-import {
-    DEPENDENCY_LICENSE_PROOFS_PATH,
-    DEPENDENCY_LICENSE_REPORT_PATH,
-} from '../dependencyLicenseReport.ts';
+import { DEPENDENCY_LICENSE_PROOFS_PATH, DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,

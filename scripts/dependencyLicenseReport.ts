@@ -944,7 +944,6 @@ export function expectedProofIdentities(
         }
         return [{ source: cargoRegistryArchiveSource(record), revision: `sha256:${checksum}` }];
     }
-    const identities: Array<{ source: string; revision: string }> = [];
     const integrity = pnpmIntegrity(loadPnpmLockPackages(root), record.name, record.version);
     if (integrity === undefined) {
         throw new Error(`npm:${record.name}@${record.version}: pnpm-lock.yaml integrity is missing`);

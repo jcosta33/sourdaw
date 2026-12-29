@@ -30,12 +30,7 @@ it('runs the actual health script without root dependencies and propagates failu
     mkdirSync(join(fixture, 'scripts'));
     const bin = join(fixture, 'witness-bin');
     mkdirSync(bin);
-    for (const file of [
-        'package.json',
-        'pnpm-workspace.yaml',
-        'pnpm-lock.yaml',
-        'scripts/health-gates-rust.sh',
-    ]) {
+    for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'scripts/health-gates-rust.sh']) {
         copyFileSync(join(root, file), join(fixture, file));
     }
     expect(existsSync(join(fixture, 'node_modules'))).toBe(false);
@@ -72,9 +67,7 @@ it('runs the actual health script without root dependencies and propagates failu
     if (!Array.isArray(rust.steps)) {
         throw new TypeError('Rust job steps must be an array');
     }
-    const step = rust.steps.find(
-        (value) => record(value, 'Rust job step').name === 'Rust workspace health gates'
-    );
+    const step = rust.steps.find((value) => record(value, 'Rust job step').name === 'Rust workspace health gates');
     const command = record(step, 'Rust health step').run;
     if (typeof command !== 'string') {
         throw new TypeError('Rust health step run must be a string');

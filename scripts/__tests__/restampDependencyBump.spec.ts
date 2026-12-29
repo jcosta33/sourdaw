@@ -257,9 +257,11 @@ describe('restamp dependency bump', () => {
         const root = createFixture();
         write(root, DEPENDENCY_LICENSE_REPORT_PATH, 'regenerated dependency licenses\n');
         write(root, 'Cargo.toml', '[workspace]\nmembers = ["crates/demo", "crates/bumped"]\nresolver = "2"\n');
-        const staleReport = readInventory(root).surfaces.find((surface) => surface.id === 'javascript-dependencies')
+        const staleReport = readInventory(root)
+            .surfaces.find((surface) => surface.id === 'javascript-dependencies')
             ?.digests.find((value) => value.endsWith(`:${DEPENDENCY_LICENSE_REPORT_PATH}`));
-        const staleCargoToml = readInventory(root).surfaces.find((surface) => surface.id === 'javascript-dependencies')
+        const staleCargoToml = readInventory(root)
+            .surfaces.find((surface) => surface.id === 'javascript-dependencies')
             ?.digests.find((value) => value.endsWith(':Cargo.toml'));
 
         expect(restamp(root).ok).toBe(true);

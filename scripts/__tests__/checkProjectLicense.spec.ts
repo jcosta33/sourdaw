@@ -981,7 +981,6 @@ describe('project license', () => {
     });
 
     it('confines checked-in proof archives to the exact proof root', () => {
-        const archivePath = 'release/dependency-license-proofs/example-1.0.0.tgz';
         const archiveBytes = gzipSync(Buffer.alloc(1024));
         const revision = `sha512-${createHash('sha512').update(archiveBytes).digest('base64')}`;
         writePnpmProofLock(root, 'example', '1.0.0', revision);

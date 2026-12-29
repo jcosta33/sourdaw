@@ -29,7 +29,5 @@ export function writeDependencyLicenseArtifacts(
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === new URL(`file://${resolve(entry)}`).href) {
     writeDependencyLicenseArtifacts(resolve(fileURLToPath(new URL('..', import.meta.url))));
-    process.stdout.write(
-        `wrote ${DEPENDENCY_LICENSE_PROOFS_PATH} and ${DEPENDENCY_LICENSE_REPORT_PATH}\n`
-    );
+    process.stdout.write(`wrote ${DEPENDENCY_LICENSE_PROOFS_PATH} and ${DEPENDENCY_LICENSE_REPORT_PATH}\n`);
 }
