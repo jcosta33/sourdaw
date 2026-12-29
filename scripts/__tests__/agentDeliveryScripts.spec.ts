@@ -46,6 +46,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
+import { installBundleAtomically, prepareReview, type PrepareReviewPort } from '../prepareReview.ts';
 import {
     coordinatePublishReview,
     runPublishReviewCli,
@@ -850,6 +851,86 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
     }
     return gate;
 }
+
+describe('interrupted review bundle preparation', () => {
+    it('recovers original review evidence without changing another destination’s siblings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
+        const headSha = 'a'.repeat(40);
+        const baseSha = 'b'.repeat(40);
+        const port: PrepareReviewPort = {
+            primaryRoot: () => root,
+            pullRequest: () => ({
+                number: 42,
+                title: 'fix(delivery): preserve review evidence',
+                body: 'Retain the original round.',
+                state: 'OPEN',
+                headRefName: 'fix/review-evidence',
+                headRefOid: headSha,
+                baseRefName: 'main',
+                baseRefOid: baseSha,
+                baseRefTargetOid: baseSha,
+            }),
+            fetchBaseAndHead: () => baseSha,
+            mergeBase: () => baseSha,
+            generalReviewPolicy: () => true,
+            diff: () => Buffer.from('diff --git a/evidence.txt b/evidence.txt\n+original bytes\n'),
+            numstat: () => Buffer.from('1\t0\tevidence.txt\0'),
+            showFile: (_sha, path) => `Original contract: ${path}\n`,
+            listDecisionFiles: () => [],
+            installBundle: (destination, files) => installBundleAtomically(destination, files, () => false),
+            log: () => undefined,
+        };
+        try {
+            const destination = prepareReview(42, port);
+            const review = {
+                event: 'APPROVE',
+                format: 'compact-v1',
+                body: 'Observed the original review evidence.',
+                comments: [],
+                evidence: {
+                    headSha,
+                    claims: [{ observable: 'bundle bytes', verification: 'fixture', observed: 'preserved' }],
+                },
+            };
+            writeFileSync(join(destination, 'review.json'), `${JSON.stringify(review)}\n`);
+            writeFileSync(join(destination, 'discarded.json'), '[]\n');
+            mkdirSync(join(destination, 'evidence'), { recursive: true });
+            writeFileSync(join(destination, 'evidence', 'caller.bin'), Buffer.from([0x00, 0xff, 0x42, 0x0a]));
+            const originalPaths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+                'discarded.json',
+                'evidence/caller.bin',
+            ];
+            const originalFiles = originalPaths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+
+            const otherPrevious = join(dirname(destination), `43-${headSha}.previous-99998-2000`);
+            const otherStaging = join(dirname(destination), `43-${headSha}.staging-99998-3000`);
+            mkdirSync(otherPrevious);
+            mkdirSync(otherStaging);
+            writeFileSync(join(otherPrevious, 'review.json'), 'Other review evidence\n');
+            writeFileSync(join(otherStaging, 'diff.patch'), 'Other staged patch\n');
+
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(existsSync(join(destination, 'review.json'))).toBe(true);
+            for (const { path, bytes } of originalFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(readFileSync(join(otherPrevious, 'review.json'), 'utf8')).toBe('Other review evidence\n');
+            expect(readFileSync(join(otherStaging, 'diff.patch'), 'utf8')).toBe('Other staged patch\n');
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+});
 
 describe('package scripts and gitignore', () => {
     it.each([
