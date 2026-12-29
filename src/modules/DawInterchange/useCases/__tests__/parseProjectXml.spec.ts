@@ -403,6 +403,7 @@ describe('parseProjectXml — clip parsing', () => {
             '</Clips></Lanes></Arrangement>';
         const result = parseProjectXml(project(inner));
         const clip = result.tracks[0]?.clips[0];
+        // The DAWproject Reference infers an omitted duration from the content window.
         expect(clip?.startBeat).toBe(1);
         expect(clip?.endBeat).toBe(6);
     });

@@ -77,6 +77,11 @@ function contentTypeForKind(kind: ProjectTrack['kind']): string {
 /**
  * The `type` attribute the parser reads to recover a channel role.
  *
+ * `type` is not a DAWproject-standard attribute: the DAWproject spec puts the
+ * role on `<Channel role=…>` instead, which would require the parser to read
+ * that location as well. The parser already accepts these `type` values from
+ * foreign files.
+ *
  * `contentType` cannot carry it: master is "mix" and a bus is indistinguishable
  * from an audio track, so a round-trip would demote both to plain audio
  * tracks. Empty for the kinds `contentType` already identifies, so
