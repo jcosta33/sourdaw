@@ -282,7 +282,9 @@ fn vst3_state_command_preserves_state_when_component_refuses() {
     .unwrap();
     let before = read_plugin_state_chunk("refusal-instance", &state).unwrap();
     assert_eq!(
-        decode(&decode_vst3_container(&before).unwrap().0).unwrap().gain,
+        decode(&decode_vst3_container(&before).unwrap().0)
+            .unwrap()
+            .gain,
         0.375
     );
 
@@ -312,7 +314,9 @@ fn vst3_state_command_preserves_state_when_component_refuses() {
     .unwrap();
     let after = read_plugin_state_chunk("refusal-instance", &state).unwrap();
     assert_eq!(
-        decode(&decode_vst3_container(&after).unwrap().0).unwrap().gain,
+        decode(&decode_vst3_container(&after).unwrap().0)
+            .unwrap()
+            .gain,
         0.625
     );
 }
