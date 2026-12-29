@@ -88,6 +88,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
             instance = configure(preset);
             reference = configure(control);
             let startupAbsoluteSum = 0;
+            let controlStartupAbsoluteSum = 0;
             let drivenPeak = 0;
             let steadyPeak = 0;
             let tailPeak = 0;
@@ -101,6 +102,9 @@ describe('Grinder Time Lead shipped circuit output', () => {
                 if (block < STARTUP_BLOCKS) {
                     for (const sample of output.subarray(0, BLOCK)) {
                         startupAbsoluteSum += Math.abs(sample);
+                    }
+                    for (const sample of comparison.subarray(0, BLOCK)) {
+                        controlStartupAbsoluteSum += Math.abs(sample);
                     }
                 } else if (signal) {
                     drivenPeak = Math.max(drivenPeak, blockPeak);
@@ -118,6 +122,7 @@ describe('Grinder Time Lead shipped circuit output', () => {
             // The DSP EL34 silence probe bounds mean absolute left output over 4096 frames.
             // This preset uses the same measurement with its full circuit and pedal settings.
             expect(startupAbsoluteSum / (STARTUP_BLOCKS * BLOCK)).toBeLessThan(1e-4);
+            expect(controlStartupAbsoluteSum / (STARTUP_BLOCKS * BLOCK)).toBeLessThan(1e-4);
             expect(steadyPeak).toBeGreaterThan(0);
             expect(steadyPeak).toBeLessThanOrEqual(1);
             // The output limiter saturates at full scale, including its soft knee above the preset threshold.
