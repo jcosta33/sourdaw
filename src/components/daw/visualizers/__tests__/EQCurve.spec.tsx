@@ -92,6 +92,44 @@ describe('EQCurve', () => {
     });
 
     it.each([
+        { width: 295, midGain: 0 },
+        { width: 295, midGain: -12 },
+        { width: 220, midGain: 0 },
+        { width: 220, midGain: -12 },
+    ])('keeps the zero reference clear of the response at $width px and $midGain dB', ({ width, midGain }) => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const backgrounds: Array<{ x: number; y: number; width: number; height: number; color: string | CanvasGradient | CanvasPattern }> = [];
+        const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, rectWidth, rectHeight) => {
+            backgrounds.push({ x, y, width: rectWidth, height: rectHeight, color: ctx.fillStyle });
+        });
+        const fillText = vi.spyOn(ctx, 'fillText');
+        const stroke = vi.spyOn(ctx, 'stroke');
+        spyOnGetContext(ctx);
+
+        render(<EQCurve {...baseEqProps} midGain={midGain} width={width} height={100} onParamChange={vi.fn()} />);
+
+        const labelIndex = fillText.mock.calls.findIndex(([text]) => text === '0 dB');
+        expect(labelIndex).toBeGreaterThanOrEqual(0);
+        const label = fillText.mock.calls[labelIndex]!;
+        const labelOrder = fillText.mock.invocationCallOrder[labelIndex]!;
+        const lastStrokeOrder = Math.max(...stroke.mock.invocationCallOrder);
+        const backingIndex = backgrounds.findIndex(
+            (background) =>
+                background.color === LIGHT_THEME_TOKENS['--color-bg-well'] &&
+                background.x <= label[1] &&
+                background.y <= label[2] - 9 &&
+                background.x + background.width >= label[1] + 22 &&
+                background.y + background.height >= label[2] + 2
+        );
+        expect(backingIndex).toBeGreaterThanOrEqual(0);
+        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeGreaterThan(lastStrokeOrder);
+        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(labelOrder);
+        expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
+    });
+
+    it.each([
         { band: 'mid', startX: 113, endX: 100, endY: 20, frequency: 632, gain: 12 },
         { band: 'high', startX: 173, endX: 180, endY: 60, frequency: 10024, gain: -12 },
     ])('routes the $band band drag and stops after release', ({ band, startX, endX, endY, frequency, gain }) => {
