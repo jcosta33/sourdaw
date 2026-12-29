@@ -30,10 +30,12 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-de-esser': 'descriptor-v1:d2abdc9c',
 };
 
-// Grinder command replay depends on Channel and Engine Mode automation admission
-// and the defaults used to undo a first edit of either microphone position.
+// Grinder command replay depends on Channel and Engine Mode automation admission,
+// the defaults used to undo a first edit of either microphone position, and #10051's
+// implicit pedal-chain order defaults (writing an absent order key can now undo
+// back to absence).
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:2772d80e',
+    grinder: 'descriptor-v1:c84e6ac2',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s

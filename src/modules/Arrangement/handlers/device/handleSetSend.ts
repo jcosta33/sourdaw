@@ -15,6 +15,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
+import { isSetSendSessionEntry } from './isSetSendSessionEntry';
+
 type SetSendAction = Extract<AppAction, { type: 'setSend' }>;
 
 /** The linear amplitude this action asks for, whichever way it asked; the
@@ -59,6 +61,7 @@ export const handleSetSend = createHandler<'setSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
+    validateSessionEntry: isSetSendSessionEntry,
     validationRefusalReason: (action, context) => {
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;

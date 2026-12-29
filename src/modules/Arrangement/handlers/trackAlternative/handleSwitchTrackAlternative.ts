@@ -6,6 +6,7 @@ import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isPromotableRuntimeClipCollection } from './isPromotableRuntimeClipCollection';
+import { isSwitchTrackAlternativeSessionEntry } from './isTrackAlternativeSessionEntries';
 
 type TrackState = NonNullable<ReturnType<typeof getTrackStoreState>>;
 type Track = TrackState['tracks'][number];
@@ -206,5 +207,6 @@ export const handleSwitchTrackAlternative = createHandler<'switchTrackAlternativ
             },
         };
     },
+    validateSessionEntry: isSwitchTrackAlternativeSessionEntry,
     undoable: true,
 });

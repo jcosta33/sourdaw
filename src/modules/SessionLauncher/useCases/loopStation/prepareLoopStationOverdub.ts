@@ -52,8 +52,8 @@ function readCompensatedStart({
     feedback,
 }: OverdubInput): number | null {
     if (
-        snapshot.length <= 0 ||
-        captured.length <= 0 ||
+        snapshot.length === 0 ||
+        captured.length === 0 ||
         snapshot.sampleRate !== captured.sampleRate ||
         !Number.isSafeInteger(captureStartFrame) ||
         !Number.isSafeInteger(playbackStartFrame) ||
