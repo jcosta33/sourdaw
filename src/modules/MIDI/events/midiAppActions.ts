@@ -173,7 +173,7 @@ export type MidiAppAction =
               expectedNotesBucketPresent?: boolean;
               /** Internal redo allowance for a newly recreated clip whose MIDI bucket does not exist yet. */
               allowMissingExpectedEmpty?: boolean;
-              /** Replay eligibility captured from the approved source and clip topology. */
+              /** MF-03 replay eligibility captured from the approved source and clip topology. */
               articulationReplayGuard?: {
                   trackId: string;
                   sourceClipId: string;
@@ -182,6 +182,7 @@ export type MidiAppAction =
                   expectedSourceClipLocked: boolean;
                   expectedTargetClipLocked: boolean;
               };
+              /** General guarded replay eligibility for deterministic whole-clip note transforms. */
               noteTransformReplayGuard?: {
                   trackId: string;
                   expectedTrackFrozen: boolean;
@@ -197,7 +198,8 @@ export type MidiAppAction =
     | {
           type: 'humanizeNotes';
           // `seed`/`velocityAmount` are optional and captured by the handler on
-          // first execute, replayed on redo.
+          // first execute, replayed on redo — kept in sync with
+          // AiRuntime/models/RuntimeAction.ts.
           payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number };
       }
     | { type: 'invertNotes'; payload: { clipId: string } }
