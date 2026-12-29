@@ -186,6 +186,7 @@ throw Error('unexpected GitHub request '+JSON.stringify(args));
     const sourceAdmin = git(['rev-parse', '--absolute-git-dir'], source);
     rmSync(source, { recursive: true });
     open(destination, 'fix/7/successor');
+    const destinationAdmin = git(['rev-parse', '--absolute-git-dir'], destination);
     publishLauncherOrigin(git, launcherFixtureOrigin(root));
     const receipts = join(root, '.git', 'sourdaw-lane-resumptions');
     const args = ['7', '--claim', claim, '--from', source, '--expected-head', head, '--lane', destination];
@@ -206,6 +207,7 @@ throw Error('unexpected GitHub request '+JSON.stringify(args));
         sourceHead: git(['rev-parse', 'refs/heads/fix/7/original']),
         destinationHead: git(['rev-parse', 'HEAD'], destination),
         sourceIndex: createHash('sha256').update(readFileSync(join(sourceAdmin, 'index'))).digest('hex'),
+        destinationIndex: createHash('sha256').update(readFileSync(join(destinationAdmin, 'index'))).digest('hex'),
         lock: readFileSync(join(sourceAdmin, 'locked'), 'utf8'),
         registrations: git(['worktree', 'list', '--porcelain']),
         work: readFileSync(join(destination, 'work.txt'), 'utf8'),
