@@ -157,21 +157,22 @@
 //! The facade below is declarations and the exact public re-exports only. Each
 //! owner owns one invariant:
 //!
-//! - `wire/` mirrors the `AudioGraphBackend.ts` protocol (types, serde, limits).
-//! - `registry/` holds control-side graph state: id spaces, entries, topology
-//!   teardown, restart reset, reports, readbacks and detector/CLAP-aux routes.
-//! - `ledger.rs` owns cross-batch queue admission accounting and release proofs.
-//! - `device/` decides what a device payload means natively: realization, built-in
-//!   bodies, parameter vocabularies, Grinder models, hosted borrows and chain ops.
-//! - `mapping/` is the single admission pipeline; `map_command` dispatches to
-//!   domain handlers and mutates only its working registry clone.
-//! - `probe/` is the offline mapping seam with replay sessions.
-//! - `live/` owns live engine application: `apply_live_batch` orchestrates the
-//!   request, bootstrap, attach, preparation and publication stages. Several
-//!   owners lock `AppState`, engine, sample or plugin state at their edges, so
-//!   no single owner is the only locker.
-//! - `offline.rs` is the deterministic offline render over the same mapper.
-//! - `samples.rs` registers decoded timeline material.
+//! - The protocol mirror owns command and payload types, serialization and
+//!   limits.
+//! - Control-side graph state owns id spaces, entries, topology teardown,
+//!   restart reset, reports, readbacks and detector/CLAP-aux routes.
+//! - Cross-batch queue admission owns accounting and release proofs.
+//! - Native device interpretation owns realization, built-in bodies, parameter
+//!   vocabularies, Grinder models, hosted borrows and chain operations.
+//! - Batch admission is the single pipeline: `map_command` dispatches to domain
+//!   handlers and mutates only its working registry clone.
+//! - The mapping seam with replay sessions owns non-realtime mapping.
+//! - Engine application owns the request, bootstrap, attach, preparation and
+//!   publication stages through `apply_live_batch`. Several owners lock
+//!   `AppState`, engine, sample or plugin state at their edges, so no single
+//!   owner is the only locker.
+//! - The deterministic non-realtime render uses the same mapper.
+//! - Decoded timeline material is registered for rendering.
 
 #[cfg(test)]
 mod tests;

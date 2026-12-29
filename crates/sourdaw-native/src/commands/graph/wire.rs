@@ -1,4 +1,4 @@
-//! The hand-maintained wire mirror of `AudioGraphBackend.ts`.
+//! The hand-maintained wire types for the graph batch protocol.
 
 pub(super) mod batch;
 pub(super) mod clips;
