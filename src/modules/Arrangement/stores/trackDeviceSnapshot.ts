@@ -18,6 +18,7 @@ import {
     is_midi_fx_type,
     is_not_null,
     is_plain_object,
+    type PlainObject,
 } from './trackValueValidation';
 
 function normalize_parameter_values(value: unknown): MidiFxDevice['parameterValues'] {

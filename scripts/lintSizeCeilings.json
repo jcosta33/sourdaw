@@ -115,6 +115,7 @@
     "src/modules/Arrangement/models/PluginDescriptors/DescriptorGuidance.ts": 600,
     "src/modules/Arrangement/models/Track.ts": 600,
     "src/modules/Arrangement/presentations/hooks/useTimelineFileDrop.ts": 600,
+    "src/modules/Arrangement/presentations/hooks/useTimelineInteractions.ts": 600,
     "src/modules/Arrangement/presentations/renderers/clipDrawing.ts": 600,
     "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": 600,
     "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts": 600,
