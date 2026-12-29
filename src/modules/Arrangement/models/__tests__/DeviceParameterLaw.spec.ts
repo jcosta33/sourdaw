@@ -171,6 +171,23 @@ describe('clampDeviceParameterValue', () => {
 });
 
 describe('quantiseDeviceParameterValue', () => {
+    it('delivers Faust switches using the selector floor while preserving other boolean rounding', () => {
+        for (const [deviceType, paramId] of [
+            ['faust-gain-utility', 'invert_phase'],
+            ['faust-de-esser', 'listen'],
+        ]) {
+            if (deviceType === undefined || paramId === undefined) {
+                throw new Error('Missing Faust switch identity');
+            }
+            for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+                expect(clampDeviceParameterValue({ deviceType, paramId, value })).toBe(value);
+                expect(quantiseDeviceParameterValue({ deviceType, paramId, value })).toBe(value === 1 ? 1 : 0);
+            }
+            expect(isDeviceParameterAutomatable({ deviceType, paramId })).toBe(true);
+        }
+        expect(quantiseDeviceParameterValue({ deviceType: 'dutch-oven', paramId: 'freeze', value: 0.5 })).toBe(1);
+    });
+
     it('rounds a fractional value on an `int` parameter to the nearest legal index', () => {
         // Fermenter's oscillator engine. 0 is its DEFAULT, so a case parked
         // there would agree under both the rounded and the raw path and prove
