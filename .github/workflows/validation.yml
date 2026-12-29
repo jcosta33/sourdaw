@@ -625,10 +625,13 @@ jobs:
       - name: Release proof
         run: pnpm test:run scripts/__tests__/releaseProof.spec.ts
 
+      - name: Queued lane cleanup CLI
+        run: pnpm test:run scripts/__tests__/cleanupLanesRetryQueuedCli.spec.ts
+
       # Spawns multiple repository fixtures and subprocesses; isolated from the unit
       # shards to keep worker process memory bounded (#3459).
       - name: Agent delivery scripts
-        run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts scripts/__tests__/cleanupLanesRetryQueuedCli.spec.ts
+        run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates

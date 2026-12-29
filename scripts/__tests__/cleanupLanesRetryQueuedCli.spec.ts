@@ -1,6 +1,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -37,9 +46,12 @@ function fixture() {
         return path;
     };
     const identity = (path: string) => {
-        const entries = parseWorktrees(execFileSync('git', ['-C', root, 'worktree', 'list', '--porcelain', '-z'], {
-            encoding: 'utf8', env,
-        }));
+        const entries = parseWorktrees(
+            execFileSync('git', ['-C', root, 'worktree', 'list', '--porcelain', '-z'], {
+                encoding: 'utf8',
+                env,
+            })
+        );
         const lane = entries.find((entry) => entry.path === path);
         if (lane === undefined) {
             throw new Error('fixture worktree missing');
@@ -54,14 +66,25 @@ function fixture() {
         writeFileSync(path, `${JSON.stringify(record)}\n`);
         return path;
     };
-    const records = () => readdirSync(join(root, '.agents', 'lane-cleanup')).filter((name) => /^[a-f0-9]{64}\.json$/.test(name));
-    const run = () => spawnSync(process.execPath, [cli, '--retry-queued'], {
-        cwd: root,
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: root, LC_ALL: 'C', TZ: 'UTC' },
-        timeout: 30_000,
-    });
-    return { root, git, addLane, identity, seed, records, run, dispose: () => rmSync(root, { recursive: true, force: true }) };
+    const records = () =>
+        readdirSync(join(root, '.agents', 'lane-cleanup')).filter((name) => /^[a-f0-9]{64}\.json$/.test(name));
+    const run = () =>
+        spawnSync(process.execPath, [cli, '--retry-queued'], {
+            cwd: root,
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' },
+            timeout: 30_000,
+        });
+    return {
+        root,
+        git,
+        addLane,
+        identity,
+        seed,
+        records,
+        run,
+        dispose: () => rmSync(root, { recursive: true, force: true }),
+    };
 }
 
 function queuedRecord(root: string, identity: CleanupRecord['identity'], nextAttemptAt: number): CleanupRecord {
@@ -90,7 +113,7 @@ describe('lane:cleanup --retry-queued', () => {
             const result = f.run();
 
             expect(result.error).toBeUndefined();
-            expect(result.status).toBe(0);
+            expect(result.status, result.stderr).toBe(0);
             expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toEqual(record);
             expect(f.records()).toEqual(before);
             expect(existsSync(queued)).toBe(true);
@@ -115,7 +138,7 @@ describe('lane:cleanup --retry-queued', () => {
             const result = f.run();
 
             expect(result.error).toBeUndefined();
-            expect(result.status).toBe(0);
+            expect(result.status, result.stderr).toBe(0);
             expect(result.stdout).toContain('queued worktree identity was replaced');
             expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toMatchObject({
                 identity: record.identity,
