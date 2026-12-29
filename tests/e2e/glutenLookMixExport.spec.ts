@@ -202,8 +202,9 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
 
     const { deviceId, trackId } = await page.evaluate(
         async ({ entry, rate }) => {
-            const { arrangement, audio, command, crdt }: typeof import('./persistedHydrationEntry') =
-                await import(entry);
+            const { arrangement, audio, command, crdt }: typeof import('./persistedHydrationEntry') = await import(
+                entry
+            );
             const trackId = crypto.randomUUID();
             const deviceId = crypto.randomUUID();
             await command.executeAppAction({
