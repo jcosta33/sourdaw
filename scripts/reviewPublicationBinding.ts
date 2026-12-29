@@ -17,6 +17,7 @@ import {
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
+import { approvalCanAuthorize } from './reviewApprovalAuthorization.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
@@ -41,7 +42,6 @@ import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './revi
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
-import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
 import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
@@ -436,16 +436,6 @@ export function recordedPublicationReplay(
     return recorded;
 }
 
-function assertCompleteReviewerIdentityForBinding(state: ReviewState, reviewId: number): void {
-    if (
-        state.latestReviewerCommitOid === null ||
-        state.latestReviewerCommitOid === undefined ||
-        (state.latestReviewerStateOnHead === 'APPROVED' && state.latestReviewerReviewDatabaseId === null)
-    ) {
-        fail(`review ${reviewId} has incomplete reviewer approval identity; retry when the live state is complete`);
-    }
-}
-
 function assertExpectedGeneralFormat(
     dossier: ReturnType<typeof parseNativeReviewDossier>,
     expectedGeneral: boolean
@@ -538,21 +528,11 @@ export function recordPublicationBindings(
     });
     let bound = appendNativeReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
     if (document.event === 'APPROVE' && authorizeDelivery) {
-        if (port.reviewState === undefined) {
-            fail(
-                `review ${reviewId} approved a plan-carrying bundle but the port has no review-state reader to bind its delivery authorization`
-            );
+        const rootApprovalId = roundBundle === undefined ? undefined : bundleRecordedPublicationId(bundle, port);
+        if (roundBundle !== undefined && rootApprovalId === undefined) {
+            fail('supplemental approval binding requires its recorded original approval');
         }
-        const state = port.reviewState(number, head);
-        assertCompleteReviewerIdentityForBinding(state, reviewId);
-        const currentPullRequest = port.pullRequest(number);
-        if (
-            currentPullRequest.state === 'OPEN' &&
-            currentPullRequest.head === head &&
-            state.latestReviewerStateOnHead === 'APPROVED' &&
-            state.latestReviewerReviewDatabaseId === reviewId &&
-            state.unresolvedThreads === 0
-        ) {
+        if (approvalCanAuthorize(number, head, reviewId, bundle, port, rootApprovalId)) {
             bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
