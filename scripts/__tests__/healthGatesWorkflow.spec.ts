@@ -2135,7 +2135,12 @@ print('fixture passed')
             expect(validationGateRun).not.toContain('"build"');
             expect(validationGateRun).not.toContain('.build');
 
-            expect(getJob(workflows, 'nightly.yml', 'build').name).toBe('Production build');
+            const nightlyBuild = getJob(workflows, 'nightly.yml', 'build');
+            expect(nightlyBuild.name).toBe('Production build');
+            const buildStep = toArray(nightlyBuild.steps, 'nightly build steps')
+                .map((step) => toObject(step, 'nightly build step'))
+                .find((step) => step.name === 'Build');
+            expect(buildStep?.run).toBe('pnpm build');
         });
 
         it('selects the eight code-only static steps only for code heads that are not tooling-only', () => {

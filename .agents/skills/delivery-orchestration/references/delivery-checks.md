@@ -47,9 +47,9 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs types, lint, boundaries, Rust,
-  native checks, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. It also runs the bounded `Affected unit tests` job:
+- `.github/workflows/validation.yml` runs the scope-selected types, lint, boundaries,
+  Rust and native checks, plus release inventory, PR diff secret scanning and dependency
+  review for every non-draft pull request. It also runs the bounded `Affected unit tests` job:
   an affected selection executes the sealed changed product unit specs and its failure fails
   `Gate`; `not-applicable` and `full` run no unit tests, and `full` explicitly states that
   Nightly owns the complete unit suite. It runs no macOS native addon parity proof: that belongs to

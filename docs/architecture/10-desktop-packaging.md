@@ -90,7 +90,7 @@ The macOS packages declare macOS 13.0 (Ventura) as the minimum, following the
 [Electron runtime requirement](https://www.electronjs.org/docs/latest/breaking-changes#removed-macos-12-support).
 Before each launch, the launch check verifies `LSMinimumSystemVersion` in the
 packaged app's `Contents/Info.plist` and records it in the successful DMG and ZIP
-receipts. The native launch runs on `macos-15`. Runtime acceptance on macOS 13
+receipts. Run the native distribution launch on `macos-15`. Runtime acceptance on macOS 13
 requires a separate run on that OS.
 
 - macOS distribution requires a Developer ID signing setup, notarization and
