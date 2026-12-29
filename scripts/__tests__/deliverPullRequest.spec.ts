@@ -1560,8 +1560,8 @@ function deliverPullRequest(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     },
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithRequiredCi(
