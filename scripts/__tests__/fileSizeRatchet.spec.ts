@@ -72,8 +72,9 @@ describe('Rust source line counting', () => {
     });
 
     it('retains comment markers in strings and distinguishes characters from lifetimes', () => {
+        const byte = "let byte = b'/';";
         const source = [
-            'let url = "https://example.test"; let byte = b\'/\';',
+            `let url = "https://example.test"; ${byte}`,
             "let quote = '\"'; let slash = '/';",
             "fn borrow<'a>(value: &'a str) -> &'static str {",
             'let raw = r##"/* text */',
@@ -87,7 +88,9 @@ describe('Rust source line counting', () => {
     });
 
     it('retains raw lifetimes and complete character tokens', () => {
-        const source = ["fn borrow<'r#type>(value: &'r#type str) {}", "let c = '/'; let b = b'/';"].join('\n');
+        const lifetime = "fn borrow<'r#type>(value: &'r#type str) {}";
+        const characters = "let c = '/'; let b = b'/';";
+        const source = [lifetime, characters].join('\n');
         expect(countRustSourceLines('lifetimes.rs', source)).toBe(2);
     });
 
@@ -129,19 +132,16 @@ describe('Rust source line counting', () => {
 });
 
 describe('test support classification', () => {
-    it.each([
-        'tests/production-e2e/productionFaustProbe.ts',
-        'crates/example/tests/integration.rs',
-    ])('classifies %s as test', (path) => {
+    const canonicalPaths = ['tests/production-e2e/productionFaustProbe.ts', 'crates/example/tests/integration.rs'];
+    const supportPaths = ['src/modules/Command/testing/helper.ts', 'src/setupTests.ts', 'src/helpers/audio.mock.ts'];
+
+    it.each(canonicalPaths)('classifies %s as test', (path) => {
         expect(classifySizePath(path)).toBe('test');
     });
 
-    it.each(['src/modules/Command/testing/helper.ts', 'src/setupTests.ts', 'src/helpers/audio.mock.ts'])(
-        'keeps %s in the default production category',
-        (path) => {
-            expect(classifySizePath(path)).toBe('production');
-        }
-    );
+    it.each(supportPaths)('keeps %s in the default production category', (path) => {
+        expect(classifySizePath(path)).toBe('production');
+    });
 
     it('keeps similarly named production sources separate', () => {
         expect(classifySizePath('src/modules/Command/testingTools.ts')).toBe('production');
