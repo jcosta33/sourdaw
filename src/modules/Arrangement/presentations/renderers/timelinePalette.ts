@@ -348,7 +348,7 @@ function over(ink: Rgba, alpha: number, ground: Rgba): Rgba {
 
 /** `ink` if every ground lets it read, faded as far towards `fade` as that allows. */
 function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rgba {
-    const towards = (share: number): Rgba => clampRgba(mixOklab(fade, share, ink));
+    const towards = (share: number): Rgba => (share === 0 ? clampRgba(ink) : clampRgba(mixOklab(fade, share, ink)));
     return towards(largestThatHolds((share) => reads(towards(share))));
 }
 

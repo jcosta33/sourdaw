@@ -1314,6 +1314,31 @@ describe('the chosen take outline after a clamped fade in the dark theme', () =>
     });
 });
 
+describe('the chosen take outline after a fallback fade in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('returns a line that reads over the comp-tinted chosen outline box at 3.05', () => {
+        const palette = readTimelinePalette();
+        const stack = ['#000000', 'oklch(0.80 0.15 20)', '#ff0000', '#ffff00'];
+        const take = palette.takeInk('#ef4444', [stack], true);
+        const boxes = stackBoxes(palette, stack);
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const laneBox = groundBox(lanes);
+        const lineGrounds = mergeGroundBoxes(
+            boxes.bodies,
+            mergeGroundBoxes(
+                overBox(take.fill.rgba, take.fillAlpha, boxes.all),
+                mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
+            )
+        );
+        const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds);
+        const comp = over(palette.comp.rgba, COMP_REGION_ALPHA, take.line.rgba);
+
+        expect(luminance(comp)).toBeGreaterThan(luminance(tinted.hi));
+        expect(contrast(comp, tinted.hi)).toBeGreaterThanOrEqual(3.05);
+    });
+});
+
 describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %s theme', (theme) => {
     beforeEach(() => applyTheme(theme));
 
