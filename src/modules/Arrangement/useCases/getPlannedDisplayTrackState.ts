@@ -11,8 +11,7 @@ export function getPlannedDisplayTrackState(context: HandlerValidationContext, t
             action.type === 'discardCreatedTracks' ||
             action.type === 'discardImportedStemSet' ||
             action.type === 'restoreTracks' ||
-            action.type === 'loadPreset' ||
-            action.type === 'loadExternalPlugin'
+            ((action.type === 'loadPreset' || action.type === 'loadExternalPlugin') && action.payload.trackId === trackId)
         );
     });
     if (unsupported) {

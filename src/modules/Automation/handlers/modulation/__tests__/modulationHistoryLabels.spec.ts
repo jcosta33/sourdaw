@@ -116,6 +116,21 @@ describe('modulation mapping history labels', () => {
         expect(handleAddMapping.describe(action, { actions: [preset, action], actionIndex: 1 }).label).toBe(
             'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
         );
+        const otherPreset = { ...preset, payload: { ...preset.payload, trackId: 'other-track' } } as const;
+        const otherPlugin = {
+            type: 'loadExternalPlugin',
+            payload: { pluginId: 'plugin', trackId: 'other-track' },
+        } as const;
+        const newTrackPlugin = { type: 'loadExternalPlugin', payload: { pluginId: 'plugin' } } as const;
+        for (const unrelated of [otherPreset, otherPlugin, newTrackPlugin]) {
+            expect(handleAddMapping.describe(action, { actions: [unrelated, action], actionIndex: 1 }).label).toBe(
+                'Map Filter wobble to Bass · Warm filter · Cutoff'
+            );
+        }
+        const affectedPlugin = { ...otherPlugin, payload: { ...otherPlugin.payload, trackId: 'track-1' } } as const;
+        expect(handleAddMapping.describe(action, { actions: [affectedPlugin, action], actionIndex: 1 }).label).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
     });
 
     it('names a device restored by an earlier preset-chain action', () => {
