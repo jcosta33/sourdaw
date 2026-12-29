@@ -574,8 +574,8 @@ mod tests {
     fn full_command_ring_then_disarm_leaves_writer_not_retaining() {
         let (mut control, mut writer) = retrospective_capture();
 
-        // Eight undrained Arms fill every command slot, so without a reserved
-        // slot Disarm would be dropped while control still cleared its target.
+        // Without the reserved slot, the loop's eight undrained Arms would fill
+        // the ring and drop Disarm while control still cleared its target.
         for track_id in 0..COMMAND_CAPACITY {
             control.arm(track_id, RATE, CHANNELS);
         }

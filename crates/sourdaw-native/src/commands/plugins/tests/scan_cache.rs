@@ -163,9 +163,9 @@ fn a_candidate_swapped_during_its_instance_pass_is_not_recorded() {
     );
 }
 
-/// Every scan must not spawn a descriptor helper and an instance helper for
-/// every candidate: a settled plugin folder would pay the whole per-candidate
-/// cost again on every run, and a large one could not finish inside the walk's
+/// An unchanged candidate must not spawn a descriptor helper or an instance
+/// helper: a settled plugin folder would otherwise pay the whole per-candidate
+/// cost on every run, and a large one could not finish inside the walk's
 /// budget at all. A DAW rescans what is new or changed.
 ///
 /// Mutation this catches: removing the `reusable_rows` branch from the

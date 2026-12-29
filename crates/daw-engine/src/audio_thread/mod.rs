@@ -185,11 +185,11 @@ pub(crate) use stream::{effective_buffer_size, negotiated_buffer_size};
 /// The callback-deadline contract read through [`crate::EngineHandle`]'s own
 /// public surface.
 ///
-/// A lower-level check of the same recording rule reads the atomic slot
-/// directly, but that oracle cannot fail if the accessor above it stops
-/// reading the slot the engine was built with, so these drive the sink and
-/// read [`crate::EngineHandle::output_stream_fault`], the figure a caller
-/// actually reaches.
+/// A lower-level check reads the atomic slot directly, but that oracle cannot
+/// fail if the accessor above it stops reading the slot the engine was built
+/// with, so these drive the sink and read
+/// [`crate::EngineHandle::output_stream_fault`], the figure a caller actually
+/// reaches.
 #[cfg(test)]
 #[path = "tests/audio_deadline.rs"]
 mod audio_deadline;

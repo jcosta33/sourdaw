@@ -1,6 +1,6 @@
 //! The cpal implementation of the device seam — the default backend for
-//! macOS and Linux: same device choice, period negotiation, error strings
-//! and f32-only format stance.
+//! macOS and Linux — preserves the engine's device choice, period negotiation,
+//! error strings and f32-only format stance.
 
 use super::InputOpenRefusal;
 #[cfg(not(windows))]

@@ -1988,9 +1988,9 @@ mod tests {
         );
     }
 
-    /// The close half. `close_gui` is what reaches VST3 `removed` and CLAP
-    /// `gui.destroy`, both as thread-affine as the open, and it runs from a
-    /// different command with a different control claim.
+    /// `close_gui` is what reaches VST3 `removed` and CLAP `gui.destroy`, both
+    /// as thread-affine as the open, and it runs from a different command with
+    /// a different control claim.
     #[test]
     fn closing_an_editor_runs_the_plugins_gui_lifecycle_on_the_shell_thread() {
         let state = AppState::default();
@@ -2071,7 +2071,6 @@ mod tests {
         );
     }
 
-    /// The same for a close.
     #[test]
     fn a_close_waiting_for_the_shell_thread_leaves_the_audio_seam_free() {
         let state = AppState::default();
