@@ -171,15 +171,9 @@ describe('TrackMidiFxSection', () => {
 
         expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'Remove Arpeggiator 2' })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Arpeggiator 2 mode' })).toBeInTheDocument();

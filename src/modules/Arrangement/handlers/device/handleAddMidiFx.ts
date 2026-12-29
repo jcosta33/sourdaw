@@ -194,6 +194,10 @@ function validateRestoreAddInverse(
     return sameIds(expectedMidiFxIds, idsWithRestoredFx(entry));
 }
 
+function isMatchingRestoreAddRedoFx(entry: RestoreAddEntry, redoFx: unknown): boolean {
+    return isValidMidiFxSnapshot(redoFx) && isSameMidiFxSnapshot(redoFx, entry.restore.fx);
+}
+
 function validateRestoreAddRedo(
     action: AddMidiFxAction,
     entry: RestoreAddEntry,
@@ -218,10 +222,7 @@ function validateRestoreAddRedo(
     ) {
         return false;
     }
-    if (!isValidMidiFxSnapshot(redoRestore.fx)) {
-        return false;
-    }
-    if (!isSameMidiFxSnapshot(redoRestore.fx, entry.restore.fx)) {
+    if (!isMatchingRestoreAddRedoFx(entry, redoRestore.fx)) {
         return false;
     }
     const redoExpectedBefore = redoAction.payload.expectedMidiFxIds;

@@ -415,9 +415,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 <Trash2 className="size-3 text-muted-foreground" />
                                             </Button>
                                         </TooltipTrigger>
-                                        <TooltipContent side="top">
-                                            Remove {labelPrefix}
-                                        </TooltipContent>
+                                        <TooltipContent side="top">Remove {labelPrefix}</TooltipContent>
                                     </Tooltip>
                                 </Row>
                             </Row>

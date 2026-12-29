@@ -109,10 +109,7 @@ function validateDeleteParamForward(action: UpdateMidiFxParamAction): boolean {
     return hasValidParamGuards(action.payload, action.payload.value, true);
 }
 
-function validateDeleteParamInverse(
-    action: UpdateMidiFxParamAction,
-    inverseAction: AppAction | null
-): boolean {
+function validateDeleteParamInverse(action: UpdateMidiFxParamAction, inverseAction: AppAction | null): boolean {
     if (
         inverseAction === null ||
         inverseAction.type !== 'updateMidiFxParam' ||
@@ -127,10 +124,7 @@ function validateDeleteParamInverse(
     return hasValidParamGuards(inverseAction.payload, action.payload.value, false);
 }
 
-function validateDeleteParamRedo(
-    action: UpdateMidiFxParamAction,
-    redoAction: AppAction | undefined
-): boolean {
+function validateDeleteParamRedo(action: UpdateMidiFxParamAction, redoAction: AppAction | undefined): boolean {
     if (redoAction === undefined) {
         return true;
     }
