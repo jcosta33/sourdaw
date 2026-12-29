@@ -1,10 +1,7 @@
 /**
- * Use case: Polyphonic audio-to-MIDI conversion using @spotify/basic-pitch.
- *
- * Unlike the simple onset-detection in audioToMidi.ts, basic-pitch uses a
- * neural network (TensorFlow.js) to detect polyphonic notes with accurate
- * pitch, velocity, duration, and pitch bends. ~10 MB model, runs entirely
- * in the browser.
+ * Polyphonic audio-to-MIDI conversion using @spotify/basic-pitch: a neural
+ * network (TensorFlow.js) detecting polyphonic notes with pitch, velocity,
+ * duration, and pitch bends. ~10 MB model, runs entirely in the browser.
  *
  * Package metadata declares Apache-2.0.
  */
@@ -38,8 +35,6 @@ import {
  */
 const BASIC_PITCH_SAMPLE_RATE = 22_050;
 
-// ── Types ───────────────────────────────────────────────────────────────
-
 export type PolyphonicAudioToMidiOptions = {
     clipId: string;
     onsetThreshold?: number;
@@ -59,14 +54,8 @@ export type PolyphonicAudioToMidiResult = {
     sourceClip: { startBeat: number; endBeat: number; name: string; projectRevision: string; signal?: AbortSignal };
 };
 
-// ── Model singleton ─────────────────────────────────────────────────────
-//
-// §64.2 — Wrap the lazy-loaded Basic Pitch model in a holder object so it
-// lives behind a single mutation surface and cannot be reassigned from
-// outside this file. The previous `let basicPitchModel` was an exported
-// mutable binding pattern we've been systematically retiring.
-//
-// Concurrent callers share the actual topology-and-weights load. Failed loads
+// The model lives behind a holder so it cannot be reassigned from outside this
+// file. Concurrent callers share the topology-and-weights load; failed loads
 // clear pending so a later conversion can load a fresh model.
 const modelHolder: { instance: BasicPitch | null; pending: Promise<BasicPitch> | null } = {
     instance: null,
@@ -91,8 +80,6 @@ async function getBasicPitchModel(): Promise<BasicPitch> {
     modelHolder.pending = null;
     return instance;
 }
-
-// ── Core conversion ─────────────────────────────────────────────────────
 
 type PitchModelOutput = { frames: number[][]; onsets: number[][]; contours: number[][] };
 
@@ -202,10 +189,8 @@ async function transcribeSpanNotes(
         5 // energyTolerance
     );
 
-    // Add pitch bends for expressive playing
     noteEvents = addPitchBendsToNoteEvents(modelOutput.contours, noteEvents);
 
-    // Convert frame-based timing to real time within this audible window.
     const notesWithTime = noteFramesToTime(noteEvents);
     return notesWithTime.map((note) => {
         const startSong = options.audible.windowSecondsToSongSeconds(span, note.startTimeSeconds);
@@ -239,10 +224,8 @@ function resolveAudibleWindow(
 
 /**
  * Convert an audio clip to MIDI notes using polyphonic pitch detection.
- * This is significantly more accurate than the simple onset-detection
- * approach in audioToMidi.ts, especially for melodic content.
  *
- * @returns Detected notes and transient source authority for the later insertion.
+ * @returns detected notes and transient source authority for the later insertion.
  */
 export async function polyphonicAudioToMidi(
     options: PolyphonicAudioToMidiOptions
@@ -258,7 +241,6 @@ export async function polyphonicAudioToMidi(
     const sourceIsCurrent = () =>
         options.signal?.aborted !== true && projectRevisionMatchesLiveIgnoringSaveWrites(projectRevision);
 
-    // Find the source clip and its audio buffer
     const clip = getAllTracks()
         .flatMap((time) => time.clips)
         .find((context) => context.id === clipId);
@@ -285,7 +267,6 @@ export async function polyphonicAudioToMidi(
         `[Basic Pitch] Starting polyphonic analysis on "${clip.name}" (${String(buffer.duration.toFixed(1))}s)`
     );
 
-    // Run the neural network inference
     let model: BasicPitch;
     try {
         model = await getBasicPitchModel();
@@ -297,7 +278,6 @@ export async function polyphonicAudioToMidi(
         return null;
     }
 
-    // If our DAW engine is running at 44.1kHz or 48kHz, we must downsample each audible window.
     if (buffer.sampleRate !== BASIC_PITCH_SAMPLE_RATE) {
         logger.info(`[Basic Pitch] Resampling input from ${buffer.sampleRate}Hz to ${BASIC_PITCH_SAMPLE_RATE}Hz`);
     }

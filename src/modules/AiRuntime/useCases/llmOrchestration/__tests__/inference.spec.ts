@@ -2205,7 +2205,6 @@ describe('generateToolPlanningOutcome', () => {
         const planningContract = getPlanningProviderSchemaContract().schemas;
         const schemas = getPlanningProviderToolSchemas();
 
-        // The list production sends must carry exactly the planning contract plus every workflow action tool, and this holds across catalog growth.
         // The reference comparison is offered only while the user has a reference loaded, and none is
         // loaded here; the brief only to a chat request that asks for it, which this is not.
         expect(new Set(schemas.map((tool) => tool.function.name))).toEqual(
@@ -2250,8 +2249,8 @@ describe('generateToolPlanningOutcome', () => {
             'object'
         );
 
-        // The mandatory set (workflow selector, the application tools including the five planning
-        // tools #4371 made mandatory, every workflow action tool) leaves one free slot under the
+        // The mandatory set (workflow selector, the nine planning tools, command-index search,
+        // catalog discovery, every workflow action tool) leaves one free slot under the
         // WebLLM budget, and it goes to the first non-mandatory catalog tool.
         expect(advertisedNames).toHaveLength(34);
         expect(new Set(advertisedNames)).toEqual(
@@ -2299,7 +2298,7 @@ describe('generateToolPlanningOutcome', () => {
     it('shows the provider the registry-bounded schema for the automation range tool and none of the retired ones', () => {
         const schemas = getPlanningProviderToolSchemas();
 
-        // ADR 0042: the provider-visible schema must state the bounds the application enforces,
+        // The provider-visible schema must state the bounds the application enforces,
         // carried by the executableAppActionRegistry definitions, not a parallel unbounded copy.
         const rangeSchema = schemas.find((tool) => tool.function.name === 'automateParameterRange');
         expect(rangeSchema).toEqual(
@@ -2337,7 +2336,7 @@ describe('generateToolPlanningOutcome', () => {
             const advertisedTools = mocks.generateWebLlmToolCalls.mock.calls[0]?.[2] ?? [];
             const advertisedNames = advertisedTools.map((tool: ToolSchema) => tool.function.name);
 
-            // These tools are mandatory (#4371), so they ride every prompt, and the budget still leaves
+            // These tools are mandatory, so they ride every prompt, and the budget still leaves
             // the one prompt-selected slot, which keeps project.discover for these prompts. No workflow
             // capability grounds these requests, so no workflow action tool is offered and the brief is not
             // offered: the selector, the nine planning tools, command-index search and catalog discovery,
@@ -2822,8 +2821,8 @@ describe('generateToolPlanningOutcome', () => {
         // `runApplicationOwnedToolLoop` + `generateToolPlanningOutcome` route, backed by the real
         // `getPlanningProviderToolSchemas()` schema and only the provider request
         // (`generateCloudToolCalls`) and provider-info (`getCloudProviderInfo`) boundaries mocked,
-        // so the real `admissibleToolCallArguments`/`admissibleSchemaValue` null-stripping in
-        // inference.ts is what the loop's paging admission actually sees.
+        // so the real `admissibleToolCall`/`admissibleSchemaValue` null-stripping is what
+        // the loop's paging admission actually sees.
         function requestManifestTurn({
             receiptContext,
             directive,

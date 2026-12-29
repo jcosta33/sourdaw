@@ -1024,8 +1024,8 @@ immutable base/head revisions, including both rename paths. It publishes `pr-val
 with the selected profile and lint plan and the reasons per path. Documentation and known
 review tooling take the narrow profiles: a documentation-only pull request runs the standing static
 and security jobs; explicitly known review tooling also runs script types, lint, static contracts
-and security checks. Application builds and native checks require a product or unclassified
-change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
+and security checks. Native checks require a product or unclassified
+change; Nightly owns the complete application build and unit suite. Unknown scripts, build configuration and mixed product changes keep
 broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. Required validation also runs the bounded `Affected unit tests` job: an affected
 selection executes the sealed changed product unit specs and fails `Gate` when it fails;

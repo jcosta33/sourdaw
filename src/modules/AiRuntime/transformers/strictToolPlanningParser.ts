@@ -5,9 +5,8 @@ import { type ToolCallResult } from '../models/ToolCallResult';
 import { extractAgentPlanProposal } from './normalizeAgentPlanProposal';
 import { parseUniqueKeyJson } from './parseUniqueKeyJson';
 
-// Re-exported so every existing import keeps resolving `ToolCallResult` from this module;
-// the type itself lives in `models/` because `models/HostedTurnHistory.ts` carries it too,
-// and a model may not import a transformer.
+// Re-exported so every existing import keeps resolving `ToolCallResult` from this module; the
+// type lives in the model layer, and a model may not import a transformer.
 export { type ToolCallResult };
 
 export type ToolPlanningOutcome =

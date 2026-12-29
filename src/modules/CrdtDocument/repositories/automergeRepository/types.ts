@@ -42,7 +42,12 @@ export type CrdtChangeHint = {
 export type ChangeListener = (docId?: DocId, hint?: CrdtChangeHint) => void;
 
 export type ActiveRootInstallation =
-    | { readonly kind: 'installed'; readonly document: Doc<Record<string, unknown>> | undefined }
+    | {
+          readonly kind: 'installed';
+          readonly document: Doc<Record<string, unknown>> | undefined;
+          /** The installed content is a continuity copy of the previous root, such as a fork or its rollback. */
+          readonly preservesLivePlayback?: boolean;
+      }
     | { readonly kind: 'reset' };
 
 export type RootInstallationListener = (installation: ActiveRootInstallation) => void;

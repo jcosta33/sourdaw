@@ -76,15 +76,13 @@ const runtimeMocks = vi.hoisted(() => {
 });
 
 /**
- * `src/setupTests.ts`'s global `AudioContext` stub omits `createStereoPanner`
- * (and `currentTime`) because no other suite constructs a real `TrackNode`.
- * The MF-01 tests that prove routing reached the engine do, via `ensureTrackStrip`
- * → `createWebAudioEngine`'s `audioEngine` singleton, which binds to whatever
- * `AudioContext` is global the moment this file's `#/modules/AudioEngine/useCases`
- * import first resolves. `vi.hoisted` runs before that import, so augmenting the
- * global here (never touching `src/setupTests.ts`) is the only place this file
- * can still reach: build on the existing stub's object rather than replace it,
- * so every other stubbed method keeps its already-correct behaviour.
+ * The global `AudioContext` stub omits `createStereoPanner` (and `currentTime`).
+ * These tests construct a real `TrackNode` through `ensureTrackStrip` → the engine
+ * singleton, which binds to whatever `AudioContext` is global the moment the
+ * AudioEngine use-case import first resolves. `vi.hoisted` runs before it, so
+ * augmenting the global here is the only place this file can still reach: build on
+ * the existing stub's object rather than replace it, so every other stubbed method
+ * keeps its already-correct behaviour.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;
@@ -158,11 +156,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     addDeviceToStrip: runtimeMocks.addDeviceToStrip,
     clearReportedLatency: runtimeMocks.clearReportedLatency,
-    // `ensureTrackStrip` and `applyRuntimeGraphDelta` stay real: the MF-01
-    // routing-reached-the-engine tests exercise setTrackOutput's actual
-    // non-pad-bound seam (see `finalizeRuntimeEffect` in
-    // `Arrangement/useCases/toggleTrackState/setTrackOutput.ts`), which calls
-    // `applyRuntimeGraphDelta` against strips `ensureTrackStrip` registers.
+    // `ensureTrackStrip` and `applyRuntimeGraphDelta` stay real: the
+    // routing-reached-the-engine tests exercise the actual non-pad-bound seam
+    // (`finalizeRuntimeEffect`), which calls `applyRuntimeGraphDelta` against
+    // strips `ensureTrackStrip` registers.
     removeDeviceFromStrip: runtimeMocks.removeDeviceFromStrip,
     renderOffline: runtimeMocks.renderOffline,
     resolveToasterPadBinding: runtimeMocks.resolveToasterPadBinding,
@@ -431,11 +428,11 @@ describe('drum bus prompt workflow', () => {
         ensureRealTrackStrips(['track-kick', 'track-snare', 'track-hats', 'track-room', 'bus-drums']);
         // Proves the routing reached the engine, and that a transient failure on
         // that same real seam is what `finalizeRuntimeEffect`'s `afterAmbiguousCommit`
-        // retry (see `setTrackOutput.ts`) actually recovers from: the mocked
-        // `engineSetTrackOutput` is never reachable here (`resolveToasterPadBinding`
-        // is always `null`), so the injected failure targets `applyRuntimeGraphDelta`
-        // — the real, ordinary-routing seam — and falls through to the real
-        // implementation on every other call, including the retry.
+        // retry actually recovers from: the mocked `engineSetTrackOutput` is never
+        // reachable here (`resolveToasterPadBinding` is always `null`), so the injected
+        // failure targets `applyRuntimeGraphDelta` — the real, ordinary-routing seam —
+        // and falls through to the real implementation on every other call, including
+        // the retry.
         const originalApplyRuntimeGraphDelta = audioEngineUseCases.applyRuntimeGraphDelta;
         let snareFailureInjected = false;
         engineDeltaSpy = vi.spyOn(audioEngineUseCases, 'applyRuntimeGraphDelta').mockImplementation((delta) => {
