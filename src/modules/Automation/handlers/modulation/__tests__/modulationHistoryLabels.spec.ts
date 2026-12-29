@@ -72,7 +72,10 @@ describe('modulation mapping history labels', () => {
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
         const tracks = trackStore.value?.tracks ?? [];
         trackStore.set({ tracks: [...tracks, master], selectedTrackId: null });
-        const actions = [{ type: 'removeAllTracks' }, { type: 'selectTrack', payload: { trackId: 'master' } }] as const;
+        const actions = [
+            { type: 'removeAllTracks' },
+            { type: 'selectTrack', payload: { trackId: 'master' } },
+        ] as const;
         expect(getPlannedTrackState({ actions, actionIndex: 1 }, 'master')?.id).toBe('master');
     });
 

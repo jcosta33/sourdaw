@@ -570,19 +570,28 @@ function lookup<Type extends AppActionType>(
  * The track as the earlier actions of the batch leave it. The earlier actions are read in order: a
  * removal makes the track no track, and a later creator or restore plans it again.
  */
+function removesPlannedTrack(action: AppAction, trackId: string, track: Track | null | undefined): boolean {
+    switch (action.type) {
+        case 'removeTrack':
+        case 'discardCreatedTrack':
+            return action.payload.trackId === trackId;
+        case 'discardCreatedTracks':
+            return action.payload.trackIds.includes(trackId);
+        case 'discardImportedStemSet':
+            return action.payload.folderId === trackId || action.payload.stemTrackIds.includes(trackId);
+        case 'removeAllTracks':
+            return track?.kind !== 'master';
+        default:
+            return false;
+    }
+}
+
 export function getPlannedTrackState(context: HandlerValidationContext, trackId: string): Track | null {
     let present = getTrackStoreState()?.tracks.some((track) => track.id === trackId) ?? false;
     let planned: Track | null = null;
     const live = getTrackStoreState()?.tracks.find((track) => track.id === trackId);
     for (const [actionIndex, action] of context.actions.slice(0, context.actionIndex).entries()) {
-        const removesTrack =
-            ((action.type === 'removeTrack' || action.type === 'discardCreatedTrack') &&
-                action.payload.trackId === trackId) ||
-            (action.type === 'discardCreatedTracks' && action.payload.trackIds.includes(trackId)) ||
-            (action.type === 'discardImportedStemSet' &&
-                (action.payload.folderId === trackId || action.payload.stemTrackIds.includes(trackId))) ||
-            (action.type === 'removeAllTracks' && (planned ?? live)?.kind !== 'master');
-        if (removesTrack) {
+        if (removesPlannedTrack(action, trackId, planned ?? live)) {
             present = false;
             planned = null;
             continue;
