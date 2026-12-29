@@ -10,8 +10,8 @@ import { automationStore, type AutomationLane } from '#/modules/Automation/store
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
 
-import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
-import { applyAutomation } from '../applyAutomation';
+import { defaultTransportState, transportStore } from '../stores/transportStore';
+import { applyAutomation } from '../useCases/scheduling/applyAutomation/applyAutomation';
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -103,7 +103,10 @@ describe('playing audio track mixer automation display', () => {
             }));
 
         expectBaseControls();
-        expect(readPlaying()).toEqual([{ gain: null, pan: null }, { gain: null, pan: null }]);
+        expect(readPlaying()).toEqual([
+            { gain: null, pan: null },
+            { gain: null, pan: null },
+        ]);
 
         act(() => {
             transportStore.set({ ...defaultTransportState, isPlaying: true });
@@ -136,7 +139,12 @@ describe('playing audio track mixer automation display', () => {
             automationStore.set({ lanes: lanes.map((item) => ({ ...item, enabled: false })) });
             applyAutomation(5);
         });
-        await waitFor(() => expect(readPlaying()).toEqual([{ gain: null, pan: null }, { gain: null, pan: null }]));
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: null, pan: null },
+                { gain: null, pan: null },
+            ])
+        );
         expectBaseControls();
         expect(trackStore.value?.tracks[0]).toMatchObject({ gain: 0.8, pan: 0 });
     });
