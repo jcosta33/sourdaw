@@ -210,7 +210,7 @@ async function main(): Promise<number> {
             input.parseYaml = parseYaml;
         }
         const result: unknown = await run(input);
-        if (!Number.isSafeInteger(result)) {
+        if (typeof result !== 'number' || !Number.isSafeInteger(result)) {
             throw new TypeError(`trusted ${command} runtime returned an invalid exit code`);
         }
         return result;
