@@ -25,9 +25,14 @@
  *
  * `workerWakeLatenessMs` saturates: the worker re-bases `scheduledAtMs` onto the
  * most recent missed boundary before stamping, so the difference cannot exceed
- * one grain however long the worker was blocked. A worker-health claim must
- * rest on `maxSequenceJump` and `coalesced`, never on wake lateness. The row is
- * still printed as a saturation check, but it must not carry a conclusion.
+ * one grain however long the worker was blocked:
+ *
+ *     elapsedIntervals = max(1, floor((sentAtMs - nextScheduledAtMs)/interval) + 1)
+ *     scheduledAtMs    = nextScheduledAtMs + (elapsedIntervals - 1) * interval
+ *
+ * A worker-health claim must rest on `maxSequenceJump` and `coalesced`, never on
+ * wake lateness. The row is still printed as a saturation check, but it must not
+ * carry a conclusion.
  *
  * This does not establish Yeast generator phase drift, which has no wall clock
  * in it, or inter-track skew, which needs the events themselves rather than the

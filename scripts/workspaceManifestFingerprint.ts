@@ -10,9 +10,9 @@
  * path-dependency closure actually resolves. Workspace membership, comments, lint tables and
  * metadata are not part of the rendering; they never affect the compiled bytes.
  *
- * No TOML parser dependency is installed for the repository, so this is a deliberately narrow,
- * line-oriented scanner over the manifest shapes it has to cover — not a general TOML parser. It
- * fails closed: a dependency-table entry whose shape the classifier cannot name throws rather than
+ * This is a deliberately narrow, line-oriented scanner over the manifest shapes it has to cover —
+ * not a general TOML parser. It fails closed: a dependency-table entry whose shape the classifier
+ * cannot name throws rather than
  * silently shrinking the used-dependency set (a shrunk set drops a workspace dependency entry the
  * crate actually resolves out of the fingerprint, exactly the class of bug this module exists to
  * prevent).

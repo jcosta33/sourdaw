@@ -1,4 +1,12 @@
 #!/usr/bin/env node
+/**
+ * Generates the worklet bundle from the wasm-pack output: prepends the
+ * shared AudioWorklet-scope polyfills, rewrites the async-init URL to a
+ * served path, and mirrors the wasm-pack declarations.
+ *
+ * Worklet processors never call async init(); they use initSync() with
+ * pre-fetched bytes.
+ */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

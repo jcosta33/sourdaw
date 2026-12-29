@@ -7,8 +7,8 @@ import type { Stats } from 'node:fs';
 
 /**
  * Removes stale agent scratch from a fixed set of roots. The roots, name rules and age
- * threshold are constants: the CLI accepts no path or tuning argument, so the deny rules
- * stay unchanged while agents still have one trusted way to clear scratch.
+ * threshold are constants: the CLI accepts no path or tuning argument, so agents keep one
+ * trusted way to clear scratch.
  */
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;

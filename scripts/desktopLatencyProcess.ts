@@ -2,6 +2,7 @@ import { measureOnPage, type MeasuredLegs } from './desktopLatencyConnect.ts';
 import { printDiagnostics, type Diagnostics } from './desktopLatencyDiagnostics.ts';
 import { launchPackagedApp } from './packagedAppSession.ts';
 
+/** Re-exported as this driver's documented public surface. */
 export {
     removeProfileDir,
     stripPayloadOverrides,

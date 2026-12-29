@@ -42,7 +42,6 @@ function shouldContinueWithPublicSampleDownload(): boolean {
     return false;
 }
 
-
 const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 function noteNameToMidi(name: string) {
@@ -68,7 +67,6 @@ function noteNameToMidi(name: string) {
     const octave = parseInt(octStr, 10);
     return (octave + 1) * 12 + semitone;
 }
-
 
 function parseVscoFilename(filename: string) {
     const base = filename.replace('.wav', '');
@@ -109,7 +107,6 @@ function parseVscoFilename(filename: string) {
     return { noteName: notePart, midi, dynamic, rrPos, rrLen, velIndex };
 }
 
-
 const DYNAMIC_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'];
 
 function dynamicsToVelLayers(dynamics: string[]) {
@@ -122,7 +119,6 @@ function dynamicsToVelLayers(dynamics: string[]) {
     }));
 }
 
-
 function buildKeyRanges(sortedMidis: number[], instrumentRange: [number, number]) {
     const [rangeMin, rangeMax] = instrumentRange;
     return sortedMidis.map((midi, i) => {
@@ -133,7 +129,6 @@ function buildKeyRanges(sortedMidis: number[], instrumentRange: [number, number]
         return { midi, loKey, hiKey };
     });
 }
-
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -170,11 +165,10 @@ async function listGitHubDir(path: string) {
     return entries;
 }
 
-
 async function downloadFile(remotePath: string, localPath: string) {
     if (existsSync(localPath)) {
         return false;
-    } // skip if already downloaded
+    }
     // Properly encode each path segment (handles spaces, # etc.)
     const encodedPath = remotePath.split('/').map(encodeURIComponent).join('/');
     const url = `${BASE_URL}/${encodedPath}`;
@@ -186,7 +180,6 @@ async function downloadFile(remotePath: string, localPath: string) {
     await writeFile(localPath, buf);
     return true;
 }
-
 
 function buildManifest(
     instrumentId: string,
@@ -201,7 +194,6 @@ function buildManifest(
         articulations,
     };
 }
-
 
 const INSTRUMENTS: {
     id: string;
@@ -336,7 +328,6 @@ const INSTRUMENTS: {
     },
 ];
 
-
 async function processArticulation(
     vscoPath: string,
     artType: string,
@@ -443,7 +434,6 @@ async function processArticulation(
 
     return { type: artType, id: artId, zones };
 }
-
 
 async function main() {
     if (!shouldContinueWithPublicSampleDownload()) {

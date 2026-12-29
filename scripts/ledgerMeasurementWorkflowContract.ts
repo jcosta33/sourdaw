@@ -31,8 +31,6 @@ type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the
  * - `partial`: reads a subset; the named step enforces the complete ledger;
  * - `helper`: a test helper that reads a live ledger and is reached only through listed tests;
  * - `excluded`: opens no ledger of the merged tree, for the stated reason.
- * A contract test derives every such module under the tooling tree and the repository root and fails
- * on one this map leaves out; importers of `step` and `helper` entries are derived too.
  */
 export type LedgerReader =
     | { readonly kind: 'spec' }

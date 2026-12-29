@@ -129,7 +129,7 @@ function parseFilename(filename: string) {
     const velPart = parts[parts.length - 1];
     let dynamic;
     if (velPart?.match(/^(v\d+|loud|soft|medium)$/i)) {
-        dynamic = velPart.toLowerCase(); // v1, v2, v3...
+        dynamic = velPart.toLowerCase();
         parts.pop();
     } else if (velPart && ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].includes(velPart)) {
         dynamic = velPart;

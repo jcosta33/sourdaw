@@ -123,8 +123,9 @@ export function reviewerModelAdvisory(
 }
 
 /**
- * The lane `--model` grammar, copied from the lane opener's `AUTHOR_MODEL_PATTERN`: importing the
- * opener would pull its git and filesystem graph into the review closure.
+ * The lane `--model` grammar shares the opener's base character and length rules but not its digit
+ * or family-suffix rule: importing the opener would pull its git and filesystem graph into the
+ * review closure.
  */
 const LANE_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/u;
 
