@@ -106,7 +106,7 @@ export async function installAuditionFailureReceiptProbe(page: Page): Promise<vo
             ) {
                 return [];
             }
-            const previousSamples = previous.selected.length === 0 ? Array(128).fill(0) : previous.selected;
+            const previousSamples = previous.selected.length === 0 ? Array<number>(128).fill(0) : previous.selected;
             const samples = previousSamples.concat(block.selected, next.selected);
             const candidates: Candidate[] = [];
             for (let i = 128; i < 256; i++) {

@@ -211,18 +211,19 @@ export async function installAuditionOutputProbe(
         const originalFactory = context.createBufferSource;
         context.createBufferSource = new Proxy(originalFactory, {
             apply(factory, receiver, args) {
-                const source: AudioBufferSourceNode = Reflect.apply(factory, receiver, args);
+                const source = Reflect.apply(factory, receiver, args) as AudioBufferSourceNode;
                 let gain = 1;
                 source.connect = new Proxy(source.connect, {
                     apply(connect, node, connectArgs) {
                         if (connectArgs[0] instanceof GainNode) {
                             gain = connectArgs[0].gain.value;
                         }
-                        return Reflect.apply(connect, node, connectArgs);
+                        return Reflect.apply(connect, node, connectArgs) as AudioNode | void;
                     },
                 });
                 source.start = new Proxy(source.start, {
-                    apply(start, node, startArgs) {
+                    apply(start, node, args) {
+                        const startArgs = args as Parameters<AudioBufferSourceNode['start']>;
                         let side: 'baseline' | 'preview' | null = null;
                         if (source.buffer === baseline.buffer) {
                             side = 'baseline';
@@ -230,7 +231,8 @@ export async function installAuditionOutputProbe(
                             side = 'preview';
                         }
                         if (side === null) {
-                            return Reflect.apply(start, node, startArgs);
+                            Reflect.apply(start, node, startArgs);
+                            return undefined;
                         }
                         const now = context.currentTime;
                         const startRecord: SourceStart = {
@@ -253,7 +255,7 @@ export async function installAuditionOutputProbe(
                         }
                         stallMainThread(now);
                         const before = Math.round(context.currentTime * context.sampleRate);
-                        const result = Reflect.apply(start, node, startArgs);
+                        Reflect.apply(start, node, startArgs);
                         const after = Math.round(context.currentTime * context.sampleRate);
                         startRecord.accepted = true;
                         const [when, offset] = startArgs;
@@ -269,7 +271,7 @@ export async function installAuditionOutputProbe(
                                 (when === undefined ||
                                     (typeof when === 'number' && Number.isFinite(when) && when >= 0 && when <= now)),
                         };
-                        return result;
+                        return undefined;
                     },
                 });
                 return source;
@@ -296,7 +298,7 @@ export async function installAuditionOutputProbe(
                         calledAt: performance.now(),
                         stack: new Error('Programme gate disconnect caller').stack ?? '',
                     });
-                    return Reflect.apply(disconnect, receiver, args);
+                    Reflect.apply(disconnect, receiver, args);
                 },
             });
             releaseGateObserver = () => {
@@ -319,7 +321,7 @@ export async function installAuditionOutputProbe(
                     };
                     resumeCalls.push(call);
                     resumeFrame ??= call.frame;
-                    const resumed: Promise<void> = Reflect.apply(resume, receiver, args);
+                    const resumed = Reflect.apply(resume, receiver, args) as Promise<void>;
                     return Promise.all([resumed, held.promise]).then(() => undefined);
                 },
             });
