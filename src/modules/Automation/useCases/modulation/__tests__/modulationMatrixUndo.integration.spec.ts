@@ -37,10 +37,12 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type Modulator } from '../../../models/Modulator';
+import { registerModulationDisplayTestDependencies } from '../../../handlers/modulation/__tests__/registerModulationDisplayTestDependencies';
 import { automationStore } from '../../../stores/automationStore';
 import { modulationStore, type ModulationStoreState } from '../../../stores/modulationStore';
 
 beforeEach(() => {
+    registerModulationDisplayTestDependencies();
     fillCommandRegisteredPorts();
 });
 
