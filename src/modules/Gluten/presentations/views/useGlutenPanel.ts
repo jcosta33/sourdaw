@@ -36,7 +36,10 @@ function useGlutenPanelSource(deviceId: string) {
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
-    const previousProjectValuesRef = useRef<{ deviceId: string; values: Readonly<Record<string, number>> } | null>(null);
+    const previousProjectValuesRef = useRef<{
+        deviceId: string;
+        values: Readonly<Record<string, number>>;
+    } | null>(null);
 
     useEffect(() => {
         const previous = previousProjectValuesRef.current;
