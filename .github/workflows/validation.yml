@@ -1627,8 +1627,25 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 4-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection.
       # Third-party build scripts run in this job; none needs the job token.
       - name: Checkout
+        id: native-windows-crate-checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking:
+      # toolchain, cache, lint and test keep the default success() condition and
+      # are skipped if it fails.
+      - name: Retry stalled checkout
+        if: steps.native-windows-crate-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     sidechainStore: mocks.sidechainStore,
     getClapAuxReturns: () => [],

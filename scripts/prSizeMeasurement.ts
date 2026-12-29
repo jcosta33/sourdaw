@@ -4,7 +4,8 @@ import { accessSync, constants, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { parseJsonWithUniqueKeys } from './strictJson.ts';
+import { githubAuthorizationGitEnv } from './githubAppIdentity.ts';
+import { parseJsonWithoutDuplicateMembers } from './uniqueKeyJson.ts';
 import { wasmArtifacts } from './wasm-artifacts.ts';
 
 type Category = 'production' | 'test' | 'docs' | 'other';
@@ -30,9 +31,9 @@ type Git = (args: string[]) => Buffer;
 export const SIZE_POLICY = Object.freeze({
     target: 600,
     warnLines: 1000,
-    blockLines: 1600,
+    strongWarningLines: 1600,
     warnFiles: 30,
-    blockFiles: 50,
+    strongWarningFiles: 50,
 });
 
 const objectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -62,11 +63,11 @@ function classifyPath(path: string, regular: boolean): Category {
     return 'other';
 }
 
-function reader(cwd: string): Git {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
+function reader(cwd: string, gitPath: string): Git {
+    const env = githubAuthorizationGitEnv();
     return (args) =>
         execFileSync(
-            'git',
+            gitPath,
             [
                 '-c',
                 'core.attributesFile=/dev/null',
@@ -205,13 +206,15 @@ function baselineGenerated(entries: readonly TreeEntry[], git: Git): Map<string,
     if (!regularMode.test(manifest.mode)) {
         throw new Error('invalid baseline wasm manifest mode');
     }
-    const value = record(
-        parseJsonWithUniqueKeys<unknown>(
-            utf8.decode(git(['cat-file', 'blob', manifest.oid])),
-            'baseline wasm manifest'
-        ),
-        'baseline wasm manifest'
-    );
+    const source = utf8.decode(git(['cat-file', 'blob', manifest.oid]));
+    let parsed: unknown;
+    try {
+        parsed = parseJsonWithoutDuplicateMembers(source);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`baseline wasm manifest: invalid JSON: ${message}`, { cause: error });
+    }
+    const value = record(parsed, 'baseline wasm manifest');
     const packages = record(value.packages, 'baseline wasm packages');
     const canonical = new Set(wasmArtifacts.packages.flatMap((pkg) => pkg.artifacts));
     const result = new Map<string, string>();
@@ -243,8 +246,8 @@ function baselineGenerated(entries: readonly TreeEntry[], git: Git): Map<string,
 
 // Callers verify baseline authority. measure uses its merge base for comparison,
 // trusted attributes and generated proof.
-export function readSizeTrees(trustedBaseId: string, candidateId: string, cwd = process.cwd()) {
-    const git = reader(cwd);
+export function readSizeTrees(trustedBaseId: string, candidateId: string, cwd = process.cwd(), gitPath = 'git') {
+    const git = reader(cwd, gitPath);
     assertNativeEvidence(git);
     const base = tree(trustedBaseId, git);
     const candidate = tree(candidateId, git);
@@ -394,8 +397,10 @@ function categoryTotals(rows: Change[]): Record<Category, Totals> {
     };
 }
 
-export function measure(baseArg: string, headArg: string, cwd = process.cwd()) {
-    const git = reader(cwd);
+// Ordinary lanes supply the trusted main commit and published head; only their
+// unique merge base authorizes attributes, generated proof and authored totals.
+export function measure(baseArg: string, headArg: string, cwd = process.cwd(), gitPath = 'git') {
+    const git = reader(cwd, gitPath);
     assertNativeEvidence(git);
     if (line(git(['rev-parse', '--is-shallow-repository'])) !== 'false') {
         throw new Error('shallow ancestry cannot establish the authored diff');
@@ -407,7 +412,7 @@ export function measure(baseArg: string, headArg: string, cwd = process.cwd()) {
         throw new Error('expected exactly one merge base');
     }
     const mergeBase = bases[0]!;
-    const trees = readSizeTrees(mergeBase, head, cwd);
+    const trees = readSizeTrees(mergeBase, head, cwd, gitPath);
     const rows = changes(mergeBase, head, trees.base.entries, trees.candidate.entries, git);
     const moved = moves(rows, trees.base.entries, trees.candidate.entries);
     const generatedBaseline = rows
@@ -444,7 +449,9 @@ export function measure(baseArg: string, headArg: string, cwd = process.cwd()) {
         advisory: {
             overTarget: threshold(lines > SIZE_POLICY.target),
             warn: threshold(lines > SIZE_POLICY.warnLines || production.files >= SIZE_POLICY.warnFiles),
-            candidateBlock: threshold(lines > SIZE_POLICY.blockLines || production.files >= SIZE_POLICY.blockFiles),
+            strongWarning: threshold(
+                lines > SIZE_POLICY.strongWarningLines || production.files >= SIZE_POLICY.strongWarningFiles
+            ),
         },
     };
 }
