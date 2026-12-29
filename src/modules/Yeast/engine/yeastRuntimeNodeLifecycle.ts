@@ -177,10 +177,7 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
     });
 }
 
-function takePendingAllNotesOff(
-    input: YeastRuntimeNodeInput,
-    generation: number
-): PendingAllNotesOff | null {
+function takePendingAllNotesOff(input: YeastRuntimeNodeInput, generation: number): PendingAllNotesOff | null {
     const pendingAllNotesOff = session.pendingAllNotesOff;
     session.pendingAllNotesOff = null;
     if (
