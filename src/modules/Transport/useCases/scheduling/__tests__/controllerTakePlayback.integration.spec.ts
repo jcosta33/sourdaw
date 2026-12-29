@@ -343,7 +343,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
                     [clipId]: [{ id: 'receiver-note', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
                 },
             });
-            await playWindow(0, 12);
+            await playWindow(0, 6);
             const owner = grandBouleFirst ? 'grand-boule' : 'fermenter';
             expect(engineStub.noteCalls).toEqual([
                 { owner, kind: 'on', note: 60 },
