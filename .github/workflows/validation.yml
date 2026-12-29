@@ -646,6 +646,9 @@ jobs:
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 
+      - name: Missing lane retained index protection
+        run: pnpm test:run scripts/__tests__/removeLane.spec.ts -t 'a registered lane whose folder is gone'
+
       # The runner's post-job orphan-process cleanup has stalled this job after
       # every step passed (#7656). Listing what is still alive names the
       # survivor in the log. It prints ids, elapsed seconds and the command
