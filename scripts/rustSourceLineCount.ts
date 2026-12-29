@@ -67,6 +67,13 @@ function scanCode(line: string, index: number): ScanStep {
 
     const continuation = /[_\p{XID_Continue}]$/u.test(line.slice(0, index));
     if (!continuation) {
+        if (rest.startsWith("b'")) {
+            const byte = rest.slice(1).match(characterLiteral);
+            if (!byte) {
+                return { state: { kind: 'invalid-character' }, index: line.length, code: false };
+            }
+            return { state: { kind: 'code' }, index: index + 1 + byte[0].length, code: true };
+        }
         const identifier = rest.match(rawIdentifier);
         if (identifier) {
             return { state: { kind: 'code' }, index: index + identifier[0].length, code: true };

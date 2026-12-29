@@ -73,7 +73,7 @@ describe('Rust source line counting', () => {
 
     it('retains comment markers in strings and distinguishes characters from lifetimes', () => {
         const source = [
-            'let url = "https://example.test";',
+            'let url = "https://example.test"; let byte = b\'/\';',
             "let quote = '\"'; let slash = '/';",
             "fn borrow<'a>(value: &'a str) -> &'static str {",
             'let raw = r##"/* text */',
@@ -101,6 +101,8 @@ describe('Rust source line counting', () => {
         '/* unclosed',
         'let s = "unclosed',
         'let s = r#"unclosed',
+        "let c = b'a",
+        "let c = b'//",
         `let c = '${escape}`,
         `let c = b'${escape}`,
         `let c = '${escape}x';`,
