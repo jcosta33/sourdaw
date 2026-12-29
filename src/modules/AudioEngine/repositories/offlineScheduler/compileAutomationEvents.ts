@@ -55,10 +55,10 @@ type ActiveWindowSeconds = { startSeconds: number; endSeconds: number };
  */
 export type CompiledValueBound = (value: number, segmentFirstValue: number, segmentSecondValue: number) => number;
 export type CompileAutomationEventsOptions = {
-    // Device-param control slew (AU-2). Omit for gain/pan — they are a-rate and
+    // Device-param control slew. Omit for gain/pan — they are a-rate and
     // unslewed both live and offline.
     slew?: SlewConfig;
-    // Restrict emission to a clip's active span, in project seconds (AU-12). The
+    // Restrict emission to a clip's active span, in project seconds. The
     // event time origin stays the export region start; only visibility is cropped.
     activeWindowSeconds?: ActiveWindowSeconds;
     /**
@@ -89,8 +89,8 @@ export type CompileAutomationEventsOptions = {
     // + valueOffset. This is how the live path applies a linked lane's linkScale
     // (and any device binding scale/offset) — it scales the *resolved scalar*
     // once, AFTER interpolation, so a bezier segment's cp1.y/cp2.y shape is
-    // evaluated unscaled and then scaled (AU-3). Applied before the slew; the IIR
-    // is affine so the order does not change the result.
+    // evaluated unscaled and then scaled. Applied before the slew; the IIR is
+    // affine so the order does not change the result.
     valueScale?: number;
     valueOffset?: number;
     /**
@@ -119,12 +119,11 @@ function interpolateValue(
     previous?: AutomationPoint,
     next?: AutomationPoint
 ): number {
-    // Curve math is the shared evaluateAutomationCurve kernel
-    // (#/utils/automationCurve) — the identical implementation the live apply
-    // path (Automation `interpolateAutomationPointValue`) routes through.
-    // Finding AU-1: the offline and live curve copies had drifted (`stairs`
-    // clamping) with no cross-conformance gate. Do not reintroduce local curve
-    // math here; the automation curve-conformance specs guard re-divergence.
+    // Curve math is the shared evaluateAutomationCurve kernel — the identical
+    // implementation the live apply path (Automation
+    // `interpolateAutomationPointValue`) routes through. Do not reintroduce
+    // local curve math here; the offline and live curve copies drifted once
+    // (`stairs` clamping), and a conformance gate guards re-divergence.
     return evaluateAutomationCurve({
         firstPoint: first,
         secondPoint: second,
@@ -316,7 +315,7 @@ function beatOnRamp(
  * jump where the live lookup (`getAutomationValueAtBeat`'s last-point-at-or-
  * before search) reads one. Collapsing a tie to its later point erases the
  * ramp into the jump and turns bounce, freeze and the native engine's segments
- * into one glide straight to the jump's target (#4654).
+ * into one glide straight to the jump's target.
  */
 function normalizePoints(points: AutomationPoint[]): AutomationPoint[] {
     return [...points].sort((alpha, beta) => alpha.beat - beta.beat);
@@ -361,7 +360,7 @@ function slewEvents(
     if (endTime <= startTime) {
         return clampAndQuantiseAll(events);
     }
-    // AU-2: replicate the live device-param slew offline. Resample x(t) on the
+    // Replicate the live device-param slew offline. Resample x(t) on the
     // slew tick grid and run the identical one-pole IIR (slewStep). The compiled
     // events already carry the true curve at <= tick resolution, so x[n] equals
     // what the live path reads and y[n] matches it sample-for-sample. Emit the
@@ -434,7 +433,7 @@ export function compileAutomationEvents(
     const normalized = normalizePoints(points);
     const timed = normalized.map((point) => ({ point, time: projectBeat(point.beat) }));
     const regionEndSeconds = regionStartSeconds + durationSeconds;
-    // AU-12: a clip-scoped lane emits only within its clip span. Intersect the
+    // A clip-scoped lane emits only within its clip span. Intersect the
     // clip window with the export region; the time origin stays regionStart so
     // emitted times remain relative to the export, matching clip audio.
     const windowStart = Math.max(
@@ -498,7 +497,7 @@ export function compileAutomationEvents(
             break;
         }
 
-        // A zero-width segment is one half of a hard automation jump (#4654):
+        // A zero-width segment is one half of a hard automation jump:
         // `current` is the array-earlier tied point, whose value the previous
         // segment's ramp already reached, and `next` is the array-later one
         // that takes over at and after the tie — exactly where the live

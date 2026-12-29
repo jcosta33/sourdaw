@@ -1,11 +1,9 @@
 /**
  * Whether this process is the desktop runtime, for the offline plugin
- * refusal's own gate (#4355).
+ * refusal's own gate.
  *
- * `buildDeviceChain` cannot call `#/utils/desktopBridge` directly —
- * `desktop-ipc-only-in-repositories` restricts that import to module-root
- * repositories — so this thin wrapper is the legal seam, mirroring
- * `isNativeGraphRuntime` and every other module's own desktop-runtime probe.
+ * Only module-root repositories may call the desktop bridge, so this thin
+ * wrapper is the legal seam for a device factory that needs the probe.
  */
 
 import { isDesktopRuntime } from '#/utils/desktopBridge';
