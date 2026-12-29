@@ -2,13 +2,12 @@
 //!
 //! Owns the thread the stream lives on and the render callback the device
 //! seam carries. Which platform API the stream runs through is the device
-//! seam's decision (`crate::device`): cpal on macOS and Linux, the
-//! IAudioClient3/WASAPI backend on Windows (ADR 0027).
+//! seam's decision: cpal on macOS and Linux, the IAudioClient3/WASAPI backend
+//! on Windows.
 //!
-//! The submodules split the seam by owner: `handle` owns the control-side
-//! handle and its owner thread, `stream` builds the device streams, `render`
-//! is the callback itself, `capture` owns the input period, and `liveness`
-//! turns callback progress into the render verdict.
+//! The submodules split the seam by owner: the control-side handle and its
+//! owner thread, the device stream builders, the callback itself, the input
+//! period, and the render verdict built from callback progress.
 
 mod capture;
 #[cfg(feature = "command-capture-fixture")]
@@ -184,14 +183,13 @@ pub(crate) use stream::PREFERRED_BUFFER_FRAMES;
 pub(crate) use stream::{effective_buffer_size, negotiated_buffer_size};
 
 /// The callback-deadline contract read through [`crate::EngineHandle`]'s own
-/// public surface, which is what `cargo test -p daw-engine audio_deadline`
-/// names.
+/// public surface.
 ///
-/// The sibling `capture_seam_tests` assert the same recording rule by
-/// loading the atomic slot directly. That oracle cannot fail if the accessor
-/// above it stops reading the slot the engine was built with, so these drive
-/// the sink and read [`crate::EngineHandle::output_stream_fault`], the figure a
-/// caller actually reaches.
+/// A lower-level check of the same recording rule reads the atomic slot
+/// directly, but that oracle cannot fail if the accessor above it stops
+/// reading the slot the engine was built with, so these drive the sink and
+/// read [`crate::EngineHandle::output_stream_fault`], the figure a caller
+/// actually reaches.
 #[cfg(test)]
 #[path = "tests/audio_deadline.rs"]
 mod audio_deadline;
@@ -211,12 +209,12 @@ mod capture_seam_tests;
 ///
 /// Every delay line the graph runs is built control-side and reaches the
 /// callback owning its buffers, and a line the callback replaces or gives up
-/// leaves over the ADR 0020 retirement route. Both halves are one property of
+/// leaves over the retirement route. Both halves are one property of
 /// this callback: an allocation and a free are equally fatal on the audio
 /// thread, and `assert_no_alloc` catches both.
 ///
 /// The interceptor is installed as the test binary's global allocator by the
-/// scheduler's own guards and exists only in debug builds
+/// allocation guards and exists only in debug builds
 /// (`assert_no_alloc`'s `disable_release` feature is on by default), which is
 /// why this module is `#[cfg(all(test, debug_assertions))]`.
 #[cfg(all(test, debug_assertions))]

@@ -48,17 +48,18 @@ use daw_plugin_host::{
     AudioPlugin, EditorWindowResizer, HostedRuntime, PluginError, SharedEditorWindow,
 };
 
-/// Wire event name. The TS listener mirrors this string verbatim — never rename.
+/// Wire event name. The renderer's listener mirrors this string verbatim —
+/// never rename.
 pub const PLUGIN_GUI_CLOSED_EVENT: &str = "plugin-gui-closed";
 
 /// How long a report that lost its record claim to a reopen's retirement waits
 /// for that retirement's teardown before answering anyway.
 ///
-/// Sized against the shell's own detach deadline (`DETACH_DEADLINE_MS`,
-/// electron/pluginGui.ts, 5 s): the shell starts that deadline before it even
-/// calls, so a claiming teardown that outlives both bounds is cut short by the
-/// shell's destroy, not by this wait — the bound exists only so a losing report
-/// can never park forever behind a teardown that will not answer.
+/// Sized against the shell's own detach deadline (`DETACH_DEADLINE_MS`, 5 s):
+/// the shell starts that deadline before it even calls, so a claiming teardown
+/// that outlives both bounds is cut short by the shell's destroy, not by this
+/// wait — the bound exists only so a losing report can never park forever
+/// behind a teardown that will not answer.
 const LOSING_REPORT_TEARDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Payload of `plugin-gui-closed`. snake_case on the wire, matching the other
@@ -73,10 +74,10 @@ pub struct PluginGuiClosed {
 
 /// Which editors a close-all pass closed, and why any others did not.
 ///
-/// Distinct from `plugins::PluginUnloadReply`: closing an editor releases no
+/// Distinct from `PluginUnloadReply`: closing an editor releases no
 /// chain entry, so this carries no strip reports, and it is never sent
 /// across the desktop IPC boundary — `close_all_plugin_guis` is a denied
-/// exit-cascade command, run only from `shutdown` and this module's own
+/// exit-cascade command, run only from the exit cascade and this module's own
 /// tests.
 #[derive(Debug, Default, Serialize)]
 pub struct PluginGuiCloseReport {
@@ -112,9 +113,8 @@ struct HostWindow {
 
 /// Why a plugin editor command refused.
 ///
-/// `Display` is the text the renderer receives through the napi edge,
-/// byte-identical to the text it replaced (ADR 0059). `openPluginGui.ts`
-/// matches [`Self::AlreadyOpen`]'s text.
+/// `Display` is the text the renderer receives through the napi edge. The
+/// renderer matches [`Self::AlreadyOpen`]'s text.
 #[derive(Debug)]
 pub(crate) enum PluginGuiError {
     /// A state store's mutex was poisoned.
@@ -429,19 +429,13 @@ fn open_editor_or_release_host_window<Plugin: AudioPlugin + ?Sized, Refusal>(
 /// MUST be async — creating windows from a synchronous command deadlocks on
 /// Windows.
 ///
-/// Flow:
-/// 1. Find the instance and which map owns it, and refuse one with no editor
-/// 2. Refuse an instance whose editor is already open — a recorded window label
-///    the shell still has is what that means
-/// 3. Create a bare native window (no WebView) through the shell's window host,
-///    owned by the DAW window (Windows owner / macOS child window / X11
-///    transient-for) so it floats above the DAW and nothing else
-/// 4. Retire a stale record — a recorded window the shell no longer has — and
-///    with it the editor behind it, so the new editor opens onto a clean plugin
-/// 5. Extract the native window handle (NSView/HWND/X11)
-/// 6. Give the plugin the host's window resizer, then pass the handle to
-///    `open_gui`, which runs that format's editor lifecycle
-/// 7. Publish the window and resize it to the plugin's preferred size
+/// A recorded window label the shell still has means the editor is already
+/// open; a recorded label the shell no longer has is stale and is retired with
+/// its editor before the new one opens. The new native window is bare (no
+/// WebView), owned by the DAW window (Windows owner / macOS child window / X11
+/// transient-for) so it floats above the DAW. The host's resizer and handle go
+/// to the plugin's `open_gui` lifecycle, and the window is published and
+/// resized to the plugin's preferred size.
 pub async fn open_plugin_gui(
     instance_id: String,
     windows_host: &dyn PluginWindowHost,
@@ -457,7 +451,6 @@ async fn open_editor_in_new_window(
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
 ) -> Result<PluginGuiInfo, PluginGuiError> {
-    // 1. Get plugin name and check GUI support
     let (plugin_name, runtime) = {
         let plugins = state
             .plugins
@@ -505,10 +498,11 @@ async fn open_editor_in_new_window(
         }
     };
 
-    // 2. Already open? The recorded label is the only way to ask: a label names one
+    // Already open? The recorded label is the only way to ask: a label names one
     // opening, so there is nothing to derive and hand the shell. Recorded but
     // gone from the shell is a stale entry — an editor the OS has already ended
-    // whose reset has not run — that step 4 below claims and replaces.
+    // whose reset has not run — which this open retires before opening the new
+    // one.
     let mut open_window_label = {
         let windows = state
             .plugin_windows
@@ -523,7 +517,6 @@ async fn open_editor_in_new_window(
         return Err(PluginGuiError::AlreadyOpen);
     }
 
-    // 3. Create a bare native window (no WebView) for the plugin editor
     let window_label = plugin_editor_window_label(&instance_id, next_editor_open_sequence());
 
     // Shared rather than owned: the resizer installed below outlives this
@@ -534,11 +527,11 @@ async fn open_editor_in_new_window(
             .map_err(PluginGuiError::from)?,
     );
 
-    // 4. Retire the stale record this open's check identified, and with it the
-    // editor behind it. See `retire_stale_editor_for_reopen`; here, because a
-    // create that succeeded is the shell answering, so the "no window" that
-    // named this record stale was an answer rather than an unreachable host —
-    // and an unreachable host must not have a live editor closed on its say-so.
+    // Retire the stale record this open's check identified, and with it the
+    // editor behind it: a create that succeeded is the shell answering, so the
+    // "no window" that named this record stale was an answer rather than an
+    // unreachable host — and an unreachable host must not have a live editor
+    // closed on its say-so.
     if let Some(stale_label) = open_window_label.take() {
         if let Err(error) =
             retire_stale_editor_for_reopen(&instance_id, &stale_label, windows_host, state).await
@@ -548,7 +541,6 @@ async fn open_editor_in_new_window(
         }
     }
 
-    // 5. Extract the native window handle
     let handle_ptr = match plugin_window.native_handle_ptr() {
         Ok(handle_ptr) => handle_ptr,
         Err(error) => {
@@ -557,8 +549,8 @@ async fn open_editor_in_new_window(
         }
     };
 
-    // 6. Give the plugin the host window — how to resize it, and what scale it
-    //    runs at — then open its GUI.
+    // Give the plugin the host window — how to resize it, what scale it runs
+    // at, and the native handle — then open its GUI.
     let resize_window = editor_window_resizer(&plugin_window);
     let editor_window = editor_window_host(&plugin_window);
     let scale_factor = plugin_window.scale_factor();
@@ -802,9 +794,9 @@ fn remove_recorded_editor_window(
 /// A report whose claim loses to a *reopen's* retirement does not answer the
 /// shell until that retirement's teardown has left the window, bounded by
 /// [`LOSING_REPORT_TEARDOWN_WAIT`]. The shell destroys the window the moment
-/// this report returns (`detachThenDestroy`, electron/pluginGui.ts), and both
-/// formats un-parent an editor from a live parent or from nothing at all, so
-/// answering at the loss would have the plugin's `close_gui` run against a
+/// this report returns (`detachThenDestroy`), and both formats un-parent an
+/// editor from a live parent or from nothing at all, so answering at the loss
+/// would have the plugin's `close_gui` run against a
 /// parent the shell has already destroyed. The loser parks on the claiming
 /// teardown's signal, holding no lock, until the plugin is out. The symmetric
 /// loser needs no such wait: a reopen whose retirement lost to this report is
@@ -927,10 +919,10 @@ fn has_editor_record(instance_id: &str, state: &AppState) -> bool {
 /// How long a close looks for an instance that is in neither store.
 const ATTACH_TRANSIT_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// The shell's bound on one editor's detach, `DETACH_DEADLINE_MS` in
-/// electron/pluginGui.ts, mirrored here because the shell destroys the window
-/// when it runs out: a close still waiting by then un-parents the plugin's
-/// editor from a window that no longer exists.
+/// The shell's bound on one editor's detach, `DETACH_DEADLINE_MS`, mirrored here
+/// because the shell destroys the window when it runs out: a close still
+/// waiting by then un-parents the plugin's editor from a window that no longer
+/// exists.
 const SHELL_EDITOR_DETACH_DEADLINE: std::time::Duration = std::time::Duration::from_millis(5_000);
 
 const fn max_millis(first: std::time::Duration, second: std::time::Duration) -> u128 {
@@ -1097,7 +1089,6 @@ async fn close_editor_and_window(
             .map_err(PluginGuiError::from)?;
     }
 
-    // Destroy the native window
     let window_label = {
         let mut windows = state
             .plugin_windows
@@ -1735,10 +1726,10 @@ mod tests {
         threads.lock().expect("gui thread log").clone()
     }
 
-    /// The whole point of the change. CLAP marks the `gui` extension
-    /// `[main-thread]` and VST3 binds `IPlugView` to the thread that owns the
-    /// parent window, and the command runs on a worker — so the open has to
-    /// land on the shell's thread, not on the one that took the control claim.
+    /// CLAP marks the `gui` extension `[main-thread]` and VST3 binds `IPlugView`
+    /// to the thread that owns the parent window, and the command runs on a
+    /// worker — so the open has to land on the shell's thread, not on the one
+    /// that took the control claim.
     #[test]
     fn opening_an_editor_runs_the_plugins_gui_lifecycle_on_the_shell_thread() {
         let state = AppState::default();
@@ -2055,9 +2046,9 @@ mod tests {
         })
     }
 
-    /// The defect of #7196 on the open path: the shell's thread has taken the
-    /// open but not run it, and the plugin's blocks must still be served — a
-    /// shell busy elsewhere delays the editor, never the audio.
+    /// The shell's thread has taken the open but not run it, and the plugin's
+    /// blocks must still be served — a shell busy elsewhere delays the editor,
+    /// never the audio.
     #[test]
     fn an_open_waiting_for_the_shell_thread_leaves_the_audio_seam_free() {
         let state = AppState::default();
@@ -2080,7 +2071,7 @@ mod tests {
         );
     }
 
-    /// The close half of the same defect.
+    /// The same for a close.
     #[test]
     fn a_close_waiting_for_the_shell_thread_leaves_the_audio_seam_free() {
         let state = AppState::default();
@@ -2115,10 +2106,10 @@ mod tests {
         );
     }
 
-    /// Race (a) of #7196. A presence check made before the lookup leaves a gap:
-    /// an attach that starts moving the instance in it makes the lookup miss,
-    /// and a close that took the check's "present" for an answer skipped the
-    /// plugin's `close_gui`. The wait belongs at the lookup's miss itself.
+    /// A presence check made before the lookup leaves a gap: an attach that
+    /// starts moving the instance in it makes the lookup miss, and a close that
+    /// took the check's "present" for an answer skipped the plugin's `close_gui`.
+    /// The wait belongs at the lookup's miss itself.
     #[test]
     fn an_attach_that_starts_as_the_close_looks_the_instance_up_is_waited_out() {
         let state = AppState::default();
@@ -2188,10 +2179,10 @@ mod tests {
         );
     }
 
-    /// Race (b) of #7196. An OS-close report claims the record and waits out an
-    /// attach; in the gap a reopen publishes a newer editor — possible because
-    /// the plugin had already ended the editor the report was for. The report's
-    /// late `close_gui` would close the editor now on screen.
+    /// An OS-close report claims the record and waits out an attach; in the gap
+    /// a reopen publishes a newer editor — possible because the plugin had
+    /// already ended the editor the report was for. The report's late
+    /// `close_gui` would close the editor now on screen.
     #[test]
     fn an_os_close_that_waited_out_an_attach_spares_the_editor_a_reopen_opened_meanwhile() {
         let state = AppState::default();
@@ -2335,8 +2326,8 @@ mod tests {
     }
 
     /// An attach moves an instance between the two stores under its lifecycle
-    /// lease, and in between it is in neither. A close that ran there found no
-    /// plugin, destroyed the window and left the plugin's editor open, so it
+    /// lease, and in between it is in neither. A close that ran there would find
+    /// no plugin, destroy the window and leave the plugin's editor open, so it
     /// could never be reopened. The close waits for the move and then reaches
     /// the plugin.
     #[test]
@@ -2695,14 +2686,14 @@ mod tests {
         );
     }
 
-    /// The race of #2917. The shell hides a window the OS is closing the moment
-    /// it stops the close, but the reset its report schedules runs here only
-    /// after the report crosses the shell — and a reopen clicked into that gap
-    /// found the recorded window still present and was refused for an editor
-    /// the user had already watched disappear. The reopen must open instead:
-    /// it claims the stale record, closes the editor behind it, and opens its
-    /// own — and the report landing late names an opening that was replaced,
-    /// so it may not touch the editor now on screen.
+    /// The shell hides a window the OS is closing the moment it stops the close,
+    /// but the reset its report schedules runs here only after the report
+    /// crosses the shell — and a reopen clicked into that gap found the
+    /// recorded window still present and was refused for an editor the user had
+    /// already watched disappear. The reopen must open instead: it claims the
+    /// stale record, closes the editor behind it, and opens its own — and the
+    /// report landing late names an opening that was replaced, so it may not
+    /// touch the editor now on screen.
     #[test]
     fn a_reopen_racing_the_os_close_reset_opens_rather_than_refusing() {
         let state = AppState::default();
@@ -3056,12 +3047,11 @@ mod tests {
         }
     }
 
-    /// The losing side of the claim race on the reopen's side, which no host
-    /// had ever been able to place: the report lands between the already-open
-    /// check and the stale-record retirement — on the create hop — and wins
-    /// the claim itself. The reopen must refuse, destroy the window it
-    /// created, and above all never reach its own teardown: the report's
-    /// teardown owns the editor now.
+    /// The losing side of the claim race on the reopen's side: the report lands
+    /// between the already-open check and the stale-record retirement — on the
+    /// create hop — and wins the claim itself. The reopen must refuse, destroy
+    /// the window it created, and above all never reach its own teardown: the
+    /// report's teardown owns the editor now.
     #[test]
     fn a_report_landing_during_the_create_hop_refuses_the_reopen_without_its_own_teardown() {
         let state = AppState::default();
@@ -3145,16 +3135,16 @@ mod tests {
         assert_eq!(refused.err().as_deref(), Some("Plugin GUI is already open"));
     }
 
-    /// One instance failing to close its editor used to abandon every instance
-    /// after it AND the window destruction, leaving native windows on screen
-    /// with no owner and no way to close them.
+    /// One instance failing to close its editor must not abandon every instance
+    /// after it and the window destruction, which would leave native windows on
+    /// screen with no owner and no way to close them.
     #[test]
     fn closing_every_gui_continues_past_an_instance_that_refuses() {
         let state = AppState::default();
         insert_engine_owned_fixture(&state, "refusing-instance", true);
         insert_engine_owned_fixture(&state, "healthy-instance", true);
-        // An instance mid-unload rejects public control — the exact case that
-        // used to abort the pass.
+        // An instance mid-unload rejects public control — the case that would
+        // abort the pass.
         engine_fixture_runtime(&state, "refusing-instance").begin_unload();
         {
             let mut windows = state.plugin_windows.lock().expect("plugin_windows lock");
@@ -3833,7 +3823,7 @@ mod tests {
             .expect("the exit pass must not park on a lock the shell's thread cannot release")
     }
 
-    /// The quit freeze. `shutdown` runs this pass on the shell's main thread,
+    /// The quit freeze. The exit cascade runs this pass on the shell's main thread,
     /// and a worker holding an instance's control gate may be waiting for that
     /// same thread to run an editor call. The gate's wait outlasts the shell's
     /// force-exit deadline, so a pass that took it would close the cycle and
