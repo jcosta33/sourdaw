@@ -1,9 +1,12 @@
 import { type captureTouchAutomationRecordingAuthority } from './captureTouchAutomationRecordingAuthority';
+import { type RecordingLanePin } from './recordingSessionState';
 
 export type HostedTouchRecordingClaim = {
     trackId: string;
     parameterId: string;
     laneId: string;
+    recordingKey: string;
+    lanePin: RecordingLanePin;
     authority: ReturnType<typeof captureTouchAutomationRecordingAuthority>;
     isCurrent: () => boolean;
 };

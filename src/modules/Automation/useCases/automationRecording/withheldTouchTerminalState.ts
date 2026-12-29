@@ -4,3 +4,5 @@ type WithheldTouchTerminal = {
 };
 
 export const withheldTouchTerminals = new Map<symbol, WithheldTouchTerminal>();
+
+export const recordingLifecycle = { generation: 0 };

@@ -2,10 +2,11 @@ import { type AutomationPoint } from '../../models/Automation';
 
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { clearPointsInRange } from './clearPointsInRange';
-import { findLaneId } from './findLaneId';
+import { findRecordingLaneId } from './findRecordingLaneId';
 import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import { retireRecordingSession } from './retireRecordingSession';
 import { withdrawWithheldTouchAutomation } from './withdrawWithheldTouchAutomation';
 
 // Automation-local mode union. Mirrors Arrangement's AutomationMode;
@@ -74,7 +75,11 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
 
     const overwrites = mode === 'write' || mode === 'latch';
 
-    const laneId = findLaneId(session.trackId, session.parameterId);
+    const laneId = findRecordingLaneId(session);
+    if (!laneId && session.lanePin) {
+        retireRecordingSession(key);
+        return;
+    }
     if (laneId) {
         // Write mode buffers everything until the pass ends, so its lanes reach
         // here with no baseline yet. First capture wins, so a lane already

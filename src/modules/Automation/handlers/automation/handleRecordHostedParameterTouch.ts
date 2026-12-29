@@ -49,7 +49,8 @@ export const handleRecordHostedParameterTouch = createHandler<'recordHostedParam
                 request.value,
                 request.beat,
                 request.authority.owner,
-                request.loopWraps
+                request.loopWraps,
+                { key: request.recordingKey, lanePin: request.lanePin }
             );
         } else if (request.phase === 'release') {
             request.authority.release();

@@ -11,7 +11,7 @@ export function withdrawWithheldTouchAutomation(key: string, authorizedOwner?: s
         // A transaction rollback must not revive a boundary-withdrawn claim.
         terminal.phase = 'withdrawn';
         if (session) {
-            discardTouchAutomation(session.trackId, session.parameterId, owner);
+            discardTouchAutomation(session.trackId, session.parameterId, owner, key);
         }
     }
 }

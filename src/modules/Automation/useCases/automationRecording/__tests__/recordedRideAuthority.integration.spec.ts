@@ -232,7 +232,7 @@ describe('recorded automation ride project authority and guarded action history'
         flushAutomergeStorageWrites();
         startAutomationRecording();
         let nativeCurrent = true;
-        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => nativeCurrent);
         expect(recorder).toBeDefined();
         if (!recorder) {
             throw new Error('Expected the hosted recording owner');
@@ -265,10 +265,11 @@ describe('recorded automation ride project authority and guarded action history'
         await redo();
         expectLanes(touched, true);
         nativeCurrent = false;
-        const expired = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        const expired = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => nativeCurrent);
         expect(await expired?.sample(0.9, 5, 0)).toBe(false);
         expect(pendingHostedTouchRecordings.requests.size).toBe(0);
         expectLanes(touched, true);
+        await expired?.discard();
     });
 
     it('refuses a consumed finish whose commit is withdrawn and restores pending samples and AutoMatch', async () => {
@@ -284,13 +285,17 @@ describe('recorded automation ride project authority and guarded action history'
         flushAutomergeStorageWrites();
         startAutomationRecording();
         let nativeCurrent = true;
-        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => nativeCurrent);
         if (!recorder) {
             throw new Error('Expected the hosted recorder');
         }
         expect(await recorder.sample(0.8, 2, 0)).toBe(true);
         const key = makeKey(track.id, 'gain');
-        const samplesBefore = structuredClone(pendingPoints.get(key));
+        const hostedKey = Array.from(activeRecording).find(([, session]) => session.lanePin)?.[0];
+        if (!hostedKey) {
+            throw new Error('Expected the private recording session');
+        }
+        const samplesBefore = structuredClone(pendingPoints.get(hostedKey));
         pendingAutoMatch.set(key, { releasedValue: 0.25, startedAtSeconds: 1 });
         const handler = getAutomationHandlers().recordHostedParameterTouch;
         const execute = handler.execute;
@@ -302,9 +307,9 @@ describe('recorded automation ride project authority and guarded action history'
         expect(await recorder.release()).toBe(false);
         withdraw.mockRestore();
         expectLanes(baseline, true);
-        expect(pendingPoints.get(key)).toEqual(samplesBefore);
+        expect(pendingPoints.get(hostedKey)).toEqual(samplesBefore);
         expect(pendingAutoMatch.get(key)).toEqual({ releasedValue: 0.25, startedAtSeconds: 1 });
-        expect(touchActive.has(key)).toBe(true);
+        expect(touchActive.has(hostedKey)).toBe(true);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(pendingHostedTouchRecordings.requests.size).toBe(0);
         await recorder.discard();
@@ -321,7 +326,7 @@ describe('recorded automation ride project authority and guarded action history'
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         flushAutomergeStorageWrites();
         startAutomationRecording();
-        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => true);
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => true);
         if (!recorder) {
             throw new Error('Expected the native pass recorder');
         }
@@ -333,7 +338,11 @@ describe('recorded automation ride project authority and guarded action history'
             curve: 'linear',
             tension: 0,
         });
-        expect(pendingPoints.get(makeKey(track.id, 'gain'))).toEqual([
+        const hostedSession = Array.from(activeRecording).find(([, session]) => session.lanePin);
+        if (!hostedSession) {
+            throw new Error('Expected the private recording session');
+        }
+        expect(pendingPoints.get(hostedSession[0])).toEqual([
             { beat: 2.5, value: 0.2, curve: 'linear', tension: 0 },
         ]);
         await recorder.discard();
@@ -351,7 +360,7 @@ describe('recorded automation ride project authority and guarded action history'
         flushAutomergeStorageWrites();
         startAutomationRecording();
         let nativeCurrent = true;
-        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => nativeCurrent);
         if (!recorder) {
             throw new Error('Expected the hosted recorder');
         }
@@ -394,7 +403,7 @@ describe('recorded automation ride project authority and guarded action history'
             transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
             flushAutomergeStorageWrites();
             startAutomationRecording();
-            const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => true);
+            const recorder = createHostedTouchAutomationRecording(track.id, 'gain', rideLane.id, () => true);
             if (!recorder) {
                 throw new Error('Expected the hosted recorder');
             }
@@ -594,7 +603,7 @@ describe('recorded automation ride project authority and guarded action history'
         expect(activeRecording.get(key)?.touchGesture).toBe(true);
         expect(activeRecording.get(key)?.lastValue).toBe(0.2);
         expect(pendingPoints.get(key)).toHaveLength(2);
-        expect(touchActive.has(key)).toBe(true);
+        expect(touchActive.has(hostedKey)).toBe(true);
     });
 
     it('lets a released Touch ride own its undo history after a committed switch to Read', async () => {

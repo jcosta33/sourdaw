@@ -6,9 +6,11 @@ import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
 import { commitRecordedPass } from './commitRecordedPass';
+import { findRecordingLaneId } from './findRecordingLaneId';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
 import {
+    type RecordingLanePin,
     type RecordingSession,
     RECORDING_MODES,
     activeRecording,
@@ -17,14 +19,47 @@ import {
     touchActive,
 } from './recordingSessionState';
 
+type RecordingProducer = { key: string; lanePin: RecordingLanePin };
+
+function recordingKey(trackId: string, parameterId: string, producer: RecordingProducer | undefined): string | null {
+    if (!producer) {
+        return makeKey(trackId, parameterId);
+    }
+    if (!producer.lanePin.isEligible()) {
+        return null;
+    }
+    return producer.key;
+}
+
+function recordingSession(
+    key: string,
+    trackId: string,
+    parameterId: string,
+    beat: number,
+    tempo: number,
+    producer: RecordingProducer | undefined
+): RecordingSession {
+    const existing = activeRecording.get(key);
+    if (existing) {
+        return existing;
+    }
+    const session: RecordingSession = { parameterId, trackId, startBeat: beat, lastValue: null, tempoAtStart: tempo };
+    if (producer) {
+        session.lanePin = producer.lanePin;
+    }
+    activeRecording.set(key, session);
+    pendingPoints.set(key, []);
+    pendingOwners.set(key, []);
+    return session;
+}
+
 function captureGestureBaseline(session: RecordingSession, mode: string): void {
     if (mode !== 'touch' || session.touchGesture === true) {
         return;
     }
 
-    const lane = automationStore.value?.lanes.find(
-        (candidate) => candidate.trackId === session.trackId && candidate.parameterId === session.parameterId
-    );
+    const laneId = findRecordingLaneId(session);
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
     if (lane) {
         session.gestureBaseline = structuredClone(lane.points);
         session.gestureLaneSnapshot = {
@@ -67,7 +102,8 @@ export function recordAutomationValue(
     value: number,
     beat: number,
     recordingOwner?: symbol,
-    nativeLoopWraps?: number
+    nativeLoopWraps?: number,
+    producer?: RecordingProducer
 ): void {
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     if (!track || !RECORDING_MODES.has(track.automationMode)) {
@@ -85,21 +121,11 @@ export function recordAutomationValue(
         return;
     }
 
-    const key = makeKey(trackId, parameterId);
-    let session = activeRecording.get(key);
-
-    if (!session) {
-        session = {
-            parameterId,
-            trackId,
-            startBeat: beat,
-            lastValue: null,
-            tempoAtStart: transport.tempo,
-        };
-        activeRecording.set(key, session);
-        pendingPoints.set(key, []);
-        pendingOwners.set(key, []);
+    const key = recordingKey(trackId, parameterId, producer);
+    if (key === null) {
+        return;
     }
+    const session = recordingSession(key, trackId, parameterId, beat, transport.tempo, producer);
 
     // Capture tempo once, at the session's first value. Reusing it for the rest
     // of the session keeps a mid-session tempo change from re-timing beats that

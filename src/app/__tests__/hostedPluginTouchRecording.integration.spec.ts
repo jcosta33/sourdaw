@@ -18,6 +18,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import {
     captureTouchAutomationRecordingAuthority,
     getAutomationHandlers,
+    isRecordingAutomation,
     recordAutomationValue,
     setAutomationRecordingDependencies,
     startAutomationRecording,
@@ -68,6 +69,7 @@ let operations: string[];
 let refuseWrite: boolean;
 let unknownAcquire: boolean;
 let nativeCurrent: boolean;
+let expectCommittedRelease: boolean;
 const address = { instanceId: 'instance', parameterId: 4, generation: 55, gesture: 1 };
 const settleGeneratedNotes = async () => {};
 notePanicParticipants.configure({ settleGeneratedNotes, voiceReleases: [] });
@@ -160,6 +162,7 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         refuseWrite = false;
         unknownAcquire = false;
         nativeCurrent = true;
+        expectCommittedRelease = true;
         vi.mocked(isExternalPluginEditorActivationCurrent).mockReturnValue(true);
         vi.mocked(observeExternalPluginEditorTouches).mockImplementation((observe) => {
             push = observe;
@@ -179,8 +182,15 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             if (refuseWrite && command.operation === 'write') {
                 return { ...identity, disposition: 'refused', reason: 'live slot busy', ownership: 'matching' };
             }
-            if (command.operation === 'release' && nativeCurrent && !refuseWrite && !unknownAcquire) {
-                expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.7)).toBe(true);
+            if (
+                command.operation === 'release' &&
+                nativeCurrent &&
+                !refuseWrite &&
+                !unknownAcquire &&
+                expectCommittedRelease
+            ) {
+                const lane = automationStore.value?.lanes.find((candidate) => candidate.id === 'ride');
+                expect(lane?.points.some((point) => point.value === 0.7)).toBe(true);
             }
             return {
                 ...identity,
@@ -348,6 +358,147 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             )
         ).toHaveLength(1);
     });
+
+    it('keeps admission bound while a native acquire is pending across lane disable and re-add', async () => {
+        const apply = vi.mocked(applyNativeHostedParameterTouch).getMockImplementation();
+        if (!apply) {
+            throw new Error('Expected the native boundary fixture');
+        }
+        let complete: (() => void) | undefined;
+        const observed = new Promise<void>((resolve) => {
+            complete = resolve;
+        });
+        vi.mocked(applyNativeHostedParameterTouch).mockImplementationOnce(async (command, isCurrent) => {
+            const receipt = await apply(command, isCurrent);
+            await observed;
+            return receipt;
+        });
+        await emit({ ...address, kind: 'value', value: 0.7 }, 1);
+        const lane = automationStore.value?.lanes[0];
+        if (!lane || !complete) {
+            throw new Error('Expected an admitted acquire and its recording lane');
+        }
+        expectCommittedRelease = false;
+        automationStore.set({ lanes: [{ ...lane, enabled: false }] });
+        automationStore.set({ lanes: [lane] });
+        complete();
+        await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
+        await dispose();
+        expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('does not acquire for a disabled track lane even when the same control has an enabled clip lane', async () => {
+        const lane = automationStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected the recording lane');
+        }
+        const lanes = [{ ...lane, enabled: false }, { ...lane, id: 'clip-ride', clipId: 'clip' }];
+        automationStore.set({ lanes });
+        push({ ...address, kind: 'value', value: 0.7 });
+        push({ ...address, kind: 'release' });
+        await dispose();
+        expect(operations).toEqual([]);
+        expect(automationStore.value?.lanes).toEqual(lanes);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('pins the track lane behind a clip and preserves an ordinary producer on that clip', async () => {
+        const lane = automationStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected the recording lane');
+        }
+        automationStore.set({ lanes: [{ ...lane, id: 'clip-ride', clipId: 'clip' }, lane] });
+        const ordinary = captureTouchAutomationRecordingAuthority('track', 'device:4');
+        recordAutomationValue('track', 'device:4', 0.35, 1.5, ordinary.owner);
+        await emit({ ...address, kind: 'value', value: 0.7 }, 1);
+        await vi.waitFor(() => expect(isRecordingAutomation('track', 'device:4')).toBe(true));
+        ordinary.release();
+        await emit({ ...address, kind: 'release' }, 2);
+        await dispose();
+        expect(operations).toEqual(['acquire', 'release']);
+        const clip = automationStore.value?.lanes.find((candidate) => candidate.id === 'clip-ride');
+        const track = automationStore.value?.lanes.find((candidate) => candidate.id === 'ride');
+        expect(clip?.points).toContainEqual({ beat: 1.5, value: 0.35, curve: 'linear', tension: 0 });
+        expect(clip?.points.some((point) => point.value === 0.7)).toBe(false);
+        expect(track?.points).toContainEqual({ beat: 2, value: 0.7, curve: 'linear', tension: 0 });
+        expect(track?.points.some((point) => point.value === 0.35)).toBe(false);
+    });
+
+    it.each(['stop', 'read'] as const)('flushes a valid bound lane through real %s finalization', async (boundary) => {
+        await emit({ ...address, kind: 'value', value: 0.7 }, 1);
+        await vi.waitFor(() => expect(isRecordingAutomation('track', 'device:4')).toBe(true));
+        if (boundary === 'read') {
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'read' } });
+        } else {
+            await stopPlayback();
+        }
+        await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
+        expect(automationStore.value?.lanes[0]?.points).toContainEqual({
+            beat: 2,
+            value: 0.7,
+            curve: 'linear',
+            tension: 0,
+        });
+        flushAutomergeStorageWrites();
+        const document = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
+        expect(document?.automation.lanes[0]?.points).toEqual(automationStore.value?.lanes[0]?.points);
+    });
+
+    it.each(['disabled', 'replaced', 'removed'] as const)(
+        'retires a %s bound lane without retargeting and admits a fresh track owner',
+        async (change) => {
+            await emit({ ...address, kind: 'value', value: 0.7 }, 1);
+            await vi.waitFor(() => expect(isRecordingAutomation('track', 'device:4')).toBe(true));
+            const lane = automationStore.value?.lanes[0];
+            if (!lane) {
+                throw new Error('Expected the bound track lane');
+            }
+            const clip = { ...lane, id: 'clip-ride', clipId: 'clip' };
+            expectCommittedRelease = false;
+            if (change === 'disabled') {
+                automationStore.set({ lanes: [{ ...lane, enabled: false }, clip] });
+                automationStore.set({ lanes: [lane, clip] });
+            } else if (change === 'replaced') {
+                automationStore.set({ lanes: [{ ...lane, id: 'replacement' }, clip] });
+            } else {
+                automationStore.set({ lanes: [clip] });
+            }
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'read' } });
+            await stopPlayback();
+            await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
+            expect(
+                automationStore.value?.lanes.every((candidate) => candidate.points.every((point) => point.value !== 0.7))
+            ).toBe(true);
+            expect(
+                undoHistoryStore.value?.past.filter(
+                    (entry) => entry.kind === 'action' && entry.action.type === 'restoreAutomationLanePoints'
+                )
+            ).toHaveLength(0);
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({ operation: 'release', generation: 55, gesture: 1 }),
+                expect.any(Function)
+            );
+
+            automationStore.set({ lanes: [lane, clip] });
+            await executeAppAction(
+                { type: 'setAutomationMode', payload: { trackId: 'track', mode: 'touch' } },
+                { skipUndo: true }
+            );
+            transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+            startAutomationRecording();
+            expectCommittedRelease = true;
+            const fresh = { ...address, gesture: 2 };
+            await emit({ ...fresh, kind: 'value', value: 0.7 }, 3);
+            await emit({ ...fresh, kind: 'release' }, 4);
+            await dispose();
+            const freshLane = automationStore.value?.lanes.find((candidate) => candidate.id === 'ride');
+            const clipLane = automationStore.value?.lanes.find((candidate) => candidate.id === 'clip-ride');
+            expect(freshLane?.points.some((point) => point.value === 0.7)).toBe(true);
+            expect(clipLane?.points).toEqual(initialPoints);
+        }
+    );
 
     it('leaves Read mode untouched', async () => {
         const state = trackStore.value;

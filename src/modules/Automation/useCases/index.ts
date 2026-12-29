@@ -93,3 +93,4 @@ export { requestModulationRedelivery } from './modulation/requestModulationRedel
 export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
 
 export { createHostedTouchAutomationRecording } from './automationRecording/createHostedTouchAutomationRecording';
+export { findEnabledTrackAutomationLane } from './automationRecording/findEnabledTrackAutomationLane';

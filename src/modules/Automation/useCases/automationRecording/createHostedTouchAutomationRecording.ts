@@ -6,14 +6,15 @@ import { transportStore } from '#/modules/Transport/stores';
 import { automationStore } from '../../stores/automationStore';
 
 import { captureTouchAutomationRecordingAuthority } from './captureTouchAutomationRecordingAuthority';
-import { makeKey } from './makeKey';
+import { findEnabledTrackAutomationLane } from './findEnabledTrackAutomationLane';
 import { pendingHostedTouchRecordings, type HostedTouchRecordingClaim } from './pendingHostedTouchRecordings';
-import { withheldTouchTerminals } from './withheldTouchTerminalState';
+import { retireRecordingSession } from './retireRecordingSession';
+import { recordingLifecycle, withheldTouchTerminals } from './withheldTouchTerminalState';
 
 type Operation = { phase: 'sample'; value: number; beat: number; loopWraps: number } | { phase: 'release' | 'cancel' };
 
 async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation): Promise<boolean> {
-    const { trackId, parameterId, laneId, authority, isCurrent } = claim;
+    const { trackId, parameterId, laneId, recordingKey, lanePin, authority, isCurrent } = claim;
     if (operation.phase !== 'cancel' && !isCurrent()) {
         return false;
     }
@@ -25,6 +26,8 @@ async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation):
         trackId,
         parameterId,
         laneId,
+        recordingKey,
+        lanePin,
         authority,
         isCurrent,
         consumed: false,
@@ -42,6 +45,7 @@ async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation):
                     committed = true;
                     if (operation.phase === 'release') {
                         withheldTouchTerminals.delete(authority.owner);
+                        retireRecordingSession(recordingKey);
                     }
                 },
                 shouldExecute: () => operation.phase === 'cancel' || isCurrent(),
@@ -57,42 +61,55 @@ async function dispatch(claim: HostedTouchRecordingClaim, operation: Operation):
 export function createHostedTouchAutomationRecording(
     trackId: string,
     parameterId: string,
+    laneId: string,
     nativeIsCurrent: () => boolean
 ) {
     const root = captureProjectRootIdentity();
-    const lane = automationStore.value?.lanes.find(
-        (candidate) => candidate.trackId === trackId && candidate.parameterId === parameterId
-    );
-    if (!root || !lane) {
+    if (!root || !findEnabledTrackAutomationLane(trackId, parameterId, laneId)) {
         return undefined;
     }
-    const laneId = lane.id;
-    const authority = captureTouchAutomationRecordingAuthority(trackId, parameterId);
+    const recordingKey = `hosted-touch:${crypto.randomUUID()}`;
+    const authority = captureTouchAutomationRecordingAuthority(trackId, parameterId, recordingKey);
+    const generation = recordingLifecycle.generation;
     let closed = false;
+    let eligible = true;
     let terminalStarted = false;
-    function ownsRecordingTarget(): boolean {
+    function isEligible(): boolean {
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-        return (
-            track?.automationMode === 'touch' &&
-            !track.frozen &&
-            automationStore.value?.lanes.some(
-                (candidate) =>
-                    candidate.id === laneId && candidate.trackId === trackId && candidate.parameterId === parameterId
-            ) === true
-        );
+        if (
+            captureProjectRootIdentity() !== root ||
+            recordingLifecycle.generation !== generation ||
+            !track ||
+            track.disabled ||
+            track.frozen ||
+            !findEnabledTrackAutomationLane(trackId, parameterId, laneId)
+        ) {
+            eligible = false;
+        }
+        return eligible;
     }
+    const subscriptions = [automationStore.subscribe(isEligible), trackStore.subscribe(isEligible)];
+    const lanePin = {
+        laneId,
+        isEligible,
+        dispose: () => {
+            for (const unsubscribe of subscriptions) {
+                unsubscribe();
+            }
+        },
+    };
     function isCurrent(): boolean {
         return (
             !closed &&
             withheldTouchTerminals.get(authority.owner)?.phase !== 'withdrawn' &&
-            captureProjectRootIdentity() === root &&
+            isEligible() &&
             nativeIsCurrent() &&
             transportStore.value?.isPlaying === true &&
-            ownsRecordingTarget()
+            trackStore.value?.tracks.find((candidate) => candidate.id === trackId)?.automationMode === 'touch'
         );
     }
 
-    const claim = { trackId, parameterId, laneId, authority, isCurrent };
+    const claim = { trackId, parameterId, laneId, recordingKey, lanePin, authority, isCurrent };
     return {
         sample: (value: number, beat: number, loopWraps: number) => {
             if (terminalStarted) {
@@ -105,21 +122,23 @@ export function createHostedTouchAutomationRecording(
                 return false;
             }
             terminalStarted = true;
-            withheldTouchTerminals.set(authority.owner, {
-                key: makeKey(trackId, parameterId),
-                phase: 'withheld',
-            });
+            withheldTouchTerminals.set(authority.owner, { key: recordingKey, phase: 'withheld' });
             const committed = await dispatch(claim, { phase: 'release' });
             if (committed) {
                 closed = true;
             }
             return committed;
         },
+        retire: () => {
+            eligible = false;
+        },
         discard: async () => {
             try {
                 return await dispatch(claim, { phase: 'cancel' });
             } finally {
                 authority.discard();
+                retireRecordingSession(recordingKey);
+                lanePin.dispose();
                 withheldTouchTerminals.delete(authority.owner);
                 closed = true;
             }

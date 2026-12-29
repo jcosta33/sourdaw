@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { applyNativeHostedParameterTouch } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { createHostedTouchAutomationRecording } from '#/modules/Automation/useCases';
+import { createHostedTouchAutomationRecording, findEnabledTrackAutomationLane } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import {
     isExternalPluginEditorActivationCurrent,
@@ -18,6 +18,8 @@ type Recorder = NonNullable<ReturnType<typeof createHostedTouchAutomationRecordi
 type Current = {
     event: Touch;
     target: Target;
+    laneId: string;
+    retired?: true;
     root: string;
     status: 'held' | 'refused' | 'unobserved';
     owesNativeRetirement: boolean;
@@ -38,9 +40,10 @@ function sameGesture(left: Touch, right: Touch): boolean {
 
 function findTrackTarget(
     track: NonNullable<typeof trackStore.value>['tracks'][number],
-    event: Touch
-): Target | undefined {
-    if (track.automationMode !== 'touch' || track.frozen || track.disabled) {
+    event: Touch,
+    laneId?: string
+): { target: Target; laneId: string } | undefined {
+    if (track.frozen || track.disabled) {
         return undefined;
     }
     const device = track.devices.find((candidate) => candidate.externalInstanceId === event.instanceId);
@@ -49,20 +52,24 @@ function findTrackTarget(
     }
     const parameterId = String(event.parameterId);
     const laneParameter = `${device.id}:${parameterId}`;
-    const hasLane = automationStore.value?.lanes.some(
-        (lane) => lane.trackId === track.id && lane.parameterId === laneParameter && lane.enabled
-    );
-    if (!hasLane) {
+    const lane = findEnabledTrackAutomationLane(track.id, laneParameter, laneId);
+    if (!lane) {
         return undefined;
     }
-    return { kind: 'device-parameter', trackId: track.id, deviceId: device.id, parameterId };
+    return {
+        target: { kind: 'device-parameter', trackId: track.id, deviceId: device.id, parameterId },
+        laneId: lane.id,
+    };
 }
 
-function findTarget(event: Touch): Target | undefined {
+function findTarget(event: Touch): { target: Target; laneId: string } | undefined {
     if (!transportStore.value?.isPlaying) {
         return undefined;
     }
     for (const track of trackStore.value?.tracks ?? []) {
+        if (track.automationMode !== 'touch') {
+            continue;
+        }
         const target = findTrackTarget(track, event);
         if (target) {
             return target;
@@ -88,14 +95,22 @@ function command(current: Current, operation: 'acquire' | 'write' | 'release', v
     return { ...identity, operation, value };
 }
 
-function sourceCurrent(current: Current): boolean {
-    const target = findTarget(current.event);
+function sourceEligible(current: Current): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === current.target.trackId);
+    const admission = track && findTrackTarget(track, current.event, current.laneId);
     return (
+        !current.retired &&
         captureProjectRootIdentity() === current.root &&
-        target?.trackId === current.target.trackId &&
-        target.deviceId === current.target.deviceId &&
+        admission?.target.trackId === current.target.trackId &&
+        admission.target.deviceId === current.target.deviceId &&
+        admission.laneId === current.laneId &&
         isExternalPluginEditorActivationCurrent(current.event.instanceId, current.event.generation)
     );
+}
+
+function sourceCurrent(current: Current): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === current.target.trackId);
+    return sourceEligible(current) && transportStore.value?.isPlaying === true && track?.automationMode === 'touch';
 }
 
 function report(reason: string): void {
@@ -183,7 +198,7 @@ async function recordAcceptedSample(
     event: ValueTouch,
     result: Accepted
 ): Promise<void> {
-    if (!result.isCurrent) {
+    if (!result.isCurrent || !sourceCurrent(current)) {
         current.status = 'unobserved';
         report('The native sample did not retain its recording authority.');
         return;
@@ -192,6 +207,7 @@ async function recordAcceptedSample(
     current.recorder ??= createHostedTouchAutomationRecording(
         target.trackId,
         `${target.deviceId}:${target.parameterId}`,
+        current.laneId,
         result.isCurrent
     );
     if (!current.recorder || !(await current.recorder.sample(event.value, result.beat, result.loopWraps))) {
@@ -206,14 +222,15 @@ async function consumeValue(actor: Actor, event: ValueTouch): Promise<void> {
         actor.current = undefined;
         await terminate(previous, false);
     }
-    const target = findTarget(event);
-    if (!target || !isExternalPluginEditorActivationCurrent(event.instanceId, event.generation)) {
+    const admission = findTarget(event);
+    if (!admission || !isExternalPluginEditorActivationCurrent(event.instanceId, event.generation)) {
         return;
     }
     const acquiring = actor.current === undefined;
     const current: Current = actor.current ?? {
         event,
-        target,
+        target: admission.target,
+        laneId: admission.laneId,
         root: captureProjectRootIdentity(),
         status: 'held',
         owesNativeRetirement: false,
@@ -315,6 +332,10 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
     function retireLostSources(): void {
         for (const actor of actors.values()) {
             if (actor.current && !sourceCurrent(actor.current)) {
+                if (!sourceEligible(actor.current)) {
+                    actor.current.retired = true;
+                    actor.current.recorder?.retire();
+                }
                 enqueue({ ...actor.current.event, kind: 'cancel' });
             }
         }
@@ -331,6 +352,8 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
         }
         for (const actor of actors.values()) {
             if (actor.current) {
+                actor.current.retired = true;
+                actor.current.recorder?.retire();
                 enqueue({ ...actor.current.event, kind: 'cancel' });
             }
         }
