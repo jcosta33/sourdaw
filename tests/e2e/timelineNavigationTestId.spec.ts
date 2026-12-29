@@ -25,7 +25,8 @@ test.describe('Timeline navigation — test-id targeted', () => {
         const role = await minimap.getAttribute('role');
         expect(role).toBe('slider');
 
-        // Scroll starts at 0 on a fresh project, so the minimap's percentage readout is 0.
+        // Scroll starts at 0 on a fresh project, so the minimap's aria-valuenow
+        // (the rounded start beat) is 0.
         await expect(minimap).toHaveAttribute('aria-valuenow', '0');
     });
 

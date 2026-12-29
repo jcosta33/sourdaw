@@ -61,11 +61,8 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
         await expect.poll(async () => Number(await damp.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     });
 
-    // Gravity is bipolar (-1..1, step 0.01, default 0.5). RotaryKnob's clamp
-    // snaps values within (max-min)*0.01 of the default back to the default, so
-    // a single 0.01 arrow step from 0.5 is swallowed and the knob cannot leave
-    // its default by repeated ArrowUp alone. Home first jumps to min (-1), far
-    // outside the snap zone, so ArrowUp then proves the keyboard wiring.
+    // Gravity is bipolar (-1..1, step 0.01, default 0.5). Home jumps to min (-1),
+    // then ArrowUp proves the keyboard wiring.
     test('Gravity knob responds to keyboard', async ({ page }) => {
         await page
             .getByRole('navigation', { name: 'Dutch Oven sections' })

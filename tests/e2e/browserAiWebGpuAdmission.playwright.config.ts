@@ -17,10 +17,10 @@ const WEBGPU_ADMISSION_ORIGIN = `http://localhost:${WEBGPU_ADMISSION_PORT}`;
 // oxlint-disable-next-line import/no-default-export -- Playwright requires this export shape.
 export default defineConfig({
     testDir: '.',
-    // Every spec whose subject is what Sourdaw presents once a WebGPU device is
-    // admitted. A Chromium run without a WebGPU adapter can only prove the
-    // refused side, so a spec left out of this list has no runner that executes
-    // its admitted assertions.
+    // This list holds every test whose subject is what Sourdaw presents once a
+    // WebGPU device is admitted. A Chromium run without a WebGPU adapter can
+    // only prove the refused side, so omitting a test would leave its admitted
+    // assertions unexecuted.
     testMatch: ['browserAiWebGpuAdmission.spec.ts', 'browserAiAdmittedPresentation.spec.ts'],
     // Warm this config's own isolated server before the tests start observing
     // their first-paint bounds.

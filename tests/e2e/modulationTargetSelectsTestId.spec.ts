@@ -14,8 +14,8 @@ test.describe('Modulation picker — explicit target device/parameter and LFO wa
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
-        // The EDM template's Bass track ships two devices (Sub Bass + Bass EQ)
-        // and the EQ has many automatable params, so both cascading selects
+        // The EDM template's Bass track carries a Bass EQ alongside its default
+        // Sub Bass. The EQ has many automatable params, so both cascading selects
         // have a non-default option to pick.
         await launch_from_template({ page, template_name: /EDM/i });
         await open_dock_tab(page, 'modulation');
