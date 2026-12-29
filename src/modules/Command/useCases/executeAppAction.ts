@@ -31,6 +31,7 @@ import { admitAppAction } from './admitAppAction';
 import { appendAbortFailures } from './appendAbortFailures';
 import { bindCanonicalRedoAction } from './bindCanonicalRedoAction';
 import { captureDeviceHistoryRebind } from './captureDeviceHistoryRebind';
+import { captureHistoryReplayWrite } from './captureHistoryReplayWrite';
 import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
@@ -39,6 +40,7 @@ import { createSingleActionMaterializationContext } from './createSingleActionMa
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
+import { withHistoryReplayNavigation } from './historyReplayNavigation';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
@@ -146,7 +148,7 @@ function assertHandlerAdmitsForwardDispatch(
     }
 }
 
-export const executeAppAction: ExecuteAppAction = inject({ logger })(
+const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
     ({ logger }) =>
         async function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
             const requestedAction = action;
@@ -338,12 +340,13 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             // handler up front, and every non-undoable handler is one, so here an absent inverse
             // means nothing to replay and the abort keeps its own classification.
             const described = undoResult;
+            const replayContext = recordedHistoryExecutionContext(undoEntryId);
             const abortContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
+                ...replayContext,
                 actions: [action],
                 actionIndex: 0,
             };
-            const replayContext = recordedHistoryExecutionContext(undoEntryId);
             const executionContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
                 ...replayContext,
@@ -450,6 +453,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                       }
                     : null;
             let evictedEntryIds: string[] = [];
+            const replayWrite = captureHistoryReplayWrite(options, storage_transaction);
 
             try {
                 registerHandlerCommitValidation(
@@ -466,10 +470,12 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     }
                 });
                 storage_transaction.commit();
+                replayWrite.committed();
             } catch (error) {
                 // A commit that already reached storage cannot be undone by rolling the
                 // runtime back; the ambiguous-commit reconciliation below owns that case.
                 const reachedStorage = error instanceof AutomergeStorageTransactionCommittedError;
+                replayWrite.failed(reachedStorage);
                 const abortFailures = reachedStorage
                     ? null
                     : await compensateRollbackAndAbort(storage_transaction, attempted);
@@ -590,3 +596,5 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
         }
 );
+
+export const executeAppAction: ExecuteAppAction = withHistoryReplayNavigation(executeAppActionImpl);

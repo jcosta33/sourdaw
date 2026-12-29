@@ -44,6 +44,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
 import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
@@ -333,6 +334,51 @@ describe('Gluten complete editor through the real project action', () => {
         expect(preset).toHaveFocus();
         expect(preset).toHaveAttribute('aria-pressed', 'true');
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
+    });
+
+    it('keeps a live Threshold preview through an unrelated writing undo on the same device', async () => {
+        render(<GlutenPanel deviceId="a" />);
+        const threshold = screen.getByRole('slider', { name: 'Threshold' });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-27');
+
+        await act(() =>
+            executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'attack', value: 25 },
+            })
+        );
+        await act(async () => {
+            setGlutenParamWithAudio('a', 'threshold', -9, true);
+            await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+        });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam).toHaveBeenLastCalledWith('track', 'a', 'threshold', -9);
+
+        await act(() => undo());
+
+        expect(rawTrack().devices[0]?.parameterValues.attack).toBe(10);
+        expect(rawTrack().devices[0]?.parameterValues.threshold).toBe(-27);
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam.mock.calls.filter(([, , key]) => key === 'threshold').at(-1)).toEqual([
+            'track',
+            'a',
+            'threshold',
+            -9,
+        ]);
+
+        await act(() => {
+            setGlutenParamWithAudio('a', 'threshold', -9);
+        });
+        await waitFor(() => {
+            expect(rawTrack().devices[0]?.parameterValues.threshold).toBe(-9);
+        });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam.mock.calls.filter(([, , key]) => key === 'threshold').at(-1)).toEqual([
+            'track',
+            'a',
+            'threshold',
+            -9,
+        ]);
     });
 
     it('commits an equal explicit Bus Glue pick as a preset name edit and undoes it to Init', async () => {

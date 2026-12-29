@@ -275,4 +275,59 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(validateContexts[2]?.recordedRedo?.inverseAction).toBe(undoAction);
         expect(redoCurrentFlags).toEqual([true]);
     });
+
+    it('tells a real single replay abort that it replays recorded history', async () => {
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        registerHandlerMap({
+            setEditingTool: {
+                execute: () => {
+                    throw new Error('abort after write');
+                },
+                describe: () => ({ label: 'Set tool', inverseAction: null }),
+                prepareAbort: (_candidate, context) => {
+                    abortContexts.push(context);
+                    return null;
+                },
+                validate: () => true,
+                undoable: true,
+                requiresAbortCompensation: false,
+            },
+        });
+
+        await expect(
+            executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true })
+        ).rejects.toThrow('abort after write');
+
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(abortContexts[0]?.actions).toEqual([action]);
+        expect(abortContexts[0]?.actionIndex).toBe(0);
+    });
+
+    it('tells a real batch replay abort that it replays recorded history', async () => {
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        registerHandlerMap({
+            setEditingTool: {
+                execute: () => {
+                    throw new Error('abort after write');
+                },
+                describe: () => ({ label: 'Set tool', inverseAction: null }),
+                prepareAbort: (_candidate, context) => {
+                    abortContexts.push(context);
+                    return null;
+                },
+                validate: () => true,
+                undoable: true,
+                requiresAbortCompensation: false,
+            },
+        });
+
+        const result = await executeAppActionBatch([action], { undoEntryIds: [ENTRY_ID], skipUndo: true });
+
+        expect(result.status).toBe('failed');
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(abortContexts[0]?.actions).toEqual([action]);
+        expect(abortContexts[0]?.actionIndex).toBe(0);
+    });
 });

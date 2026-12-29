@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    captureAutomergeStorageTransactionScope,
+    configureAutomergeStoragePort,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -18,6 +24,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
@@ -242,8 +249,33 @@ function undoDepth(): number {
     return undoStore.value?.past.length ?? 0;
 }
 
+function lastEngineWrite(paramId: string): number | undefined {
+    return engineWrites.findLast((write) => write.paramId === paramId)?.value;
+}
+
 async function flushRafBatch(): Promise<void> {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+}
+
+function installAbortAfterWriteHandler(abortContexts: (HandlerValidationContext | undefined)[]): void {
+    const handlers = getArrangementHandlers();
+    const realHandler = handlers.setDeviceParameter;
+    clearHandlerRegistry();
+    registerHandlerMap({
+        ...handlers,
+        setDeviceParameter: {
+            ...realHandler,
+            previewExecution: undefined,
+            prepareAbort: (action, context) => {
+                abortContexts.push(context);
+                return realHandler.prepareAbort?.(action, context) ?? null;
+            },
+            execute: (action, context) => {
+                realHandler.execute(action, context);
+                throw new Error('abort after write');
+            },
+        },
+    });
 }
 
 describe('Gluten parameter changes are undoable', () => {
@@ -413,6 +445,335 @@ describe('Gluten parameter changes are undoable', () => {
         });
         expect(storedThreshold()).toBe(-24);
         expect(undoDepth()).toBe(before);
+    });
+
+    it('puts Amount, Threshold and Ratio back when the project refuses a released Amount', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -33, ratio: 6.8 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const before = undoDepth();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
+            expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+                ['amount', 80],
+                ['threshold', -33],
+                ['ratio', 6.8],
+            ]);
+        });
+        expect(storedParam('amount')).toBe(80);
+        expect(storedThreshold()).toBe(-33);
+        expect(storedParam('ratio')).toBe(6.8);
+        expect(undoDepth()).toBe(before);
+    });
+
+    it('puts derived Threshold and Ratio back when a refused Amount had no saved targets', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const before = undoDepth();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
+            expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+                ['amount', 80],
+                ['threshold', -33],
+                ['ratio', 6.8],
+            ]);
+        });
+        expect(storedParam('amount')).toBe(80);
+        expect(storedThreshold()).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+        expect(undoDepth()).toBe(before);
+    });
+
+    it('drops a newer unsaved Threshold preview when undo changes its derived truth', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'amount',
+                value: 90,
+                expectedDeviceType: 'gluten',
+                linkedValues: {
+                    threshold: { value: null, expectedValue: null },
+                    ratio: { value: null, expectedValue: null },
+                },
+            },
+        });
+        expect(storedThreshold()).toBeUndefined();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+        expect(lastEngineWrite('threshold')).toBe(-9);
+
+        await undo();
+
+        expect(storedParam('amount')).toBe(80);
+        expect(storedThreshold()).toBeUndefined();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+        expect(lastEngineWrite('threshold')).toBe(-33);
+    });
+
+    it('drops a newer unsaved Color preview when undo changes its derived truth', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ vcaType: 0 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'vcaType',
+                value: 2,
+                expectedDeviceType: 'gluten',
+                linkedValues: { vcaCharacter: { value: null, expectedValue: null } },
+            },
+        });
+        expect(storedParam('vcaCharacter')).toBeUndefined();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'vcaCharacter', 0.02, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.vcaCharacter).toBe(0.02);
+        expect(lastEngineWrite('vcaCharacter')).toBe(0.02);
+
+        await undo();
+
+        expect(storedParam('vcaType')).toBe(0);
+        expect(storedParam('vcaCharacter')).toBeUndefined();
+        expect(getGlutenState(DEVICE_ID).patch.vcaCharacter).toBe(0);
+        expect(lastEngineWrite('vcaCharacter')).toBe(0);
+    });
+
+    it('keeps a pending direct Threshold commit owned through a newer preview and resting Amount return', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const handlerStarted = Promise.withResolvers<void>();
+        const handlerRelease = Promise.withResolvers<void>();
+        let delayNext = true;
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (delayNext) {
+                        delayNext = false;
+                        handlerStarted.resolve();
+                        await handlerRelease.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await handlerStarted.promise;
+        expect(storedThreshold()).toBe(-12);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
+
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+
+        handlerRelease.resolve();
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(lastEngineWrite('amount')).toBe(80);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+        });
+    });
+
+    it('uses linkedValues pins when a resting Amount release dispatches behind a pending target commit', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const sourceStarted = Promise.withResolvers<void>();
+        const sourceGate = Promise.withResolvers<void>();
+        const restingStarted = Promise.withResolvers<void>();
+        const restingGate = Promise.withResolvers<void>();
+        const targetStarted = Promise.withResolvers<void>();
+        const targetGate = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'amount' && action.payload.value === 80) {
+                        restingStarted.resolve();
+                        await restingGate.promise;
+                    } else if (action.payload.paramId === 'amount') {
+                        sourceStarted.resolve();
+                        await sourceGate.promise;
+                    } else if (action.payload.paramId === 'threshold') {
+                        targetStarted.resolve();
+                        await targetGate.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await sourceStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await targetStarted.promise;
+        sourceGate.resolve();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
+        await restingStarted.promise;
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(90);
+        });
+        restingGate.resolve();
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(80);
+            expect(storedParam('ratio')).toBe(7.4);
+        });
+
+        targetGate.resolve();
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
+            expect(lastEngineWrite('amount')).toBe(80);
+            expect(lastEngineWrite('threshold')).toBe(-9);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
+        });
+    });
+
+    it.each(['undo', 'redo'] as const)(
+        'drops a pending Amount frame when %s changes linked target truth before the frame',
+        async (direction) => {
+            trackStore.set({
+                tracks: [glutenBus({ amount: 50, threshold: -18, ratio: 4 })],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+            await vi.waitFor(() => {
+                expect(storedParam('amount')).toBe(90);
+            });
+            if (direction === 'redo') {
+                await undo();
+            }
+
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', 20, true);
+            await (direction === 'undo' ? undo() : redo());
+
+            expect(storedParam('amount')).toBe(direction === 'undo' ? 50 : 90);
+            const writesAfterReplay = engineWrites.length;
+            await flushRafBatch();
+
+            expect(engineWrites).toHaveLength(writesAfterReplay);
+            expect(lastEngineWrite('threshold')).toBe(direction === 'undo' ? -18 : -36.5);
+        }
+    );
+
+    it('restores linked engine truth when a replayed single write aborts', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        installAbortAfterWriteHandler(abortContexts);
+
+        await expect(
+            executeAppAction(
+                {
+                    type: 'setDeviceParameter',
+                    payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 },
+                },
+                { undoEntryId: 'abort-single', replaysRecordedAction: true }
+            )
+        ).rejects.toThrow('abort after write');
+
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 80],
+            ['threshold', -12],
+            ['ratio', 3],
+        ]);
+    });
+
+    it('restores linked engine truth when a replayed batch write aborts', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        installAbortAfterWriteHandler(abortContexts);
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setDeviceParameter',
+                    payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 },
+                },
+            ],
+            { undoEntryIds: ['abort-batch'], skipUndo: true }
+        );
+
+        expect(result.status).toBe('failed');
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['amount', 80],
+            ['threshold', -12],
+            ['ratio', 3],
+        ]);
     });
 
     it('moves Color with VCA type and saves both in one undo step', async () => {

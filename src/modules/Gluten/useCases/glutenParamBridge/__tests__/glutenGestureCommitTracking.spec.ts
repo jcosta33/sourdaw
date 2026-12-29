@@ -15,6 +15,8 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: vi.fn() }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    clampDeviceParameterValue: ({ value }: { value: number }) => value,
+    derivedDeviceParameterValue: () => undefined,
     planStoredLinkedParameterWrites: () => ({
         writes: [{ paramId: 'threshold', saved: -12, engine: -12 }],
         changesProject: mocks.moves,
