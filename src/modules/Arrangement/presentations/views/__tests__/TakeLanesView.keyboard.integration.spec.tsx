@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { undoStore, undoTreeStore } from '#/modules/Command/stores';
+import { captureUndoHistory, restoreUndoHistory } from '#/modules/Command/useCases';
 
 import { normalizeTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
@@ -13,14 +13,12 @@ import { TakeLanesView } from '../TakeLanesView';
 describe('TakeLanesView keyboard focus', () => {
     let previousTracks = trackStore.value;
     let previousLanes = takeLaneStore.value;
-    let previousUndo = undoStore.value;
-    let previousUndoTree = undoTreeStore.value;
+    let previousUndo = captureUndoHistory();
 
     beforeEach(() => {
         previousTracks = trackStore.value;
         previousLanes = takeLaneStore.value;
-        previousUndo = undoStore.value;
-        previousUndoTree = undoTreeStore.value;
+        previousUndo = captureUndoHistory();
         trackStore.set({
             tracks: [normalizeTrack({ id: 'focus-track', name: 'Vox', kind: 'audio', showVariationLanes: true })],
             selectedTrackId: null,
@@ -30,10 +28,10 @@ describe('TakeLanesView keyboard focus', () => {
     });
 
     afterEach(() => {
+        cleanup();
         trackStore.set(previousTracks);
         takeLaneStore.set(previousLanes);
-        undoStore.set(previousUndo);
-        undoTreeStore.set(previousUndoTree);
+        restoreUndoHistory(previousUndo);
     });
 
     const renderView = () =>
@@ -93,12 +91,12 @@ describe('TakeLanesView keyboard focus', () => {
         const initialize = screen.getByRole('button', { name: 'Initialize take lane' });
         initialize.focus();
         act(() => takeLaneStore.set(null));
-        const history = undoStore.value;
+        const history = captureUndoHistory();
 
         expect(screen.getByRole('button', { name: 'Initialize take lane' })).toBe(initialize);
         fireEvent.click(initialize);
         expect(takeLaneStore.value).toBeNull();
-        expect(undoStore.value).toBe(history);
+        expect(captureUndoHistory()).toEqual(history);
         expect(initialize).toHaveFocus();
     });
 

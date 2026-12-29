@@ -332,6 +332,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
 
     const [laneWidthPx, setLaneWidthPx] = useState<number>(0);
     const laneStripRef = useRef<HTMLDivElement>(null);
+    const addTakeRef = useRef<HTMLButtonElement>(null);
 
     if (!track) {
         return <div className="px-3 py-2 text-[10px] text-muted-foreground">Track not found.</div>;
@@ -349,8 +350,19 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     const { minBeat, maxBeat } = resolveTakeLaneSpan(clips, takes);
     const activeCompRegions: CompRegion[] = lane?.activeCompRegions ?? [];
 
-    const handleAddLane = (): void => {
+    const handleAddLane = (event: MouseEvent<HTMLButtonElement>): void => {
+        const initializeButton = event.currentTarget;
+        const hadFocus = document.activeElement === initializeButton;
+
         addTakeLane(trackId);
+
+        if (!hadFocus || document.activeElement !== initializeButton) {
+            return;
+        }
+
+        if (getTakeLaneForTrack(trackId)) {
+            addTakeRef.current?.focus();
+        }
     };
 
     const handleAddTakeFromClips = (): void => {
@@ -403,6 +415,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
                                 size="xs"
                                 aria-label="Add take"
                                 data-testid="take-lane-add"
+                                ref={addTakeRef}
                                 onClick={handleAddTakeFromClips}
                             >
                                 <Plus className="size-3" aria-hidden="true" />
