@@ -187,6 +187,17 @@ function resolveToasterTarget(
     return node?.toasterControls ? { ownerTrack, device: toasterDevice, pad, controls: node.toasterControls } : null;
 }
 
+function resolveWithheldPadIndexes(toasterTarget: ReturnType<typeof resolveToasterTarget>): ReadonlySet<number> {
+    if (!toasterTarget) {
+        return new Set<number>();
+    }
+    return readSoloWithheldPadIndexes(toasterTarget.device.id);
+}
+
+function canPlayToasterPad(pad: number | null, withheldPadIndexes: ReadonlySet<number>): boolean {
+    return pad !== null && !withheldPadIndexes.has(pad);
+}
+
 /**
  * The device and node a track's stored controllers are posted to, or null when the
  * window would post them nowhere. The one decision the window and a relocation's
@@ -955,10 +966,7 @@ export async function scheduleMidiNotes(
             // per note (drumKitDef | drumKit | toasterChild | workletSynth |
             // faust | default synth).
             const toasterTarget = resolveToasterTarget(track, tracks, strip);
-            let withheldPadIndexes: ReadonlySet<number> = new Set<number>();
-            if (toasterTarget) {
-                withheldPadIndexes = readSoloWithheldPadIndexes(toasterTarget.device.id);
-            }
+            const withheldPadIndexes = resolveWithheldPadIndexes(toasterTarget);
             const toasterRoute = toasterTarget
                 ? {
                       controls: toasterTarget.controls,
@@ -1297,7 +1305,7 @@ export async function scheduleMidiNotes(
                         }
                         if (toasterRoute) {
                             const pad = toasterRoute.pad >= 0 ? toasterRoute.pad : resolveToasterPadIndex(pitch);
-                            if (pad !== null && !withheldPadIndexes.has(pad)) {
+                            if (canPlayToasterPad(pad, withheldPadIndexes)) {
                                 const safeVelocity = projectedNote.velocity;
                                 toasterRoute.controls.noteOn(pad, safeVelocity, TOASTER_NEUTRAL_MIDI_NOTE, sampleFrame);
                             }
