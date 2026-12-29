@@ -345,33 +345,29 @@ describe('native missing unpublished lane admission', () => {
         { subject: 'source', kind: 'custom managed' },
         { subject: 'destination', kind: 'external' },
         { subject: 'destination', kind: 'custom managed' },
-    ])(
-        'refuses $kind $subject placement and preserves custody',
-        { timeout: caseTimeout(1) },
-        (placement) => {
-            fixture((f) => {
-                expect(existsSync(f.source)).toBe(false);
-                expect(existsSync(f.destination)).toBe(true);
-                expect(f.git(['status', '--porcelain=v1'], f.destination)).toBe('');
-                mkdirSync(f.receipts, { mode: 0o700 });
-                writeFileSync(join(f.receipts, '8-77.json'), '{"retained":true}\n', { mode: 0o600 });
-                const receiptSnapshot = () =>
-                    readdirSync(f.receipts)
-                        .sort()
-                        .map((name) => [name, readFileSync(join(f.receipts, name), 'utf8')]);
-                const refs = f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)']);
-                const before = f.preserved();
-                const receipts = receiptSnapshot();
-                const result = f.invoke();
-                expect(result.status).toBe(1);
-                expect(result.stderr).toContain('default branch-derived managed path');
-                expect(f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)'])).toBe(refs);
-                expect(f.preserved()).toEqual(before);
-                expect(receiptSnapshot()).toEqual(receipts);
-                expect(existsSync(join(f.receipts, '7-50.json'))).toBe(false);
-            }, placement);
-        }
-    );
+    ])('refuses $kind $subject placement and preserves custody', { timeout: caseTimeout(1) }, (placement) => {
+        fixture((f) => {
+            expect(existsSync(f.source)).toBe(false);
+            expect(existsSync(f.destination)).toBe(true);
+            expect(f.git(['status', '--porcelain=v1'], f.destination)).toBe('');
+            mkdirSync(f.receipts, { mode: 0o700 });
+            writeFileSync(join(f.receipts, '8-77.json'), '{"retained":true}\n', { mode: 0o600 });
+            const receiptSnapshot = () =>
+                readdirSync(f.receipts)
+                    .sort()
+                    .map((name) => [name, readFileSync(join(f.receipts, name), 'utf8')]);
+            const refs = f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)']);
+            const before = f.preserved();
+            const receipts = receiptSnapshot();
+            const result = f.invoke();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('default branch-derived managed path');
+            expect(f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)'])).toBe(refs);
+            expect(f.preserved()).toEqual(before);
+            expect(receiptSnapshot()).toEqual(receipts);
+            expect(existsSync(join(f.receipts, '7-50.json'))).toBe(false);
+        }, placement);
+    });
 
     it.each(['source', 'destination'] as const)(
         'refuses a symbolic %s branch at the unchanged expected commit',

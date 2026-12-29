@@ -92,6 +92,7 @@ function assertIdle(admin: string): void {
 }
 
 type ResumeGit = ReturnType<typeof readOnlyGit>;
+type LaneSnapshot = ReturnType<typeof snapshotLane>;
 
 function readOnlyGit(runtime: ResumeRuntime) {
     const env = { ...githubAuthorizationGitEnv(), GIT_OPTIONAL_LOCKS: '0' };
@@ -206,11 +207,7 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
     return { path, admin, administration: identity(admin), branch, head: sha, index, model };
 }
 
-function freshDestination(
-    destination: ReturnType<typeof snapshotLane>,
-    runtime: ResumeRuntime,
-    git: ResumeGit
-): string {
+function freshDestination(destination: LaneSnapshot, runtime: ResumeRuntime, git: ResumeGit): string {
     const commonDir = runtime.commonDir;
     const checkout = identity(destination.path);
     if (text(join(destination.path, '.git')) !== `gitdir: ${destination.admin}`) {
@@ -239,10 +236,8 @@ function freshDestination(
     if (info(modules) !== undefined && !realpathSync(modules).startsWith(`${destination.path}/`)) {
         fail('lane:resume destination dependencies redirect outside the lane');
     }
-    const status = git(
-        ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=all'],
-        destination.path
-    );
+    const statusArgs = ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=all'];
+    const status = git(statusArgs, destination.path);
     if (status !== '') {
         fail('lane:resume destination must be clean and fresh');
     }
@@ -285,11 +280,8 @@ function observeLanes(request: ResumeRequest, runtime: ResumeRuntime, git: Resum
         .split('\0\0')
         .filter(Boolean)
         .filter((entry) => {
-            const branch =
-                entry
-                    .split('\0')
-                    .find((field) => field.startsWith('branch refs/heads/'))
-                    ?.slice('branch refs/heads/'.length) ?? '';
+            const branchField = entry.split('\0').find((field) => field.startsWith('branch refs/heads/'));
+            const branch = branchField?.slice('branch refs/heads/'.length) ?? '';
             return parseLaneBranch(branch)?.issue === request.issue;
         });
     if (
