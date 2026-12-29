@@ -209,7 +209,11 @@ export async function stageSavedClapDetector(input: {
         return { outcome: 'declined', reason: ROUTE_CHANGED };
     }
     if (!capture.ownsRoute()) {
-        return { outcome: 'dry' };
+        return { outcome: 'declined', reason: ROUTE_CHANGED };
+    }
+    if (capture.endpointsChanged()) {
+        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
+        return { outcome: 'declined', reason: ROUTE_CHANGED };
     }
     const detector = readInstalledDetector(capture, result, commands);
     if (detector.outcome === 'unavailable') {
@@ -219,7 +223,7 @@ export async function stageSavedClapDetector(input: {
     const { attachment } = detector;
     if (!attachment.isCurrent()) {
         publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-        return { outcome: 'dry' };
+        return { outcome: 'declined', reason: ROUTE_CHANGED };
     }
 
     publishStatus(capture, 'waiting');

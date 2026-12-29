@@ -1994,6 +1994,101 @@ describe('startNativeLiveGraphSession', () => {
         expect(detectorRolls()).toEqual([]);
     });
 
+    it('declines a saved detector start when its route changes before the detector stage', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-route-race';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const resend = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockReturnValueOnce(resend.promise);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(2));
+            sidechainStore.set({ routes: [] });
+            sidechainStore.set({ routes: [], clapDetectorRoute: structuredClone(CLAP_DETECTOR_ROUTE) });
+        } finally {
+            resend.resolve(fixture.rebound);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toBeNull();
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('declines a saved detector start when its attachment is lost before the detector stage', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-prestage-attachment';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const resend = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockReturnValueOnce(resend.promise);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(2));
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            resend.resolve(fixture.rebound);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('declines a saved detector start when its key source disappears before the detector stage', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-prestage-source';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const resend = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockReturnValueOnce(resend.promise);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(2));
+            const state = trackStore.value;
+            if (!state) {
+                throw new Error('Expected a project with the scheduled key source');
+            }
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.filter(({ id }) => id !== CLAP_DETECTOR_ROUTE.sourceTrackId),
+            });
+        } finally {
+            resend.resolve(fixture.rebound);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
     it('does not roll an installed scheduled key after its source track disappears while waiting', async () => {
         sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
         const instanceId = 'clap-deleted-source';
