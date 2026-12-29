@@ -2335,9 +2335,11 @@ describe('lane-removal shell boundary', () => {
             mkdirSync(lane, { recursive: true });
             symlinkSync(repository, alias, 'dir');
             const port = shellPort({
-                capture: (command) => {
+                capture: (command, args) => {
                     if (command === 'ps') {
-                        return `${process.pid} ${process.getuid?.()} S`;
+                        return args[1]?.includes('lstart=')
+                            ? `${process.pid} ${process.getuid?.()} S Sat Jan  1 00:00:00 2000`
+                            : `${process.pid} ${process.getuid?.()} S`;
                     }
                     if (command !== 'lsof') {
                         throw new Error(`unexpected capture: ${command}`);
@@ -2405,7 +2407,9 @@ describe('lane-removal shell boundary', () => {
             capture: (command, args) => {
                 captures.push({ command, args });
                 if (command === 'ps') {
-                    return `${process.pid} ${process.getuid?.()} S`;
+                    return args[1]?.includes('lstart=')
+                        ? `${process.pid} ${process.getuid?.()} S Sat Jan  1 00:00:00 2000`
+                        : `${process.pid} ${process.getuid?.()} S`;
                 }
                 if (command === 'lsof') {
                     return `p${process.pid}\0\nfcwd\0tDIR\0n${target}\0\n`;

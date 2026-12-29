@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LEGACY_SHARED_RACK_DEVICE_ID } from '../../stores/yeastAutomergeStorage';
+import { LEGACY_SHARED_RACK_DEVICE_ID } from '../../stores/yeastRackSlotFormat';
 
 const mocks = vi.hoisted(() => ({
     reconcile: vi.fn(),
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../stores/yeastStore', async () => {
     // The reserved legacy key is real module state, not test state: take it
     // from the storage module so this mock cannot drift from the contract.
-    const { LEGACY_SHARED_RACK_DEVICE_ID } = await import('../../stores/yeastAutomergeStorage');
+    const { LEGACY_SHARED_RACK_DEVICE_ID } = await import('../../stores/yeastRackSlotFormat');
     return {
         yeastStore: {
             get value() {
