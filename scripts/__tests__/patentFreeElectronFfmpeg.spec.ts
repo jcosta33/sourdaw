@@ -112,15 +112,16 @@ function pinnedContractFor(
     const archiveBytes = zipSync(entries ?? { [ffmpegMemberFileName(platform)]: memberBytes });
     const contract: ElectronRuntimeContract = {
         ...ELECTRON_RUNTIME_CONTRACT,
-        targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) =>
-            target.platform === platform && target.arch === arch
-                ? {
-                      ...target,
-                      ffmpegArchiveSha256: sha256(archiveBytes),
-                      ffmpegSha256: sha256(memberBytes),
-                  }
-                : target
-        ),
+        targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => {
+            if (target.platform !== platform || target.arch !== arch) {
+                return target;
+            }
+            return {
+                ...target,
+                ffmpegArchiveSha256: sha256(archiveBytes),
+                ffmpegSha256: sha256(memberBytes),
+            };
+        }),
     };
     return { contract, archiveBytes, target: findTarget(contract, platform, arch) };
 }
@@ -549,7 +550,7 @@ describe('replaceExtractedElectronFfmpeg', () => {
         const stalledFetcher: typeof fetch = (_input, init) =>
             new Promise<Response>((_resolve, reject) => {
                 const signal = init?.signal;
-                if (signal == null) {
+                if (signal === null || signal === undefined) {
                     throw new Error('expected an AbortSignal from download');
                 }
                 if (signal.aborted) {
