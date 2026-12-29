@@ -11,7 +11,11 @@ import { createCrumbsNode } from '#/modules/AudioEngine/engine/CrumbsNode';
 import { crumbsDescriptor } from '#/modules/AudioEngine/engine/wasmDeviceDescriptors/crumbs';
 import { installWorkletGlobals, makeChannels } from '#/modules/AudioEngine/testing/wasmViewGrowthHarness';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
-import { acquireCrumbsTelemetry, ensureCrumbsInstanceFromProject, retireCrumbsProjectSessions } from '#/modules/Crumbs/useCases';
+import {
+    acquireCrumbsTelemetry,
+    ensureCrumbsInstanceFromProject,
+    retireCrumbsProjectSessions,
+} from '#/modules/Crumbs/useCases';
 
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
