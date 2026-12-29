@@ -6,8 +6,7 @@ import { extractAgentPlanProposal } from './normalizeAgentPlanProposal';
 import { parseUniqueKeyJson } from './parseUniqueKeyJson';
 
 // Re-exported so every existing import keeps resolving `ToolCallResult` from this module; the
-// model layer owns the type because the turn history carries it too, and a model may not import
-// a transformer.
+// type lives in the model layer, and a model may not import a transformer.
 export { type ToolCallResult };
 
 export type ToolPlanningOutcome =
