@@ -8,11 +8,12 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { arrangementStore, markerStore, trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { projectCrdtToStores } from '#/modules/CrdtDocument/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
+import { arrangementStore } from '../../../stores/arrangementStore';
 import { resetModuleStoresToDefault } from '../helpers/resetModuleStoresToDefault';
 
 type RootDocument = {

@@ -85,7 +85,6 @@ function createTrackRow(
     overrides: Partial<ArrangementSnapshot['tracks']['tracks'][number]> & { id: string }
 ): ArrangementSnapshot['tracks']['tracks'][number] {
     return {
-        id: overrides.id,
         name: overrides.id,
         kind: 'audio',
         muted: false,
