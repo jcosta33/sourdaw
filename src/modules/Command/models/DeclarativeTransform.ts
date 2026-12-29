@@ -44,7 +44,7 @@ export const DECLARATIVE_TRANSFORM_SCALING_UNITS: readonly DeclarativeTransformU
 export const DECLARATIVE_TRANSFORM_BINDING_PRODUCERS = ['createBus', 'addTrack', 'addClip'] as const;
 
 /**
- * The prefix declarative-transform compilation reads to mark an id-shaped argument batch-local, and
+ * The prefix `collectCommandIdReferences` reads to mark an id-shaped argument batch-local, and
  * batch binding resolution then rewrites. A rendered binding reference wears it; a literal may not.
  */
 export const DECLARATIVE_TRANSFORM_BINDING_PREFIX = '$';

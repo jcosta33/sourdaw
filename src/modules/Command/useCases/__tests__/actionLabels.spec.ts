@@ -24,10 +24,10 @@ describe('ACTION_LABELS', () => {
     });
 
     it('labels every app action the shortcut pipeline can dispatch', () => {
-        // Admission refusals describe through `ACTION_LABELS[type] ?? type`
-        // (see describeRefusal in executeUserAppAction), so every action type
-        // dispatched on that seam needs a label or the warning shows the raw
-        // token. This pin derives only the SHORTCUT PIPELINE: the store's
+        // Admission refusals describe through `ACTION_LABELS[type] ?? humanizeActionType(type)`,
+        // so every action type dispatched on that seam needs a label or the warning
+        // shows a humanized fallback instead of the designed label. This pin derives
+        // only the SHORTCUT PIPELINE: the store's
         // `appAction` definitions, the `callbackAppActionTypes` table below,
         // and the four AI-chord literals. Component-keyboard seams (e.g. the
         // track-list row Delete dispatching removeTrack) and the
@@ -38,11 +38,10 @@ describe('ACTION_LABELS', () => {
             def.action.type === 'appAction' ? [def.action.action.type] : []
         );
 
-        // Callback definitions whose handleKeydown branch settles into an
-        // executeUserAppAction dispatch. Keyed by callback id; keep in sync
-        // with the callback switch in handleKeydown. Every other callback calls
-        // a domain use case directly instead of the action seam, so
-        // admission can never refuse it and it needs no label.
+        // Callback definitions whose handler settles into an executeUserAppAction
+        // dispatch. Keyed by callback id; keep in sync with the callback shortcut
+        // tables. Every other callback calls a domain use case directly instead of
+        // the action seam, so admission can never refuse it and it needs no label.
         const callbackAppActionTypes: Record<string, string[]> = {
             // `deleteSelection` deletes selected clips (`removeClip`) or a
             // marquee range (`deleteTime`).
