@@ -3952,6 +3952,8 @@ export function shellPort(
             number
         );
 
+    const liveDeliveryTarget = (number: number) => readLiveDeliveryTarget(number, { owner, name }, shell);
+
     return {
         fetch: () => {
             const fetchArgs = [
@@ -3975,7 +3977,7 @@ export function shellPort(
                 shell.run('git', fetchArgs);
             }
         },
-        liveDeliveryTarget: (number) => readLiveDeliveryTarget(number, { owner, name }, shell),
+        liveDeliveryTarget,
         lintLedgerCrossing: (pair) =>
             readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),
         ...ledgerMeasurementReadShellPort(repository, shell),
