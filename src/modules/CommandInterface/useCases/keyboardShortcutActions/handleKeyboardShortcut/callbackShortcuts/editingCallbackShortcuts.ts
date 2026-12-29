@@ -25,11 +25,24 @@ function handleRedo(): boolean {
 }
 
 // ── Delete (marquee-aware) ───────────────────────────
+function marqueeSelectionsMatch(
+    left: { startBeat: number; endBeat: number; trackIds: readonly string[] },
+    right: { startBeat: number; endBeat: number; trackIds: readonly string[] }
+): boolean {
+    return (
+        left.startBeat === right.startBeat &&
+        left.endBeat === right.endBeat &&
+        left.trackIds.length === right.trackIds.length &&
+        left.trackIds.every((id, index) => id === right.trackIds[index])
+    );
+}
+
 /**
  * Delete callback used by `editing.deleteSelection` (Delete / Backspace).
  * Splits into two distinct paths:
  *   • If a marquee selection is active, delete the time range on those
- *     tracks (not undoable today — tracked separately in the audit).
+ *     tracks through Arrangement's `deleteTimeRange` (`deleteTime` with
+ *     `trackIds`), recording a persisted Command history entry.
  *   • Otherwise, delete the currently selected clip(s) through
  *     Arrangement's `deleteClips`, the route the clip menu's Delete also
  *     takes: one batch of registered `removeClip` actions, whose inverses
@@ -49,8 +62,18 @@ function handleDeleteSelection(): boolean {
 
     if (ws.marqueeSelection) {
         const { startBeat, endBeat, trackIds } = ws.marqueeSelection;
-        deleteTimeRange(startBeat, endBeat, trackIds);
-        setMarqueeSelection(null);
+        const initiatingMarquee = { startBeat, endBeat, trackIds: [...trackIds] };
+        void Promise.resolve(deleteTimeRange(startBeat, endBeat, trackIds))
+            .then((committed) => {
+                const currentMarquee = clipSelectionStore.value?.marqueeSelection;
+                if (committed && currentMarquee && marqueeSelectionsMatch(currentMarquee, initiatingMarquee)) {
+                    setMarqueeSelection(null);
+                }
+                return undefined;
+            })
+            .catch((error: unknown) => {
+                logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
+            });
         return true;
     }
 
@@ -89,8 +112,11 @@ function handleDeleteTimeRange(): boolean {
     if (!sel) {
         return false;
     }
-    // deleteTimeRange already pushes its own undo entry
-    deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds);
+    void Promise.resolve(deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds)).catch(
+        (error: unknown) => {
+            logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
+        }
+    );
     return true;
 }
 

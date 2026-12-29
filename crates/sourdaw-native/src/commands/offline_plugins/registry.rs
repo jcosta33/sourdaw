@@ -5,7 +5,106 @@ use super::errors::{
 use crate::state::AppState;
 use daw_engine::offline::OfflineRenderControl;
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+/// One bounded section pull queued for a session's render worker.
+pub(crate) enum OfflineRenderSessionRequest {
+    Pull {
+        reply: mpsc::SyncSender<Result<Vec<u8>, String>>,
+    },
+    /// Test-only report of the session's retained render buffers, so a memory
+    /// test can prove they stay bounded by the fixed section.
+    #[cfg(test)]
+    RetainedMemory {
+        reply: mpsc::SyncSender<RetainedSectionMemory>,
+    },
+    /// Stop an idle worker and drop its renderer and plugin instances without
+    /// waiting for another pull.
+    Cancel,
+}
+
+/// The control side of one retained sectioned render: the cancel control and
+/// the request channel its dedicated render worker reads. The registry map
+/// holds this handle; the worker owns the renderer, plugin instances and the
+/// fixed section buffers, and renders every section on its own thread.
+#[derive(Debug)]
+pub(crate) struct OfflineRenderSessionHandle {
+    control: Arc<OfflineRenderControl>,
+    requests: mpsc::Sender<OfflineRenderSessionRequest>,
+    pulling: AtomicBool,
+}
+
+impl OfflineRenderSessionHandle {
+    pub(crate) fn new(
+        control: Arc<OfflineRenderControl>,
+    ) -> (Self, mpsc::Receiver<OfflineRenderSessionRequest>) {
+        let (requests, queued) = mpsc::channel();
+        (
+            Self {
+                control,
+                requests,
+                pulling: AtomicBool::new(false),
+            },
+            queued,
+        )
+    }
+
+    pub(crate) fn control(&self) -> &Arc<OfflineRenderControl> {
+        &self.control
+    }
+
+    /// Claim the one in-flight pull a session admits. A second concurrent pull
+    /// is refused before it reaches the worker: sections are sequential.
+    pub(crate) fn begin_pull(&self, render_id: &str) -> Result<(), OfflineRenderError> {
+        self.pulling
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ())
+            .map_err(|_| OfflineRenderError::SessionBusy {
+                render_id: render_id.to_string(),
+            })
+    }
+
+    pub(crate) fn end_pull(&self) {
+        self.pulling.store(false, Ordering::Release);
+    }
+
+    pub(crate) fn request_cancel(&self) {
+        let _ = self.requests.send(OfflineRenderSessionRequest::Cancel);
+    }
+
+    pub(crate) fn request_pull(
+        &self,
+        reply: mpsc::SyncSender<Result<Vec<u8>, String>>,
+    ) -> Result<(), ()> {
+        self.requests
+            .send(OfflineRenderSessionRequest::Pull { reply })
+            .map_err(|_| ())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn request_retained_memory(
+        &self,
+        reply: mpsc::SyncSender<RetainedSectionMemory>,
+    ) -> Result<(), ()> {
+        self.requests
+            .send(OfflineRenderSessionRequest::RetainedMemory { reply })
+            .map_err(|_| ())
+    }
+}
+
+/// What a sectioned session holds of the render itself: the fixed planar
+/// section buffers and the reply capacity of the last section, never a
+/// whole-programme span.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RetainedSectionMemory {
+    pub(crate) section_planar_frames: usize,
+    pub(crate) section_planar_bytes: usize,
+    pub(crate) last_reply_capacity_bytes: usize,
+    pub(crate) programme_frames: usize,
+}
 
 /// The offline renders in flight — every admitted one, and by the id their
 /// caller named the ones that have one — the cancels that arrived before their
@@ -16,6 +115,10 @@ pub struct OfflineRenders {
     /// Set once quit has cancelled every render: nothing is admitted after.
     closed: bool,
     in_flight: HashMap<String, Arc<OfflineRenderControl>>,
+    /// Retained sectioned renders, by the render id their worker was admitted
+    /// under. The map holds only the control side; the worker owns the
+    /// renderer and its plugin instances.
+    sessions: HashMap<String, Arc<OfflineRenderSessionHandle>>,
     pending_cancels: VecDeque<String>,
     recently_finished: VecDeque<String>,
 }
@@ -48,6 +151,52 @@ impl OfflineRenders {
         self.closed = true;
         for control in &self.admitted {
             control.cancel();
+        }
+        self.cancel_sessions();
+    }
+
+    /// Cancel the retained sectioned sessions, and only them: a renderer
+    /// replacement loses every render id the old renderer held, so its idle
+    /// workers must be woken to release their renderers, plugins and admission
+    /// slots. Admission stays open — this is not quit's `cancel_all`, whose
+    /// closed gate must remain exactly its own.
+    pub(crate) fn cancel_sessions(&mut self) {
+        for session in self.sessions.values() {
+            session.control.cancel();
+            session.request_cancel();
+        }
+    }
+
+    /// Register the control side of a retained sectioned render. Admission
+    /// already refused a duplicate id, so the map never replaces a live
+    /// session.
+    pub(crate) fn add_session(
+        &mut self,
+        render_id: String,
+        handle: Arc<OfflineRenderSessionHandle>,
+    ) {
+        self.sessions.insert(render_id, handle);
+    }
+
+    /// The session under `render_id`, cloned out so no render or pull holds
+    /// the registry across its work.
+    pub(crate) fn session(&self, render_id: &str) -> Option<Arc<OfflineRenderSessionHandle>> {
+        self.sessions.get(render_id).map(Arc::clone)
+    }
+
+    /// Remove the session under `render_id` if it is still `handle`: a worker
+    /// that finished after a cancel replaced it removes nothing.
+    pub(crate) fn remove_session(
+        &mut self,
+        render_id: &str,
+        handle: &Arc<OfflineRenderSessionHandle>,
+    ) {
+        let matches = self
+            .sessions
+            .get(render_id)
+            .is_some_and(|live| Arc::ptr_eq(live, handle));
+        if matches {
+            self.sessions.remove(render_id);
         }
     }
 
@@ -100,6 +249,12 @@ impl OfflineRenders {
     pub(crate) fn cancel(&mut self, render_id: &str) {
         if let Some(control) = self.in_flight.get(render_id) {
             control.cancel();
+        }
+        if let Some(session) = self.sessions.get(render_id) {
+            session.control.cancel();
+            session.request_cancel();
+        }
+        if self.in_flight.contains_key(render_id) {
             return;
         }
         if self
@@ -139,27 +294,32 @@ impl OfflineRenders {
     pub(crate) fn in_flight(&self, render_id: &str) -> Option<Arc<OfflineRenderControl>> {
         self.in_flight.get(render_id).map(Arc::clone)
     }
+
+    #[cfg(test)]
+    pub(crate) fn holds_no_sessions_or_in_flight(&self) -> bool {
+        self.sessions.is_empty() && self.in_flight.is_empty()
+    }
 }
 
 /// One render's hold on its slot and its control: admitted, and registered
 /// under its id when it has one, while it runs, and given back however the
 /// render ends.
-pub(crate) struct InFlightRender<'a> {
+pub(crate) struct InFlightRender {
     control: Arc<OfflineRenderControl>,
-    admission: Option<Admission<'a>>,
+    admission: Option<Admission>,
 }
 
 /// The registry a render was admitted to, and the id it was registered under.
-pub(crate) struct Admission<'a> {
-    state: &'a AppState,
+pub(crate) struct Admission {
+    renders: Arc<Mutex<OfflineRenders>>,
     render_id: Option<String>,
 }
 
-impl<'a> InFlightRender<'a> {
+impl InFlightRender {
     /// Admit a render, refused by name past [`MAX_OFFLINE_RENDERS_IN_FLIGHT`].
     /// One the caller named can be cancelled by that id.
     pub(crate) fn begin(
-        state: &'a AppState,
+        state: &AppState,
         render_id: Option<String>,
     ) -> Result<Self, OfflineRenderError> {
         if let Some(render_id) = &render_id {
@@ -172,7 +332,10 @@ impl<'a> InFlightRender<'a> {
             .admit(render_id.as_deref())?;
         Ok(Self {
             control,
-            admission: Some(Admission { state, render_id }),
+            admission: Some(Admission {
+                renders: Arc::clone(&state.offline_renders),
+                render_id,
+            }),
         })
     }
 
@@ -207,16 +370,16 @@ impl<'a> InFlightRender<'a> {
     }
 }
 
-impl Drop for InFlightRender<'_> {
+impl Drop for InFlightRender {
     fn drop(&mut self) {
         let Some(admission) = self.admission.take() else {
             return;
         };
         let render_id = admission.render_id.as_deref();
-        match admission.state.offline_renders.lock() {
+        match admission.renders.lock() {
             Ok(mut renders) => renders.release(&self.control, render_id),
             Err(poisoned) => poisoned.into_inner().release(&self.control, render_id),
-        }
+        };
     }
 }
 

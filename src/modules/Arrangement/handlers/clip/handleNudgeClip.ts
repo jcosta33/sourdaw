@@ -15,6 +15,7 @@ import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditin
 import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
+import { isNudgeClipSessionEntry } from './clipValueSessionEntryValidators';
 import { isSplitAction, projectsClip, readPlannedClip, touchesClip } from './readPlannedClip';
 
 type NudgePayload = Extract<AppAction, { type: 'nudgeClip' }>['payload'];
@@ -357,4 +358,5 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
         }
     },
     undoable: true,
+    validateSessionEntry: isNudgeClipSessionEntry,
 });

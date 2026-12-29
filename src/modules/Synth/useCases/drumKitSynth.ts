@@ -8,8 +8,9 @@ import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { scheduleNote } from './scheduleNote';
 
-// Synth-local shape (AGENTS.md §95 — model isolation). Structurally compatible
-// with AudioEngine's DrumKit model; no cross-module model import.
+// Synth-local shape (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Structurally compatible with AudioEngine's
+// DrumKit model; no cross-module model import.
 export type DrumKitVoice = {
     name: string;
     pitchRange: [number, number];

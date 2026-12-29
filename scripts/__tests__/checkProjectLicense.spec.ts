@@ -612,7 +612,7 @@ describe('project license', () => {
         const report = readFileSync(reportPath, 'utf8');
         writeFileSync(
             reportPath,
-            report.replace('cargo:automerge@0.12.0 | MIT |', 'cargo:automerge@0.12.0 | MIT OR Apache-2.0 |')
+            report.replace('cargo:automerge@0.13.0 | MIT |', 'cargo:automerge@0.13.0 | MIT OR Apache-2.0 |')
         );
 
         expect(() => collectCargoDependencyLicenses(root)).toThrow('Cargo dependency inventory drifted');
@@ -622,7 +622,7 @@ describe('project license', () => {
         writeCargoInventoryFixture(root);
         const reportPath = join(root, DEPENDENCY_LICENSE_REPORT_PATH);
         const report = readFileSync(reportPath, 'utf8');
-        const automerge = /^cargo:automerge@0\.12\.0 \| MIT \| ([^|]+) \| Cargo\.lock$/mu.exec(report)?.[1];
+        const automerge = /^cargo:automerge@0\.13\.0 \| MIT \| ([^|]+) \| Cargo\.lock$/mu.exec(report)?.[1];
         expect(automerge).toBeDefined();
         writeFileSync(
             reportPath,
@@ -939,18 +939,18 @@ describe('project license', () => {
         });
         expect(() => collectNpmLockDependencyLicenses(root)).toThrow('platform-restricted server dependency may ship');
 
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
+        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.4.tgz';
         const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
+            'sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==';
         lock({
             '': { dependencies: { parent: '1.0.0' } },
             'node_modules/parent': {
                 version: '1.0.0',
                 license: 'MIT',
-                dependencies: { ws: '8.23.0' },
+                dependencies: { ws: '8.23.4' },
             },
             'node_modules/parent/node_modules/ws': {
-                version: '8.23.0',
+                version: '8.23.4',
                 license: 'MIT',
                 resolved: source,
                 integrity: revision,
@@ -958,7 +958,7 @@ describe('project license', () => {
         });
         const nested = collectNpmLockDependencyLicenses(root).find(({ name }) => name === 'ws')!;
         expect(nested.serverLockPath).toBe('node_modules/parent/node_modules/ws');
-        const archivePath = 'release/dependency-license-proofs/ws-8.23.0.tgz';
+        const archivePath = 'release/dependency-license-proofs/ws-8.23.4.tgz';
         mkdirSync(dirname(join(root, archivePath)), { recursive: true });
         writeFileSync(join(root, archivePath), readFileSync(join(process.cwd(), archivePath)));
         expect(
@@ -1059,23 +1059,23 @@ describe('project license', () => {
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'ws',
-            version: '8.23.0',
+            version: '8.23.4',
             license: 'MIT',
             legalFiles: [],
             serverLockPath: 'node_modules/ws',
             graphs: ['server/package-lock.json'],
         };
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
+        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.4.tgz';
         const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
+            'sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==';
         const writeLock = (integrity: string): void =>
             write(
                 root,
                 'server/package-lock.json',
-                JSON.stringify({ packages: { 'node_modules/ws': { version: '8.23.0', resolved: source, integrity } } })
+                JSON.stringify({ packages: { 'node_modules/ws': { version: '8.23.4', resolved: source, integrity } } })
             );
         writeLock(revision);
-        const archivePath = 'release/dependency-license-proofs/ws-8.23.0.tgz';
+        const archivePath = 'release/dependency-license-proofs/ws-8.23.4.tgz';
         mkdirSync(dirname(join(root, archivePath)), { recursive: true });
         writeFileSync(join(root, archivePath), readFileSync(join(process.cwd(), archivePath)));
         const proof: DependencyLicenseProof = {
@@ -1118,7 +1118,7 @@ describe('project license', () => {
         );
 
         proof.revision = revision;
-        proof.files![0]!.archivePath = 'ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'ws-8.23.4.tgz';
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined'
         );
@@ -1128,20 +1128,20 @@ describe('project license', () => {
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'ws',
-            version: '8.23.0',
+            version: '8.23.4',
             license: 'MIT',
             legalFiles: [],
             serverLockPath: 'node_modules/ws',
             graphs: ['server/package-lock.json'],
         };
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
+        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.4.tgz';
         const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
+            'sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==';
         write(
             root,
             'server/package-lock.json',
             JSON.stringify({
-                packages: { 'node_modules/ws': { version: '8.23.0', resolved: source, integrity: revision } },
+                packages: { 'node_modules/ws': { version: '8.23.4', resolved: source, integrity: revision } },
             })
         );
         const proof: DependencyLicenseProof = {
@@ -1149,7 +1149,7 @@ describe('project license', () => {
             revision,
             files: [
                 {
-                    archivePath: 'release/dependency-license-proofs/../ws-8.23.0.tgz',
+                    archivePath: 'release/dependency-license-proofs/../ws-8.23.4.tgz',
                     sourcePath: 'LICENSE',
                     sha256: '2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef',
                 },
@@ -1157,24 +1157,24 @@ describe('project license', () => {
         };
         write(root, 'release/dependency-license-proofs/placeholder', 'x');
         writeFileSync(
-            join(root, 'release/ws-8.23.0.tgz'),
-            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.0.tgz'))
+            join(root, 'release/ws-8.23.4.tgz'),
+            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.4.tgz'))
         );
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );
 
-        proof.files![0]!.archivePath = 'release/dependency-license-proofs-confused/ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'release/dependency-license-proofs-confused/ws-8.23.4.tgz';
         mkdirSync(dirname(join(root, proof.files![0]!.archivePath)), { recursive: true });
         writeFileSync(
             join(root, proof.files![0]!.archivePath),
-            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.0.tgz'))
+            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.4.tgz'))
         );
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );
 
-        proof.files![0]!.archivePath = 'release/dependency-license-proofs/./ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'release/dependency-license-proofs/./ws-8.23.4.tgz';
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );

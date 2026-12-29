@@ -234,6 +234,8 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
             } else {
                 if (input === 'secondary pointer') {
                     mockPointerCapture(separator);
+                } else {
+                    Object.defineProperty(separator, 'hasPointerCapture', { value: () => false });
                 }
                 fireEvent.pointerDown(separator, {
                     pointerId: 7,
