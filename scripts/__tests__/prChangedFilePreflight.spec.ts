@@ -204,6 +204,26 @@ it(
 );
 
 it(
+    'streams oversized hosted formatter stderr without failing a clean check',
+    () => {
+        const f = fixture();
+        rmSync(join(f.root, '.prettierrc'));
+        f.write(
+            '.prettierrc.cjs',
+            "process.stderr.write('x'.repeat(2 * 1024 * 1024) + '\\nformatter-stderr-end\\n');\nmodule.exports = {};\n"
+        );
+        f.write('src/clean.ts', 'export const value = 1;\n');
+        const result = f.run(ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(0);
+        expect(result.stderr.length).toBeGreaterThan(2 * 1024 * 1024);
+        expect(result.stderr).toContain('\nformatter-stderr-end\n');
+        expect(result.stderr).not.toContain('Prettier suggestion for');
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
     'fails the entry point for public lint errors after formatting passes',
     () => {
         const f = fixture();

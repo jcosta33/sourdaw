@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -155,15 +155,34 @@ async function checkFormatting(root: string, batch: string[], budget: { remainin
         run(root, args);
         return;
     }
-    const result = spawnSync('pnpm', args, {
-        cwd: root,
-        stdio: ['inherit', 'inherit', 'pipe'],
-        encoding: 'utf8',
-    });
-    process.stderr.write(result.stderr ?? '');
-    if (result.error) {
-        throw result.error;
-    }
+    const result = await new Promise<{ status: number | null; signal: NodeJS.Signals | null; stderr: string }>(
+        (resolveResult, reject) => {
+            const child = spawn('pnpm', args, { cwd: root, stdio: ['inherit', 'inherit', 'pipe'] });
+            const chunks: Buffer[] = [];
+            let bytes = 0;
+            let saturated = false;
+            child.stderr.on('data', (chunk: Buffer) => {
+                if (!process.stderr.write(chunk)) {
+                    child.stderr.pause();
+                    process.stderr.once('drain', () => child.stderr.resume());
+                }
+                if (!saturated && bytes + chunk.length <= 64 * 1024) {
+                    chunks.push(chunk);
+                    bytes += chunk.length;
+                } else {
+                    saturated = true;
+                }
+            });
+            child.once('error', reject);
+            child.once('close', (status, signal) => {
+                let stderr = '';
+                if (!saturated) {
+                    stderr = Buffer.concat(chunks).toString('utf8');
+                }
+                resolveResult({ status, signal, stderr });
+            });
+        }
+    );
     if (result.status === 1 && !result.signal) {
         const warnings = new Set<string>();
         for (const warning of result.stderr.split(/\r?\n/u)) {
