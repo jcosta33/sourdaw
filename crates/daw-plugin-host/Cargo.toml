@@ -20,7 +20,7 @@ clap-sys = "0.6"
 # Rust bindings for the VST 3 API, generated from the MIT-licensed SDK headers
 # (the crate's own `SDKVersionString` is "VST 3.8.0"). Pure vtable declarations:
 # one dependency, no build script, no SDK checkout, and no C/C++ compilation
-# unit; the crate's Steinberg copyright is discharged in the third-party notice.
+# unit; the crate's Steinberg copyright is discharged as third-party attribution.
 vst3 = "0.3.0"
 libloading = "0.9"
 sha2 = "0.11"

@@ -231,7 +231,7 @@ impl ClapWrapper {
             });
         }
 
-        // 3. Set scale — the host's stated display scale, defaulting to
+        // The host's stated display scale, defaulting to
         //    1.0 until one arrives. Called here because CLAP places it
         //    between create and get_size; a plugin that prefers the OS's
         //    own value ignores it, which the spec allows. Skipped for

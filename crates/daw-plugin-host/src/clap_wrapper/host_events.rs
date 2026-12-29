@@ -21,7 +21,6 @@ use std::ptr;
 /// Maximum parameter events processed per audio block. Extra pending values remain host-side.
 pub(super) const MAX_PARAMETER_EVENTS: usize = 64;
 
-/// An empty input events list: no MIDI or parameter events.
 pub(super) static EMPTY_INPUT_EVENTS: clap_input_events = clap_input_events {
     ctx: ptr::null_mut(),
     size: Some(empty_events_size),

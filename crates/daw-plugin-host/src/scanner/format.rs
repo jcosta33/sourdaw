@@ -119,7 +119,7 @@ impl PluginFormat {
     /// not compile.
     pub const ALL: [Self; 4] = [Self::Clap, Self::Vst3, Self::Vst2, Self::AudioUnit];
 
-    /// The wire name. Crosses the worker protocol, the registry file, and the
+    /// The wire name. Crosses the worker protocol, the persisted registry, and the
     /// scan DTO, so it is a contract: never rename an arm's string.
     pub fn wire_name(self) -> &'static str {
         match self {

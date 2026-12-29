@@ -1,6 +1,6 @@
 //! Opening a VST3 bundle and getting its factory, per platform.
 //!
-//! A VST3 is a *folder bundle* on every platform Sourdaw ships on, and on
+//! A VST3 plugin is a *folder bundle* on every platform Sourdaw ships on, and on
 //! Windows it may also be the older single-file shape: one DLL carrying the VST3
 //! extension. The format deprecated that shape in VST 3.6.10, but the SDK's own
 //! Windows host module still loads it, and vendors still install it, so a

@@ -1027,8 +1027,8 @@ pub trait HostedPluginRuntime: AudioPlugin {
     ///
     /// One method rather than a take and a call, because the ask and the call
     /// belong together: the plugin raised the request precisely so this call
-    /// would happen, and a flag drained without the call would be the no-op
-    /// wearing a flag's clothes. The default is empty because a
+    /// would happen, and a flag drained without the call would drop a request
+    /// the plugin is waiting on. The default is empty because a
     /// format with no such ask has nothing pending, which is an answer rather
     /// than a gap.
     fn service_main_thread_callback(&mut self) {}

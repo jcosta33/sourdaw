@@ -31,7 +31,7 @@ fn every_recognised_format_is_listed() {
 }
 
 /// The wire name is the only form that crosses the worker protocol and the
-/// registry file, so a format that cannot be read back from its own name is
+/// persisted registry, so a format that cannot be read back from its own name is
 /// a row nothing can resolve.
 #[test]
 fn every_format_round_trips_through_its_wire_name() {
@@ -48,8 +48,8 @@ fn every_format_round_trips_through_its_wire_name() {
     assert_eq!(PluginFormat::from_wire_name(""), None);
 }
 
-/// A VST2 bundle sitting in an authorized root is plausibly a misplaced VST2
-/// plugin, and naming it beats passing it over.
+/// A bundle directory carrying the VST2 extension is plausibly a misplaced
+/// VST2 plugin, and naming it beats passing it over.
 #[test]
 fn a_vst2_bundle_in_an_authorized_root_is_recognised_so_it_can_be_refused() {
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_single_file_vst3_is_a_vst3_module_where_the_platform_ships_one() {
     );
 }
 
-/// Where the VST3 format has only ever been a bundle, a regular file of that name
+/// Where the VST3 format has only ever been a bundle, a regular file with that extension
 /// is not a plugin, and the bundle is recognised either way.
 #[test]
 fn a_single_file_vst3_is_refused_where_the_format_is_only_a_bundle() {
