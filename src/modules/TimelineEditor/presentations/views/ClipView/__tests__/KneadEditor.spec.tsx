@@ -114,10 +114,9 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     executeAddDeviceAction: actionMocks.executeAddDeviceAction,
 }));
 
-// Was previously registered twice for this specifier; the second registration
-// silently shadowed this one and disconnected `executeUserAppAction` from
-// `actionMocks.executeUserAppAction`, which the assertions below configure and
-// read back through the real import. Keep exactly one registration.
+// One registration only: a second registration for this specifier shadows this
+// one and disconnects `executeUserAppAction` from `actionMocks.executeUserAppAction`,
+// which the assertions below configure and read back through the real import.
 vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
@@ -193,10 +192,10 @@ describe('KneadEditor', () => {
         expect(screen.getByText(/Enable Knead on this track/)).toBeInTheDocument();
     });
 
-    // Regression (Observation 2): a clip that analyses successfully but yields
-    // no blobs must NOT keep re-triggering analysis. Once a contour exists the
-    // analysis has run, so the effect must treat empty blobs + a contour as a
-    // terminal state, not as "never analysed".
+    // A clip that analyses successfully but yields no blobs must NOT keep
+    // re-triggering analysis. Once a contour exists the analysis has run, so the
+    // effect must treat empty blobs + a contour as a terminal state, not as
+    // "never analysed".
     describe('empty-result analysis loop', () => {
         const kneadTrack = {
             id: 'track-1',
@@ -426,9 +425,8 @@ describe('KneadEditor', () => {
 
         // Baking a pitch edit into new audio is the one destructive step in the
         // Knead workflow, and this mode is the only place the product edits pitch
-        // — so the control lives here. The action contract is unchanged from the
-        // dispatch it replaces: `commitPitchEdit` with the clip id, the per-blob
-        // shift segments, and the analysed contour.
+        // — so the control lives here. The action is `commitPitchEdit` with the
+        // clip id, the per-blob shift segments, and the analysed contour.
         describe('pitch commit', () => {
             const contour = {
                 points: [
@@ -498,9 +496,9 @@ describe('KneadEditor', () => {
                             { start_time_ms: 600, end_time_ms: 900, shift_semitones: 0 },
                         ],
                         contour,
-                        // The authored live settings ride the payload (#2058):
-                        // the bake replaces the clip's audio, so a setting the
-                        // request omits is dropped for good.
+                        // The authored live settings ride the payload: the bake
+                        // replaces the clip's audio, so a setting the request
+                        // omits is dropped for good.
                         retuneSpeedMs: 25,
                         formantPreserve: true,
                     },
@@ -607,8 +605,8 @@ describe('KneadEditor', () => {
             });
         });
 
-        // `analysisProgress` is reported by the analyser and was read by nothing: an
-        // indeterminate spinner leaves a long take indistinguishable from a hang.
+        // `analysisProgress` is reported by the analyser; an indeterminate
+        // spinner would leave a long take indistinguishable from a hang.
         it('shows how far the pitch analysis has got', () => {
             vi.mocked(useStore).mockImplementation((_store: unknown, fallback: unknown) => {
                 if (fallback && typeof fallback === 'object' && 'isAnalyzing' in fallback) {
@@ -672,7 +670,6 @@ describe('KneadEditor', () => {
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 2 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: -10 });
 
-                // dy = -12 px over a 24 px row → +50 cents, unquantized
                 const next = lastUpdater()(makeClipState([makeBlob()]));
                 expect(next.blobs[0]?.pitchCenterCents).toBe(6050);
             });
@@ -684,7 +681,6 @@ describe('KneadEditor', () => {
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: -2 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: -14 });
 
-                // +50 cents quantized to the nearest semitone → +100
                 const next = lastUpdater()(makeClipState([makeBlob()]));
                 expect(next.blobs[0]?.pitchCenterCents).toBe(6100);
             });
@@ -696,7 +692,6 @@ describe('KneadEditor', () => {
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 32, clientY: 2 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 62, clientY: 2 });
 
-                // +30 px at 300 px/s → +0.1 s
                 const next = lastUpdater()(makeClipState([makeBlob()]));
                 expect(next.blobs[0]?.startTime).toBeCloseTo(0.2);
             });
@@ -891,8 +886,8 @@ describe('KneadEditor', () => {
             // jsdom defines clientWidth/clientHeight on `Element.prototype`, so the
             // stub is an *own* property of `HTMLElement.prototype` and undoing it
             // means deleting it. Reading a descriptor off `HTMLElement.prototype`
-            // first returns undefined, which made the old restore a silent no-op and
-            // leaked the stubbed size into every later test in this file.
+            // first returns undefined, which would make the restore a silent no-op
+            // and leak the stubbed size into every later test in this file.
             const stubContainerSize = (width: number, height: number): void => {
                 setContainerSize(width, height);
                 cleanups.push(() => {
@@ -986,16 +981,15 @@ describe('KneadEditor', () => {
                 );
             });
 
-            // Guards for the render-loop dirty check (audit M-246). The check has to
-            // hold in both directions: an idle animation frame must not repaint, and
-            // every input the draw reads must repaint when it changes. There is one
-            // test per leg of the painted signature — kneadState, contour, zoom,
-            // draggedBlobId, hoveredBlobId, width, backingWidth, height, isPlaying,
-            // playheadBeat, tempo. The new tempo-map, clip-start and window-start
-            // legs have focused cases in the trimmed clip source window block below.
-            // Each test names the two values its leg drives between (ADR 0015);
-            // repaints are counted as background clears (one `fillRect` per painted
-            // frame).
+            // Guards for the render-loop dirty check. The check has to hold in both
+            // directions: an idle animation frame must not repaint, and every input
+            // the draw reads must repaint when it changes. There is one test per leg
+            // of the painted signature — kneadState, contour, zoom, draggedBlobId,
+            // hoveredBlobId, width, backingWidth, height, isPlaying, playheadBeat,
+            // tempo. The tempo-map, clip-start and window-start legs have focused
+            // cases in the trimmed clip source window block below. Each test names
+            // the two values its leg drives between; repaints are counted as
+            // background clears (one `fillRect` per painted frame).
             //
             // Three further tests cover the ways the canvas bitmap can be cleared
             // behind the check's back, none of which moves any leg: a redundant
