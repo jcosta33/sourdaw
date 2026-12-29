@@ -63,6 +63,7 @@ fn settled_levels(channels: &(Vec<f32>, Vec<f32>)) -> [Levels; 2] {
 #[test]
 fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
     let mut results = Vec::new();
+    let mut mode_bursts = Vec::new();
     for (name, saturation_type) in [("Tape", 0.0), ("Warm", 3.0)] {
         let silence = vec![0.0; SILENCE_FRAMES];
         let mut bypassed = exciter_body(saturation_type, true);
@@ -80,6 +81,9 @@ fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
         right.resize(BURST_FRAMES + SILENCE_FRAMES, 0.0);
         let mut bypassed = exciter_body(saturation_type, true);
         let dry = render_stereo(&mut bypassed, left.clone(), right.clone());
+        let mut disabled = exciter_body(saturation_type, false);
+        disabled.set_param("exc_band1_enabled", 0.0);
+        let disabled = render_stereo(&mut disabled, left.clone(), right.clone());
         let mut active = exciter_body(saturation_type, false);
         let burst = render_stereo(&mut active, left, right);
         let difference = burst.0[..BURST_FRAMES]
@@ -88,6 +92,13 @@ fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
             .map(|(wet, dry)| (wet - dry).abs())
             .fold(0.0_f32, f32::max);
         assert!(difference > 0.001, "{name} exciter did not change the burst");
+        let band_difference = burst.0[..BURST_FRAMES]
+            .iter()
+            .zip(&disabled.0[..BURST_FRAMES])
+            .map(|(enabled, disabled)| (enabled - disabled).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(band_difference > 0.001, "{name} band did not change the burst");
+        mode_bursts.push(burst.0[..BURST_FRAMES].to_vec());
         let burst_levels = [
             levels(&burst.0[..BURST_FRAMES]),
             levels(&burst.1[..BURST_FRAMES]),
@@ -99,6 +110,16 @@ fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
             burst_levels,
         ));
     }
+
+    let mode_difference = mode_bursts[0]
+        .iter()
+        .zip(&mode_bursts[1])
+        .map(|(tape, warm)| (tape - warm).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        mode_difference > 0.001,
+        "Tape and Warm must produce distinct burst responses, difference {mode_difference}"
+    );
 
     for (_, zero, tail, _) in &results {
         for measured in zero.iter().chain(tail.iter()) {
