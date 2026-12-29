@@ -3975,7 +3975,7 @@ export function shellPort(
                 shell.run('git', fetchArgs);
             }
         },
-        liveDeliveryTarget: (number) => readLiveDeliveryTarget(number, { owner, name }, shell.capture),
+        liveDeliveryTarget: (number) => readLiveDeliveryTarget(number, { owner, name }, shell),
         lintLedgerCrossing: (pair) =>
             readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),
         ...ledgerMeasurementReadShellPort(repository, shell),

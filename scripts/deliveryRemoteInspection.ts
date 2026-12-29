@@ -1,9 +1,9 @@
+import { isRecord, type RestCapture } from './deliverGithubRest.ts';
 import {
     type MissingReceiptIncident,
     type RecoveryIncident,
     type RejectedMergeIncident,
 } from './deliveryLockLegacyIncidents.ts';
-import { isRecord } from './deliverGithubRest.ts';
 import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import {
     isHistoricalMergerActor,
@@ -286,12 +286,12 @@ export function sameJournaledRemoteState(
 export function readLiveDeliveryTarget(
     number: number,
     { owner, name }: { owner: string; name: string },
-    capture: (command: string, args: string[]) => string
+    shell: RestCapture
 ) {
     const query =
         'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft headRefOid baseRefName baseRef{name target{oid}}}}}';
     const response = parseJson<unknown>(
-        capture('gh', [
+        shell.capture('gh', [
             'api',
             'graphql',
             '-f',
