@@ -30,8 +30,8 @@ function findChangedDeviceType(
 /**
  * Body vocabularies keyed by device type. A device module's parameter tables
  * belong to that module, and AudioEngine may not import a device module, so the
- * composition root (`#/app/registerDeviceEnginePorts`) fills this once at boot,
- * before anything can build a native body.
+ * composition root fills this once at boot, before anything can build a native
+ * body.
  */
 export const nativeBodyVocabularyRegistry = {
     /**

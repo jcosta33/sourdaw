@@ -1,9 +1,8 @@
 /**
- * Preset Action Registry.
+ * Preset action registry.
  *
- * Category implementations live in ./Presets/*.ts. This file assembles
- * them into the PRESET_ACTIONS array and exposes the shared PresetContext /
- * PresetAction / PresetCategory types from ./Presets/Types.
+ * Assembles the category implementations into `PRESET_ACTIONS` and exposes the shared
+ * preset context, action and category types.
  */
 
 import { clipPresets } from './Presets/Clip';
@@ -17,8 +16,6 @@ import { workspacePresets } from './Presets/Workspace';
 
 export type { PresetContext, PresetAction, PresetCategory } from './Presets/Types';
 
-// ── The Registry ────────────────────────────────────────────────────────
-
 export const PRESET_ACTIONS = [
     ...transportPresets,
     ...trackPresets,
@@ -31,8 +28,6 @@ export const PRESET_ACTIONS = [
     ...filePresets,
     ...collaborationPresets,
 ] as const;
-
-// ── Category display order ──────────────────────────────────────────────
 
 export const CATEGORY_ORDER = [
     'Transport',

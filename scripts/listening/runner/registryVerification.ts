@@ -15,7 +15,7 @@ import { refuseUnderTest } from './hostInterlock';
  * (a symlink inside a location is recorded, never followed; a location whose root is itself
  * a symlink is resolved once and its target walked, and the root's own stat and target are
  * compared like an entry), opens no real file except
- * `plugin-registry.json`, which it reads to hash, and writes nothing. It fails closed:
+ * the plugin registry, which it reads to hash, and writes nothing. It fails closed:
  * more than {@link ENTRY_CAP} entries in total means the locations cannot be proved
  * unchanged.
  */
@@ -30,13 +30,11 @@ const REGISTRY_FILE = 'plugin-registry.json';
 
 /**
  * Where the app keeps what it must not touch during a run, by role:
- * - app data: `Application Support/{com.sourdaw.app, com.sourdaw.daw, Sourdaw, sourdaw, Electron}`
- *   (`APP_DIR_NAME` in crates/sourdaw-native/src/commands/filesystem/mod.rs:25, plus the legacy and
- *   Electron default names);
- * - caches: `Library/Caches/com.sourdaw.app` (filesystem/mod.rs:638) and `Library/Caches/Sourdaw`;
+ * - app data: `Application Support/{com.sourdaw.app, com.sourdaw.daw, Sourdaw, sourdaw, Electron}`;
+ * - caches: `Library/Caches/com.sourdaw.app` and `Library/Caches/Sourdaw`;
  * - logs: `Library/Logs/Sourdaw`, where Electron's default log directory is; the runtime scope
- *   redirects `userData`, `sessionData` and `logs` away from the real ones (electron/runtimeScope.ts:69-71);
- * - the default projects folder: `Documents/Sourdaw Projects` (filesystem/mod.rs:34, :761).
+ *   redirects `userData`, `sessionData` and `logs` away from the real ones;
+ * - the default projects folder: `Documents/Sourdaw Projects`.
  */
 export function realLocations(home = homedir()): string[] {
     const support = join(home, 'Library', 'Application Support');
@@ -60,7 +58,7 @@ export type ReadOnlyFs = {
     /** Resolves a location root that is a symlink; called for nothing else. Null when dangling. */
     realpath: (path: string) => string | null;
     readdir: (path: string) => string[];
-    /** Called only for files named `plugin-registry.json`. */
+    /** Called only for the plugin registry. */
     readFile: (path: string) => Uint8Array;
 };
 
@@ -108,11 +106,11 @@ function lstatSafe(path: string): Stats | null {
 }
 
 export type ListedEntry = EntryStat & {
-    /** Set only for a file named `plugin-registry.json`. */
+    /** Set only for the plugin registry. */
     sha256?: string;
 };
 
-/** The full listing of one location. It stays in memory; only a summary reaches `run.json`. */
+/** The full listing of one location. It stays in memory; only a summary reaches the run record. */
 export type LocationListing = {
     path: string;
     exists: boolean;
@@ -125,7 +123,7 @@ export type LocationListing = {
     entries: Map<string, ListedEntry>;
 };
 
-/** What `run.json` records per location: no names and no listing. */
+/** What the run record keeps per location: no names and no listing. */
 export type LocationSummary = {
     path: string;
     exists: boolean;

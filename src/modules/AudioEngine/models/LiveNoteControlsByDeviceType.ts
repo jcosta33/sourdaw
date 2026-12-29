@@ -36,7 +36,7 @@ const FULL_EXPRESSION: readonly NoteExpressionDimension[] = ['pitchBend', 'press
 /**
  * The live note controls of every built-in device type, or null for a device
  * whose node exposes no worklet note controls. Exhaustive over the vocabulary,
- * so a new built-in id fails to compile here until its row is decided (ADR 0063).
+ * so a new built-in id fails to compile here until its row is decided.
  *
  * Grand Boule takes velocity as 0..1 and is bend-only on purpose: its ringing
  * modal strings are retuned in place, but a struck string has no continuous
@@ -44,7 +44,7 @@ const FULL_EXPRESSION: readonly NoteExpressionDimension[] = ['pitchBend', 'press
  * rather than faked. Crumbs has no per-note bend, pressure or timbre path, so it
  * sounds no expression and the editor never offers those lanes for it. Crumbs'
  * row is keyed by its catalog id, `builtin-crumbs`: without it a Crumbs track
- * fell through to the built-in fallback synth live while the export voiced the
+ * falls through to the built-in fallback synth live while the export voices the
  * real sampler.
  */
 const LIVE_NOTE_CONTROLS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: LiveNoteControls | null } = {

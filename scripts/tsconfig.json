@@ -1,27 +1,13 @@
 {
-    // Type-resolution project for build tooling.
+    // Type-aware lint picks the nearest project per file. Without this one, script
+    // expressions resolve to the error type and linting emits spurious
+    // `no-unsafe-*` errors.
     //
-    // This file sits at `scripts/` rather than the repo root on purpose:
-    // oxlint's type-aware pass (tsgolint) discovers the nearest `tsconfig.json`
-    // per file. The root project includes only `src`, so before this existed
-    // every expression in a script resolved to the `error` type and linting a
-    // generator emitted a wall of spurious `no-unsafe-*` errors — output
-    // dominated by false positives, which teaches readers to ignore it.
+    // These files run under Node, so they need Node globals and imports resolved
+    // by their on-disk `.ts` names.
     //
-    // It does not narrow strictness and covers every TypeScript script. Both
-    // the script typecheck gate and type-aware lint use this project.
-    //
-    // Two compiler differences from the root project, both describing how these
-    // files actually execute: they run under Node rather than Vite, so they need
-    // Node's globals, and Node's type stripping resolves imports by their
-    // on-disk `.ts` name.
-    //
-    // The plain-JS tooling here (`check-dependency-boundaries.mjs`) is
-    // deliberately left out. Pulling it in with
-    // `allowJs` does not help: it is untyped by construction, so type-aware lint
-    // then reports thousands of real-but-useless `any` violations instead of the
-    // resolution artifacts. It is excluded from the lint globs for the same
-    // reason rather than being half-typed here.
+    // Plain JavaScript tooling is deliberately excluded: untyped JavaScript makes
+    // type-aware lint report real-but-useless `any` violations.
     "extends": "../tsconfig.json",
     "compilerOptions": {
         "types": ["node"],

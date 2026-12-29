@@ -151,7 +151,7 @@ function stripFor(instrument: InstrumentUnderTest) {
                     {
                         type: instrument.type,
                         deviceId: 'device-1',
-                        [instrument.controlsKey]: { noteOn, noteOff, noteExpression: vi.fn() },
+                        [instrument.controlsKey]: { ready: true, noteOn, noteOff, noteExpression: vi.fn() },
                     },
                 ],
             }) as never

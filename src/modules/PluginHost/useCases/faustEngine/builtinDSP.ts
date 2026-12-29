@@ -3,9 +3,6 @@
  *
  * Each call to registerFaustDSP registers a Faust source + parameter descriptors
  * that can be compiled to WASM AudioWorkletNodes on demand.
- *
- * This file is ~900 lines of DSP source code and param descriptors.
- * Extracted from faustEngine.ts for maintainability.
  */
 
 import compressor1176Dsp from './dsp/1176-compressor.dsp?raw';
@@ -32,7 +29,6 @@ import { registerSupersawUnison } from './registerSupersawUnison';
 export function registerBuiltinFaustDSP(): void {
     registerSupersawUnison();
 
-    // ── Zita-Rev1 algorithmic reverb ──────────────────────────
     registerFaustDSP('Zita-Rev1 Reverb', zitaRev1Dsp, [
         {
             address: '/zita/decay_time',
@@ -63,7 +59,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── 1176 compressor model ─────────────────────────────────
     registerFaustDSP('1176 Compressor', compressor1176Dsp, [
         { address: '/1176/ratio', label: 'Ratio', min: 1, max: 20, defaultValue: 4, step: 0.1, type: 'hslider' },
         {
@@ -97,7 +92,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Multiband compressor ──────────────────────────────────
     registerFaustDSP('Multiband Compressor', multibandCompressorDsp, [
         {
             address: '/multiband/low_threshold',
@@ -146,7 +140,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Pro Parametric EQ ─────────────────────────────────────
     registerFaustDSP('Pro Parametric EQ', proParametricEqDsp, [
         {
             address: '/eq/lf_gain',
@@ -205,7 +198,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Tape Delay ────────────────────────────────────────────
     registerFaustDSP('Tape Delay', tapeDelayDsp, [
         {
             address: '/tape_delay/delay',
@@ -245,7 +237,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Brick-Wall Limiter ────────────────────────────────────
     registerFaustDSP('Brick-Wall Limiter', brickWallLimiterDsp, [
         {
             address: '/limiter/ceiling',
@@ -277,7 +268,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Spring Reverb ─────────────────────────────────────────
     registerFaustDSP('Spring Reverb', springReverbDsp, [
         {
             address: '/spring/decay',
@@ -301,11 +291,6 @@ export function registerBuiltinFaustDSP(): void {
         { address: '/spring/mix', label: 'Mix', min: 0, max: 1, defaultValue: 0.25, step: 0.01, type: 'hslider' },
     ]);
 
-    // ══════════════════════════════════════════════════════════
-    // ██  INSTRUMENTS  ████████████████████████████████████████
-    // ══════════════════════════════════════════════════════════
-
-    // ── FM Synth ──────────────────────────────────────────────
     registerFaustDSP(
         'FM Synth',
         fmSynthDsp,
@@ -550,9 +535,8 @@ export function registerBuiltinFaustDSP(): void {
                 type: 'hslider',
             },
 
-            // Note-level controls the compiled node also exposes; copied from
-            // the .dsp so the registration covers every input control, not
-            // only the timbre block.
+            // Note-level controls the compiled node also exposes, so the
+            // registration covers every input control, not only the timbre block.
             {
                 address: '/fm_synth/freq',
                 label: 'Freq',
@@ -576,7 +560,6 @@ export function registerBuiltinFaustDSP(): void {
         'none'
     );
 
-    // ── Rhodes Electric Piano ─────────────────────────────────
     // Body/bell dual-envelope FM architecture
     registerFaustDSP(
         'Rhodes',
@@ -626,7 +609,6 @@ export function registerBuiltinFaustDSP(): void {
         'none'
     );
 
-    // ── Noise Gate ────────────────────────────────────────────
     registerFaustDSP('Noise Gate', noiseGateDsp, [
         {
             address: '/Noise_Gate/threshold',
@@ -668,7 +650,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Gain Utility ──────────────────────────────────────────
     registerFaustDSP('Gain Utility', gainUtilityDsp, [
         {
             address: '/Gain_Utility/gain',
@@ -699,7 +680,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Hammond B3 Organ ──────────────────────────────────────
     // 9 drawbar tonewheel synthesis + key click + percussion + Leslie
     registerFaustDSP(
         'Hammond B3',
@@ -845,7 +825,6 @@ export function registerBuiltinFaustDSP(): void {
         'none'
     );
 
-    // ── Minimoog Lead ─────────────────────────────────────────
     // 3 detuned saws through Moog ladder filter with self-oscillation
     registerFaustDSP(
         'Minimoog Lead',
@@ -994,7 +973,6 @@ export function registerBuiltinFaustDSP(): void {
         'none'
     );
 
-    // ── Acid Bass 303 ─────────────────────────────────────────
     // Diode ladder filter for characteristic squelchy resonance
     registerFaustDSP(
         'Acid Bass 303',
@@ -1106,7 +1084,7 @@ export function registerBuiltinFaustDSP(): void {
         'none'
     );
 
-    // ── LUFS Meter (ITU-R BS.1770-4) ──────────────────────────
+    // Loudness meter per ITU-R BS.1770-4.
     registerFaustDSP('LUFS Meter', lufsMeterDsp, [
         {
             address: '/LUFS_Meter/momentary',
@@ -1128,7 +1106,7 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── Stereo Widener (M/S) ──────────────────────────────────
+    // Mid/side stereo widening.
     registerFaustDSP('Stereo Widener', stereoWidenerDsp, [
         {
             address: '/Stereo_Widener/width',
@@ -1159,7 +1137,6 @@ export function registerBuiltinFaustDSP(): void {
         },
     ]);
 
-    // ── De-esser ──────────────────────────────────────────────
     registerFaustDSP('De-esser', deEsserDsp, [
         {
             address: '/De-esser/frequency',
