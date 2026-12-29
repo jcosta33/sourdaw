@@ -400,7 +400,9 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
                 gainNode: {},
                 preFaderTap: { connect: vi.fn() },
                 deviceNodes:
-                    trackId === 'toaster' ? [{ deviceId: 'kit', type: 'toaster', toasterControls: { noteOn } }] : [],
+                    trackId === 'toaster'
+                        ? [{ deviceId: 'kit', type: 'toaster', toasterControls: { ready: true, noteOn } }]
+                        : [],
             }) as never;
         vi.mocked(ensureTrackStrip).mockImplementation(strip);
         vi.mocked(getTrackStrip).mockImplementation(strip);
