@@ -216,6 +216,7 @@ describe('measured audition controller through the actual exclusive source execu
             preview: { buffer: exact, gain: 1, lufs: -16 },
             matchLufs: -16,
             excerptSeconds: null,
+            range: null,
         });
     }, COLD_ENGINE_IMPORT_TIMEOUT_MS);
     afterEach(async () => {

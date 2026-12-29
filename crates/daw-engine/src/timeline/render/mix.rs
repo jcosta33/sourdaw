@@ -42,9 +42,9 @@ pub(super) fn apply_master_fader(
 /// The loudest sample either channel of a rendered pair holds.
 ///
 /// Runs inside the audio deadline: one fold over slices the caller already
-/// borrowed, no allocation and no branch on data. The same shape as
-/// `audio_thread.rs`'s `block_peak`, kept separate because that one folds one
-/// interleaved device buffer and this one folds a still-split stereo pair.
+/// borrowed, no allocation and no branch on data. The same shape as the
+/// callback's interleaved-buffer peak, kept separate because that one folds a
+/// device buffer and this one folds a still-split stereo pair.
 pub(super) fn pair_peak(left: &[f32], right: &[f32]) -> f32 {
     let left_peak = left
         .iter()
