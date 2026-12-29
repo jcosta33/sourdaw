@@ -587,6 +587,12 @@ type PanelBinding = {
      * `panel.actions.setX`. Only an explicit literal resolves.
      */
     readonly actionSource?: string;
+    /**
+     * Data tables that author knob controls outside JSX. Each literal
+     * `knob('<processor>', '<id>', ...)` row is one control with numeric
+     * bounds that names no descriptor parameter; the JSX walk cannot see it.
+     */
+    readonly unboundKnobTables?: readonly string[];
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
@@ -648,6 +654,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     yeast: {
         presentationRoot: 'src/modules/Yeast/presentations',
+        unboundKnobTables: ['src/modules/Yeast/models/ProcessorScalarControls.ts'],
         translation: { kind: 'identity' },
     },
     crust: {
@@ -951,6 +958,26 @@ function buildPanelTranslator(binding: PanelBinding): (id: string) => string {
     return (id) => table.get(id) ?? id;
 }
 
+/**
+ * Knob rows authored as data rather than JSX.
+ *
+ * `ProcessorParams` renders its per-processor controls from
+ * `PROCESSOR_SCALAR_CONTROLS`, so each `knob('<processor>', '<id>', ...)` row
+ * is a control the JSX walk cannot see even though the panel still draws it.
+ * These rows are unbound for the same reason the JSX knobs are: a MIDI
+ * processor's parameters are not device descriptor parameters (#4650). The
+ * table is read as text like every other leg, so the census takes no
+ * cross-module model import. The call must open with a quoted processor type,
+ * which leaves the `knob(...)` helper declaration and `choice(...)` rows out.
+ */
+function countTableKnobRows(source: string): number {
+    return [...stripComments(source).matchAll(/\bknob\(\s*['"]/g)].length;
+}
+
+function readTableKnobs(file: string): number {
+    return countTableKnobRows(readFileSync(join(REPO_ROOT, file), 'utf8'));
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
@@ -971,6 +998,9 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
             }
             existing.push({ ...knob, paramId: id });
         }
+    }
+    for (const table of binding.unboundKnobTables ?? []) {
+        unbound += readTableKnobs(table);
     }
     return { byParam, unbound };
 }
@@ -2940,15 +2970,53 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             bacteria: 3,
             grinder: 0,
             proof: 10,
-            // Yeast's `ProcessorParams.tsx` renders one control per MIDI
-            // processor kind from a switch, and none of them names a descriptor
-            // parameter — the rack's per-processor params are not device
-            // parameters and the descriptor declares none (#4650). This is the
-            // largest single blind spot in the file and it is 48 controls wide.
+            // Yeast's per-processor params are not device parameters and its
+            // descriptor declares none (#4650). `ProcessorParams.tsx` now
+            // draws 42 of its controls from `PROCESSOR_SCALAR_CONTROLS` instead
+            // of a JSX switch, so those table rows join the one groove-amount
+            // K and the five numeric-bound knobs in `YeastPhraseSection.tsx`.
+            // This is the largest single blind spot and is still 48 wide.
             yeast: 48,
             crust: 2,
             'grand-boule': 9,
         });
+    });
+
+    it('counts data-table knobs in the same blind spot as the JSX controls it cannot bind', () => {
+        const binding = PANEL_BINDINGS.yeast!;
+        const tables = binding.unboundKnobTables ?? [];
+        expect(tables).toEqual(['src/modules/Yeast/models/ProcessorScalarControls.ts']);
+        const tableKnobs = tables.reduce((total, table) => total + readTableKnobs(table), 0);
+        expect(tableKnobs).toBe(42);
+
+        const jsxUnbound = collectTsx(join(REPO_ROOT, binding.presentationRoot)).flatMap((file) => {
+            const count = readKnobsFromFile(file, new Map<string, string>()).unbound;
+            return count > 0 ? [[file.slice(REPO_ROOT.length + 1), count] as const] : [];
+        });
+        expect(Object.fromEntries(jsxUnbound)).toStrictEqual({
+            'src/modules/Yeast/presentations/components/ProcessorParams.tsx': 1,
+            'src/modules/Yeast/presentations/views/YeastPhraseSection.tsx': 5,
+        });
+        const jsxTotal = jsxUnbound.reduce((total, [, count]) => total + count, 0);
+        expect(jsxTotal).toBe(6);
+        expect(readPanelKnobs('yeast').unbound).toBe(tableKnobs + jsxTotal);
+    });
+
+    it('counts only the quoted knob rows of a data table', () => {
+        const source = [
+            'function knob(type: string, id: string) {',
+            "    return { kind: 'knob', id };",
+            '}',
+            'export const CONTROLS = {',
+            "    // knob('commented', 'out', 'Out', { min: 0, max: 1 }),",
+            "    a: [knob('a', 'gain', 'Gain', { min: 0, max: 1, step: 0.01 }), choice('a', 'mode', 'Mode', [])],",
+            "    b: [knob('b', 'pan', 'Pan', {",
+            '        min: -1,',
+            '        max: 1,',
+            '    })],',
+            '};',
+        ].join('\n');
+        expect(countTableKnobRows(source)).toBe(2);
     });
 
     it('states the third leg’s coverage rather than implying it', () => {
