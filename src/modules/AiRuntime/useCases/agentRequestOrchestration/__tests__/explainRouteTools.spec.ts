@@ -325,6 +325,27 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it.each(['explain', 'plan'] as const)('grounds Prompt Bar navigation through %s', async (mode) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Use the Prompt Bar.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where is the Prompt Bar?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe('Use the Prompt Bar.');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        if (mode === 'explain') {
+            expect(systemPrompt).toContain('The Prompt Bar is in the center of the top transport bar.');
+        } else {
+            expect(systemPrompt).toContain('command.batch.propose');
+            expect(systemPrompt).toContain('When a supplied specialized workflow');
+        }
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
