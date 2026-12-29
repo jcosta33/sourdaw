@@ -186,7 +186,16 @@ describe('humanizeNotes undo', () => {
         expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
 
         await undo();
-        await executeAppAction({ type: 'humanizeNotes', payload: { ...payload } });
+        await executeAppAction({ type: 'humanizeNotes', payload });
         expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(original);
+        await executeAppAction({ type: 'humanizeNotes', payload: { ...payload, seed: 18 } });
+        const second = midiStore.value!.notesByClipId['clip-phrase']!;
+        expect(second.find((note) => note.id === 'untouched')).toEqual(original[1]);
+        expect(second.filter((note) => payload.noteIds.includes(note.id)).map((note) => note.startBeat)).not.toEqual(
+            first.filter((note) => payload.noteIds.includes(note.id)).map((note) => note.startBeat)
+        );
     });
 });

@@ -22,7 +22,6 @@ import {
     removeMidiNote,
     restoreStrumOriginals,
     setMidiStoreState,
-    setNoteVelocity,
     setNotesForClip,
     snapClipToScale,
     strumNotes,
