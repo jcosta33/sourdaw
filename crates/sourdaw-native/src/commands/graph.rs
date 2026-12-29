@@ -188,7 +188,7 @@ mod samples;
 mod values;
 mod wire;
 
-pub(crate) use device::hosted::{BoundHostedInstance, EngineOwnedDevice, HostedInstances};
+pub(crate) use device::hosted::BoundHostedInstance;
 pub use live::apply::apply_graph_commands;
 pub use offline::render_graph_offline;
 #[cfg(test)]
@@ -226,7 +226,6 @@ pub use wire::strips::{
 pub(crate) use offline::OFFLINE_RENDER_SAMPLE_RATES;
 #[cfg(test)]
 pub(crate) use offline::OFFLINE_SECTION_FRAMES;
-pub(crate) use registry::lifecycle::EngineReleaseResult;
 pub(crate) use registry::reports::live_strip_reports;
 pub(crate) use samples::pcm_frame_count;
 pub(crate) use values::{finite, seconds_to_frames};
@@ -235,6 +234,7 @@ pub(super) use device::grinder::MAX_GRINDER_PRESET_PARAMETERS;
 pub(super) use device::params::{
     BACTERIA_MOD_SOURCE_COUNT, BACTERIA_MOD_TARGET_COUNT, MAX_BACTERIA_MOD_ASSIGNMENTS,
 };
+#[cfg(test)]
 pub(super) use live::apply::apply_live_batch;
 pub(super) use offline::{MAX_OFFLINE_RENDER_FRAMES, OFFLINE_RENDER_HEAD_PAST_CEILING};
 pub(super) use probe::{GRAND_BOULE_PREVIEW_LIVE_ONLY, TRANSPORT_MAPS_LIVE_ONLY};
