@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { transportStore } from '#/modules/Transport/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
-import { CC_RESET_ALL_CONTROLLERS, isHeldPedalCc } from '../../models/MidiControllerState';
+import { CC_RESET_ALL_CONTROLLERS, isHeldPedalCc, MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
 import { createWebMidiNoteKey, MPE_SLIDE_CC, type WebMidiInputMessage } from '../../models/WebMidiTypes';
 import { admitHeldPedal } from '../../repositories/webMidi/admitHeldPedal';
 import { admitPitchBend } from '../../repositories/webMidi/admitPitchBend';
@@ -11,6 +11,10 @@ import { captureAdmittedWheels } from '../../repositories/webMidi/captureAdmitte
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
+import {
+    admittedMemberExpressionState,
+    admitMemberOnsetExpression,
+} from '../../repositories/webMidi/memberExpressionState';
 import { parseWebMidiMessage } from '../../repositories/webMidi/messageHandlers';
 import { activeNotes } from '../../repositories/webMidi/state';
 
@@ -24,6 +28,7 @@ import { handleWebMidiChannelPressure } from './handleWebMidiChannelPressure';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
+import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
@@ -294,7 +299,7 @@ function handleAdmittedNoteOn(
                 velocity: message.velocity,
                 audioTime: timeStamp.audioTime,
                 position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
-                initialExpression: captureRecordingMemberExpression(channel),
+                initialExpression: captureRecordingMemberExpression(channel, admittedMemberExpressionState),
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
                 // the same clip and share one coordinate for the same instant.
@@ -363,6 +368,13 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
         }
         case 'cc': {
             if (message.cc === MPE_SLIDE_CC) {
+                if (
+                    getMpeEnabled() &&
+                    channel >= MPE_FIRST_MEMBER_CHANNEL &&
+                    !isCapturedByMidiLearn(midiMessageHandlerDependencies.getMidiLearnState())
+                ) {
+                    admitMemberOnsetExpression(channel, { slide: message.value });
+                }
                 admitMemberExpression(channel, 'slide', message.value, timeStamp);
             }
             if (message.cc === CC_RESET_ALL_CONTROLLERS) {
@@ -377,17 +389,19 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
             });
         }
         case 'channelPressure':
+            if (getMpeEnabled() && channel >= MPE_FIRST_MEMBER_CHANNEL) {
+                admitMemberOnsetExpression(channel, { pressure: message.pressure });
+            }
             admitMemberExpression(channel, 'pressure', message.pressure, timeStamp);
             return dispatchExpressionHandler(channel, () =>
                 handleWebMidiChannelPressure(channel, message.pressure, timeStamp)
             );
         case 'pitchBend': {
-            admitMemberExpression(
-                channel,
-                'pitchBend',
-                ((message.msb << 7) | message.lsb) - PITCH_BEND_CENTER,
-                timeStamp
-            );
+            const pitchBend = ((message.msb << 7) | message.lsb) - PITCH_BEND_CENTER;
+            if (getMpeEnabled() && channel >= MPE_FIRST_MEMBER_CHANNEL) {
+                admitMemberOnsetExpression(channel, { pitchBend });
+            }
+            admitMemberExpression(channel, 'pitchBend', pitchBend, timeStamp);
             admitPitchBend(channel, message.lsb, message.msb);
             const dispatchTime = admitQueuedPitchBendDispatchTime(channel, message.lsb, message.msb, timeStamp);
             return dispatchExpressionHandler(channel, () => {
