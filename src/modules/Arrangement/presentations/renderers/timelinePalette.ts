@@ -401,12 +401,12 @@ type ClipPaint = {
 };
 
 /** A clip colour's paints over one ground: its body alone, and each look with its content. */
-function clipPaints(color: string, aboveBottom: boolean, thinned: boolean, sources: TakeSources): ClipPaint[] {
+function clipPaints(color: string, level: number, thinned: boolean, sources: TakeSources): ClipPaint[] {
     const { clipInk } = sources;
     return CLIP_VARIANTS.flatMap((variant) => {
         const ink = clipInk(color, variant);
         return VARIANT_FADES[variant].flatMap((fade) => {
-            const bodyAlpha = fade.body * (aboveBottom ? OVERLAP_BODY_ALPHA : 1);
+            const bodyAlpha = fade.body * (level > 0 ? OVERLAP_BODY_ALPHA : 1);
             const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
             const alphas = fade.content === 1 ? [1] : [fade.content, 1];
             return [ink.bodyTop, ink.bodyBottom].map((paint) => ({
@@ -446,7 +446,7 @@ function stackGrounds(
     let all = [sources.tokens.lane.rgba];
     const lightName = hasLightName(sources.tokens);
     stack.forEach((color, index) => {
-        const paints = clipPaints(color, index > 0, thinned, sources);
+        const paints = clipPaints(color, index, thinned, sources);
         bodies = composePaints(bodies, paints, true);
         all = composePaints(all, paints, false);
         if (thinned) {
