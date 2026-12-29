@@ -196,6 +196,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     >(() => () => undefined),
     hasForeignPendingProjectWrites: vi.fn(() => false),
     captureDurableDocumentWitness: vi.fn(() => ''),
+    capturePendingProjectWriteWitness: vi.fn(() => ''),
     captureProjectMutationAuthorization: vi.fn(() => () => true),
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     captureProjectIdentity: vi.fn<() => string>(() => `document-identity-${crdtAuthority.epoch}`),
