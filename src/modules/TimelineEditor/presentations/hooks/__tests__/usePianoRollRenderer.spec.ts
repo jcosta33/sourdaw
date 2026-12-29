@@ -175,8 +175,8 @@ const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
 });
 
 describe('usePianoRollRenderer', () => {
-    // The shared 2d context stub from setupTests — same object for every canvas,
-    // so the grid canvas and the main canvas record into it alike.
+    // The shared 2d-context stub — same object for every canvas, so the grid
+    // canvas and the main canvas record into it alike.
     const ctx = document.createElement('canvas').getContext('2d')!;
 
     beforeEach(() => {
@@ -295,9 +295,9 @@ describe('usePianoRollRenderer', () => {
             return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
         };
         const background = parseColor(lightPianoRollTestTokens['--color-bg-overlay']).rgb;
-        // WCAG contrast after compositing a drawn token's alpha onto the light overlay
-        // token. This is a token-composite oracle; the real-browser probe measures the
-        // anti-aliased pixels that Chromium actually paints.
+        // WCAG contrast after compositing a drawn token's alpha onto the light
+        // overlay token. This is a token-composite oracle, not a measurement of
+        // painted pixels.
         const tokenCompositeContrast = (style: string | undefined): number => {
             const { rgb, alpha } = parseColor(style);
             const composited = rgb.map((value, index) =>
@@ -331,13 +331,14 @@ describe('usePianoRollRenderer', () => {
     });
 
     it('keeps the prior dark piano-roll grid alphas as rendered ink when resolveToken uses its fallback', () => {
-        // Supplying the fallback path is the point: the rendered grid ink must equal
-        // the pre-existing dark alphas from tokens.css, not light-theme ink.
+        // Supplying the fallback path is the point: the rendered grid ink must
+        // equal the dark alphas the fallback declares, not light-theme ink.
         vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
         const drawn = captureDrawnGrid();
 
-        // The production fallback literals are written without spaces, while tokens.css
-        // writes the same rgba colour with spaces; compare the normalized colour strings.
+        // The production fallback literals are written without spaces, while the
+        // token declarations write the same rgba colour with spaces; compare the
+        // normalized colour strings.
         const withoutWhitespace = (value: string | undefined): string | undefined => value?.replaceAll(/\s+/gu, '');
         const expectDarkInk = (actual: string | undefined, token: PianoRollTestTokenName): void => {
             expect(withoutWhitespace(actual)).toBe(withoutWhitespace(darkPianoRollTestTokens[token]));
@@ -401,13 +402,13 @@ describe('usePianoRollRenderer', () => {
         expect(setLineDash).not.toHaveBeenCalledWith([4, 3]);
     });
 
-    // Issue #2299. A backing store sized to the whole arrangement made the
-    // reachable beat count inversely proportional to zoom: a canvas dimension
-    // is finite, so `beats * beatWidth * devicePixelRatio` had to fit inside
-    // it, and every attempt to bound that product truncated one of the two.
-    // The backing store must therefore not grow with content at all — a clip
-    // 100x longer than the viewport gets the same backing store as an empty
-    // one, and the extra beats live in CSS layout instead (PianoRoll.tsx).
+    // A backing store sized to the whole arrangement made the reachable beat
+    // count inversely proportional to zoom: a canvas dimension is finite, so
+    // `beats * beatWidth * devicePixelRatio` had to fit inside it, and every
+    // attempt to bound that product truncated one of the two. The backing store
+    // must therefore not grow with content at all — a clip 100x longer than the
+    // viewport gets the same backing store as an empty one, and the extra beats
+    // live in CSS layout instead.
     it.each(['__proto__', 'constructor', 'toString'])(
         'paints the grid for the Object.prototype scale name %s as chromatic',
         (scaleType) => {
@@ -615,7 +616,6 @@ describe('usePianoRollRenderer', () => {
         runTick();
         expect(drawImage).toHaveBeenCalledTimes(1);
 
-        // Nothing changed → dirty checks all false → no second blit
         runTick();
         expect(drawImage).toHaveBeenCalledTimes(1);
     });
@@ -820,7 +820,6 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        // x = 2 * 10 + 1, y = rowY(60) + 1, w = 2 * 10 - 2, h = ROW_HEIGHT - 2
         expect(roundRect).toHaveBeenCalledWith(21, rowY(60) + 1, 18, 14, 2);
     });
 
@@ -839,7 +838,6 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        // beat 2+1=3 → x 31; pitch 60+2=62 → y rowY(62)+1
         expect(roundRect).toHaveBeenCalledWith(31, rowY(62) + 1, 18, 14, 2);
         expect(roundRect).not.toHaveBeenCalledWith(21, rowY(60) + 1, 18, 14, 2);
     });
@@ -866,7 +864,6 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        // width = 4 * 10 - 2 at the original position
         expect(roundRect).toHaveBeenCalledWith(21, rowY(60) + 1, 38, 14, 2);
     });
 
@@ -892,7 +889,6 @@ describe('usePianoRollRenderer', () => {
 
             runTick();
 
-            // Window ends at beat 16 = 160px; the slice ends at 360px.
             expect(fillRect).toHaveBeenCalledWith(160, 0, 200, NOTE_AREA_H);
             expect(fillRect).toHaveBeenCalledWith(160, 0, 1, NOTE_AREA_H);
         });
@@ -1034,9 +1030,7 @@ describe('usePianoRollRenderer', () => {
         runTick();
 
         expect(setLineDash).toHaveBeenCalledWith([4, 3]);
-        // Column fill: x = stepBeat * beatWidth, width = gridSnap * beatWidth, full note area
         expect(fillRect).toHaveBeenCalledWith(40, 0, 10, 2048);
-        // Row highlight for the step pitch
         expect(fillRect).toHaveBeenCalledWith(0, rowY(60), 360, 16);
     });
 

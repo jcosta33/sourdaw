@@ -6,17 +6,17 @@ export const automationState: {
      * Per-parameter exponential slew state for plugin automation. The IIR
      * coefficient (AUTOMATION_SLEW_ALPHA, 0.4), its one-tick step (slewStep)
      * and the movement below which a dispatch is not worth making
-     * (AUTOMATION_SLEW_EPSILON) are the shared `#/utils/automationSlew` kernel
-     * the offline render replicates for device-param parity (AU-2), and which
-     * the native producer's segment conversion reads for the same reason. ~95%
-     * of target reached in ~9 ticks (~90ms at 100Hz). Do not re-inline them.
+     * (AUTOMATION_SLEW_EPSILON) are the shared automation slew values the
+     * offline render replicates for device-param parity, and which the native
+     * producer's segment conversion reads for the same reason. ~95% of target
+     * reached in ~9 ticks (~90ms at 100Hz). Do not re-inline them.
      */
     pluginParamSlew: Map<string, Map<string, number>>;
     trackIndex: Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>;
     /**
      * Whether each device was bypassed the last tick a lane reached it. The
      * bypassed → live edge is the one moment a carried device needs a write
-     * from here (#3568): the engine discards a stamp due at a bypassed effect,
+     * from here: the engine discards a stamp due at a bypassed effect,
      * so a plugin that comes back would otherwise resume at its pre-bypass
      * value until the curve moved far enough to stamp again.
      */

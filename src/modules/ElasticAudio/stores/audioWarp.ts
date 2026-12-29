@@ -1,34 +1,29 @@
 /**
  * Audio warp store — manages time-stretching and pitch-shifting state.
  *
- * Extracted from audioWarpingUseCases.ts.
- *
- * Naming honesty (SPEC-time-stretch-engine, AC-002): the surface offers exactly
- * the in-house canonical family `repitch | phase-vocoder | wsola`. It never names
- * third-party licensed engines (élastique, Rubber Band, …) the product does not
- * ship or license. Only `repitch` (playback-rate resample) runs today; the two
+ * The surface offers exactly the in-house canonical family
+ * `repitch | phase-vocoder | wsola`. It never names third-party licensed
+ * engines (élastique, Rubber Band, …) the product does not ship or license.
+ * Only `repitch` (playback-rate resample) runs today; the two
  * spectral/time-domain modes are reserved for the in-house streaming engine and
- * are reported as unavailable until real executors exist (see getAlgorithmInfo).
+ * are reported as unavailable until real executors exist.
  *
  * This store is in-memory only (createStore, memory storage). No warp id is
- * serialized to the CRDT document or the .sdaw file, so these ids are not a wire
- * format and carry no migration obligation.
+ * serialized to the project document, so these ids are not a wire format and
+ * carry no migration obligation.
  */
 
 import { createStore } from '#/infra/store/createStore';
 
 export type WarpAlgorithm =
-    | 'repitch' // Resample — pitch follows tempo (the only mode that runs today)
-    | 'phase-vocoder' // In-house spectral stretch — reserved, not yet available
-    | 'wsola'; // In-house time-domain stretch — reserved, not yet available
+    | 'repitch'
+    | 'phase-vocoder'
+    | 'wsola';
 
-/** Canonical, ordered list of warp algorithms the surface knows about. */
 export const WARP_ALGORITHMS: readonly WarpAlgorithm[] = ['repitch', 'phase-vocoder', 'wsola'];
 
 export type WarpState = {
-    /** Warp settings per clip ID */
     clipSettings: Map<string, ClipWarpSettings>;
-    /** Default algorithm for new clips */
     defaultAlgorithm: WarpAlgorithm;
     /** Global pitch shift in semitones (for preview) */
     globalPitchShift: number;
@@ -44,7 +39,6 @@ export type ClipWarpSettings = {
     formantPreservation: number;
     /** Transient sensitivity (0-1) — consumed by the future in-house engine */
     transientSensitivity: number;
-    /** Whether warping is enabled for this clip */
     enabled: boolean;
 };
 

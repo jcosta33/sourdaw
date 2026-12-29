@@ -7,10 +7,6 @@ export type ShowDevicePanelGenericPayload = {
     openingPointer?: { x: number; y: number; pointerType?: string };
 };
 
-// The dialog-service payload contracts (ui.notify / ui.confirm / ui.prompt) now
-// live in #/utils/Notification/notificationEventBus alongside their producers,
-// after DialogService left this module for src/infra (ADR 0011 W6.1). The
-// WorkspaceEventBus map below still references them, so re-export here.
 export type { NotifyPayload, ConfirmPayload, PromptPayload } from '#/utils/Notification/notificationEventBus';
 
 /** Payload for the zoom-to-selection event. */

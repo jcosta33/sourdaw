@@ -10,8 +10,8 @@ import { serializeArrangementTracks } from '../serializeArrangementTracks';
 /**
  * `Device.deviceState` is the slot a built-in device's non-numeric state rides in,
  * and Toaster, Levain and Crumbs all put their instrument identity there. It is
- * already proven to survive the document projection
- * (`trackStoreDeviceState.spec.ts`), which is the tab-reload path.
+ * already proven to survive the document projection, which is the tab-reload
+ * path.
  *
  * This is the other half — the `.sourdaw` file path — and it is the reason those
  * three modules need no slot projection of their own: the chunk travels inside
@@ -53,8 +53,7 @@ describe('device state through the project file', () => {
             JSON.stringify({
                 version: CURRENT_PROJECT_VERSION,
                 meta: {
-                    // Required by isHydratableProjectData; this fixture
-                    // predates that hardening.
+                    // Required by isHydratableProjectData.
                     projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
                     name: 'Round trip',
                     createdAt: 0,
