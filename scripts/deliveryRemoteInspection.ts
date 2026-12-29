@@ -17,47 +17,70 @@ import {
 import { fail, PR_STATE } from './prContract.ts';
 
 import type { DeliveryPort, PullRequestSnapshot } from './deliverPullRequest.ts';
+import type { PullRequestRemoteMutationBoundary } from './pullRequestMutationLock.ts';
 
 export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
+type DeliveryClassification =
+    | { kind: 'open'; pair: DeliveryPair; workflow: boolean }
+    | { kind: 'recovery'; workflow: false };
 
 class DeliveryClassificationDrift extends Error {
     readonly pair: DeliveryPair | undefined;
 
     constructor(number: number, pair?: DeliveryPair) {
-        super(`PR #${number} delivery target changed authority; run pnpm deliver again after inspecting its state`);
+        super(`PR #${number} delivery target changed authority`);
         this.pair = pair;
     }
 }
 
 export async function retryDeliveryClassification<Value>(
     operation: (markAttempt: () => void, observedPair?: DeliveryPair) => Promise<Value>,
-    markRemoteMutationAttempt: () => void
+    boundary: PullRequestRemoteMutationBoundary,
+    number: number
 ): Promise<Value> {
     let attempted = false;
     const markAttempt = () => {
         attempted = true;
-        markRemoteMutationAttempt();
+        boundary.markRemoteMutationAttempt();
     };
-    try {
-        return await operation(markAttempt);
-    } catch (error) {
-        if (!(error instanceof DeliveryClassificationDrift) || attempted) {
-            throw error;
+    let restarted = false;
+    let observedPair: DeliveryPair | undefined;
+    while (true) {
+        try {
+            return await operation(markAttempt, observedPair);
+        } catch (error) {
+            if (!(error instanceof DeliveryClassificationDrift)) {
+                throw error;
+            }
+            if (attempted) {
+                throw new Error(
+                    `${error.message}; inspect pnpm deliver --recover-lock ${number} --owner ${boundary.ownerOid}`,
+                    { cause: error }
+                );
+            }
+            if (restarted) {
+                throw new Error(
+                    `PR #${number} delivery target moved again; wait for a stable current state before rerunning pnpm deliver`,
+                    { cause: error }
+                );
+            }
+            restarted = true;
+            observedPair = error.pair;
         }
-        return operation(markAttempt, error.pair);
     }
 }
 
-export function deliveryWorkflowWriteRequired(
+export function classifyDeliveryTarget(
     primaryRoot: string,
     snapshot: PullRequestSnapshot,
     observedPair?: DeliveryPair
-): boolean {
+): DeliveryClassification {
     if (snapshot.state !== PR_STATE.OPEN) {
-        return false;
+        return { kind: 'recovery', workflow: false };
     }
     const main = observedPair?.head === snapshot.headRefOid ? observedPair.main : snapshot.baseRefOid;
-    return authorWorkflowWriteRequired(primaryRoot, main, snapshot.headRefOid);
+    const pair = { head: snapshot.headRefOid, main };
+    return { kind: 'open', pair, workflow: authorWorkflowWriteRequired(primaryRoot, main, pair.head) };
 }
 
 export function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
@@ -71,15 +94,15 @@ export function observeDeliveryPair(number: number, head: string, port: Delivery
 export function classifiedDeliveryPort(
     number: number,
     primaryRoot: string,
-    classified: PullRequestSnapshot,
-    workflow: boolean,
+    classified: DeliveryClassification,
     port: DeliveryPort
 ): DeliveryPort {
     const assertHead = (head: string) => {
-        if (classified.state !== PR_STATE.OPEN || head !== classified.headRefOid) {
+        if (classified.kind !== 'open' || head !== classified.pair.head) {
             throw new DeliveryClassificationDrift(number);
         }
     };
+    let provedPair = classified.kind === 'open' ? classified.pair : undefined;
     return {
         ...port,
         pullRequest: (requestedNumber) => {
@@ -88,7 +111,10 @@ export function classifiedDeliveryPort(
                 if (snapshot.state === PR_STATE.OPEN) {
                     assertHead(snapshot.headRefOid);
                 } else if (
-                    snapshot.state === PR_STATE.MERGED && workflow && snapshot.headRefOid !== classified.headRefOid
+                    snapshot.state === PR_STATE.MERGED &&
+                    classified.kind === 'open' &&
+                    classified.workflow &&
+                    snapshot.headRefOid !== classified.pair.head
                 ) {
                     throw new DeliveryClassificationDrift(number);
                 }
@@ -102,8 +128,11 @@ export function classifiedDeliveryPort(
         },
         lintLedgerCrossing: (pair) => {
             assertHead(pair.head);
-            if (authorWorkflowWriteRequired(primaryRoot, pair.main, pair.head) !== workflow) {
-                throw new DeliveryClassificationDrift(number, pair);
+            if (provedPair?.head !== pair.head || provedPair.main !== pair.main) {
+                if (authorWorkflowWriteRequired(primaryRoot, pair.main, pair.head) !== classified.workflow) {
+                    throw new DeliveryClassificationDrift(number, pair);
+                }
+                provedPair = { head: pair.head, main: pair.main };
             }
             return port.lintLedgerCrossing(pair);
         },

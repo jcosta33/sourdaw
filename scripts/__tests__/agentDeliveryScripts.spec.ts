@@ -364,7 +364,7 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
 async function coordinateMovedDeliveryHead(
     headKind: 'ordinary' | 'workflow',
     alreadyMerged: boolean,
-    advanceMainAfterReceipt?: 'same-scope' | 'changed-scope'
+    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof'
 ) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
     initializeDeliveryLockRepository(root);
@@ -379,7 +379,7 @@ async function coordinateMovedDeliveryHead(
     runGit(root, ['add', selectedPath]);
     runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: selected head']);
     let advancedMain = preliminaryHead;
-    if (advanceMainAfterReceipt === 'changed-scope') {
+    if (mainAdvance === 'changed-scope' || mainAdvance === 'before-proof') {
         advancedMain = runGit(root, ['rev-parse', 'HEAD']);
         writeFileSync(join(root, 'ordinary.txt'), 'after shared workflow edit\n');
         runGit(root, ['add', 'ordinary.txt']);
@@ -387,7 +387,10 @@ async function coordinateMovedDeliveryHead(
     }
     const selectedHead = runGit(root, ['rev-parse', 'HEAD']);
     const restorePs = writeTrustedPsFixture(root);
-    const ordinary = pullRequestSnapshot({ baseRefOid: base, headRefOid: preliminaryHead });
+    const ordinary = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: mainAdvance === 'before-proof' ? selectedHead : preliminaryHead,
+    });
     const selected = pullRequestSnapshot({
         baseRefOid: base,
         headRefOid: selectedHead,
@@ -400,7 +403,7 @@ async function coordinateMovedDeliveryHead(
     const deletedRefs: string[] = [];
     const queuedHeads: string[] = [];
     const proofPairs: Array<{ head: string; main: string }> = [];
-    let liveMain = base;
+    let liveMain = mainAdvance === 'before-proof' ? advancedMain : base;
     let mintCountAtReceipt = 0;
     let observedPreliminary = false;
     let merged = alreadyMerged;
@@ -481,7 +484,7 @@ async function coordinateMovedDeliveryHead(
                 receiptPermissions.push(auth.minted.permissions);
                 receipt = deliveryReceiptComment(body);
                 mintCountAtReceipt = mintedPermissions.length;
-                if (advanceMainAfterReceipt !== undefined) {
+                if (mainAdvance !== undefined) {
                     liveMain = advancedMain;
                 }
                 return receipt;
@@ -526,13 +529,12 @@ async function coordinateMovedDeliveryHead(
             () => ({ status: 'fulfilled' as const }),
             (error: unknown) => ({ status: 'rejected' as const, error })
         );
-        if (outcome.status === 'rejected' && advanceMainAfterReceipt !== 'changed-scope') {
+        if (outcome.status === 'rejected' && mainAdvance !== 'changed-scope') {
             throw outcome.error;
         }
         const lockHeld = deliveryLockExists(root, 2495);
-        if (outcome.status === 'fulfilled') {
-            expect(lockHeld).toBe(false);
-        }
+        expect(lockHeld).toBe(outcome.status === 'rejected');
+        const lockOwnerOid = lockHeld ? readDeliveryLockOid(root, 2495) : undefined;
         return {
             preliminaryHead,
             selectedHead,
@@ -549,6 +551,7 @@ async function coordinateMovedDeliveryHead(
             mintCountAtReceipt,
             outcome,
             lockHeld,
+            lockOwnerOid,
         };
     } finally {
         restorePs();
@@ -1299,12 +1302,12 @@ describe('package scripts and gitignore', () => {
     it('retains the native owner when main changes workflow authority after a receipt write', async () => {
         const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope');
 
-        expect(result.outcome.status).toBe('rejected');
-        if (result.outcome.status !== 'rejected') {
-            return expect.fail('the changed authority must stop delivery');
-        }
-        expect(result.outcome.error).toBeInstanceOf(Error);
-        expect(String(result.outcome.error)).toContain('delivery target changed authority');
+        expect(result.outcome).toEqual({
+            status: 'rejected',
+            error: expect.objectContaining({
+                message: `PR #2495 delivery target changed authority; inspect pnpm deliver --recover-lock 2495 --owner ${result.lockOwnerOid}`,
+            }),
+        });
         expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
         expect(result.receiptPermissions).toEqual([DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS]);
         expect(result.mintedPermissions).toHaveLength(result.mintCountAtReceipt);
@@ -1313,6 +1316,26 @@ describe('package scripts and gitignore', () => {
         expect(result.deletedRefs).toEqual([]);
         expect(result.queuedHeads).toEqual([]);
         expect(result.lockHeld).toBe(true);
+    }, 30_000);
+
+    it('restarts once with ordinary authority when live main already contains the workflow ancestor', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'before-proof');
+
+        expect(result.outcome.status).toBe('fulfilled');
+        expect(result.mintedPermissions).toEqual([
+            AUTHOR_MINT_PERMISSIONS,
+            DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
+            AUTHOR_MINT_PERMISSIONS,
+        ]);
+        expect(result.proofPairs).toEqual([
+            { head: result.selectedHead, main: result.advancedMain },
+            { head: result.selectedHead, main: result.advancedMain },
+        ]);
+        expect(result.receiptPermissions).toEqual([AUTHOR_MINT_PERMISSIONS]);
+        expect(result.merges).toEqual([{ head: result.selectedHead, permissions: AUTHOR_MINT_PERMISSIONS }]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.lockHeld).toBe(false);
     }, 30_000);
 
     it('renews the exact main proof without another receipt when its permission class stays ordinary', async () => {

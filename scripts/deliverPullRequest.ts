@@ -34,7 +34,7 @@ import {
 } from './deliveryReceipt.ts';
 import {
     classifiedDeliveryPort,
-    deliveryWorkflowWriteRequired,
+    classifyDeliveryTarget,
     observeDeliveryPair,
     readLiveDeliveryTarget,
     retryDeliveryClassification,
@@ -4618,7 +4618,7 @@ export async function coordinateDelivery(
     const deliveredHead = await dependencies.serializeDelivery(
         primaryRoot,
         number,
-        ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) =>
+        (boundary) =>
             retryDeliveryClassification(
                 async (markAttempt, observedPair) => {
                     let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
@@ -4634,8 +4634,8 @@ export async function coordinateDelivery(
                         );
                         classificationPort.fetch();
                         const mergeSnapshot = classificationPort.pullRequest(number);
-                        const workflow = deliveryWorkflowWriteRequired(primaryRoot, mergeSnapshot, observedPair);
-                        if (workflow) {
+                        const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
+                        if (classification.workflow) {
                             const ordinary = authorAuth;
                             authorAuth = await dependencies.authenticateAuthor(
                                 primaryRoot,
@@ -4659,8 +4659,7 @@ export async function coordinateDelivery(
                                 classifiedDeliveryPort(
                                     number,
                                     primaryRoot,
-                                    mergeSnapshot,
-                                    workflow,
+                                    classification,
                                     dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
                                 ),
                                 {
@@ -4671,7 +4670,7 @@ export async function coordinateDelivery(
                                             trackerPort
                                         ),
                                 },
-                                markRemoteMutationKnownAbsent
+                                boundary.markRemoteMutationKnownAbsent
                             );
                         } catch (error) {
                             if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -4692,7 +4691,8 @@ export async function coordinateDelivery(
                         authorAuth.session.dispose();
                     }
                 },
-                markRemoteMutationAttempt
+                boundary,
+                number
             )
     );
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
