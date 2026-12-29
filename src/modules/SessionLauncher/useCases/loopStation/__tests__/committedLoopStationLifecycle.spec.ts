@@ -16,10 +16,29 @@ import { resetLoopStationForProject } from '../resetLoopStationForProject';
 import { restoreCommittedLoopStationSnapshot } from '../restoreCommittedLoopStationSnapshot';
 import { stageTrackLoopRemoval } from '../stageTrackLoopRemoval';
 import { stageTrackLoopRestore } from '../stageTrackLoopRestore';
+import { stopLoopsForRemovedTrack } from '../stopLoopsForRemovedTrack';
+import { triggerSlot } from '../triggerSlot';
 
 const project = vi.hoisted(() => ({ root: 'root-a', trackIds: ['track-a', 'track-b'] }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     getAllTracks: () => project.trackIds.map((id) => ({ id, kind: 'audio' })),
+    projectTrackToLiveStrip: vi.fn(),
+}));
+const audio = vi.hoisted(() => {
+    const buffers = new Map<string, AudioBuffer>();
+    return {
+        buffers,
+        getCachedAudioBuffer: vi.fn(({ bufferId }: { bufferId: string }) => buffers.get(bufferId) ?? null),
+        getTrackStrip: vi.fn(() => ({})),
+        openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
+        playLoopStationBuffer: vi.fn(),
+    };
+});
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: audio.getCachedAudioBuffer,
+    getTrackStrip: audio.getTrackStrip,
+    openCachedAudioBufferHold: audio.openCachedAudioBufferHold,
+    playLoopStationBuffer: audio.playLoopStationBuffer,
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     DOC_PREFIX_ROOT: 'root',
@@ -62,6 +81,17 @@ function setPads(...slots: LoopSlot[]): void {
 
 function stopped(slot: CommittedLoopSlot): LoopSlot {
     return { ...slot, state: 'stopped', loopCount: 0 };
+}
+
+function audioBuffer(): AudioBuffer {
+    const data = new Float32Array(4);
+    return {
+        length: 4,
+        sampleRate: 48_000,
+        duration: 4 / 48_000,
+        numberOfChannels: 1,
+        getChannelData: () => data,
+    } as AudioBuffer;
 }
 
 function activeVoice(slot: CommittedLoopSlot) {
@@ -156,10 +186,16 @@ describe('committed Loop Station ownership lifecycle', () => {
 
     it('retains committed loops for a shared track id while still stopping its live loops', () => {
         const first = take('first', 'track-a', 0);
+        const runtimeOnly = take('runtime-only', 'track-a', 1);
         const other = take('other', 'track-b', 0);
-        setPads({ ...first, state: 'playing', loopCount: 4 }, stopped(other));
+        setPads(
+            { ...first, state: 'playing', loopCount: 4, overdubHistory: 'undo' },
+            { ...runtimeOnly, state: 'playing', loopCount: 2 },
+            stopped(other)
+        );
         committedLoopStationStore.set({ slots: [first, other] });
         const { playing, cacheHold } = activeVoice(first);
+        const runtimeVoice = activeVoice(runtimeOnly);
 
         const finalizeRemoval = stageTrackLoopRemoval('track-a', true);
         expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
@@ -167,9 +203,67 @@ describe('committed Loop Station ownership lifecycle', () => {
         finalizeRemoval();
 
         expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
-        expect(loopStationStore.value?.slots).toEqual([stopped(other)]);
+        expect(loopStationStore.value?.slots).toEqual([stopped(first), stopped(other)]);
         expect(playing.stop).toHaveBeenCalledExactlyOnceWith();
         expect(cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(runtimeVoice.playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(runtimeVoice.cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('keeps a shared tracked loop playable when its surviving arrangement becomes active', () => {
+        const first = take('first', 'track-a', 0);
+        const other = take('other', 'track-b', 0);
+        setPads({ ...first, state: 'playing', loopCount: 4, overdubHistory: 'undo' }, stopped(other));
+        committedLoopStationStore.set({ slots: [first, other] });
+        const { playing, cacheHold } = activeVoice(first);
+        const buffer = audioBuffer();
+        audio.buffers.set(first.audioBufferId, buffer);
+        audio.getCachedAudioBuffer.mockClear();
+        audio.playLoopStationBuffer.mockClear();
+        project.trackIds = ['track-b'];
+
+        const finalizeRemoval = stageTrackLoopRemoval('track-a', true);
+        finalizeRemoval();
+        stopLoopsForRemovedTrack({ trackId: 'track-a' });
+
+        expect(loopStationStore.value?.slots).toEqual([stopped(first), stopped(other)]);
+        expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
+        expect(playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+
+        project.trackIds = ['track-a', 'track-b'];
+        audio.playLoopStationBuffer.mockReturnValueOnce({ ready: Promise.resolve(), stop: vi.fn() });
+        triggerSlot('first');
+
+        expect(audio.getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: first.audioBufferId });
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'track-a',
+            buffer,
+            volume: first.volume,
+        });
+        expect(loopStationStore.value?.slots).toEqual([{ ...first, state: 'playing', loopCount: 0 }, stopped(other)]);
+        expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
+    });
+
+    it('restores a retained shared loop once without duplicating its committed or live pad', () => {
+        const first = take('first', 'track-a', 0);
+        const other = take('other', 'track-b', 0);
+        setPads({ ...first, state: 'playing', loopCount: 4 }, stopped(other));
+        committedLoopStationStore.set({ slots: [first, other] });
+        activeVoice(first);
+        const carried = readCommittedTrackLoopSlots('track-a');
+
+        const finalizeRemoval = stageTrackLoopRemoval('track-a', true);
+        project.trackIds = ['track-b'];
+        finalizeRemoval();
+        expect(loopStationStore.value?.slots).toEqual([stopped(first), stopped(other)]);
+
+        project.trackIds = ['track-a', 'track-b'];
+        const finalizeRestore = stageTrackLoopRestore(carried);
+        finalizeRestore();
+
+        expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
+        expect(loopStationStore.value?.slots).toEqual([stopped(first), stopped(other)]);
     });
 
     it('keeps an identical live pad and retires only content removed or replaced by the same root', () => {
