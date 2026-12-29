@@ -448,6 +448,35 @@ describe('ChordTrackLane', () => {
         }
     });
 
+    it('keeps the chord-event menu inside the window at the lower and right edge', () => {
+        const originalWidth = window.innerWidth;
+        const originalHeight = window.innerHeight;
+        window.innerWidth = 800;
+        window.innerHeight = 600;
+        try {
+            executeAppAction.mockResolvedValue(undefined);
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 48 }] };
+            chordTrackStore.set({ enabled: false, events: [{ ...oneEvent, beat: 48 }] });
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const region = screen.getByRole('region', { name: 'Chord track' });
+            region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+            fireEvent.contextMenu(region, { clientX: 790, clientY: 590 });
+
+            const menu = screen.getByRole('menu', { name: /^Chord actions for/ });
+            expect(menu).not.toHaveClass('w-max');
+            expect(menu).toHaveClass('max-w-[calc(100vw-16px)]');
+            expect(menu.style.left).toBe('600px');
+            expect(menu.style.top).toBe('');
+            expect(menu.style.bottom).toBe('10px');
+            expect(menu.style.maxHeight).toBe('calc(-18px + 100vh)');
+            expect(menu.style.overflowY).toBe('auto');
+        } finally {
+            window.innerWidth = originalWidth;
+            window.innerHeight = originalHeight;
+        }
+    });
+
     it('right-clicking an existing chord opens its quality/root/delete menu', async () => {
         executeAppAction.mockResolvedValue(undefined);
         mockChordState = { enabled: false, events: [oneEvent] };
@@ -838,6 +867,31 @@ describe('ChordTrackLane', () => {
         expect(screen.queryByText('Beat 12')).not.toBeInTheDocument();
         resolveAction();
         await waitFor(() => expect(screen.queryByText('Delete Chord')).not.toBeInTheDocument());
+    });
+
+    it('quiets pending chord choices and marks only the chosen values', () => {
+        renderChordLane();
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+        fireEvent.click(screen.getByText('min7'));
+
+        for (const name of ['Quality', 'Root']) {
+            const options = within(screen.getByRole('group', { name })).getAllByRole('menuitemradio');
+            expect(options.length).toBeGreaterThan(0);
+            for (const option of options) {
+                expect(option).toBeDisabled();
+                expect(option).toHaveClass('daw-key-quiet', 'disabled:opacity-100');
+                expect(option).not.toHaveClass('disabled:opacity-50');
+                if (option.getAttribute('aria-checked') === 'true') {
+                    expect(option).toHaveClass('daw-quiet-chosen');
+                } else {
+                    expect(option).not.toHaveClass('daw-quiet-chosen');
+                }
+            }
+            expect(options.filter((option) => option.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+        }
     });
 
     it('implements APG menu navigation, dismissal, and opener focus restoration', () => {

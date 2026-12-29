@@ -25,10 +25,10 @@ import { useCloseOnFocusLeave } from './useCloseOnFocusLeave';
 const PITCH_CLASSES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 
 const optionClassName = (chosen: boolean): string => {
-    const shape = 'rounded px-1.5 py-0.5 text-[11px] transition-colors';
+    const shape = 'rounded px-1.5 py-0.5 text-[11px] transition-colors daw-key-quiet disabled:opacity-100';
 
     if (chosen) {
-        return cn(shape, PICK_ONE_ROW_CLASS_NAMES.selected);
+        return cn(shape, PICK_ONE_ROW_CLASS_NAMES.selected, 'daw-quiet-chosen');
     }
 
     return cn(shape, PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
@@ -247,7 +247,7 @@ export const ChordTrackMenu = ({
         <div
             ref={menuRef}
             className={cn(
-                'daw-floating-surface fixed z-50 w-max min-w-[140px] select-none [-webkit-touch-callout:none] max-w-[calc(100vw-16px)]',
+                'daw-floating-surface fixed z-50 min-w-[140px] select-none [-webkit-touch-callout:none] max-w-[calc(100vw-16px)]',
                 MENU_PANEL_CLASS_NAME
             )}
             style={menuPositionStyle({

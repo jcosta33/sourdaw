@@ -1130,6 +1130,14 @@ describe('PianoRollContextMenu', () => {
         expect(screen.getByText('=64')).toBeDisabled();
     });
 
+    it('keeps disabled velocity buttons at the quiet label colour, not opacity', () => {
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        const minus20 = screen.getByRole('button', { name: '-20%' });
+        expect(minus20).toBeDisabled();
+        expect(minus20).toHaveClass('disabled:text-label-unavailable', 'disabled:opacity-100');
+        expect(minus20).not.toHaveClass('disabled:opacity-50');
+    });
+
     it('onClose is called after triggering actions', () => {
         const notes = [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }];
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} notes={notes} />);

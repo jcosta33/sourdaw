@@ -184,7 +184,7 @@ export function PianoRollContextMenuVelocitySection({ handlers, disabled }: Disa
                         type="button"
                         key={action.key}
                         disabled={disabled}
-                        className={pillBtnClass}
+                        className={`${pillBtnClass} disabled:text-label-unavailable disabled:opacity-100`}
                         onClick={() => action.run(handlers)}
                     >
                         {action.label}
