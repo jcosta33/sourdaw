@@ -5660,7 +5660,11 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            audioLoopPassOriginBeat: 0,
+            audioLoopPassEntrySeconds: 432,
+            audioLoopPassOriginBeat: 432,
+            audioLoopStartSeconds: 432,
+            audioOffsetSeconds: 432,
+            audioUnwrappedOffsetSeconds: 432,
             endBeat: 0,
             loopLength: 0,
             loopOriginBeat: 0,

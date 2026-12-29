@@ -1,4 +1,10 @@
-import { loopOriginEntry, positiveLoopModulo, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { getNotesForClip } from '#/modules/MIDI/useCases';
+import {
+    isBeatInClipLoopWindow,
+    loopOriginEntry,
+    positiveLoopModulo,
+    resolveLoopedOffsetBeats,
+} from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type Clip } from '../../models/Track';
@@ -77,7 +83,55 @@ function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | u
         return undefined;
     }
     const revealsBeforeContent = midiOffsetBeats + (startBeat - context.startBeat) < 0;
-    return revealsBeforeContent ? context.startBeat - midiOffsetBeats : undefined;
+    if (!revealsBeforeContent) {
+        return undefined;
+    }
+    const defaultAnchor = context.startBeat - midiOffsetBeats;
+    return anchorCoveringRevealedRows(context, startBeat, defaultAnchor, loopLengthBeats, midiOffsetBeats);
+}
+
+/**
+ * A fresh leftward reveal shifts every row by the same amount, so an
+ * unanchored clip's admitted rows move into the anchored window except for
+ * those stored before the content offset: those land just below the default
+ * floor and would be excluded. Lower the floor to the earliest row that
+ * sounded before the trim when the whole kept span still fits one loop; a
+ * span wider than the loop cannot be covered by an anchor alone.
+ */
+function anchorCoveringRevealedRows(
+    context: Clip,
+    startBeat: number,
+    defaultAnchor: number,
+    loopLengthBeats: number,
+    midiOffsetBeats: number
+): number {
+    const delta = startBeat - context.startBeat;
+    let earliest = Number.POSITIVE_INFINITY;
+    let latest = Number.NEGATIVE_INFINITY;
+    for (const note of getNotesForClip(context.id)) {
+        const relativeBefore = note.startBeat - midiOffsetBeats;
+        if (
+            !Number.isFinite(relativeBefore) ||
+            !isBeatInClipLoopWindow({
+                relativeBeat: relativeBefore,
+                startBeat: context.startBeat,
+                loopOriginBeat: context.loopOriginBeat,
+                loopLengthBeats,
+                loopEnabled: true,
+            })
+        ) {
+            continue;
+        }
+        const relativeAfter = relativeBefore - delta;
+        earliest = Math.min(earliest, relativeAfter);
+        latest = Math.max(latest, relativeAfter);
+    }
+    const defaultFloor = defaultAnchor - startBeat;
+    if (!(earliest < defaultFloor) || !(latest < earliest + loopLengthBeats)) {
+        return defaultAnchor;
+    }
+    const anchor = startBeat + earliest;
+    return Number.isFinite(anchor) ? anchor : defaultAnchor;
 }
 
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */

@@ -65,7 +65,12 @@ export type ClipStretchStateSnapshot = {
     /** The loop fields the stretch rewrites. Absent, as in entries recorded before, leaves the clip's own. */
     loopLength?: number;
     loopOriginBeat?: number;
-    audioLoopPassOriginBeat?: number;
+    /** A canonical source field records `null` when the clip carried no field to restore. */
+    audioLoopPassOriginBeat?: number | null;
+    audioOffsetSeconds?: number | null;
+    audioUnwrappedOffsetSeconds?: number | null;
+    audioLoopStartSeconds?: number | null;
+    audioLoopPassEntrySeconds?: number | null;
 };
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
