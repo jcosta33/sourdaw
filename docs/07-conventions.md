@@ -754,7 +754,9 @@ export const renderMixdown = async (project: Project): Promise<void> => {
 ### Comments
 
 A comment explains what the code cannot make self-explanatory: the why, or non-obvious mechanics
-such as real-time constraints, hardware quirks, or a spec mandate. A comment narrating what simple
+such as real-time constraints, hardware quirks, or a mandated behavior. Comment only for non-obvious
+reasons, invariants, safety constraints or necessary interface documentation; keep comments minimal
+and never name another file, path, skill, spec or decision record. A comment narrating what simple
 code does is a smell — rename or extract until it is unnecessary, then delete it. No commented-out
 code and no changelog comments: git is the history.
 
