@@ -1,3 +1,4 @@
+// Specs import this module first for side effects so these hoisted mocks register before their other imports.
 import { vi } from 'vitest';
 
 import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';

@@ -1,3 +1,5 @@
+import '../../../__tests__/punchLoopCapturePlacementHardware';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';

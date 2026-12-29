@@ -1,3 +1,5 @@
+import '../../../__tests__/punchLoopCapturePlacementHardware';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';

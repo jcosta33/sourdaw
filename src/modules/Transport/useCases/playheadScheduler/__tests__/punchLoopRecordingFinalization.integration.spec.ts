@@ -1,3 +1,5 @@
+import '../../../__tests__/punchLoopCapturePlacementHardware';
+
 import { getHeads, clone as cloneAutomergeDoc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
