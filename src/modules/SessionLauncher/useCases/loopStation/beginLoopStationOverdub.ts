@@ -314,8 +314,8 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
         replacement?.cancel();
     }
 
-    function adopt(state: 'playing' | 'stopped'): void {
-        adoptCommittedOwner({ pass, slot, state, prepared, holds });
+    function adopt(adoptSlot: LoopSlot, state: 'playing' | 'stopped'): void {
+        adoptCommittedOwner({ pass, slot: adoptSlot, state, prepared, holds });
     }
 
     try {
@@ -336,7 +336,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                     preparedReplacement.commit();
                 } catch (error) {
                     stopLoopSlotAudio(slot.id, false);
-                    adopt('stopped');
+                    adopt(slot, 'stopped');
                     publication.holdTransferred = true;
                     try {
                         cancelReplacement();
@@ -348,7 +348,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                     reportHandoffFailure(error);
                     return;
                 }
-                adopt('playing');
+                adopt(slot, 'playing');
                 publication.holdTransferred = true;
             },
         });

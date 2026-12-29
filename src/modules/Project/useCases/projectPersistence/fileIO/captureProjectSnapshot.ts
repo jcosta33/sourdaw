@@ -20,7 +20,7 @@ import {
     grooveTemplateStore,
     midiStore,
 } from '#/modules/MIDI/stores';
-import { readPersistedClapAuxReturn } from '#/modules/Routing/stores';
+import { readPersistedClapAuxReturn, sidechainStore } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
@@ -208,12 +208,17 @@ function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): t
     return arrState.vcaTracksMigrated === true ? true : undefined;
 }
 
-function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
+function serializeProjectRouting(): Pick<
+    ProjectData,
+    'version' | 'sidechainRoutes' | 'clapDetectorRoute' | 'clapAuxReturn'
+> {
     const sidechainRoutes = getAllSidechainRoutes();
+    const clapDetectorRoute = sidechainStore.value?.clapDetectorRoute;
     const clapAuxReturn = readPersistedClapAuxReturn();
     return {
         version: Array.isArray(clapAuxReturn) ? PAIRED_CLAP_RETURNS_PROJECT_VERSION : CANONICAL_PROJECT_ID_VERSION,
         sidechainRoutes,
+        clapDetectorRoute,
         clapAuxReturn,
     };
 }
