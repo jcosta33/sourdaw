@@ -6,6 +6,7 @@ import { setTimeSignature } from '../../useCases/setTimeSignature';
 import { getTimeSignatureChanges } from '../../useCases/timeSignatureChanges/getTimeSignatureChanges';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetTimeSignatureSessionEntry } from './isTransportSettingSessionEntry';
 import { readPlannedTimeSignatureChanges } from './plannedTimeSignatureChanges';
 import {
     isValidTimeSignature,
@@ -119,4 +120,5 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetTimeSignatureSessionEntry,
 });

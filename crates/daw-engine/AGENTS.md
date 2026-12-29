@@ -300,11 +300,3 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
   of the routing graph. Gain, pan, mute, solo, bypass and transport do not. A bypass of a body that
   declares its own figure dirties it through that figure, not through the bypass: the bypass moves
   what the device declares, and it is the moved declaration that re-aims the pass.
-
-## Verification
-
-Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm cargo:test --package daw-engine <filter>
-```

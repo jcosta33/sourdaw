@@ -61,8 +61,5 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Verification
 
-Locally run only the exact changed spec or filtered Rust test.
-
-- **Focused unit tests**: `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.
 - **Targeted WASM generation**: use the affected package script when generated artifacts must be updated; PR CI verifies the committed surface.
