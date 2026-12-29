@@ -76,7 +76,10 @@ describe('readSoloWithheldPadIndexes', () => {
     });
 
     it('withholds every pad when a VCA solo is the only solo engaged', () => {
-        const vca = { ...createTrack({ id: 'vca-1', name: 'VCA', kind: 'vca', withoutDefaultDevice: true }), soloed: true };
+        const vca = {
+            ...createTrack({ id: 'vca-1', name: 'VCA', kind: 'vca', withoutDefaultDevice: true }),
+            soloed: true,
+        };
         const lead = {
             ...createTrack({ id: 'lead', name: 'Lead', kind: 'audio', withoutDefaultDevice: true }),
             vcaGroupId: 'vca-1',

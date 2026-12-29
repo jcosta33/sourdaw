@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
-import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';

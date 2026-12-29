@@ -1,9 +1,25 @@
-import { readSoloPadWithholding, trackStore } from '#/modules/Arrangement/stores';
+import { readSoloPadWithholding, type Track, trackStore } from '#/modules/Arrangement/stores';
 
 import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
 import { resolveToasterPadBinding } from './resolveToasterPadBinding';
 
 const TOASTER_PAD_COUNT = 16;
+
+function collectHostWithheldPadIndexes(
+    tracks: readonly Track[],
+    hostTrackId: string,
+    withheldPadTrackIds: ReadonlySet<string>
+): Set<number> {
+    const padIndexes = new Set<number>();
+    const children = tracks.filter((track) => track.parentId === hostTrackId);
+    for (let pad = 0; pad < TOASTER_PAD_COUNT; pad++) {
+        const child = children[pad];
+        if (!child || withheldPadTrackIds.has(child.id)) {
+            padIndexes.add(pad);
+        }
+    }
+    return padIndexes;
+}
 
 /**
  * The pads of this device's kit whose hits the engaged solo withholds. A
@@ -23,14 +39,7 @@ export function readSoloWithheldPadIndexes(deviceId: string): ReadonlySet<number
         return padIndexes;
     }
     if (withheldPadHostTrackIds.has(kitTrack.id)) {
-        const children = tracks.filter((track) => track.parentId === kitTrack.id);
-        for (let pad = 0; pad < TOASTER_PAD_COUNT; pad++) {
-            const child = children[pad];
-            if (!child || withheldPadTrackIds.has(child.id)) {
-                padIndexes.add(pad);
-            }
-        }
-        return padIndexes;
+        return collectHostWithheldPadIndexes(tracks, kitTrack.id, withheldPadTrackIds);
     }
     for (const trackId of withheldPadTrackIds) {
         const binding = resolveToasterPadBinding(tracks, trackId);
