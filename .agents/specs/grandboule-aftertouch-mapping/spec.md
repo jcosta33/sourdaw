@@ -13,7 +13,7 @@ sources:
   - .agents/decisions/0015-a-guard-must-be-able-to-fail.md
   - .agents/decisions/0016-ultracode-session-scope-and-standard.md
   - crates/daw-dsp/AGENTS.md — the allocation-free/lock-free RT contract and its default-state trap
-  - src-tauri/AGENTS.md — "Real-time invariants (hard)"
+  - crates/sourdaw-native/AGENTS.md — "Real-time invariants (hard)"
   - Pianoteq 9 user manual, Modartt — https://www.modartt.com/user_manual?product=pianoteq&lang=en
   - Arturia Augmented GRAND PIANO user manual 1.0.0 EN §6.2.4 —
     https://dl.arturia.net/products/augmented-grand-piano/manual/augmented-grand-piano_Manual_1_0_0_EN.pdf
@@ -523,7 +523,7 @@ and what now covers that property.
 ### AC-6 — Mapping evaluation is control-rate and the audio path stays allocation-free and lock-free
 
 `crates/daw-dsp/AGENTS.md` states the contract: **"Allocation-free, lock-free audio path. This is
-the RT contract; keep it passing."** `src-tauri/AGENTS.md` §"Real-time invariants (hard)": **"no heap
+the RT contract; keep it passing."** `crates/sourdaw-native/AGENTS.md` §"Real-time invariants (hard)": **"no heap
 allocation, no locks, no IPC"** on the audio path.
 
 Requirements:
