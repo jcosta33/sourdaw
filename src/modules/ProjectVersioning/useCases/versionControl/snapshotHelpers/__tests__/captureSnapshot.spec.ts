@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => {
     const settledProjectId: { value: string | undefined } = {
         value: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
     };
+    const loopStationValue: { value: unknown } = { value: {} };
     return {
         tracks: { value: {} },
         markers: { value: {} },
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => {
         transport: { value: {} },
         tempoMap: { value: {} },
         takeLanes: { value: {} },
-        loopStation: { value: {} as unknown },
+        loopStation: loopStationValue,
         project: { value: { initialized: true, loading: false, identityPersistencePending: false } },
         settledProjectId,
     };
