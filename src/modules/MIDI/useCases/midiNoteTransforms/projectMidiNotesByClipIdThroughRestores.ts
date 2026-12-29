@@ -36,8 +36,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
  * compares.
  */
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
-    const notesWithAllFields = notes as readonly MidiNote[];
-    return notesWithAllFields.map((note) => structuredClone(note));
+    return (notes as readonly MidiNote[]).map((note) => structuredClone(note));
 }
 
 function noNotesProjection(): void {
