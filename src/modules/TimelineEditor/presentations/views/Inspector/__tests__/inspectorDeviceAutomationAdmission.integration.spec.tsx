@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -558,7 +558,15 @@ describe('Inspector device automation target admission', () => {
                 />
             );
         }
-        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        if (surface === 'panel') {
+            const emptyState = screen.getByText('No automation lanes yet').closest<HTMLElement>('.daw-empty-state-surface');
+            if (!emptyState) {
+                throw new Error('Missing automation empty state');
+            }
+            fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
+        } else {
+            fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        }
 
         const channelReason =
             'Changing Grinder Channel changes its processing latency, and Sourdaw cannot align this automation yet.';
