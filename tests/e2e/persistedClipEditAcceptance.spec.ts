@@ -819,7 +819,7 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
             },
         });
     }, clip.id);
-    await expect.poll(async () => (await observe()).notes[clip.id]?.length).toBe(2);
+    await expect.poll(async () => (await observe()).notes[clip.id].length).toBe(2);
     const before = await observe();
     const point = await clipPoint(page, clip);
     await page.mouse.click(point.x, point.y, { button: 'right' });
@@ -843,8 +843,8 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     expect(split.notes[right.id]).toMatchObject([{ pitch: 67, startBeat: 1, duration: 0.25 }]);
     expect(split.notes[left.id]).toHaveLength(1);
     expect(split.notes[right.id]).toHaveLength(1);
-    expect(left.startBeat + split.notes[left.id]![0]!.startBeat).toBe(clip.startBeat + 1);
-    expect(right.startBeat + split.notes[right.id]![0]!.startBeat).toBe(clip.startBeat + 3);
+    expect(left.startBeat + split.notes[left.id][0].startBeat).toBe(clip.startBeat + 1);
+    expect(right.startBeat + split.notes[right.id][0].startBeat).toBe(clip.startBeat + 3);
     expect(split.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
