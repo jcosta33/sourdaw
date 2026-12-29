@@ -125,7 +125,7 @@ export function TrackListRow({
                     onDragEnd={onDragEnd}
                     data-track-id={track.id}
                     data-drop-target={isDragOver ? true : undefined}
-                    // `main.css` outlines the focused row inside its ground.
+                    // The focused row is outlined inside its ground.
                     className={cn('outline-none focus-visible:outline-none', isDragOver && 'border-t-2 border-ring')}
                 >
                     <TrackHeader track={track} isSelected={isSelected} />

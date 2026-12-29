@@ -45,8 +45,8 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
 
 /**
  * A finger can hover nothing, yet Chrome hovers what it taps before it clicks, so a key drawn then would
- * take the tap. The list is marked from a touch press until another pointer moves, and `main.css` draws no
- * hover on a marked list. The mark reads `pressing` until the tap has its click or turns into a scroll, then
+ * take the tap. The list is marked from a touch press until another pointer moves, and the list draws no
+ * hover while marked. The mark reads `pressing` until the tap has its click or turns into a scroll, then
  * `used`, and only then does the list draw what a row draws without hover. It is written to the DOM to be
  * in place before that click.
  */
@@ -209,8 +209,6 @@ export const TrackListView = ({
         setDragOverIndex(null);
     };
 
-    // The grid owns selection for both inputs: the keyboard in `handleKeyDown`,
-    // the pointer through the row a click lands in.
     const handleRowClick = (event: MouseEvent<HTMLDivElement>): void => {
         // The track id identifies the owning TrackListRow even when a header control is the target.
         const row = event.target instanceof Element ? event.target.closest('[data-track-id]') : null;
@@ -315,7 +313,7 @@ export const TrackListView = ({
                 ref={scrollRef}
                 role="presentation"
                 // The timeline's vertical scrollbar shows this list's offset too, so the rows take the whole
-                // width. Important, to win over `main.css`'s unlayered `scrollbar-width` rules.
+                // width. Important, to win over unlayered `scrollbar-width` rules.
                 className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-width:none]! ${LIST_FOCUS_CLASS}`}
                 onScroll={handleScroll}
                 onKeyDown={(event) => {

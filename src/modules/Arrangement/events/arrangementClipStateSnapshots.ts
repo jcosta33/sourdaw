@@ -74,8 +74,8 @@ export type ClipSatelliteWarpStateSnapshot = {
     readonly enabled: boolean;
     readonly markers: readonly ClipSatelliteWarpMarkerSnapshot[];
     /**
-     * Wire union: the canonical ADR 0024 ids this build writes, plus the
-     * pre-ADR legacy ids (`complex`, `texture`, `beats`) that versioned
+     * Wire union: the canonical ids this build writes, plus the legacy ids
+     * (`complex`, `texture`, `beats`) that versioned
      * command envelopes recorded by earlier builds still carry. Validation
      * admits the union; the satellite store decodes legacy ids back onto the
      * canonical set at the write boundary (`normalizeWarpState`), so
@@ -120,7 +120,7 @@ export type ClipAutomationObjectSnapshot = {
  *  put a retired lane back exactly as it was. Unlike `AutomationLaneSnapshot`
  *  — an id-only reference used where the lane still lives in its own store —
  *  every field of Automation's `AutomationLane` is declared here, because the
- *  generated argument schema closes each object (`additionalProperties: false`)
+ *  argument schema closes each object (`additionalProperties: false`)
  *  and an undeclared field makes the whole envelope unallowlisted. Kept
  *  structural (not imported from Automation's models), because models never
  *  cross the module boundary. */

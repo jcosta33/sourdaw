@@ -10,7 +10,6 @@ import { type SoundPreset, type DevicePreset } from '../../models/SoundPreset';
 
 const AUTHOR = 'Sourdaw';
 
-// ── Helper: create a Faust instrument device preset ──────────────
 
 function faust(moduleId: string, name: string, params: Record<string, number>): DevicePreset {
     return { type: moduleId, name, parameterValues: params };
@@ -35,22 +34,19 @@ function eq(name: string, params: Record<string, number>): DevicePreset {
 
 function distortion(name: string, params: Record<string, number>): DevicePreset {
     return {
-        type: 'builtin-distortion', // Keeping builtin until Faust distortion is added
+        type: 'builtin-distortion',
         name,
         parameterValues: { 'dist-drive': 20, 'dist-tone': 4000, 'dist-output': 0, 'dist-mix': 0.5, ...params },
     };
 }
 
-// ── Helper: create a builtin effect device preset ────────────────
 
 function reverb(name: string, params: Record<string, number>): DevicePreset {
     return {
         type: 'faust-zita-rev1-reverb',
         name,
         // `params` must use the real Zita-Rev1 param ids — decay_time (s),
-        // damping (Hz), dry_wet (0-1) — verified against
-        // `faustEngine/dsp/zita-rev1.dsp` and the matching descriptor in
-        // `models/PluginDescriptors/FaustEffectDescriptors.ts`.
+        // damping (Hz), dry_wet (0-1).
         parameterValues: { decay_time: 3, damping: 6000, dry_wet: 0.3, ...params },
     };
 }
@@ -60,17 +56,15 @@ function delay(name: string, params: Record<string, number>): DevicePreset {
         type: 'faust-tape-delay',
         name,
         // `params` must use the real Tape Delay param ids — delay (s),
-        // feedback (0-0.95), dry_wet (0-1) — verified against
-        // `faustEngine/dsp/tape-delay.dsp` and the matching descriptor in
-        // `models/PluginDescriptors/FaustEffectDescriptors.ts`. `delay` is
-        // seconds, not milliseconds.
+        // feedback (0-0.95), dry_wet (0-1). `delay` is seconds, not
+        // milliseconds.
         parameterValues: { delay: 0.25, feedback: 0.4, dry_wet: 0.3, ...params },
     };
 }
 
 function chorus(name: string, params: Record<string, number>): DevicePreset {
     return {
-        type: 'builtin-chorus', // Keeping builtin until Faust Chorus is added
+        type: 'builtin-chorus',
         name,
         parameterValues: {
             'chorus-rate': 1.5,
@@ -96,12 +90,8 @@ function comp(name: string, params: Record<string, number>): DevicePreset {
     };
 }
 
-// ═══════════════════════════════════════════════════════════════════
-//  FAUST INSTRUMENT PRESETS
-// ═══════════════════════════════════════════════════════════════════
 
 export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
-    // ─── Hammond B3 Organ ────────────────────────────────────────────────
 
     {
         id: 'factory-faust-hammond-gospel',
@@ -264,7 +254,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Rhodes Electric Piano ───────────────────────────────────────────
 
     {
         id: 'factory-faust-rhodes-warm',
@@ -378,7 +367,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Minimoog Lead ───────────────────────────────────────────────────
 
     {
         id: 'factory-faust-moog-classic-lead',
@@ -521,7 +509,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── FM Synth ────────────────────────────────────────────────────────
 
     {
         id: 'factory-faust-fm-dx-bells',
@@ -782,7 +769,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Acid Bass 303 ───────────────────────────────────────────────────
 
     {
         id: 'factory-faust-acid-classic',
@@ -905,7 +891,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Supersaw Unison ─────────────────────────────────────────────────
 
     {
         id: 'factory-faust-supersaw-trance',
@@ -1008,7 +993,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Morphing Synth ─────────────────────────────────────────────────
 
     {
         id: 'factory-faust-morphing-pad',
@@ -1080,12 +1064,9 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Additive Synth ──────────────────────────────────────────────────
 
-    // The additive DSP hardcodes its envelope (en.adsr literals in
-    // additive-synth.dsp), so presets author only the compiled node's real
-    // controls — rolloff, gain, freq, gate. Envelope keys here never reached
-    // the audio (M-016).
+    // The additive DSP hardcodes its envelope, so presets author only the
+    // compiled node's real controls — rolloff, gain, freq, gate.
     {
         id: 'factory-faust-additive-organ',
         name: 'Additive Organ',
@@ -1143,7 +1124,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         isFactory: true,
     },
 
-    // ─── Physical Model String ───────────────────────────────────────────
 
     {
         id: 'factory-faust-pm-pluck',
@@ -1211,7 +1191,6 @@ export const FAUST_INSTRUMENT_PRESETS: SoundPreset[] = [
         author: AUTHOR,
         isFactory: true,
     },
-    // ─── Extra Presets ──────────────────────────────────────────────────
     {
         id: 'factory-faust-minimoog-sub',
         name: 'Deep Sub Bass',

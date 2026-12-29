@@ -137,9 +137,9 @@ export function getTrackEligibility(kind: TrackEligibilityKind): Readonly<TrackE
 }
 
 /**
- * A folder track holding a device that hosts one output per pad (Toaster) drives
- * its child tracks, so it gets a live strip. Which device type does that is
- * AudioEngine's answer (ADR 0063); the caller passes it in because a store may
+ * A folder track holding a device that hosts one output per pad (Toaster)
+ * drives its child tracks, so it gets a live strip. Which device type does
+ * that is AudioEngine's answer; the caller passes it in because a store may
  * not reach a use case.
  */
 export function shouldCreateLiveTrackStrip(

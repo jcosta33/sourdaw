@@ -14,104 +14,74 @@ import {
 import { BUILTIN_PLUGINS } from '../../DeviceParameter';
 
 /**
- * A control's declared range and its actual UI travel can disagree, and nothing
- * in this repo noticed.
+ * A control's declared range and its actual UI travel can disagree.
  *
- * While they disagree and nothing clamps against the declaration, nothing
- * visibly breaks — the knob sweeps its own travel and the engine takes whatever
- * arrives. The moment a write routes through `setDeviceParameter`, which clamps
- * to `minValue`/`maxValue`, **the knob truncates mid-sweep**. #1474 found three
- * on Crumbs by hand (`masterGain` declared 0..1 against a 0..2 knob, `decay`
- * 2 s against 5 s, `release` 5 s against 10 s) and said explicitly that nothing
- * checks this. `release` additionally feeds the export tail
- * (`CrumbsDescriptor.ts:28`, `tail.parameterId: 'release'`), so the
- * under-declaration would have cut a long release short in a bounce.
- *
- * ## What this census compares, and what it cannot
+ * A declared range narrower than the knob's travel **truncates the knob
+ * mid-sweep** when a write routes through `setDeviceParameter`, which clamps to
+ * `minValue`/`maxValue`.
  *
  * The honest statement of the invariant is a **three-way** one:
  *
  *     declared range  ==  knob travel  ==  engine clamp
  *
  * Two of those legs are derivable for every parameter this file compares; the
- * third is derivable for 117 of the 191. So the census is **three-way where it
- * can be and two-way where it cannot**, and it says which is which rather than
- * implying uniform coverage. A two-way row that is honest beats a three-way one
- * that fabricates a clamp from a comment.
+ * third only where the engine clamp can be read. So the census is **three-way
+ * where it can be and two-way where it cannot**, and it says which is which
+ * rather than implying uniform coverage. A two-way row that is honest beats a
+ * three-way one that fabricates a clamp from a comment.
  *
  * **Leg 1 — declared range.** `param.minValue` / `param.maxValue`, read off
  * `BUILTIN_PLUGINS` at test time. This is the number `setDeviceParameter` clamps
  * to, so it is the leg that does the truncating.
  *
  * **Leg 2 — knob travel.** The `min={…}` / `max={…}` numeric literals on the
- * control, read out of the device's `presentations/` TSX. There is no single
- * place this lives: `RotaryKnob` takes `min`/`max` as optional props
- * (`src/components/daw/RotaryKnob.tsx:58-59`) defaulting to **0..100**
- * (`:106-107`), and every panel wraps it in its own local `Knob` that forwards
+ * control, read out of the device's TSX controls. There is no single place this
+ * lives: `RotaryKnob` takes `min`/`max` as optional props defaulting to
+ * **0..100**, and every panel wraps it in its own local `Knob` that forwards
  * them. What varies between panels is not the travel but the *binding* — how the
  * element says which parameter it drives. That variance is itself a finding and
  * is enumerated in `BINDING_ATTRIBUTES` below.
  *
  * A bound or an id may also arrive as an **imported reference** rather than a
- * literal: the constants-extraction campaign authored a cutoff as
- * `min={MIN_AUDIBLE_FREQ_HZ}` / `max={MAX_AUDIBLE_FREQ_HZ}` and a gain trim as
- * `min={GAIN_TRIM_DB.min}`, and Gluten and Crust name their ids through
- * `param={GLUTEN_PARAM_IDS.threshold}`-style member references. Dropping the
- * reference would drop the knob from attribution — silently, since the knob
- * would leave `compared` without joining any other pin — so the reader follows
- * the reference into the file it was imported from and reads the value there,
- * as text and never through an import (Arrangement specs may not import device
- * models; `deps:validate` forbids it). See `readImportedReferences`.
+ * literal: a cutoff as `min={MIN_AUDIBLE_FREQ_HZ}` / `max={MAX_AUDIBLE_FREQ_HZ}`
+ * and a gain trim as `min={GAIN_TRIM_DB.min}`, and Gluten and Crust name their
+ * ids through `param={GLUTEN_PARAM_IDS.threshold}`-style member references.
+ * Dropping the reference would drop the knob from attribution — silently, since
+ * the knob would leave `compared` without joining any other pin — so the reader
+ * follows the reference into the module it was imported from and reads the
+ * value there, as text and never through an import (Arrangement specs may not
+ * import device models). Only a literal `export const` resolves.
  *
  * **Leg 3 — engine clamp.** The two-sided numeric `value.clamp(a, b)` in the
  * Rust `set_param` arm, or in an explicitly mapped one-hop setter whose matching
  * arm passes raw `value` into the clamped parameter. Sources are split per
- * exclusive alternative where a device has one. Covers 117 of 191; every shape
- * it cannot read is named in `ENGINE_CLAMP_COVERAGE`, at the point where the
- * derivation stops.
+ * exclusive alternative where a device has one. Every shape it cannot read is
+ * named in `ENGINE_CLAMP_COVERAGE`.
  *
  * An arm name or a bound may also arrive as an **imported const reference**
- * rather than a literal: the shared-constants campaign rewrote Rust authoring
- * as `"threshold" => value.clamp(THRESHOLD_MIN_DB, THRESHOLD_MAX_DB)` and
- * `DECAY =>` in `crates/daw-dsp/src/params.rs` consts. Dropping the reference
- * would drop the parameter from `threeWay` and the arm name from `contested`
- * — silently, since the row would leave the census without joining any pin —
- * so the reader follows the reference into the module the file's `use` names
- * and reads the `pub const NAME: TYPE = VALUE;` there, as text. The same
- * refusal discipline as the TS leg applies: only a const whose value is a
- * literal number or string resolves; a computed, re-exported, or tuple value
- * stays a counted gap. See `readRustConstReferences`.
+ * rather than a literal: `"threshold" => value.clamp(THRESHOLD_MIN_DB,
+ * THRESHOLD_MAX_DB)` and `DECAY =>`. Dropping the reference would drop the
+ * parameter from `threeWay` and the arm name from `contested` — silently, since
+ * the row would leave the census without joining any pin — so the reader follows
+ * the reference into the module the arm's `use` names and reads the
+ * `pub const NAME: TYPE = VALUE;` there, as text. The same refusal discipline as
+ * the TS leg applies: only a const whose value is a literal number or string
+ * resolves; a computed, re-exported, or tuple value stays a counted gap.
  *
- * ## Coverage is part of the claim
+ * Coverage is part of the claim: **`comparedPerDevice` is asserted by identity**
+ * so a device cannot silently fall to zero — the failure mode this census
+ * exists to catch, turned on itself.
  *
- * A total is not a census. The first revision of this file said "184 across 13
- * devices" and was 184 across **seven** — `native-scoring`, `toaster`, `levain`,
- * `proof`, `yeast` and `grand-boule` were all at zero, and #1474's exact defect
- * could be re-created on `masterGain` in three of them at once, against three
- * shipped `max={2}` knobs, with every assertion green. Four of those six are now
- * covered; two are not, and both are named with their cause in the per-device
- * pin. **`comparedPerDevice` is asserted by identity for that reason** — a
- * device that silently falls to zero is the failure mode this census exists to
- * catch, turned on itself.
- *
- * ## Why the comparison is not a tautology
- *
- * The trap this campaign has been bitten by (`descriptorEngineParamWeld`'s
- * cross-engine blind spot) is an expected value derived from the same source as
- * the actual. It is a live risk *here specifically*, because for a device with
- * no bespoke panel the generic inspector control reads its slider bounds
- * straight off the descriptor —
- * `TimelineEditor/presentations/views/Inspector/DeviceParameterControl.tsx:205-206`
- * (`const min = isLog ? 0 : param.minValue`) — so comparing those two would be
- * comparing `param.minValue` with itself and would pass on every possible
- * defect. Those devices are therefore **excluded by construction** and counted
- * as `generic-ui`; only devices with a hand-written panel, whose literals were
- * typed by a person independently of the descriptor, are compared.
+ * Why the comparison is not a tautology: for a device with no bespoke panel the
+ * generic inspector control reads its slider bounds straight off the descriptor
+ * (`const min = isLog ? 0 : param.minValue`), so comparing those two would
+ * compare `param.minValue` with itself and pass on every possible defect. Those
+ * devices are therefore **excluded by construction** and counted as `generic-ui`;
+ * only devices with a hand-written panel, whose literals were typed by a person
+ * independently of the descriptor, are compared.
  */
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
-
-// ── Source reading ─────────────────────────────────────────────────────────
 
 function stripComments(source: string): string {
     return source.replaceAll(/\/\*[\S\s]*?\*\//g, ' ').replaceAll(/\/\/[^\n]*/g, ' ');
@@ -244,8 +214,6 @@ function readAttribute(tag: string, name: string): string | null {
     }
     return null;
 }
-
-// ── Imported references ─────────────────────────────────────────────────────
 
 type ImportedReferences = {
     readonly importedFilePath: (name: string) => string | null;
@@ -384,51 +352,32 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * The parameter id a binding expression names, if it names one literally.
  *
  * Reading the id from a *named attribute* rather than from anywhere in the tag
- * is load-bearing, and an earlier revision got it wrong. Crust's `AutoKnob`
- * carries two writes — `onAutoChange={(auto) => setParam('attackAuto', auto)}`
- * and `onChange={(v) => setParam('attack', v)}` (`CrustControlZone.tsx:302-306`)
- * — and a tag-wide scan attributed the knob's 0..100 travel to `attackAuto`,
- * whose declared range is the 0..1 of a boolean. That reported two disagreements
- * that do not exist. The auto toggle is not a knob and has no travel; only the
- * value binding does.
+ * is load-bearing: Crust's `AutoKnob` carries an `onAutoChange` naming
+ * `attackAuto` and an `onChange` naming `attack`, and a tag-wide scan
+ * attributes the knob's 0..100 travel to `attackAuto`, whose declared range is
+ * the 0..1 of a boolean. The auto toggle is not a knob and has no travel; only
+ * the value binding does.
  *
- * ## The id is not always the first argument
+ * The literal is taken from **any** argument position, because panels pass a
+ * device id first (`setToasterKitParam(deviceId, 'swing', value)`,
+ * `setLevainParamWithAudio(deviceId, 'masterGain', value)`). The safety
+ * condition is **exactly one** string literal in the argument list. A call
+ * carrying two literals resolves to nothing rather than to a coin flip, and
+ * lands in the unbound count where it can be seen.
  *
- * An earlier revision anchored the call form to `…Param(` immediately followed
- * by the literal, which silently excluded every panel that passes a device id
- * first. `ToasterPanel.tsx:618-656` writes
- * `setToasterKitParam(deviceId, 'swing', value)` and `LevainPanel.tsx:313-321`
- * writes `setLevainParamWithAudio(deviceId, 'masterGain', value)` — four
- * kit-scoped Toaster knobs and Levain's master, all with numeric bounds, all
- * invisible. So the literal is now taken from **any** argument position.
+ * An id may arrive as a table member, not a literal: Gluten and Crust name
+ * their ids through imported id tables (`param={GLUTEN_PARAM_IDS.threshold}`,
+ * `setParam(CRUST_PARAM_IDS.lookahead, v)`). The reference is followed into the
+ * table, the same way a numeric bound is followed into its module. A call form
+ * resolves only when literals and table members together yield **exactly one**
+ * candidate id, and a member expression whose base is not an imported table
+ * (`patch.satDrive`, `preset.tpCeiling`) resolves to nothing, so a local field
+ * can never be misread as a parameter id.
  *
- * The safety condition for widening it is `exactly one` string literal in the
- * argument list. `setBacteriaBandParamWithAudio(deviceId, bandIndex, 'chorusFeedback', value)`
- * still resolves unambiguously; a call carrying two literals resolves to
- * nothing rather than to a coin flip, and lands in the unbound count where it
- * can be seen.
- *
- * ## The id may arrive as a table member, not a literal
- *
- * Gluten and Crust name their ids through imported id tables —
- * `param={GLUTEN_PARAM_IDS.threshold}` (`GlutenPanel.tsx:910`) and
- * `setParam(CRUST_PARAM_IDS.lookahead, v)` (`CrustControlZone.tsx:298`). The
- * reference is followed into the table file (`GlutenParamIds.ts`,
- * `CrustParamIds.ts`), the same way a numeric bound is followed into
- * `#/utils/audioSpectrum`. The safety condition carries over unchanged: a call
- * form resolves only when literals and table members together yield **exactly
- * one** candidate id, and a member expression whose base is not an imported
- * table (`patch.satDrive`, `preset.tpCeiling`) resolves to nothing at all, so a
- * local field can never be misread as a parameter id.
- *
- * ## The id may arrive through a panel action
- *
- * Grand Boule's panels bind writes as `onChange={panel.actions.setLidPosition}`;
- * splitting the panel into sections moved the literal id out of the TSX and into
- * the action's `paramId: 'lidPosition'` member. A whole-attribute action
- * reference is followed into the panel's declared actions module and resolves
- * only that explicit literal. Actions that name their parameter only in their
- * own names (`setMasterGain`) stay unbound rather than guessed.
+ * An id may arrive through a panel action: `onChange={panel.actions.setLidPosition}`
+ * resolves the action's explicit `paramId` literal. Actions that name their
+ * parameter only in their own names (`setMasterGain`) stay unbound rather than
+ * guessed.
  */
 function readBoundParamId(
     expression: string | null,
@@ -475,16 +424,16 @@ function readBoundParamId(
     // An object-argument write. Two shapes occur and they mean opposite things:
     // Crumbs' `onStackChange({ stackCount: v })` names the parameter with the
     // *key*, while Proof's `onPatchChange({ key: 'imgMonoBassFreq', value })`
-    // names it with the key's *value*. Reading the key name in both cases is
-    // what produced the phantom `byParam` entry `"key"` — an id no descriptor
-    // declares, invisible to `compared` and to the per-device gap pins.
+    // names it with the key's *value*. Reading the key name in both cases
+    // produces a phantom `byParam` entry `"key"` — an id no descriptor declares,
+    // invisible to `compared` and to the per-device gap pins.
     //
     // Anchored to a write-call name (`onPatchChange`, `handlePatchChange`,
     // `set…`/`update…` and kin), not to any parenthesised object in the handler:
     // Proof's linked macros open with a pure helper call
     // (`getLinkedBandValues({ values: … })`) before the write, and an unanchored
-    // scan resolved its first argument key as the bound id — a phantom `values`
-    // binding that also hid the real `onPatchChange` key from the census.
+    // scan resolves its first argument key as the bound id — a phantom `values`
+    // binding that also hides the real `onPatchChange` key from the census.
     const objectArgument = /\b(?:set|update|on|handle)\w*\(\s*\{\s*(\w+)\s*:\s*(?:'([\w-]+)')?/.exec(expression);
     if (objectArgument !== null) {
         const keyName = objectArgument[1]!;
@@ -533,41 +482,31 @@ function readParenthesised(source: string, openIndex: number): string {
     return source.slice(openIndex);
 }
 
-// ── The population, and how each device binds a knob to a parameter ────────
-
 /**
  * The JSX attributes a panel may use to say which parameter a knob drives, in
  * the order they are tried.
  *
- * **The variance is the finding.** There is no single place knob travel lives
- * and no single way a control names its parameter. Five spellings are in use
- * across eleven hand-written panels, and all five are load-bearing today:
+ * There is no single place knob travel lives and no single way a control names
+ * its parameter. The spellings in use are all load-bearing today:
  *
- *   - `param={GLUTEN_PARAM_IDS.threshold}`          Gluten (`GlutenPanel.tsx:910`) —
- *                                                  a table member since the constants
- *                                                  campaign; read through
- *                                                  `readImportedReferences`
- *   - `paramId="distMix"`                          Fermenter (`EffectsSection.tsx:131`)
- *   - `k="mix"`                                    Bacteria (`BacteriaPanel.tsx:552`)
- *   - `onChange={(v) => setParam(CRUST_PARAM_IDS.lookahead, v)}`
- *                                                  Crumbs, Crust, ProofChamber
- *                                                  (`CrustControlZone.tsx:298`) — Crust's
- *                                                  id is a table member too
- *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
- *                                                  (`GrandBoulePanelSections.tsx:90`) —
- *                                                  the id is the action's explicit
- *                                                  `paramId` literal
+ *   - `param={GLUTEN_PARAM_IDS.threshold}` — a table member, read through
+ *     `readImportedReferences`
+ *   - `paramId="distMix"`
+ *   - `k="lfo1Rate"`
+ *   - `onChange={(v, transient) => setParam(CRUST_PARAM_IDS.lookahead, v,
+ *     transient)}` — Crumbs, Crust, ProofChamber
+ *   - `onChange={panel.actions.setLidPosition}` — the id is the action's
+ *     explicit `paramId` literal
  *
- * Recorded rather than normalised: normalising is a refactor of eleven panels,
- * and this census has to be able to run *before* that refactor rather than as
- * its reward. The list is deliberately not "any attribute holding a string" —
+ * Recorded rather than normalised: normalising is a refactor of the panels, and
+ * this census has to be able to run *before* that refactor rather than as its
+ * reward. The list is deliberately not "any attribute holding a string" —
  * `id=` and `key=` mean something else on most elements, and accepting them
- * globally bound knobs to the wrong parameter.
+ * globally would bind knobs to the wrong parameter.
  *
  * `onChange` is read last because a control can carry two writes. Crust's
- * `AutoKnob` has `onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}`
- * alongside `onChange={(v) => setParam(CRUST_PARAM_IDS.attack, v)}`
- * (`CrustControlZone.tsx:308-310`); the toggle is not a knob and has no travel.
+ * `AutoKnob` has `onAutoChange={...}` alongside `onChange={...}`; the toggle is
+ * not a knob and has no travel.
  */
 const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
 
@@ -575,10 +514,9 @@ const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
  * A device with a hand-written panel: where its controls live, and how its
  * panel's vocabulary becomes descriptor ids.
  *
- * `translation` is read from source rather than imported, for the same reason
- * `descriptorEngineParamWeld` reads the worklet tables from source: importing
- * `ProofChamberState.ts` from an Arrangement spec is a deep cross-module import
- * into `models/`, which `deps:validate` forbids.
+ * `translation` is read from source rather than imported: importing a device
+ * model from an Arrangement spec is a deep cross-module import that the
+ * dependency boundary forbids.
  */
 type PanelBinding = {
     readonly presentationRoot: string;
@@ -613,8 +551,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
         // The panel speaks camelCase and the descriptor speaks the Rust
         // snake_case (`shimmerAmount` → `shimmer_amount`, `earlyLateBalance` →
         // `early_late`); `ProofChamberPanel.setParam` performs the translation
-        // through this same table before it calls `setDeviceParameter`
-        // (`ProofChamberPanel.tsx:227-240`).
+        // through this same table before it calls `setDeviceParameter`.
         translation: { kind: 'table', source: 'src/modules/ProofChamber/models/ProofChamberState.ts' },
     },
     'native-scoring': {
@@ -868,8 +805,6 @@ it('rejects a handler connected only to an unrelated element', () => {
     expect(readProofCeilingDispatch(changed)).toBeNull();
 });
 
-// ── Leg 2: knob travel ─────────────────────────────────────────────────────
-
 type KnobTravel = {
     readonly paramId: string;
     readonly min: number;
@@ -880,12 +815,12 @@ type KnobTravel = {
 /**
  * The descriptor id each panel action names explicitly.
  *
- * Grand Boule's panels bind writes as `onChange={panel.actions.setX}`. The
- * refactor that split the panel kept each write literal in the action module,
- * inside a `paramId: '…'` object member. Reading only that member keeps the
- * census's rule: an id is bound only where the source states it literally;
- * actions that name their parameter only in their own names stay unbound. The
- * action properties are flat arrows, so each body ends where the next begins.
+ * Grand Boule's panels bind writes as `onChange={panel.actions.setX}`. Each
+ * write literal sits in the action module, inside a `paramId: '…'` object
+ * member. Reading only that member keeps the census's rule: an id is bound only
+ * where the source states it literally; actions that name their parameter only
+ * in their own names stay unbound. The action properties are flat arrows, so
+ * each body ends where the next begins.
  */
 function readActionParamIds(source: string): ReadonlyMap<string, string> {
     const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
@@ -999,23 +934,19 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
     return { byParam, unbound };
 }
 
-// ── Leg 3: the engine clamp ────────────────────────────────────────────────
-
 /**
  * Where each device's `set_param` arms live.
  *
  * Directories, not file lists, so a sub-processor added beside an existing one
  * is picked up without an edit here. Unioned per device rather than split by
- * exclusive-dispatch alternative the way `descriptorEngineParamWeld` splits Dutch
- * Oven's: that split exists to stop one algorithm vouching for another's
- * *coverage*, and the question here is different — a clamp found anywhere on the
- * path is a real bound the value meets. Where two alternatives clamp the same
- * name differently the scanner refuses to guess (see `contested` below) rather
- * than picking one.
+ * exclusive-dispatch alternative: a clamp found anywhere on the path is a real
+ * bound the value meets. Where two alternatives clamp the same name differently
+ * the scanner refuses to guess and records it as `contested` rather than
+ * picking one.
  *
  * `null` means the device has no Rust engine at all, so leg 3 does not exist for
  * it — not that it was skipped. Yeast is a MIDI FX rack implemented entirely in
- * TypeScript (see the device table in `CLAUDE.md`).
+ * TypeScript.
  */
 const ENGINE_SOURCES: Readonly<Record<string, string | null>> = {
     'builtin-crumbs': 'crates/daw-dsp/src/crumbs',
@@ -1085,7 +1016,7 @@ function collectRust(path: string, out: string[] = []): string[] {
     return out;
 }
 
-/** Bodies of every function whose name mentions a parameter, as `descriptorEngineParamWeld` reads them. */
+/** Bodies of every function whose name mentions a parameter. */
 function readParamFunctionBodies(source: string): string[] {
     const bodies: string[] = [];
     const signature = /\bfn\s+([A-Za-z_]\w*param\w*)\s*(?:<[^>]*>)?\s*\(/gi;
@@ -1101,11 +1032,10 @@ function readParamFunctionBodies(source: string): string[] {
 }
 
 /**
- * One clamp bound: a numeric literal, or an imported numeric const. The
- * literal branch keeps the separator-free `NUMBER` the arm reader has always
- * used, so a separated inline literal (`crust`'s `1_000.0`) stays a gap
- * exactly as before this reader learned about consts; a *const's* value
- * parses with `RUST_NUMBER`, whose separators are legal there.
+ * One clamp bound: a numeric literal, or an imported numeric const. The literal
+ * branch keeps the separator-free `NUMBER`, so a separated inline literal
+ * (`crust`'s `1_000.0`) stays a gap; a *const's* value parses with
+ * `RUST_NUMBER`, whose separators are legal there.
  */
 function readRustBound(bound: string, references: RustConstReferences): number | null {
     if (new RegExp(`^${NUMBER}$`).test(bound)) {
@@ -1125,36 +1055,31 @@ type Clamp = readonly [number, number];
  * what stops a multi-statement arm attributing its neighbour's bound.
  *
  * An arm element and a bound may each be an imported const — `DECAY =>` or
- * `value.clamp(THRESHOLD_MIN_DB, THRESHOLD_MAX_DB)` — since the
- * shared-constants campaign; those resolve through
- * `readRustConstReferences`, and the census claims exactly what the defining
- * module wrote down. The campaign's consts restated the literals verbatim
- * (`THRESHOLD_MIN_DB` is the old `-60.0`), so resolution restores the
- * pre-campaign derivation rather than widening it.
+ * `value.clamp(THRESHOLD_MIN_DB, THRESHOLD_MAX_DB)` — which resolve through
+ * `readRustConstReferences`; the census claims exactly what the defining module
+ * wrote down.
  *
  * Shapes deliberately NOT read, because reading them would mean inventing an
  * endpoint or a domain — see `ENGINE_CLAMP_COVERAGE`:
  *   - one-sided `value.max(0.0)` / `.min(n)`
- *   - remapped `(value / 10.0).clamp(0.0, 1.0)` (`grinder/pedals.rs:36-38`) and
- *     `(value * 0.01).clamp(0.0, 1.0)` (`crust/engine.rs:389`), where the clamp
- *     bounds the *transformed* value and say nothing about the wire domain
+ *   - remapped `(value / 10.0).clamp(0.0, 1.0)` and
+ *     `(value * 0.01).clamp(0.0, 1.0)`, where the clamp bounds the *transformed*
+ *     value and says nothing about the wire domain
  *   - bounds that are not one literal author: a function parameter
  *     (`clamped_param`'s `min`/`max`), a tuple member (`WIDTH_RANGE.0`), or a
  *     const the `use` chain does not lead to a numeric or string literal for.
- *     The old blanket refusal of named bounds survives here for `MAX_BANDS`,
- *     `MAX_BURSTS` and `MAX_VOICES`: each is defined more than once with
- *     different values in different modules (`crust/bands.rs:19` = 5 against
- *     `bacteria/engine.rs:22` = 6) and no `use` path says which one a bare
- *     name means
+ *     `MAX_BANDS`, `MAX_BURSTS` and `MAX_VOICES` are each defined more than once
+ *     with different values in different modules, and no `use` path says which
+ *     one a bare name means.
  */
 function readClampsFromFiles(files: readonly string[]): {
     byName: ReadonlyMap<string, Clamp>;
     contested: readonly string[];
 } {
     const found = new Map<string, Set<string>>();
-    // One arm-name element: a string literal, or an all-caps const the campaign
-    // imported (`DECAY`). All-caps only, so a `_ =>` wildcard, an enum variant
-    // (`None =>`), and a local binding can never pose as a wire name.
+    // One arm-name element: a string literal, or an all-caps const (`DECAY`).
+    // All-caps only, so a `_ =>` wildcard, an enum variant (`None =>`), and a
+    // local binding can never pose as a wire name.
     const armElement = String.raw`(?:"[\w-]+"|[A-Z][A-Z0-9_]*)`;
     const armHeader = new RegExp(String.raw`${armElement}(?:\s*\|\s*${armElement})*\s*=>`, 'g');
     // A cast is allowed between `value` and `.clamp`, but no arithmetic: the
@@ -1335,18 +1260,11 @@ function readEngineClampsUnioned(deviceId: string): {
  * A device whose `set_param` reaches several **alternatives**, only one of which
  * is live at a time, chosen by a parameter the user controls.
  *
- * Unioning arm names across such a device is wrong for exactly the reason
- * `descriptorEngineParamWeld.spec.ts:546-565` splits Dutch Oven's sources into
- * `shared` + `perEngine`: "some alternative handles this" is not the claim a
- * user's knob makes. This census made the mirror of that mistake with *values*
- * rather than names — it saw two intervals for one arm name, called the name
- * `contested`, and filed it as a derivation limit.
- *
- * **Nothing was contested.** Each interval is deterministically attributable to
- * a named topology, and the selector is itself a declared parameter. Filing it
- * as unreadable traded two representable findings for silence — and the silence
- * covered dead zones an order of magnitude larger than any row the census did
- * record. See `KNOWN_CLAMP_DISAGREEMENTS` for `gluten.ratio` and `gluten.attack`.
+ * Unioning arm names across such a device is wrong: "some alternative handles
+ * this" is not the claim a user's knob makes. With *values* rather than names,
+ * each interval is deterministically attributable to a named topology, and the
+ * selector is itself a declared parameter. Unreadable intervals would hide dead
+ * zones; `KNOWN_CLAMP_DISAGREEMENTS` records the per-alternative findings.
  *
  * `selectorParamId` is the declared parameter that picks the alternative, and it
  * is asserted to exist on the descriptor: an alternative set whose selector is
@@ -1357,29 +1275,20 @@ type DeviceEngineSplit = {
     readonly selectorParamId: string;
     /**
      * `sources` is a **list**, not a single path. A topology whose `set_param`
-     * spans two files was previously inexpressible, and its second file fell
-     * through to `shared` — where its bounds would be attributed to every
-     * alternative including ones with no such arm at all.
+     * spans two files needs both, or the second file falls through to `shared`
+     * and its bounds are attributed to every alternative including ones with no
+     * such arm.
      */
     readonly alternatives: readonly { readonly engineId: string; readonly sources: readonly string[] }[];
     /**
      * Every remaining `.rs` file under `root`, **named**.
      *
-     * This is the fix for the worst failure this file has had. `sharedFiles`
-     * used to be computed by *subtraction* — everything under `root` not listed
-     * as an alternative — so a fifth topology added without an `ENGINE_SPLITS`
-     * entry silently became a shared bound that all four existing alternatives
-     * were claimed to meet. The census stayed green; changing the new file's
-     * clamp then produced `gluten.ratio@opto clamp[2..12]`, naming a topology
-     * whose `opto.rs` has no `ratio` arm at all. That is "one alternative
-     * vouching for another" — the exact defect the split exists to prevent —
-     * inverted so an *unregistered* file vouched for every alternative.
-     *
      * Naming the shared set makes the partition an identity rather than a
      * difference: `alternatives ∪ shared` must equal what is on disk, exactly,
-     * so a new file has to be classified before the census will run. It is the
-     * same discipline `PANEL_BINDINGS` gets against `hasCustomUI`, and the same
-     * remedy applied to the knob leg two rounds ago.
+     * so a new file has to be classified before the census will run. Computing
+     * the shared set by subtraction would let a new topology vouch for every
+     * alternative. The same discipline `PANEL_BINDINGS` gets against
+     * `hasCustomUI`.
      */
     readonly sharedSources: readonly string[];
 };
@@ -1388,9 +1297,9 @@ const GLUTEN = 'crates/daw-dsp/src/gluten';
 const CHAMBER = 'crates/proof-chamber/src';
 
 const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
-    // Four compressor topologies. `gluten/engine.rs:320-332` forwards every
-    // non-global name to all four; `:456` processes through `active_topology`
-    // alone, so only the selected one is audible.
+    // Four compressor topologies. The engine forwards every non-global name to
+    // all four; processing runs through `active_topology` alone, so only the
+    // selected one is audible.
     gluten: {
         root: GLUTEN,
         selectorParamId: 'topology',
@@ -1414,8 +1323,7 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
             `${GLUTEN}/stereo.rs`,
         ],
     },
-    // The reverb algorithms, split on the same basis and by the same file list
-    // `descriptorEngineParamWeld` uses.
+    // The reverb algorithms, split on the same basis.
     'dutch-oven': {
         root: CHAMBER,
         selectorParamId: 'algorithm',
@@ -1437,9 +1345,9 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
             { engineId: 'convolution', sources: [`${CHAMBER}/convolution.rs`] },
             { engineId: 'hybrid', sources: [`${CHAMBER}/hybrid.rs`] },
         ],
-        // `lib.rs` holds the arms every algorithm sees; the rest are stages
-        // shared across algorithms (`early_reflections.rs` serves plate and FDN
-        // both, `vintage.rs` runs after every algorithm).
+        // The dispatcher holds the arms every algorithm sees; the rest are stages
+        // shared across algorithms (the early-reflections stage serves plate and
+        // FDN both, and vintage runs after every algorithm).
         sharedSources: [
             `${CHAMBER}/decay_curve.rs`,
             `${CHAMBER}/decay_eq.rs`,
@@ -1467,10 +1375,8 @@ type EngineClamps = {
      * Declared source paths that are not on disk — a renamed or deleted file
      * whose `ENGINE_SPLITS` entry was not updated.
      *
-     * Collected rather than thrown. `git mv gluten/opto.rs optical.rs` used to
-     * kill the spec at module load with a raw `ENOENT` and **zero tests run**,
-     * so nothing named the stale entry and no assertion fired. A guarded read
-     * turns that into a normal red that says which entry to fix.
+     * Collected rather than thrown, so a stale entry becomes a normal red that
+     * names the entry to fix instead of killing the spec at module load.
      */
     readonly missingSources: readonly string[];
     /** `.rs` files on disk that no alternative and no `sharedSources` entry claims. */
@@ -1554,8 +1460,6 @@ function resolveClamps(engine: EngineClamps, name: string): { engineId: string |
     return rows;
 }
 
-// ── The join ───────────────────────────────────────────────────────────────
-
 type Comparison = {
     readonly deviceId: string;
     readonly paramId: string;
@@ -1605,10 +1509,8 @@ type Census = {
      * Three-way parameters per device — a zero here means **leg 3 is blind for
      * that whole device** and every one of its rows is silently two-way.
      *
-     * Split out from the `threeWay` total for the reason the knob leg was:
-     * deleting a device's `ENGINE_SOURCES` entry moved exactly one aggregate
-     * number, and since adding a device already forces seven count edits, a low
-     * total reads as one more expected change. Per-device it is a named zero.
+     * Split out from the `threeWay` total so a missing entry is a named zero
+     * rather than a one-number aggregate change.
      */
     readonly threeWayPerDevice: ReadonlyMap<string, number>;
     /** Split source paths declared but absent from disk, per device. */
@@ -1621,7 +1523,7 @@ type Census = {
     readonly clampDisagree: readonly ClampRow[];
     /**
      * Arm names whose clamp differs between two files on the same device, so no
-     * single interval can be claimed. The seventh not-derivable shape.
+     * single interval can be claimed.
      */
     readonly contestedClamps: ReadonlyMap<string, readonly string[]>;
 };
@@ -1745,8 +1647,6 @@ function buildCensus(): Census {
 
 const CENSUS = buildCensus();
 
-// ── Findings ───────────────────────────────────────────────────────────────
-
 type RangeDisagreement = {
     readonly deviceId: string;
     readonly paramId: string;
@@ -1770,8 +1670,7 @@ type RangeDisagreement = {
  * a listed row must still disagree with exactly the numbers written here, and an
  * unlisted disagreement reds immediately. A row that stops being a defect reds
  * until it is deleted, so this table cannot become the place defects go to be
- * forgotten — the same discipline `KNOWN_ENGINE_GAPS` uses in
- * `descriptorEngineParamWeld.spec.ts`.
+ * forgotten.
  *
  * Nothing here is "fixed" by widening the declaration to match the knob. That
  * makes the census green in one line and is the evasion this task most invites:
@@ -1829,78 +1728,42 @@ const KNOWN_RANGE_DISAGREEMENTS: readonly RangeDisagreement[] = [
  * Written here, at the point the derivation stops, rather than only in a PR
  * description: a future lane reading this file will otherwise assume the third
  * leg is covered everywhere and build on it. It is **not** a population-wide
- * equality. It covers 117 of the 191 compared parameters — the ones whose arm
- * contains a two-sided numeric `value.clamp(a, b)` (bounds literal or resolved
- * through an imported const) or whose explicitly mapped
- * one-hop provider does. The remaining 74 are not
- * skipped for effort; each shape below yields no interval to compare, and
- * inventing one is exactly the "fabricate a clamp from a comment" this census
- * must not do.
+ * equality. It covers the parameters whose arm contains a two-sided numeric
+ * `value.clamp(a, b)` (bounds literal or resolved through an imported const) or
+ * whose explicitly mapped one-hop provider does. The rest are not skipped for
+ * effort; each shape below yields no interval to compare, and inventing one is
+ * exactly the "fabricate a clamp from a comment" this census must not do.
  *
- *  1. **No clamp at all.** `self.x = value` / `x.set(value)` — 52 arms across
- *     the scanned crates. Crumbs' `master_gain.set(value)`
- *     (`crates/daw-dsp/src/crumbs/engine.rs:717`) is #1474's own example, and it
- *     is why the descriptor was the only thing that could have truncated that
- *     knob. "Unbounded" is not a range that can be equal or unequal to 0..2.
- *  2. **One-sided.** `value.max(0.0)` — 21 arms, including Crumbs `decay`
- *     (`crumbs/engine.rs:729`) and `release` (`:739`), plus `attack` (`:719`) and
- *     `hold` (`:724`), which #1474 did not name but are the same shape. A floor
- *     with no ceiling gives one endpoint; the other would have to be invented.
- *  3. **Clamp on a *transformed* value.** `(value / 10.0).clamp(0.0, 1.0)`
- *     (`grinder/pedals.rs:36-38`), `(value * 0.01).clamp(0.0, 1.0)`
- *     (`crust/engine.rs:389`). The bound describes the post-transform value, so
- *     reading `0..1` off it would assert a wire domain of 0..1 for a control
- *     whose wire domain is 0..10 or 0..100 — a false disagreement on every row.
- *     The scanner's regex requires `value` or `(value as T)` immediately before
- *     `.clamp`, which excludes these by construction.
- *  4. **Clamp one or more hops away.** ~118 arms are pure pass-throughs to a
- *     sub-processor's own `set_param` (`toaster/engines/mod.rs:409-435`,
- *     `proof-chamber/src/lib.rs:281-297`), and ~27 hand the raw value to a setter
- *     that may or may not clamp inside (`bacteria/engine.rs:815-824`).
- *  5. **Const bounds without one literal author.** The shared-constants
- *     campaign moved bounds into imported consts, and
- *     `readRustConstReferences` follows the file's `use` to the defining
- *     module's literal (`THRESHOLD_MIN_DB` → −60.0), the way the knob leg
- *     follows `min={GAIN_TRIM_DB.min}`. What stays refused is every other
- *     const shape: a computed or re-exported value, a tuple member
- *     (`WIDTH_RANGE.0`), a helper's own parameters (`clamped_param`'s
- *     `min`/`max`), and a name that arrives through no `use` path —
- *     `MAX_BANDS`, `MAX_BURSTS` and `MAX_VOICES` are each defined more than
- *     once with different values in different modules (`crust/bands.rs:19` = 5
- *     against `bacteria/engine.rs:22` = 6), so a bare name still picks the
- *     wrong one.
- *  6. **Two files in one source group clamping the same name differently.**
- *     A name can then carry two intervals with nothing to attribute them to.
+ *  1. **No clamp at all.** `self.x = value` / `x.set(value)`. "Unbounded" is not
+ *     a range that can be equal or unequal to a declared one.
+ *  2. **One-sided.** `value.max(0.0)` / `.min(n)`. A floor with no ceiling gives
+ *     one endpoint; the other would have to be invented.
+ *  3. **Clamp on a *transformed* value.** `(value / 10.0).clamp(0.0, 1.0)`.
+ *     The bound describes the post-transform value, so reading `0..1` off it
+ *     would assert a wire domain of 0..1 for a control whose wire domain is
+ *     0..10 or 0..100 — a false disagreement on every row. The scanner's regex
+ *     requires `value` or `(value as T)` immediately before `.clamp`, which
+ *     excludes these by construction.
+ *  4. **Clamp one or more hops away.** Pure pass-throughs to a sub-processor's
+ *     own `set_param` or a setter that may or may not clamp inside.
+ *  5. **Const bounds without one literal author.** `readRustConstReferences`
+ *     follows the `use` to the defining module's literal, as the knob leg
+ *     follows `min={GAIN_TRIM_DB.min}`. A computed or re-exported value, a tuple
+ *     member (`WIDTH_RANGE.0`), a helper's own parameters (`clamped_param`'s
+ *     `min`/`max`), and a name that arrives through no `use` path stay refused:
+ *     `MAX_BANDS`, `MAX_BURSTS` and `MAX_VOICES` are each defined more than once
+ *     with different values in different modules, so a bare name picks the wrong
+ *     one.
+ *  6. **Two files in one source group clamping the same name differently.** A
+ *     name can then carry two intervals with nothing to attribute them to.
  *     `contested` collects these and refuses the name rather than picking a
- *     file.
- *
- *     **This entry used to be much larger, and most of it was this census's own
- *     mistake.** Clamps were unioned per *device*, so a name clamped differently
- *     by two exclusive alternatives looked identical to a genuinely ambiguous
- *     one. `gluten` (`ratio`, `attack`) and `dutch-oven` (`decay`, `damping`)
- *     were filed here — and they are not ambiguous at all: each interval belongs
- *     to a named topology or algorithm, selected by a parameter the *descriptor
- *     itself declares*. Filing them as unreadable traded eight recordable
- *     findings for silence, and the silence covered the largest dead zone in the
- *     census (`gluten.ratio` on Diode: 14 of 19 units of travel). Clamps are now
- *     keyed by (source group, name) — see `ENGINE_SPLITS` — and both devices are
- *     empty here.
- *
- *     What remains is the real thing: `bacteria.spectralBlur`, clamped 0..1 in
- *     `spectral.rs:35` and 0..0.999 in `stft.rs:219` — two stages of one signal
- *     path, both live at once, with no selector to attribute them to — and seven
- *     Toaster arms spread across its twenty-nine pad engines, none of which is a
- *     declared parameter.
- *  7. **Crumbs' enum dispatch, specifically.** The public `set_param`
- *     (`crumbs/mod.rs:95-101`) clamps nothing: it maps the name to a
- *     `CrumbsParam` through `parse_crumbs_param` (`crumbs/types.rs:321`) and
- *     dispatches into `crumbs/engine.rs:715`, where the arms are enum variants
- *     rather than string literals. **This scanner therefore reads zero clamps
- *     for Crumbs** — the device #1474's three defects were found on. Its knob
- *     leg is fully covered (13 of 13 parameters compared, `noKnob` 0), so the
- *     defect class is caught there; but a Crumbs-only clamp defect is invisible
- *     to this file, and closing that needs a name→variant→clamp join that this
- *     lane did not build.
+ *     file. Clamps are keyed by (source group, name).
+ *  7. **Crumbs' enum dispatch.** The public `set_param` clamps nothing: it maps
+ *     the name to a `CrumbsParam` through `parse_crumbs_param` and dispatches to
+ *     enum-variant arms rather than string literals. **This scanner therefore
+ *     reads zero clamps for Crumbs.** Its knob leg is fully covered, so the
+ *     defect class is caught there; a Crumbs-only clamp defect is invisible here
+ *     and needs a name→variant→clamp join.
  *
  * `notDerivable` is asserted rather than merely described, so that a later lane
  * that closes one of these shapes has to come here and delete the row.
@@ -1936,8 +1799,8 @@ type ClampDisagreement = {
     readonly clamp: readonly [number, number];
     /**
      * `engine-narrower` — the descriptor and knob offer travel the DSP silently
-     * discards; the user turns the knob through a dead zone. This is the mirror
-     * of #1474 and the one that costs something.
+     * discards; the user turns the knob through a dead zone. This is the one
+     * that costs something.
      *
      * `engine-wider` — the engine tolerates more than the UI offers. Nothing is
      * truncated and nothing is dead; the product simply exposes less than the
@@ -1948,19 +1811,18 @@ type ClampDisagreement = {
 };
 
 /**
- * Declared range and engine clamp that disagree, for the 117 parameters where
- * the clamp is derivable.
+ * Declared range and engine clamp that disagree, where the clamp is derivable.
  *
- * Every row's verdict is a **claim with its evidence**, not a settled fact — the
- * point of writing them next to the data rather than in a merged PR body is that
- * the next person to touch one of these numbers can check the reasoning.
+ * Every row's verdict is a **claim with its evidence**, not a settled fact: the
+ * point of writing them next to the data is that the next person to touch one
+ * of these numbers can check the reasoning.
  *
- * Nothing here is fixed by editing the declaration to match, and for a reason
- * that is specific rather than procedural: in five of the seven rows the
- * *declaration and the knob already agree with each other*, so the declaration
- * is the side with two votes. Changing it to match the engine would move the
- * knob's travel out of agreement and trade one disagreement for another.
- * Asserted in both directions — a row that stops disagreeing reds until deleted.
+ * Nothing here is fixed by editing the declaration to match, for a reason that
+ * is specific rather than procedural: where the *declaration and the knob
+ * already agree with each other*, the declaration is the side with two votes.
+ * Changing it to match the engine would move the knob's travel out of agreement
+ * and trade one disagreement for another. Asserted in both directions — a row
+ * that stops disagreeing reds until deleted.
  */
 const KNOWN_CLAMP_DISAGREEMENTS: readonly ClampDisagreement[] = [
     {
@@ -2124,12 +1986,9 @@ const KNOWN_CLAMP_DISAGREEMENTS: readonly ClampDisagreement[] = [
             '`chorusFeedback` and `phaserFeedback` are two rows.',
     },
 
-    // ── Dutch Oven, surfaced by the same split ────────────────────────────
-    //
-    // Five rows the union hid under `contested: ['damping', 'decay']`. Both
-    // names are declared 0..0.999 and both knobs travel 0..0.999
-    // (`ProofChamberPanel.tsx:557`, `:617`), so the declaration and the knob
-    // agree and only the per-algorithm clamp differs.
+    // Dutch Oven's per-algorithm rows. Both names are declared 0..0.999 and both
+    // knobs travel 0..0.999, so the declaration and the knob agree and only the
+    // per-algorithm clamp differs.
     {
         deviceId: 'dutch-oven',
         paramId: 'decay',
@@ -2200,12 +2059,11 @@ const KNOWN_CLAMP_DISAGREEMENTS: readonly ClampDisagreement[] = [
 
 describe('declared parameter range agrees with the knob that drives it', () => {
     it('reads real knob travel out of the panels it claims to read', () => {
-        // An absence assertion needs a presence pin (ADR 0015 rule 4). If
-        // `readTag` regressed, or the binding attributes stopped matching, every
-        // device would report zero bound knobs and the equality assertion below
-        // would pass vacuously on an empty population. Pin travel from four
-        // panels that use four *different* binding attributes, including the
-        // exact parameter #1474 fixed.
+        // An absence assertion needs a presence pin. If `readTag` regressed, or
+        // the binding attributes stopped matching, every device would report
+        // zero bound knobs and the equality assertion below would pass vacuously
+        // on an empty population. Pin travel from four panels that use four
+        // *different* binding attributes.
         const crumbs = readPanelKnobs('builtin-crumbs').byParam;
         expect(crumbs.get('masterGain')?.[0]?.min).toBe(0);
         expect(crumbs.get('masterGain')?.[0]?.max).toBe(2); // onChange binding
@@ -2216,7 +2074,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(gluten.get('ratio')?.[0]?.max).toBe(20);
 
         const bacteria = readPanelKnobs('bacteria').byParam;
-        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // k= binding
+        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // paramId binding
 
         const chamber = readPanelKnobs('dutch-oven').byParam;
         // Reached only through the PARAM_MAP translation: the panel spells this
@@ -2226,9 +2084,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     });
 
     it('compares a population derived from the descriptors, not a hand-kept list', () => {
-        // Hand-maintained device lists have been wrong four times in this
-        // campaign, so the set of devices with a bespoke panel is *derived* from
-        // `hasCustomUI` and the binding table is required to cover it exactly. A
+        // The set of devices with a bespoke panel is *derived* from
+        // `hasCustomUI`, and the binding table is required to cover it exactly. A
         // device that gains a custom panel without an entry here reds; an entry
         // for a device that loses its panel reds too.
         const withCustomUi = BUILTIN_PLUGINS.filter((descriptor) => descriptor.hasCustomUI === true)
@@ -2320,50 +2177,35 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             expect(row!.declared).toStrictEqual(known.declared);
             expect(row!.travel).toStrictEqual(known.travel);
             // The engine clamp is part of the recorded evidence, so it is
-            // asserted like the rest of it. This is the assertion the first
-            // revision of the `lfoRate` row needed and did not have: its prose
-            // said leg 3 could not reach `lfo_rate` while the census beside it
-            // was already deriving 0..5000. A verdict that misdescribes its own
-            // evidence now reds.
+            // asserted like the rest of it. A verdict that misdescribes its own
+            // evidence reds.
             expect(row!.clamp).toStrictEqual(known.clamp);
         }
     });
 
     it('records how much of the population each leg actually covers', () => {
         // Count provenance. These are pinned so the census cannot silently
-        // shrink: a refactor that renames a binding attribute, or moves a panel
-        // out of `presentations/`, drops parameters out of `compared` into
-        // `noKnob` without changing any assertion above. Pinning the split turns
-        // that into a red.
+        // shrink: a refactor that renames a binding attribute, or moves a panel,
+        // drops parameters out of `compared` into `noKnob` without changing any
+        // assertion above. Pinning the split turns that into a red.
         //
         // compared = descriptor parameters on a bespoke-panel device that the
-        // scanner bound to exactly one knob with two numeric bounds. Two fewer
-        // since #2076: the XY morph position is UI-resolved and no longer a
-        // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
+        // scanner bound to exactly one knob with two numeric bounds.
         expect(CENSUS.compared.length).toBe(191);
         expect(CENSUS.agree.length).toBe(190);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 117 of 191 is the honest size of the three-way census; the
-        // other 74 are two-way only, for the shapes named in
+        // clamp. The rest are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
-        //
-        // One higher than the pre-constants-campaign 116, and the rise is
-        // named: following imported const references also resolves same-file
-        // literal consts, which made bacteria's `sampleRateReduce` derivable
-        // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
-        // authored in both `distortion.rs` and `lofi.rs`). Coverage grew by
-        // resolving a real bound; no leg moved down.
         expect(CENSUS.threeWay.length).toBe(117);
 
-        // The findings themselves, **by identity**. This was a bare count, which
-        // is the wrong shape for a list of named defects: one row leaving while
-        // another arrives is invisible to a count and is exactly the swap the
-        // per-device pins exist to catch. Keyed by engine, because a row is
-        // per (device, parameter, alternative).
+        // The findings themselves, **by identity**: a bare count is the wrong
+        // shape for a list of named defects, since one row leaving while another
+        // arrives is invisible to a count. Keyed by engine, because a row is per
+        // (device, parameter, alternative).
         expect(
             CENSUS.clampDisagree.map((row) => `${row.deviceId}.${row.paramId}@${row.engineId ?? 'shared'}`)
         ).toStrictEqual([
@@ -2388,9 +2230,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // values has no "travel" — the control steps between members rather than
         // sweeping — so the three-way comparison does not apply and forcing it
         // would report every one of them as a disagreement. Named rather than
-        // counted: with `noKnob` and `ambiguous` already identity-pinned, this
-        // was the last route by which a parameter could leave `compared` without
-        // any assertion naming it.
+        // counted so a parameter cannot leave `compared` without an assertion
+        // naming it.
         expect(CENSUS.notContinuous).toStrictEqual([
             'dutch-oven.algorithm',
             'gluten.oversampling',
@@ -2399,12 +2240,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     });
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
-        // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 193 says nothing about distribution: the first
-        // revision reported "184 across 13 devices" while six of the thirteen
-        // were at zero, and #1474's exact defect could be re-created on
-        // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
-        // shipped `max={2}` knobs — with the spec still green. A census whose
+        // A total says nothing about distribution: a device at zero can sit
+        // beside a large total with the spec still green. A census whose
         // coverage can silently shrink is the failure mode this file exists to
         // prevent, applied to itself.
         expect(Object.fromEntries(CENSUS.comparedPerDevice)).toStrictEqual({
@@ -2412,8 +2249,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'dutch-oven': 17,
             fermenter: 57,
             gluten: 24,
-            // Two fewer since #2076: the XY morph position is UI-resolved and
-            // no longer a descriptor parameter with a knob.
+            // The XY morph position is UI-resolved, so it is not a descriptor
+            // parameter with a knob.
             bacteria: 39,
             grinder: 25,
             crust: 6,
@@ -2426,14 +2263,12 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // gesture supplies its descriptor id separately.
             proof: 4,
 
-            // ── The zeros. Each is a real gap with a real cause. ──────────────
-            //
+            // The zeros, each a real gap with a real cause.
             // The Tuner has no knobs: `a4_hz` is a numeric field, `mute` and
             // `tone` are toggles. Nothing to compare, and no defect implied.
             'native-scoring': 0,
-            // Yeast declares no device parameters at all (#4650 removed the
-            // four `arp_*` ids no runtime read), so there is nothing to
-            // compare; its panel renders 48 per-processor rack controls — see
+            // Yeast declares no device parameters, so there is nothing to
+            // compare; its panel renders per-processor rack controls — see
             // `unboundKnobs`.
             yeast: 0,
             // The lid knob's action states its descriptor id explicitly
@@ -2446,26 +2281,17 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     });
 
     it('pins three-way coverage per device, so leg 3 cannot go dark on one device', () => {
-        // Same remedy as `comparedPerDevice`, applied to the leg that still had
-        // the hole. Deleting a device's `ENGINE_SOURCES` entry — the shape of
-        // adding a device and forgetting it, since a missing key was handled
-        // exactly like Yeast's deliberate `null` — moved **one** aggregate
-        // number and nothing else. Adding a device already forces seven count
-        // edits, so a low total reads as one more expected change. Per device it
-        // is a named zero that has to be justified.
+        // Per-device coverage for leg 3: a missing `ENGINE_SOURCES` entry would
+        // otherwise look like Yeast's deliberate `null` and move only one
+        // aggregate number. Per device it is a named zero that has to be
+        // justified.
         expect(Object.fromEntries(CENSUS.threeWayPerDevice)).toStrictEqual({
             fermenter: 53,
             gluten: 21,
-            // One higher than before const references resolved:
-            // `sampleRateReduce` clamps to a file-local literal const
-            // (`MAX_SR_DIVIDER = 64`, authored identically in
-            // `distortion.rs` and `lofi.rs`), which the literal-only reader
-            // could not see.
             bacteria: 21,
             'dutch-oven': 12,
-            // Only four of Grinder's 25 compared parameters reach leg 3: most of
-            // its arms are the transformed-value shape `(value / 10.0).clamp(…)`
-            // (`grinder/pedals.rs:36-38`), deliberately unreadable.
+            // Most of Grinder's arms are the transformed-value shape
+            // `(value / 10.0).clamp(…)`, deliberately unreadable.
             grinder: 4,
             toaster: 3,
             crust: 2,
@@ -2477,12 +2303,11 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // clamps another call away.
             proof: 0,
 
-            // ── Leg 3 is blind for these four, each for a stated reason. ─────
+            // Leg 3 is blind for these devices, each for a stated reason.
             //
             // Crumbs' arms are enum variants behind `parse_crumbs_param`, so the
-            // string-arm scanner reads nothing — see `ENGINE_CLAMP_COVERAGE`.
-            // This is the device #1474's defects were found on; its knob leg is
-            // fully covered, its clamp leg is not.
+            // string-arm scanner reads nothing — see `ENGINE_CLAMP_COVERAGE`. Its
+            // knob leg is fully covered; its clamp leg is not.
             'builtin-crumbs': 0,
             // No parameter compared at all — see `comparedPerDevice`.
             'native-scoring': 0,
@@ -2499,25 +2324,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     });
 
     it('requires every source under a split root to be classified, by identity not subtraction', () => {
-        // The worst regression this file has had, closed. `sharedSources` used
-        // to be computed by subtraction, so a fifth Gluten topology added
-        // without an `ENGINE_SPLITS` entry became a *shared* bound that all four
-        // existing alternatives were claimed to meet — census green, and then
-        // `gluten.ratio@opto` reporting a clamp from a file that is not opto and
-        // for an arm `opto.rs` does not have.
+        // The partition is an identity: alternatives ∪ shared must equal what is
+        // on disk. Computing `sharedSources` by subtraction would let a new
+        // topology vouch for every alternative.
         //
-        // Now the partition is an identity: alternatives ∪ shared must equal
-        // what is on disk.
-        //
-        // **Stale entries are asserted first, on purpose.** A rename trips both
+        // Stale entries are asserted first, on purpose. A rename trips both
         // halves — the old path goes missing and the new one is unclassified —
-        // and the actionable half is the one naming the entry to edit. Assert
-        // the other way round and `git mv opto.rs optical.rs` reports only
-        // "optical.rs is undeclared", which reads as "go add an entry" when the
-        // right fix is "update the one you already have".
-        //
-        // `git mv` used to kill the run at module load with a raw ENOENT and
-        // **zero tests executed**, so nothing named the stale entry at all.
+        // and the actionable half is the one naming the entry to edit; reported
+        // the other way round, a rename reads as "add an entry" when the right
+        // fix is to update the one already present.
         expect(Object.fromEntries(CENSUS.missingEngineSources)).toStrictEqual(
             Object.fromEntries([...CENSUS.missingEngineSources.keys()].map((deviceId) => [deviceId, []]))
         );
@@ -2539,10 +2354,10 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('requires an engine-source decision for every device with a panel', () => {
         // `ENGINE_SOURCES` is keyed by hand and consulted by lookup, so a device
-        // added to `PANEL_BINDINGS` and forgotten here read as `undefined` and
-        // was treated exactly like Yeast's deliberate `null`. Making the key
-        // sets identical turns "forgot the entry" into a red, and forces `null`
-        // — "this device has no Rust engine" — to be written down on purpose.
+        // added to `PANEL_BINDINGS` and forgotten here reads as `undefined` and
+        // is treated exactly like Yeast's deliberate `null`. Making the key sets
+        // identical turns "forgot the entry" into a red, and forces `null` —
+        // "this device has no Rust engine" — to be written down on purpose.
         expect(Object.keys(ENGINE_SOURCES).sort()).toStrictEqual(Object.keys(PANEL_BINDINGS).sort());
         expect(ENGINE_SOURCES.yeast).toBeNull();
     });
@@ -2551,9 +2366,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // A binding that resolves to the *wrong* string is worse than one that
         // resolves to nothing: it is absent from `compared`, from `noKnob` and
         // from `unboundKnobs`, so every other pin stays green while a control
-        // goes uncovered. `ProofImagerSection.tsx:121` was one —
-        // `onPatchChange({ key: 'imgMonoBassFreq', … })` resolved to the literal
-        // key name `"key"`, a phantom entry for a knob travelling 40..200.
+        // goes uncovered. An `onPatchChange({ key: 'imgMonoBassFreq', … })`
+        // would resolve to the literal key name `"key"`, a phantom entry for a
+        // knob travelling 40..200.
         //
         // Asserted by identity, not count, because which ids these are is the
         // whole diagnostic value: `toaster`'s eight are pad-scoped writes that
@@ -2604,11 +2419,11 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     });
 
     it('names the arm names two files clamp differently, the seventh unreadable shape', () => {
-        // `contested` was computed and forwarded and never read — a shape the
-        // file's own prose claimed was enumerated in `ENGINE_CLAMP_COVERAGE`
-        // while being absent from it. `gluten.ratio` and `gluten.attack` are in
-        // `compared` (the presence pin even asserts `ratio` max 20), so they are
-        // two-way rows for *this* reason and not one of the other six.
+        // `contested` must stay a tested part of the claim: a name with two
+        // intervals from two files in one source group is two-way for this reason
+        // rather than one of the other six shapes. `gluten.ratio` and
+        // `gluten.attack` are in `compared` (the presence pin even asserts
+        // `ratio` max 20).
         expect(Object.fromEntries(CENSUS.contestedClamps)).toStrictEqual({
             'builtin-crumbs': [],
             fermenter: [],
@@ -2619,7 +2434,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             crust: [],
             'grand-boule': [],
             'native-scoring': [],
-            // Gluten and Dutch Oven are ABSENT now — their intervals were
+            // Gluten and Dutch Oven are absent: their intervals are
             // per-alternative, not unattributable, and are recorded as findings.
             'dutch-oven': [],
             gluten: [],
@@ -2670,17 +2485,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         ).toStrictEqual(['scHpfFreq', 'scLpfFreq']);
 
         // And the shape that must stay ABSENT. `(value / 10.0).clamp(0.0, 1.0)`
-        // at `crates/daw-dsp/src/grinder/pedals.rs:36-38` bounds the transformed
-        // value, not the wire domain; reading it as 0..1 would report a false
-        // disagreement against a control whose wire domain is 0..10. If the
-        // regex ever stops requiring `value` immediately before `.clamp`, this
-        // reds.
+        // bounds the transformed value, not the wire domain; reading it as 0..1
+        // would report a false disagreement against a control whose wire domain
+        // is 0..10. If the regex ever stops requiring `value` immediately before
+        // `.clamp`, this reds.
         expect(readEngineClamps('grinder').shared.has('drive')).toBe(false);
 
-        // Crumbs is the device #1474's defects were found on, and this scanner
-        // reads NOTHING for it — the arms are enum variants behind
-        // `parse_crumbs_param`, not string literals. Pinned so the gap is a
-        // stated fact rather than an assumption; the day someone builds the
+        // This scanner reads NOTHING for Crumbs — the arms are enum variants
+        // behind `parse_crumbs_param`, not string literals. Pinned so the gap is
+        // a stated fact rather than an assumption; the day someone builds the
         // name→variant join, this reds and the note above has to be rewritten.
         expect(readEngineClamps('builtin-crumbs').shared.size).toBe(0);
     });
@@ -2688,8 +2501,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
     it('every derivable engine clamp equals the declared range', () => {
         // Matched on (device, parameter, **engine**). Matching on the pair alone
         // would let one recorded topology silently vouch for a second one that
-        // appeared later — the same "a different engine vouched for it" shape
-        // `descriptorEngineParamWeld` was bitten by on `early_late`.
+        // appeared later.
         const unexpected = CENSUS.clampDisagree.filter(
             (row) =>
                 !KNOWN_CLAMP_DISAGREEMENTS.some(
@@ -2743,10 +2555,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // unchanged and every assertion green, which is the same silent-shrink
         // failure the per-device pin above exists to stop.
         expect(Object.fromEntries(CENSUS.noKnob)).toStrictEqual({
-            // Crumbs is fully covered on the knob leg: 13 of 13 declared
-            // parameters bound to a knob. That matters more than the zero looks
-            // — it is the device #1474's three defects were on, so the mutation
-            // that re-creates one of them cannot slip through a coverage hole.
+            // Crumbs is fully covered on the knob leg: every declared parameter
+            // is bound to a knob, so a regression cannot slip through a coverage
+            // hole.
             'builtin-crumbs': [],
             // The booleans, the `saturation_type` selector and the six Decay EQ
             // bands. Everything else on Dutch Oven resolves through the
@@ -2776,16 +2587,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // a knob, and `mute`/`tone` are toggles.
             'native-scoring': ['a4_hz', 'mute', 'tone'],
             // Fermenter is the largest gap by far, and the reason is a single
-            // shape rather than 48 unrelated omissions: several sections drive
+            // shape rather than many unrelated omissions: several sections drive
             // knobs from a config array — `{ label: 'A', key: 'Attack',
-            // min: 0.001, max: 5 }` mapped over at `EnvelopeSection.tsx:101-114`
-            // — and compose the id at runtime as `${activeEnv}${key}` (`:60`), so
-            // the id `ampAttack` exists in no literal the scanner can read.
-            // Travel IS derivable there; the binding is not. Making these
-            // comparable means either binding the config rows to full ids in the
-            // panel, or driving the panel under jsdom and reading `aria-valuemin`
-            // off the rendered `role="slider"` (`RotaryKnob.tsx:373-377`) — a
-            // real option, and the obvious next census.
+            // min: 0.001, max: 5 }` — and compose the id at runtime as
+            // `${activeEnv}${key}`, so the id `ampAttack` exists in no literal
+            // the scanner can read. Travel IS derivable there; the binding is
+            // not. Making these comparable means either binding the config rows
+            // to full ids in the panel, or driving the panel under jsdom and
+            // reading `aria-valuemin` off the rendered `role="slider"` — a real
+            // option, and the obvious next census.
             fermenter: [
                 'activeLayer',
                 'ampAttack',
@@ -2836,19 +2646,11 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'voiceDrive',
                 'warpMode',
             ],
-            // All four kit parameters are covered. **The comment that used to sit
-            // here said the opposite** — that Toaster's knobs are "all pad-scoped
-            // and go through `set_pad_param`" — and the source contradicts it:
-            // `ToasterPanel.tsx:618-656` renders four kit-scoped `<Knob>`s on
-            // exactly these ids. The real cause of the old zero was the scanner
-            // requiring the id as the first call argument. A wrong stated reason
-            // is worse than a bare count, because it sends the next reader to
-            // look in the wrong place.
+            // All four kit parameters are covered: four kit-scoped `<Knob>`s
+            // render on exactly these ids.
             toaster: [],
-            // Five of Levain's six. **Also previously mis-stated**: the old
-            // comment claimed none of its knobs drive descriptor parameters, and
-            // `masterGain` does (`LevainPanel.tsx:313-321`, `max={2}`). These
-            // five are toggles and mode selectors with no `min`/`max`.
+            // The five remaining parameters are toggles and mode selectors with
+            // no `min`/`max`; `masterGain` is covered.
             levain: ['autoDivisi', 'ensembleTiming', 'humanize', 'legatoEnabled', 'vibratoDepth'],
             gluten: [
                 'allButtons',
@@ -2913,9 +2715,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             ],
             // The scalar switch and the ceiling action cover all three ids.
             proof: [],
-            // #4650 removed the four `arp_*` parameters: nothing read them, so
-            // the descriptor now declares nothing and the empty list is the
-            // honest pin rather than a cleared debt.
+            // The descriptor declares no device parameters, so the empty list is
+            // the honest pin rather than a cleared debt.
             yeast: [],
             crust: [
                 'attackAuto',
@@ -2928,8 +2729,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'satEnabled',
                 'truePeak',
             ],
-            // Including a `masterGain` on a shipped `max={2}` knob — #1474's
-            // exact shape, uncovered, because the id is only in the action name.
+            // Including a `masterGain` on a shipped `max={2}` knob, uncovered
+            // because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
         });
     });
@@ -2943,32 +2744,30 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(perDevice).toStrictEqual({
             'builtin-crumbs': 0,
             'dutch-oven': 0,
-            // One, and it became visible rather than appearing: the A4 field's
-            // bounds are `MIN_A4_REFERENCE_HZ`/`MAX_A4_REFERENCE_HZ`
-            // (`Tuner/models/A4Reference.ts`), which leg 2 could not read at all
-            // until it learned to follow imported references — the control used
-            // to be skipped whole rather than counted. Its id lives in the
+            // The A4 field's bounds are
+            // `MIN_A4_REFERENCE_HZ`/`MAX_A4_REFERENCE_HZ`, which leg 2 can read
+            // only by following imported references. Its id lives in the
             // function name (`setA4Reference`), the same deliberately-unread
             // shape as GrandBoule's, so it stays unbound rather than guessed.
             'native-scoring': 1,
             fermenter: 8,
-            // The morph position in ToasterPanel is persisted kit state, not a
-            // DSP descriptor parameter, so its range input has no parameter id.
+            // The morph position in the Toaster panel is persisted kit state, not
+            // a DSP descriptor parameter, so its range input has no parameter id.
             toaster: 1,
             levain: 1,
             gluten: 0,
             // The one pre-existing blind knob, plus the two XY morph crosshair
-            // knobs (#2076): the morph position is deliberately not a
-            // descriptor parameter — morphing resolves in the UI — so their
-            // controls carry no id this census could read.
+            // knobs: the morph position is deliberately not a descriptor
+            // parameter — morphing resolves in the UI — so their controls carry
+            // no id this census could read.
             bacteria: 3,
             grinder: 0,
             proof: 10,
-            // Yeast has two blind shapes (#4650): six inline knobs — five
-            // arpeggiator knobs in YeastPanel plus the groove amount — and 42
-            // table-driven per-processor knobs in ProcessorScalarControls, which
-            // render through a generic element and carry bounds only in data.
-            // None names a descriptor parameter, so this remains 48 unbound.
+            // Yeast has two blind shapes: six inline knobs — five arpeggiator
+            // knobs plus the groove amount — and the table-driven per-processor
+            // knobs, which render through a generic element and carry bounds only
+            // in data. None names a descriptor parameter, so this remains 48
+            // unbound.
             yeast: 48,
             crust: 2,
             'grand-boule': 9,

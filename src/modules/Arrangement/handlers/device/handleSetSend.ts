@@ -56,7 +56,7 @@ function assessRequest(action: SetSendAction, context: HandlerValidationContext)
 }
 
 export const handleSetSend = createHandler<'setSend'>({
-    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    // Enables undo/redo step-over.
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
@@ -174,7 +174,7 @@ export const handleSetSend = createHandler<'setSend'>({
                     expectedPreFader: requestedPreFader,
                 },
             },
-            // Without this, `redo.ts` would replay the forward action's own
+            // Without this, redo would replay the forward action's own
             // `deltaDb`/`gainDb`, re-resolving it against whatever level the send
             // holds at redo time instead of the level this `describe` actually
             // predicted — the redo could land somewhere the retained inverse never

@@ -3863,7 +3863,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
 
             // createHandler marks a handler with no `validate` as a singleton batch action, and duplicateTrack declares
-            // none (src/utils/createHandler.ts), so the batch is described, as a replay reads it, not executed.
+            // none, so the batch is described, as a replay reads it, not executed.
             it('describes a show of the duplicate as the shown copy the duplicate executes, so its redo has no false conflict', () => {
                 const show = { type: 'hideTrack', payload: { trackId: 'track-copy', hidden: false } } as const;
                 const actions: AppAction[] = [
