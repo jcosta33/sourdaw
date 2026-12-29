@@ -467,13 +467,10 @@ describe('handleAiDenoiseClip', () => {
         expect(cached_buffer.getChannelData(1)).toStrictEqual(denoised_right);
     });
 
-    // Mirrors the Rust pin
-    // `steady_state_depth_at_the_noise_floor_matches_the_pin_through_the_full_path`
-    // in crates/sourdaw-native/src/commands/ai_audio.rs: the same Denoise
-    // action must render the same audio in browser and native. A constant
-    // ±0.01 clip is its own noise floor, the envelope settles at 0.01, and
-    // the steady-state gain at the shipped strength 0.7 is
-    // (1 / sqrt(3.1)) ** 3.5 ≈ 0.1382 (−17.2 dB).
+    // Mirrors the native steady-state depth pin: the same Denoise action must
+    // render the same audio in browser and native. A constant ±0.01 clip is
+    // its own noise floor, the envelope settles at 0.01, and the steady-state
+    // gain at the shipped strength 0.7 is (1 / sqrt(3.1)) ** 3.5 ≈ 0.1382 (−17.2 dB).
     it('attenuates noise-floor material by the pinned depth at the shipped strength', async () => {
         seedClip({ id: 'clip-depth' });
         const source_samples = new Float32Array(4800);

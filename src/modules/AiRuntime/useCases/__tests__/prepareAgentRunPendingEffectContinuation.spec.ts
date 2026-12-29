@@ -47,9 +47,9 @@ function buildCommandBatch(input: { runId: string; batchId: string }) {
 }
 
 /**
- * Production only ever records `operation: prepared.action.type` (`executeAppActionBatch.ts`), so
- * a pending effect's operation is always a real `AppAction['type']`. Fixtures here use the two the
- * suite needs: a section render, and `addTrack` standing in for any other committed action.
+ * Production only ever records `operation: prepared.action.type`, so a pending effect's
+ * operation is always a real `AppAction['type']`. Fixtures here use the two the suite needs:
+ * a section render, and `addTrack` standing in for any other committed action.
  */
 type FixturePendingEffect = {
     commandId: string;
