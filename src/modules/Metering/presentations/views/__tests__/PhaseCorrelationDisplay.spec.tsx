@@ -190,8 +190,8 @@ describe('PhaseCorrelationDisplay', () => {
                     (fill) =>
                         fill.fill !== screenColor.meterSafe() &&
                         fill.fill !== screenColor.meterHot() &&
-                        fill.fill !== screenColor.meterClip(),
-                ),
+                        fill.fill !== screenColor.meterClip()
+                )
             ).toBe(true);
 
             right[0] = 1;
