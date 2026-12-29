@@ -475,7 +475,6 @@
                 "scripts/releaseHistory.ts",
                 "scripts/releaseProof.ts",
                 "scripts/repairReviewFinding.ts",
-                "scripts/resourceGuard.ts",
                 "scripts/resourceGuardStorage.ts",
                 "scripts/reviewDocumentParser.ts",
                 "scripts/reviewDossier.ts",

@@ -20,7 +20,6 @@
     "scripts/measureTransportClock.ts": 829,
     "scripts/pullRequestMutationLock.ts": 1175,
     "scripts/releaseProof.ts": 4492,
-    "scripts/resourceGuard.ts": 2510,
     "src/app/captureCommandBatchPreflightState.ts": 734,
     "src/components/daw/Fader.tsx": 600,
     "src/components/daw/RotaryKnob.tsx": 600,
