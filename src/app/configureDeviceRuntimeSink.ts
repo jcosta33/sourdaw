@@ -1,6 +1,10 @@
-import { configureAudioDeviceRuntimeSink, isTunerTelemetryNativelyOwned } from '#/modules/AudioEngine/useCases';
+import {
+    configureAudioDeviceRuntimeSink,
+    isNativeDeviceTelemetryOwned,
+    isTunerTelemetryNativelyOwned,
+} from '#/modules/AudioEngine/useCases';
 import { updateBacteriaMeters } from '#/modules/Bacteria/stores';
-import { prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
+import { acquireCrumbsTelemetry, prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
 import { acquireFermenterTelemetry, updateNativeFermenterTelemetry } from '#/modules/Fermenter/stores';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
@@ -78,6 +82,10 @@ export function configureDeviceRuntimeSink(): void {
         // `OFFLINE_DEVICE_HYDRATION`. One shared call is what stops the two
         // registries from configuring two differently loaded engines.
         prepareCrumbsDevice: (input) => prepareCrumbsEngine(input),
+        acquireCrumbsTelemetry: (deviceId) => ({
+            ...acquireCrumbsTelemetry(deviceId),
+            isNativeOwned: () => isNativeDeviceTelemetryOwned(deviceId),
+        }),
         acquireFermenterTelemetry,
         // The store is where the Web Audio lease and the native transport poll
         // meet: a native reading wins for its device while present, and the

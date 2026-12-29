@@ -1,6 +1,5 @@
 /**
- * Arrangement-local view shape of Automation's lane/point/curve models
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Arrangement-local view shape of Automation's lane/point/curve models.
  * These are NOT re-exports.
  */
 

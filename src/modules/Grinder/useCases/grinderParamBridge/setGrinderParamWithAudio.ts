@@ -106,15 +106,12 @@ export const setGrinderParamWithAudio = inject(grinderParamBridgeDependencies)((
 
         const compositeKey = `${deviceId}:${key}`;
 
-        // Ordering law: neuralEnabled and engineMode both write NeuralCapture::engine_mode
-        // in DSP (crates/daw-dsp/src/grinder/neural.rs: engineMode -> EngineMode::from_index,
-        // neuralEnabled -> Hybrid when > 0.5 else Circuit).
-        // Because neuralEnabled > 0.5 unconditionally sets Hybrid, neuralEnabled must ALWAYS
-        // be scheduled before engineMode so that the coarse boolean lands first on the audio
-        // engine and the exact engineMode pick lands second. This ensures specific modes like
-        // 'capture' are not overwritten with 'hybrid'.
-        // When key === 'engineMode', schedule coupled (neuralEnabled) first, engineMode second.
-        // When key === 'neuralEnabled', schedule neuralEnabled first, coupled (engineMode) second.
+        // neuralEnabled and engineMode both write NeuralCapture::engine_mode:
+        // engineMode picks EngineMode::from_index and neuralEnabled sets Hybrid
+        // when > 0.5, else Circuit. Since neuralEnabled > 0.5 unconditionally
+        // sets Hybrid, neuralEnabled must always be scheduled before engineMode
+        // so the coarse boolean lands first and the exact pick lands second;
+        // otherwise a mode such as 'capture' is overwritten with 'hybrid'.
         if (key === 'engineMode' && coupled) {
             paramBatcher.schedule(
                 `${deviceId}:${coupled.key}`,

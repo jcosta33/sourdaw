@@ -440,6 +440,10 @@ impl ClapWrapper {
 }
 
 impl ClapWrapper {
+    pub(crate) fn descriptor_id(&self) -> Option<&str> {
+        self.descriptor_id.as_deref()
+    }
+
     /// Resolve an independent mono input on the currently activated layout.
     /// This is a control-side lookup. The callback receives only its address.
     pub(crate) fn resolve_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
