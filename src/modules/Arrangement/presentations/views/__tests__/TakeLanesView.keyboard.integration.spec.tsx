@@ -70,7 +70,9 @@ describe('TakeLanesView keyboard focus', () => {
         initialize.focus();
         act(() => {
             trackStore.set({
-                tracks: [normalizeTrack({ id: 'focus-track', name: 'Renamed', kind: 'audio', showVariationLanes: true })],
+                tracks: [
+                    normalizeTrack({ id: 'focus-track', name: 'Renamed', kind: 'audio', showVariationLanes: true }),
+                ],
                 selectedTrackId: null,
                 ghostClips: [],
             });
