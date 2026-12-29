@@ -305,7 +305,7 @@ describe('clip stretch session validators (#8312 slice 2)', () => {
         expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: previous, replacement: next })).toBe(true);
     });
 
-    it('rejects a beat-offset-only stretch that canonicalizes only part of its source state', () => {
+    it('rejects a beat-offset-only stretch that canonicalizes an incomplete or mistimed source state', () => {
         const previous = {
             startBeat: 5,
             endBeat: 9,
@@ -341,6 +341,14 @@ describe('clip stretch session validators (#8312 slice 2)', () => {
         expect(
             isSetClipStretchRatioSessionEntry(
                 makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, partialPrevious, next)
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, {
+                    ...next,
+                    audioLoopPassOriginBeat: 6,
+                })
             )
         ).toBe(false);
     });

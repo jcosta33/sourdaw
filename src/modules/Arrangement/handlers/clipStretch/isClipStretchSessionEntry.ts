@@ -167,6 +167,13 @@ function stretchLoopTransitionValid(previous: ClipStretchStateSnapshot, next: Cl
     if (!Number.isFinite(factor) || factor <= 0 || factor === 1) {
         return false;
     }
+    if (
+        sourceTransition === 'present' &&
+        (!isFiniteNumber(next.audioLoopPassOriginBeat) ||
+            !holdsLoopAnchorBeat(next.audioLoopPassOriginBeat, previous.startBeat))
+    ) {
+        return false;
+    }
     const keysToScale = STRETCH_LOOP_KEYS.filter((key) =>
         sourceTransition === 'present' && key === 'audioLoopPassOriginBeat' ? false : previousKeys.includes(key)
     );

@@ -14,16 +14,15 @@ import { readPlannedClip } from './readPlannedClip';
 type TrimClipEndPayload = Extract<AppAction, { type: 'trimClipEnd' }>['payload'];
 
 /**
- * A legacy trim recorded before redo carried neither the guarded end nor a
- * loop capture. Its recorded replay must not be mistaken for a fresh trim,
- * which stores the length the clip played (#8996).
+ * A recorded trim without a loop change replays without writing loop fields,
+ * guarded or not. A fresh trim stores the length the clip played.
  */
 function readTrimEndLoopWrite(
     payload: TrimClipEndPayload,
     context: HandlerValidationContext | undefined
 ): ClipEndTrimLoopWrite {
     const recorded = context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
-    if (recorded && payload.expectedEndBeat === undefined && payload.loopChange === undefined) {
+    if (recorded && payload.loopChange === undefined) {
         return 'unchanged';
     }
     return readEndTrimLoopWrite(payload);
@@ -63,7 +62,7 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             if (!clip) {
                 return { label, inverseAction: null };
             }
-            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload));
+            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readTrimEndLoopWrite(alpha.payload, context));
             const writtenEndBeat = planned?.endBeat ?? clip.endBeat;
             const inversePayload = { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat };
             const redoPayload = {

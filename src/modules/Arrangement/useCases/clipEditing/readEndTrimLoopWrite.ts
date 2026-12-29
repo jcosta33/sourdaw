@@ -10,18 +10,14 @@ import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFie
 export type ClipEndTrimLoopWrite =
     'played' | 'unchanged' | Readonly<{ from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot }>;
 
-type RecordedEndTrim = Readonly<{
-    expectedEndBeat?: number;
+type EndTrimLoopWriteRequest = Readonly<{
     loopChange?: Readonly<{ from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot }>;
 }>;
 
 /**
- * The loop write a trim of the end request carries. A recorded inverse or redo,
- * which guards the end it expects, writes only what it recorded.
+ * The loop write a trim of the end request carries. A recorded change restores
+ * its fields; a request without one writes the length the clip played.
  */
-export function readEndTrimLoopWrite({ expectedEndBeat, loopChange }: RecordedEndTrim): ClipEndTrimLoopWrite {
-    if (loopChange !== undefined) {
-        return loopChange;
-    }
-    return expectedEndBeat === undefined ? 'played' : 'unchanged';
+export function readEndTrimLoopWrite({ loopChange }: EndTrimLoopWriteRequest): ClipEndTrimLoopWrite {
+    return loopChange ?? 'played';
 }

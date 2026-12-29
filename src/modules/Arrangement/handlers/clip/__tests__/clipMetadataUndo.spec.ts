@@ -441,6 +441,62 @@ describe('clip metadata handler replay', () => {
         expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopLength')).toBe(false);
     });
 
+    it('rejects ordinary trim legs whose guarded ends do not mirror', () => {
+        const action = {
+            type: 'trimClipEnd',
+            payload: { clipId: clip.id, newEndBeat: 16, expectedEndBeat: 12 },
+        } as const;
+        const inverseAction = {
+            type: 'trimClipEnd',
+            payload: { clipId: clip.id, newEndBeat: 12, expectedEndBeat: 16 },
+        } as const;
+        const redoAction = {
+            type: 'trimClipEnd',
+            payload: { clipId: clip.id, newEndBeat: 16, expectedEndBeat: 12 },
+        } as const;
+
+        expect(handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction, redoAction })).toBe(true);
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action,
+                inverseAction,
+                redoAction: {
+                    ...redoAction,
+                    payload: { ...redoAction.payload, newEndBeat: 15 },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action,
+                inverseAction: {
+                    ...inverseAction,
+                    payload: { ...inverseAction.payload, expectedEndBeat: 15 },
+                },
+                redoAction,
+            })
+        ).toBe(false);
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action,
+                inverseAction: {
+                    type: 'trimClipEnd',
+                    payload: { clipId: clip.id, newEndBeat: 12 },
+                },
+                redoAction,
+            })
+        ).toBe(false);
+    });
+
+    it('accepts a described trim with no planned inverse and rejects a redo without one', () => {
+        const action = { type: 'trimClipEnd', payload: { clipId: 'missing', newEndBeat: 16 } } as const;
+
+        expect(handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction: null })).toBe(true);
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction: null, redoAction: action })
+        ).toBe(false);
+    });
+
     it('accepts inverse-only legacy trims but rejects a loop change without its redo', () => {
         seedLoopedClipEndingAt(12);
         const action = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 12 } } as const;

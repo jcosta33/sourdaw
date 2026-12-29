@@ -362,13 +362,41 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expectBeats(playedNoteBeats(), [0, 2 / 3]);
         });
 
-        it('keeps no length when a recorded trim from before the field replays', async () => {
-            seedClip({ ...savedClip, endBeat: 4 });
+        it('stores the played length for a fresh guarded end extension', async () => {
+            seedClip(savedClip);
+            const saved = readClip();
 
             await run({
                 type: 'trimClipEnd',
-                payload: { clipId: CLIP_ID, newEndBeat: TRIPLET_LENGTH, expectedEndBeat: 4 },
+                payload: { clipId: CLIP_ID, newEndBeat: EXTENDED_END, expectedEndBeat: TRIPLET_LENGTH },
             });
+
+            expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+            expectBeats(playedNoteBeats(), REPEATED_BEATS);
+            const extended = readClip();
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(saved);
+            expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+
+            await stepForward();
+            expect(readClip()).toStrictEqual(extended);
+        });
+
+        it('keeps no length when a recorded trim from before the field replays', () => {
+            seedClip({ ...savedClip, endBeat: 4 });
+
+            const action = {
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: TRIPLET_LENGTH, expectedEndBeat: 4 },
+            } as const;
+            expect(
+                handleTrimClipEnd.execute(action, {
+                    actions: [action],
+                    actionIndex: 0,
+                    replaysRecordedHistory: true,
+                })
+            ).toEqual({ status: 'written' });
 
             expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
         });

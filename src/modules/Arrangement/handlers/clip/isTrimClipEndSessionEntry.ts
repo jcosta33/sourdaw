@@ -180,16 +180,25 @@ function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTran
     if (loopChangeState === 'invalid') {
         return false;
     }
-    if (loopChangeState === 'none') {
-        return true;
-    }
     if (redo === undefined) {
+        // Only an unguarded inverse from legacy history may arrive without its redo.
+        return (
+            loopChangeState === 'none' &&
+            action.expectedEndBeat === undefined &&
+            inverse.expectedEndBeat === undefined
+        );
+    }
+    if (inverse.expectedEndBeat === undefined || redo.expectedEndBeat === undefined) {
         return false;
     }
+    const writtenMatches =
+        Object.is(inverse.expectedEndBeat, action.newEndBeat) ||
+        Object.is(inverse.expectedEndBeat, inverse.newEndBeat);
     return (
-        redo.newEndBeat === action.newEndBeat &&
-        inverse.newEndBeat === redo.expectedEndBeat &&
-        inverse.expectedEndBeat === redo.newEndBeat
+        Object.is(inverse.newEndBeat, redo.expectedEndBeat) &&
+        Object.is(redo.newEndBeat, action.newEndBeat) &&
+        writtenMatches &&
+        (action.expectedEndBeat === undefined || Object.is(inverse.newEndBeat, action.expectedEndBeat))
     );
 }
 
@@ -201,6 +210,13 @@ function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTran
  * played length, which the entry alone cannot prove.
  */
 export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.inverseAction === null) {
+        return (
+            entry.redoAction === undefined &&
+            entry.action.type === 'trimClipEnd' &&
+            isTrimClipEndPayload(entry.action.payload, false)
+        );
+    }
     const transition = readTrimClipEndTransition(entry);
     return transition !== null && isTrimClipEndTransitionValid(transition);
 }
