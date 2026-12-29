@@ -1038,6 +1038,52 @@ describe('AppShell', () => {
             expect(screen.getByTestId('clip-view')).toBeInTheDocument();
         });
 
+        it('reopens the dock on the Editor when the unchanged selected clip is requested after the dock was closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Mixer' }));
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close bottom dock' }));
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            mockWorkspaceEventBus.on.mockClear();
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showEditor'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showEditor');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: true,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('clip-view')).toBeInTheDocument();
+        });
+
         it('should fall back to the editor tab when the active Elastic tab loses audio clip eligibility', () => {
             selectedClipIdState = 'clip-1';
             trackStoreState = {

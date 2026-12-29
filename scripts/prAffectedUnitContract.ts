@@ -11,6 +11,8 @@ export type AffectedUnitOutcome = 'affected' | 'full' | 'not-applicable' | 'erro
 export type AffectedUnitReasonCode =
     | 'change-status-not-modified'
     | 'diff-summary-change'
+    | 'added-file-mode-unproven'
+    | 'graph-path-unsupported'
     | 'global-config-input'
     | 'test-runner-input'
     | 'selector-self-change'

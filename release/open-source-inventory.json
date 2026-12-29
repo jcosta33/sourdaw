@@ -1407,7 +1407,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:902ef55eaf94b97e23ce7c2db92b97c28513548d8e05f1d9d0476821ef8df8ed:public/wasm/manifest.json"
+                "sha256:12cf71707abd680c8f520ab52bd73b9957341b32ed31f20d40aa920772360e91:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1965,7 +1965,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "902ef55eaf94b97e23ce7c2db92b97c28513548d8e05f1d9d0476821ef8df8ed"
+            "sha256": "12cf71707abd680c8f520ab52bd73b9957341b32ed31f20d40aa920772360e91"
         }
     ],
     "externalReferences": [
@@ -2109,7 +2109,7 @@
             "surface": "desktop-shell",
             "file": "scripts/checkElectronRuntimeProvenance.ts",
             "value": "https://chromium.googlesource.com/chromium/src/+/${slot}/DEPS?format=TEXT",
-            "templateSha256": "3017f6722da4b287495058fc18ef2372a13d809b358c3ed483a2734cf8da6742"
+            "templateSha256": "4462812692c3713408f9b3c1c709e88ae0f7ecfc186633ca5759ede2d7c5e79a"
         },
         {
             "surface": "desktop-shell",
@@ -2121,7 +2121,7 @@
             "surface": "desktop-shell",
             "file": "scripts/checkElectronRuntimeProvenance.ts",
             "value": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/${slot}?format=JSON",
-            "templateSha256": "efd1b2b24038aa89a08dcfeca1feaee596bb97e1aee2b7b73091efbaced7dc13"
+            "templateSha256": "1e2128a51ad6e5e98001135ff159342df676f74ba2d31d94259ad036edfd6f4f"
         },
         {
             "surface": "desktop-shell",

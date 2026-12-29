@@ -24,9 +24,10 @@ function getPrimaryFailureMessage(error: unknown): string {
 
 async function discardPreparedStemImportResources(
     stems: readonly PreparedStemResource[],
-    promotionRecoveryId?: string
+    promotionRecoveryId?: string,
+    releasedBuffers?: Set<string>
 ): Promise<void> {
-    const cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId);
+    const cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers);
     if (!cleanup) {
         return;
     }
@@ -63,10 +64,15 @@ function getRequiredAssetTransfer(bindings: readonly { leaseId: string }[], lega
 
 async function prepareDiscardPreparedStemImportResources(
     stems: readonly PreparedStemResource[],
-    promotionRecoveryId?: string
+    promotionRecoveryId?: string,
+    releasedBuffers?: Set<string>
 ) {
     for (const stem of stems) {
+        if (releasedBuffers?.has(stem.audioBufferId)) {
+            continue;
+        }
         releasePreviewAudioBuffer(stem.audioBufferId);
+        releasedBuffers?.add(stem.audioBufferId);
     }
     const { bindings, legacyLeaseIds } = partitionPreparedStemLeases(stems);
     if (bindings.length === 0 && legacyLeaseIds.length === 0) {
@@ -96,11 +102,12 @@ async function prepareDiscardPreparedStemImportResources(
 async function discardPreparedStemImportResourcesBestEffort(
     stems: readonly PreparedStemResource[],
     promotionRecoveryId?: string,
-    primaryError?: unknown
+    primaryError?: unknown,
+    releasedBuffers?: Set<string>
 ): Promise<void> {
     let cleanup: Awaited<ReturnType<typeof prepareDiscardPreparedStemImportResources>>;
     try {
-        cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId);
+        cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers);
     } catch (cleanupError) {
         if (primaryError !== undefined) {
             throw new AggregateError([primaryError, cleanupError], getPrimaryFailureMessage(primaryError), {
@@ -122,7 +129,17 @@ async function discardPreparedStemImportResourcesBestEffort(
     }
 }
 
+function createRetryableCleanup(stems: readonly PreparedStemResource[], promotionRecoveryId?: string) {
+    const releasedBuffers = new Set<string>();
+    return {
+        discard: () => discardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers),
+        discardBestEffort: () =>
+            discardPreparedStemImportResourcesBestEffort(stems, promotionRecoveryId, undefined, releasedBuffers),
+    };
+}
+
 export const preparedStemImportCleanup = {
+    createRetryableCleanup,
     discard: discardPreparedStemImportResources,
     discardBestEffort: discardPreparedStemImportResourcesBestEffort,
 } as const;

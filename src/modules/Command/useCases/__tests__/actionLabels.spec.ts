@@ -46,9 +46,10 @@ describe('ACTION_LABELS', () => {
         // calls a domain use case directly instead of the action seam, so
         // admission can never refuse it and it needs no label.
         const callbackAppActionTypes: Record<string, string[]> = {
-            // `deleteSelection` deletes the selected clips through
-            // executeUserAppAction({ type: 'removeClip' }).
-            deleteSelection: ['removeClip'],
+            // `deleteSelection` deletes selected clips (`removeClip`) or a
+            // marquee range (`deleteTime`).
+            deleteSelection: ['removeClip', 'deleteTime'],
+            deleteTimeRange: ['deleteTime'],
         };
         const fromCallbacks = definitions.flatMap((def) =>
             def.action.type === 'callback' ? (callbackAppActionTypes[def.action.id] ?? []) : []
