@@ -23,8 +23,8 @@ const MAX_SR_DIVIDER: u32 = 64;
 /// Selects the shaping stage applied to Bacteria's driven signal.
 ///
 /// `Breakdown` and `Custom` take the soft-clip path here: Breakdown has no
-/// distinct algorithm, and Custom is the waveshaper's mode handled outside
-/// this type.
+/// distinct algorithm, and Custom's waveshaper is not wired into the signal
+/// path.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DistortionMode {
     SoftClip,
@@ -208,8 +208,8 @@ impl DistortionProcessor {
                 self.soft_clip(blurred)
             }
             DistortionMode::Breakdown | DistortionMode::Custom => {
-                // Breakdown has no implementation to route to. Custom is the
-                // waveshaper's mode, handled outside this type.
+                // Breakdown has no implementation to route to. Custom's
+                // waveshaper is not wired into the signal path.
                 self.soft_clip(driven)
             }
         };

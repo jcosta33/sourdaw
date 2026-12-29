@@ -135,8 +135,6 @@ impl LstmCell {
     }
 
     fn process(&mut self, input: f32) -> f32 {
-        // Simplified single-input LSTM
-        // In production this would be a proper matrix multiply
         let h = self.hidden_size;
         self.gates.fill(0.0);
 

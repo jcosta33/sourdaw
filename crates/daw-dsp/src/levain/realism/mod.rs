@@ -368,7 +368,6 @@ mod tests {
                 "instrument {id}: RMS out of range ({rms})",
             );
 
-            // Trigger a release burst and process another short window.
             realism.note_off(60);
             for _ in 0..4_800 {
                 let _ = realism.tick(0.0, true);
@@ -376,11 +375,12 @@ mod tests {
         }
     }
 
-    /// With no active voices and zero input, the realism layer must be silent:
-    /// bow and breath noise generators that emit bandpassed white noise
-    /// unconditionally are audible as soon as a Levain track is loaded.
-    /// Pass-through filters (body / sympathetic / damping) carry no energy on
-    /// zero input so the overall output must be exactly zero.
+    /// With no active voices and zero input, the realism layer must be silent.
+    /// The regression this guards is bow and breath noise generators that
+    /// emitted bandpassed white noise unconditionally, audible as soon as a
+    /// Levain track was loaded. Pass-through filters (body / sympathetic /
+    /// damping) carry no energy on zero input so the overall output must be
+    /// exactly zero.
     #[test]
     fn realism_is_silent_when_no_voices_active() {
         const SAMPLE_RATE: f32 = 48_000.0;

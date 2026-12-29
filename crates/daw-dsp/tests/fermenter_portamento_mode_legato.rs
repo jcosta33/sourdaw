@@ -120,11 +120,11 @@ enum PriorNote {
 /// in which mode 0 can be observed gliding at all.
 ///
 /// `PriorNote::None` is deliberately absent. A glide runs from the last pitch
-/// the layer played, and with no prior note there is none, so the destination is
-/// substituted and the note snaps in **both** modes — see
-/// `Layer::last_played_freq`. Before that was true the first note of a patch
-/// swept from a hardcoded 440 Hz, which is what made mode 0 look like it glided
-/// here.
+/// the player played, and with no prior note there is none, so the destination
+/// is substituted and the note snaps in **both** modes — see
+/// `MasterSynth::last_played_freq`. Before that was true the first note of a
+/// patch swept from a hardcoded 440 Hz, which is what made mode 0 look like it
+/// glided here.
 const PRIOR_NOTE_CASES: [PriorNote; 2] = [PriorNote::Ringing, PriorNote::Held];
 
 /// Nothing in the signal path that could move the measured bin: no noise, no

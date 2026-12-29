@@ -119,7 +119,7 @@ pub(crate) const GAIN_AVERAGE_MS: f32 = 250.0;
 /// Declared look-ahead range, in milliseconds. `MAX_LOOKAHEAD_MS` also sizes
 /// every buffer at construction: `lim_lookahead` is a live control that lands
 /// on the render thread, so the setter is only allowed to move indices, never
-/// to ask the allocator for room.
+/// to ask the allocator for room. Mirrored at the worklet wire boundary.
 const MIN_LOOKAHEAD_MS: f32 = 0.5;
 pub(super) const MAX_LOOKAHEAD_MS: f32 = 10.0;
 const DEFAULT_LOOKAHEAD_MS: f32 = 5.0;

@@ -141,7 +141,8 @@ impl ConfigurableOversample {
     ///
     /// The panel offers only {1,2,4} and the patch law floors, so a requested
     /// 3 has to resolve to 2x rather than 4x. This is the arm that mirrors that
-    /// floor for every route that reaches it. A stored 3 is therefore 2x; 3 was
+    /// floor for every route that reaches it; the host's declared legal values
+    /// pin both sides to this resolution. A stored 3 is therefore 2x; 3 was
     /// never a selectable setting.
     pub fn set_rate(&mut self, rate: u8) {
         self.rate = if rate >= 4 {
