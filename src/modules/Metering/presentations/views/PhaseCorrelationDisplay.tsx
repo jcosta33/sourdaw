@@ -28,6 +28,15 @@ const SEGMENT_GAP_PX = 1;
 const MARKER_PX = 2;
 const INDICATOR_INSET_PX = 4;
 
+const hasSignal = (samples: Float32Array): boolean => {
+    for (let index = 0; index < samples.length; index += 1) {
+        if (samples[index] !== 0) {
+            return true;
+        }
+    }
+    return false;
+};
+
 /** Safe above +0.5, hot above 0, clip at or below 0. */
 const correlationColor = (correlation: number): string => {
     if (correlation > 0.5) {
@@ -119,16 +128,18 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
             ctx.fillStyle = screenColor.gridStrong();
             ctx.fillRect(Math.round(midX), BAR_TOP_PX, 1, barH);
 
-            const indicatorX = midX + correlation * (midX - INDICATOR_INSET_PX);
-            const color = correlationColor(correlation);
-            ctx.globalAlpha = SCREEN_SEGMENT_ALPHA;
-            ctx.fillStyle = color;
-            drawSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH);
+            if (hasSignal(left) || hasSignal(right)) {
+                const indicatorX = midX + correlation * (midX - INDICATOR_INSET_PX);
+                const color = correlationColor(correlation);
+                ctx.globalAlpha = SCREEN_SEGMENT_ALPHA;
+                ctx.fillStyle = color;
+                drawSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH);
 
-            const markerX = Math.min(Math.max(indicatorX - MARKER_PX / 2, 0), width - MARKER_PX);
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = color;
-            ctx.fillRect(markerX, BAR_TOP_PX, MARKER_PX, barH);
+                const markerX = Math.min(Math.max(indicatorX - MARKER_PX / 2, 0), width - MARKER_PX);
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = color;
+                ctx.fillRect(markerX, BAR_TOP_PX, MARKER_PX, barH);
+            }
 
             ctx.font = labelFont;
             drawLabels(ctx, width, height, midX);

@@ -25,8 +25,8 @@ import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
  * the loop still renders a looping pass.
  *
  * Only a device the session still holds is chased: the pass in flight can name
- * one a removal has taken out, and `graph.rs` refuses a batch naming a device it
- * does not have whole, which would decline the locate itself.
+ * one a removal has taken out, and the engine refuses a batch naming a device
+ * it does not have whole, which would decline the locate itself.
  */
 export function entryChaseCommands(landedSeconds: number, admittedFromSeconds: number): AudioGraphCommand[] {
     const { pass } = nativeLiveMidiWriter;

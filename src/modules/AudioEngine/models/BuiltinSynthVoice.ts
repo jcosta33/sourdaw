@@ -142,7 +142,7 @@ export type BuiltinSynthVoice = {
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
     ) => OscillatorNode | null;
-    /** Schedule one hit of a synthesized drum kit. */
+    /** Schedule one hit of a synthesized drum kit; false when no voice covers the pitch or the hit has no level. */
     scheduleDrumKitNote: (
         ctx: BaseAudioContext,
         destination: AudioNode,
@@ -153,7 +153,7 @@ export type BuiltinSynthVoice = {
         clipGain: number,
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
-    ) => void;
+    ) => boolean;
     /** The synthesized drum kit a drum device's kit index selects, or `null`. */
     getDrumKitDefByIndex: (index: number) => BuiltinDrumKitDef | null;
     /** The built-in synth parameters a device chain plays, defaults when it holds no built-in synth. */

@@ -309,9 +309,6 @@ async function closeInstance(
     // refuses that batch whole.
     markCrumbsInstanceDetached(deviceId);
     forgetCrumbsInstanceLifecycle(deviceId);
-    removeInstance(deviceId);
-    removePadInstance(deviceId);
-    removeSliceInstance(deviceId);
     try {
         await destroyCrumbsInstance(deviceId);
         const hold = closing.hold;
@@ -452,6 +449,9 @@ function retireNativeCrumbsInstances(sync: NativeCrumbsSyncState): void {
 }
 
 function queueClosingCrumbsInstance(sync: NativeCrumbsSyncState, deviceId: string): void {
+    removeInstance(deviceId);
+    removePadInstance(deviceId);
+    removeSliceInstance(deviceId);
     const closing: ClosingCrumbsCarrier = {};
     sync.closing.set(deviceId, closing);
     sync.queue(deviceId, async () => {

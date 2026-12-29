@@ -420,6 +420,10 @@ const retiredClipIdsByActionType: {
     discardRecording: retiresNoClip,
     restoreRecording: retiresNoClip,
     appendOverdubControllers: retiresNoClip,
+    addMidiFx: retiresNoClip,
+    removeMidiFx: retiresNoClip,
+    bypassMidiFx: retiresNoClip,
+    updateMidiFxParam: retiresNoClip,
     removeOverdubControllers: retiresNoClip,
 };
 

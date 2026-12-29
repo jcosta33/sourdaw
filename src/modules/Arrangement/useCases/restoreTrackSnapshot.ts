@@ -1,6 +1,7 @@
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 
-import { sanitizeTrackSnapshot, trackStore } from '../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../stores/trackSnapshotDecode';
+import { trackStore } from '../stores/trackStore';
 
 import { captureFreezeStateSnapshot } from './freezeBounce/freezeStateSnapshot';
 
