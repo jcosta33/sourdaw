@@ -187,9 +187,13 @@ describe('ModulationMatrix', () => {
                 mappings: [],
             },
         ];
-        render(<ModulationMatrix />);
+        const view = render(<ModulationMatrix />);
         expect(screen.getByLabelText('Rename modulator LFO 1')).toBeInTheDocument();
         expect(screen.getByLabelText('Rename modulator Env 1')).toBeInTheDocument();
+        mocks.modState = { modulators: [{ ...mocks.modState.modulators[0]!, name: 'Renamed LFO' }, ...mocks.modState.modulators.slice(1)] };
+        view.rerender(<ModulationMatrix />);
+        expect(screen.getByLabelText('Rename modulator Renamed LFO')).toBeInTheDocument();
+        expect(screen.queryByLabelText('Rename modulator LFO 1')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Drag modulator LFO 1 to a parameter' })).toHaveAttribute(
             'draggable',
             'true'

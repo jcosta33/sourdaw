@@ -68,7 +68,7 @@ export const handleRemoveMapping = createHandler<'removeMapping'>({
             return { label: 'Remove modulation mapping' };
         }
         return {
-            label: `Remove ${modulator?.name ?? action.payload.modulatorId} mapping to ${describeMappingTarget(prev)}`,
+            label: `Remove ${modulator?.name ?? action.payload.modulatorId} mapping to ${describeMappingTarget(prev, context)}`,
             // Undo restores the exact mapping, including its tuned amount.
             inverseAction: {
                 type: 'addMapping',

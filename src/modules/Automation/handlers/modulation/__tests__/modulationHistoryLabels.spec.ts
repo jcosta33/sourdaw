@@ -48,6 +48,18 @@ afterEach(() => {
 });
 
 describe('modulation mapping history labels', () => {
+    it('uses the track state left by earlier batch actions', () => {
+        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
+        const rename = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } } as const;
+        expect(handleAddMapping.describe(action, { actions: [rename, action], actionIndex: 1 }).label).toBe(
+            'Map Filter wobble to Sub bass · Warm filter · Cutoff'
+        );
+        const remove = { type: 'removeTrack', payload: { trackId: 'track-1' } } as const;
+        expect(handleAddMapping.describe(action, { actions: [remove, action], actionIndex: 1 }).label).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
+    });
+
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
         const added = handleAddMapping.describe({ type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } });
         expect(added.label).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
