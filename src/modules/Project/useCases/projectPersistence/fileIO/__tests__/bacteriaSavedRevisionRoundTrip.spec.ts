@@ -85,8 +85,8 @@ describe('Bacteria construction revision in project files', () => {
             throw new Error('Bacteria project was rejected by the import validator');
         }
         const [savedTrack] = onDisk.arrangement.tracks;
-        expect(savedTrack?.devices[0]?.parameterValues).toMatchObject({ linearCrossoverRevision: 2, mix: 0.63 });
-        expect(savedTrack?.devices[1]?.parameterValues).not.toHaveProperty('linearCrossoverRevision');
+        expect(savedTrack?.devices?.[0]?.parameterValues).toMatchObject({ linearCrossoverRevision: 2, mix: 0.63 });
+        expect(savedTrack?.devices?.[1]?.parameterValues).not.toHaveProperty('linearCrossoverRevision');
 
         const [restored] = hydrateArrangementTracks(onDisk.arrangement.tracks);
         if (!restored) {
