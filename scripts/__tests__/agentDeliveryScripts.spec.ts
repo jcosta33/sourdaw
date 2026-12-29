@@ -406,8 +406,8 @@ async function coordinateMovedDeliveryHead(headKind: 'ordinary' | 'workflow', al
         primaryRoot: () => root,
         serializeDelivery: withPullRequestDeliveryLock,
         authenticateAuthor: async (_root, permissions) => {
-            mintedPermissions.push({ ...permissions });
-            return authentication({ ...permissions });
+            mintedPermissions.push(permissions);
+            return authentication(permissions);
         },
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
@@ -1211,9 +1211,7 @@ describe('package scripts and gitignore', () => {
             expect(result.merges).toEqual([{ head: result.selectedHead, permissions: selectedPermissions }]);
             expect(result.mintedPermissions[0]).toEqual(AUTHOR_MINT_PERMISSIONS);
             const elevatedMints = result.mintedPermissions.filter((permissions) => permissions.workflows !== undefined);
-            expect(elevatedMints).toEqual(
-                headKind === 'workflow' ? [DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS] : []
-            );
+            expect(elevatedMints).toEqual(headKind === 'workflow' ? [DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS] : []);
             expect(result.receiptPermissions).toEqual([selectedPermissions]);
             expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
             expect(result.sweptHeads).toEqual([result.selectedHead]);
