@@ -356,7 +356,7 @@ describe('Gluten complete editor through the real project action', () => {
 
         await act(() => undo());
 
-        expect(rawTrack().devices[0]?.parameterValues.attack).toBe(10);
+        expect(rawTrack().devices[0]?.parameterValues.attack).toBeUndefined();
         expect(rawTrack().devices[0]?.parameterValues.threshold).toBe(-27);
         expect(threshold).toHaveAttribute('aria-valuenow', '-9');
         expect(updateDeviceParam.mock.calls.filter(([, , key]) => key === 'threshold').at(-1)).toEqual([

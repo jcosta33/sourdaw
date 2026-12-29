@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTrackState, type Device, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 
@@ -7,6 +7,12 @@ import { getGlutenState, glutenStore, loadGlutenPatch } from '../../../stores/gl
 import { getGlutenFactoryPreset } from '../../getGlutenFactoryPreset';
 import { encodeGlutenPresetParameters } from '../encodeGlutenPresetParameters';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
+
+const livePreviews = vi.hoisted(() => new Set<string>());
+
+vi.mock('../glutenParamPreviewLedger', () => ({
+    isGlutenParamPreviewLive: (_deviceId: string, paramId: string) => livePreviews.has(paramId),
+}));
 
 function presetParameters(presetId: string): Record<string, number> {
     const preset = getGlutenFactoryPreset(presetId);
@@ -53,6 +59,7 @@ function seedGlutenDevice(
 describe('hydrateGlutenPatchFromProject preset name metadata', () => {
     beforeEach(() => {
         glutenStore.set({});
+        livePreviews.clear();
     });
 
     it('restores the persisted presetName into store patch.name alongside project values', () => {
@@ -93,6 +100,20 @@ describe('hydrateGlutenPatchFromProject preset name metadata', () => {
         seedGlutenDevice(gentle, { version: 7, data: { presetName: 'Future Name' } });
         hydrateGlutenPatchFromProject('gluten-meta');
         expect(getGlutenState('gluten-meta').patch.name).toBe('Init');
+    });
+
+    it('applies every preset field when a live preview would otherwise be preserved', () => {
+        seedGlutenDevice(presetParameters('glue-gentle'), {
+            version: 1,
+            data: { disclosureTier: 'shape', presetName: 'Old Name' },
+        });
+        livePreviews.add('threshold');
+
+        hydrateGlutenPatchFromProject('gluten-meta', 'Gentle Glue');
+
+        expect(getGlutenState('gluten-meta').patch.name).toBe('Gentle Glue');
+        expect(getGlutenState('gluten-meta').patch.threshold).toBe(-12);
+        expect(getGlutenState('gluten-meta').patch.ratio).toBe(2);
     });
 
     it('redrives patch.name from project metadata when peers or undo change only deviceState', () => {

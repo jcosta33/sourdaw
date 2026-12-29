@@ -66,13 +66,13 @@ type RestingSourceInput = {
     linkedWrites: readonly GlutenLinkedParamWrite[];
 };
 
-function classifyRestingSource({
-    deviceId,
-    key,
-    encodedValue,
-    linked,
-    linkedWrites,
-}: RestingSourceInput): { restsAtProjectValue: boolean; pendingDirectTargets: Set<GlutenLinkedParamId> } {
+type RestingSourceResult = {
+    restsAtProjectValue: boolean;
+    pendingDirectTargets: Set<GlutenLinkedParamId>;
+};
+
+function classifyRestingSource(input: RestingSourceInput): RestingSourceResult {
+    const { deviceId, key, encodedValue, linked, linkedWrites } = input;
     const restingSource =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
     const heldTargets = pendingDirectTargets(deviceId, linkedWrites);
