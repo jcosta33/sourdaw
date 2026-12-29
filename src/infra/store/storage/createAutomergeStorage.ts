@@ -482,6 +482,8 @@ type AutomergeStorageTransactionControl = {
     readonly scope: AutomergeStorageTransactionScope;
     abort(): void;
     commit(): void;
+    /** Whether this open transaction has staged project truth. */
+    hasProjectWrites(): boolean;
     validateCommit(validator: () => string | null): void;
     validateDocument(
         docId: AutomergeStorageDocId,
@@ -1113,6 +1115,8 @@ export function runWithAutomergeStorageTransaction<Result>(
             }
             transaction.lifecycle = 'committed';
         },
+        hasProjectWrites: () =>
+            [...pendingAutomergeStorageWrites].some((pending) => pending.commitOwner === transaction.commitOwner),
         validateCommit(validator): void {
             assertAutomergeStorageTransactionOpen(transaction);
             commitValidators.push(validator);

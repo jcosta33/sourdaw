@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    captureAutomergeStorageTransactionScope,
+    configureAutomergeStoragePort,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoNavigationStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -264,6 +274,115 @@ function undoDepth(): number {
 
 async function flushRafBatch(): Promise<void> {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+}
+
+function currentNavigationRevision(): number {
+    return undoNavigationStore.value?.revision ?? 0;
+}
+
+function lastEngineWrite(paramId: string): number | undefined {
+    return engineWrites.filter((write) => write.paramId === paramId).at(-1)?.value;
+}
+
+async function holdThresholdCommitWithNewerPreview() {
+    const release = Promise.withResolvers<void>();
+    commandDispatch.holdNextCommit = release.promise;
+    setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+    await vi.waitFor(() => {
+        expect(commandDispatch.settlementHeld).toBe(true);
+        expect(storedThreshold()).toBe(-9);
+    });
+    setGlutenParamWithAudio(DEVICE_ID, 'threshold', -30, true);
+    await flushRafBatch();
+    expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+    expect(lastEngineWrite('threshold')).toBe(-30);
+    return release;
+}
+
+function conflictingThresholdEntry() {
+    const payload = {
+        deviceId: DEVICE_ID,
+        paramId: 'threshold',
+        value: -9,
+        expectedTrackId: TRACK_ID,
+        expectedDeviceType: 'gluten',
+        expectedDeviceIds: [DEVICE_ID],
+        expectedValue: -999,
+        expectedValuePresent: true,
+    };
+    return {
+        kind: 'action' as const,
+        id: 'conflicting-threshold',
+        label: 'Conflicting threshold change',
+        timestamp: 0,
+        source: 'manual' as const,
+        action: { type: 'setDeviceParameter' as const, payload },
+        inverseAction: { type: 'setDeviceParameter' as const, payload },
+    };
+}
+
+function inertThresholdEntry() {
+    return {
+        kind: 'action' as const,
+        id: 'inert-threshold',
+        label: 'Inert threshold change',
+        timestamp: 0,
+        source: 'manual' as const,
+        action: {
+            type: 'setDeviceParameter' as const,
+            payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -9 },
+        },
+        inverseAction: null,
+    };
+}
+
+function noopThresholdEntry() {
+    const payload = { deviceId: DEVICE_ID, paramId: 'threshold', value: -9 };
+    return {
+        kind: 'action' as const,
+        id: 'noop-threshold',
+        label: 'Threshold already at its value',
+        timestamp: 0,
+        source: 'manual' as const,
+        action: { type: 'setDeviceParameter' as const, payload },
+        inverseAction: { type: 'setDeviceParameter' as const, payload },
+    };
+}
+
+function groupedThresholdFailure() {
+    const valid = {
+        kind: 'action' as const,
+        id: 'valid-group-threshold',
+        label: 'Threshold change',
+        timestamp: 0,
+        source: 'manual' as const,
+        groupId: 'failed-threshold-group',
+        groupLabel: 'Threshold group',
+        action: {
+            type: 'setDeviceParameter' as const,
+            payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -9 },
+        },
+        inverseAction: {
+            type: 'setDeviceParameter' as const,
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'threshold',
+                value: -24,
+                expectedTrackId: TRACK_ID,
+                expectedDeviceType: 'gluten',
+                expectedDeviceIds: [DEVICE_ID],
+                expectedValue: -9,
+                expectedValuePresent: true,
+            },
+        },
+    };
+    const conflicting = {
+        ...conflictingThresholdEntry(),
+        id: 'conflicting-group-threshold',
+        groupId: 'failed-threshold-group',
+        groupLabel: 'Threshold group',
+    };
+    return [valid, conflicting];
 }
 
 describe('Gluten parameter changes are undoable', () => {
@@ -585,5 +704,210 @@ describe('Gluten parameter changes are undoable', () => {
             ['vcaType', 2],
             ['vcaCharacter', 0.015],
         ]);
+    });
+
+    it('keeps a pending Threshold commit when a newer resting Amount releases its linked preview', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const release = Promise.withResolvers<void>();
+        commandDispatch.holdNextCommit = release.promise;
+        const undoDepthBefore = undoDepth();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await vi.waitFor(() => {
+            expect(commandDispatch.settlementHeld).toBe(true);
+            expect(storedThreshold()).toBe(-9);
+        });
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
+
+        expect(undoDepth()).toBe(undoDepthBefore + 1);
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(3);
+            expect(lastEngineWrite('amount')).toBe(80);
+            expect(lastEngineWrite('threshold')).toBe(-9);
+        });
+        expect(storedThreshold()).toBe(-9);
+    });
+
+    it('keeps a newer Threshold preview when a pending Amount commit re-derives it', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -33, ratio: 6.8 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const release = Promise.withResolvers<void>();
+        commandDispatch.holdNextCommit = release.promise;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await vi.waitFor(() => {
+            expect(commandDispatch.settlementHeld).toBe(true);
+            expect(storedParam('amount')).toBe(90);
+        });
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        release.resolve();
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(90);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
+            expect(lastEngineWrite('amount')).toBe(90);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
+        });
+    });
+
+    it.each(['undo', 'redo'] as const)(
+        'leaves a newer preview when a refused %s cannot change project truth',
+        async (direction) => {
+            const release = await holdThresholdCommitWithNewerPreview();
+            const revision = currentNavigationRevision();
+            const entry = conflictingThresholdEntry();
+            undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+
+            await (direction === 'undo' ? undo() : redo());
+
+            expect(currentNavigationRevision()).toBe(revision);
+            expect(storedThreshold()).toBe(-9);
+            release.resolve();
+            await vi.waitFor(() => {
+                expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+                expect(lastEngineWrite('threshold')).toBe(-30);
+            });
+        }
+    );
+
+    it('leaves a newer preview when an inert-only undo changes no project truth', async () => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        undoStore.set({ past: [inertThresholdEntry()], future: [] });
+
+        await undo();
+
+        expect(currentNavigationRevision()).toBe(revision);
+        expect(storedThreshold()).toBe(-9);
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+            expect(lastEngineWrite('threshold')).toBe(-30);
+        });
+    });
+
+    it.each(['undo', 'redo'] as const)(
+        'leaves a newer preview when a no-op %s writes nothing',
+        async (direction) => {
+            const release = await holdThresholdCommitWithNewerPreview();
+            const revision = currentNavigationRevision();
+            const entry = noopThresholdEntry();
+            undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+
+            await (direction === 'undo' ? undo() : redo());
+
+            expect(currentNavigationRevision()).toBe(revision);
+            expect(storedThreshold()).toBe(-9);
+            release.resolve();
+            await vi.waitFor(() => {
+                expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+                expect(lastEngineWrite('threshold')).toBe(-30);
+            });
+        }
+    );
+
+    it('leaves a newer preview when a grouped undo refuses before writing', async () => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        undoStore.set({ past: groupedThresholdFailure(), future: [] });
+
+        const outcome = await undo();
+
+        expect(outcome.headConsumed).toBe(false);
+        expect(currentNavigationRevision()).toBe(revision);
+        expect(storedThreshold()).toBe(-9);
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-30);
+            expect(lastEngineWrite('threshold')).toBe(-30);
+        });
+    });
+
+    it('defers a settlement that lands during a writing undo until the replay outcome is known', async () => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const handlerStarted = Promise.withResolvers<void>();
+        const handlerRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    handlerStarted.resolve();
+                    await handlerRelease.promise;
+                    return transactionScope(() => realHandler.execute(...args));
+                },
+            },
+        });
+        const engineWriteCount = engineWrites.length;
+
+        const undoPromise = undo();
+        await handlerStarted.promise;
+        release.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(engineWrites.length).toBe(engineWriteCount);
+        handlerRelease.resolve();
+        await undoPromise;
+
+        expect(currentNavigationRevision()).toBeGreaterThan(revision);
+        expect(storedThreshold()).toBe(-24);
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+            expect(lastEngineWrite('threshold')).toBe(-24);
+        });
+        expect(storedThreshold()).toBe(-24);
+    });
+
+    it('drops a newer preview when a writing redo lands while a Gluten settlement is pending', async () => {
+        const release = await holdThresholdCommitWithNewerPreview();
+        const revision = currentNavigationRevision();
+        undoStore.set({
+            past: [],
+            future: [
+                {
+                    kind: 'action' as const,
+                    id: 'redo-threshold',
+                    label: 'Redo threshold',
+                    timestamp: 0,
+                    source: 'manual' as const,
+                    action: {
+                        type: 'setDeviceParameter' as const,
+                        payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -24 },
+                    },
+                    inverseAction: null,
+                },
+            ],
+        });
+
+        await redo();
+
+        expect(currentNavigationRevision()).toBeGreaterThan(revision);
+        expect(storedThreshold()).toBe(-24);
+
+        release.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+            expect(lastEngineWrite('threshold')).toBe(-24);
+        });
+        expect(storedThreshold()).toBe(-24);
     });
 });

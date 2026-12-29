@@ -1,5 +1,5 @@
 import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
-import { undoNavigationRevisionStore } from '#/modules/Command/stores';
+import { undoNavigationStore } from '#/modules/Command/stores';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -25,12 +25,39 @@ const parameterMoveHolders = new Map<string, number>();
 /** The undo-navigation revision when the newest move of each parameter was made. */
 const latestMoveNavigationRevision = new Map<string, number>();
 
+type ParameterMoveRecord = {
+    sequence: number;
+    preview: number | undefined;
+    navigationRevision: number;
+    /** The source gesture that previewed this parameter as a linked value. */
+    gestureId: number | null;
+};
+
+type ParameterMoveHistory = {
+    moves: ParameterMoveRecord[];
+};
+
+/** Moves that may still be retracted when the source gesture ends without a commit. */
+const parameterMoveHistory = new Map<string, ParameterMoveHistory>();
+
+/** Linked targets each open source gesture has moved. */
+const gestureLinkedTargets = new Map<number, Set<string>>();
+const openSourceGestures = new Map<string, number>();
+let nextGestureId = 0;
+
+/** Commit settlements that finished while a history replay was in flight. */
+const pendingSettlements: Array<() => void> = [];
+
 function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
 }
 
 function currentNavigationRevision(): number {
-    return undoNavigationRevisionStore.value ?? 0;
+    return undoNavigationStore.value?.revision ?? 0;
+}
+
+function navigationIsActive(): boolean {
+    return (undoNavigationStore.value?.active ?? 0) > 0;
 }
 
 type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
@@ -58,20 +85,40 @@ function rememberParameterPreview(deviceId: string, paramId: keyof GlutenPatch, 
     latestParameterPreview.set(key, preview);
 }
 
-function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch, preview?: number): void {
+function noteParameterMove(
+    deviceId: string,
+    paramId: keyof GlutenPatch,
+    preview?: number,
+    gestureId: number | null = null
+): void {
     const key = parameterKey(deviceId, paramId);
-    latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
+    const sequence = (latestParameterMove.get(key) ?? 0) + 1;
+    latestParameterMove.set(key, sequence);
     rememberParameterPreview(deviceId, paramId, preview);
-    latestMoveNavigationRevision.set(key, currentNavigationRevision());
+    const navigationRevision = currentNavigationRevision();
+    latestMoveNavigationRevision.set(key, navigationRevision);
+
+    const history = parameterMoveHistory.get(key) ?? { moves: [] };
+    history.moves.push({ sequence, preview, navigationRevision, gestureId });
+    parameterMoveHistory.set(key, history);
+    if (gestureId !== null) {
+        const targets = gestureLinkedTargets.get(gestureId) ?? new Set<string>();
+        targets.add(key);
+        gestureLinkedTargets.set(gestureId, targets);
+    }
 }
 
 function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: number): void {
     previewParam(parameterKey(deviceId, paramId), { deviceId, key: paramId, value });
 }
 
-function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedWrite[]): void {
+function applyLinkedPanelValues(
+    deviceId: string,
+    writes: readonly GlutenLinkedWrite[],
+    gestureId: number
+): void {
     for (const { paramId, engine } of writes) {
-        noteParameterMove(deviceId, paramId, engine);
+        noteParameterMove(deviceId, paramId, engine, gestureId);
         if (
             paramId === GLUTEN_PARAM_IDS.threshold ||
             paramId === GLUTEN_PARAM_IDS.ratio ||
@@ -80,6 +127,64 @@ function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedW
             setGlutenParam(deviceId, paramId, engine);
         }
     }
+}
+
+function openGesture(sourceKey: string): number {
+    const existing = openSourceGestures.get(sourceKey);
+    if (existing !== undefined) {
+        return existing;
+    }
+    const gestureId = ++nextGestureId;
+    openSourceGestures.set(sourceKey, gestureId);
+    return gestureId;
+}
+
+function closeGesture(sourceKey: string): void {
+    const gestureId = openSourceGestures.get(sourceKey);
+    if (gestureId === undefined) {
+        return;
+    }
+    openSourceGestures.delete(sourceKey);
+    gestureLinkedTargets.delete(gestureId);
+}
+
+function setLatestMoveFromHistory(key: string, history: ParameterMoveHistory): void {
+    const latest = history.moves[history.moves.length - 1];
+    if (latest === undefined) {
+        latestParameterMove.delete(key);
+        latestParameterPreview.delete(key);
+        latestMoveNavigationRevision.delete(key);
+        return;
+    }
+    latestParameterMove.set(key, latest.sequence);
+    if (latest.preview === undefined) {
+        latestParameterPreview.delete(key);
+    } else {
+        latestParameterPreview.set(key, latest.preview);
+    }
+    latestMoveNavigationRevision.set(key, latest.navigationRevision);
+}
+
+/** Drop the linked previews this source gesture made before it settles at project truth. */
+function withdrawGestureLinkedMoves(gestureId: number): void {
+    const targets = gestureLinkedTargets.get(gestureId);
+    if (targets === undefined) {
+        return;
+    }
+    for (const key of targets) {
+        const history = parameterMoveHistory.get(key);
+        if (history === undefined) {
+            continue;
+        }
+        history.moves = history.moves.filter((move) => move.gestureId !== gestureId);
+        if (history.moves.length === 0) {
+            parameterMoveHistory.delete(key);
+            setLatestMoveFromHistory(key, history);
+            continue;
+        }
+        setLatestMoveFromHistory(key, history);
+    }
+    gestureLinkedTargets.delete(gestureId);
 }
 
 function latestMoveOf(deviceId: string, paramId: keyof GlutenPatch): number {
@@ -102,29 +207,26 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     latestParameterMove.delete(key);
     latestParameterPreview.delete(key);
     latestMoveNavigationRevision.delete(key);
+    parameterMoveHistory.delete(key);
 }
 
 type SettledParameterMove = {
     paramId: keyof GlutenPatch;
-    value: number;
     sequence: number;
 };
 
 function movesForCommit(
     deviceId: string,
     key: keyof GlutenPatch,
-    encodedValue: number,
     linkedWrites: readonly GlutenLinkedWrite[]
 ): SettledParameterMove[] {
     return [
         {
             paramId: key,
-            value: encodedValue,
             sequence: latestMoveOf(deviceId, key),
         },
         ...linkedWrites.map(({ paramId, engine }) => ({
             paramId,
-            value: engine,
             sequence: latestMoveOf(deviceId, paramId),
         })),
     ];
@@ -133,16 +235,12 @@ function movesForCommit(
 function settleLatestMove(
     deviceId: string,
     move: SettledParameterMove,
-    resting: RestingGlutenValue,
-    committed: boolean
+    resting: RestingGlutenValue
 ): void {
     rememberParameterPreview(deviceId, move.paramId, resting.encoded);
-    if (Object.is(resting.encoded, move.value)) {
-        if (!committed) {
-            previewParameter(deviceId, move.paramId, resting.encoded);
-        }
-        return;
-    }
+    // A newer transient can have changed the panel after this move was recorded.
+    // Reading project truth here makes the settled panel and engine agree whether
+    // the commit succeeded, was refused, or landed after a navigation.
     setGlutenParam(deviceId, move.paramId, resting.panel);
     previewParameter(deviceId, move.paramId, resting.encoded);
 }
@@ -151,24 +249,51 @@ function newestMoveSurvivedUndo(deviceId: string, paramId: keyof GlutenPatch): b
     return Object.is(latestMoveNavigationRevision.get(parameterKey(deviceId, paramId)), currentNavigationRevision());
 }
 
+function restoreParameterFromTruth(deviceId: string, paramId: keyof GlutenPatch): void {
+    const resting = restingGlutenValue(deviceId, paramId);
+    if (resting === undefined) {
+        return;
+    }
+    rememberParameterPreview(deviceId, paramId, resting.encoded);
+    setGlutenParam(deviceId, paramId, resting.panel);
+    previewParameter(deviceId, paramId, resting.encoded);
+}
+
+function reconcilePreviewDecision(deviceId: string, paramId: keyof GlutenPatch): void {
+    if (latestMoveOf(deviceId, paramId) === 0) {
+        return;
+    }
+    const key = parameterKey(deviceId, paramId);
+    if (!newestMoveSurvivedUndo(deviceId, paramId)) {
+        restoreParameterFromTruth(deviceId, paramId);
+        return;
+    }
+    const preview = latestParameterPreview.get(key);
+    if (preview !== undefined) {
+        previewParameter(deviceId, paramId, preview);
+    }
+}
+
+function drainPendingSettlements(): void {
+    // Draining runs a settlement's whole restore and release, so a replay's
+    // outcome is known before any move is forgotten.
+    while (!navigationIsActive() && pendingSettlements.length > 0) {
+        const settle = pendingSettlements.shift();
+        settle?.();
+    }
+}
+
 function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameterMove[]): void {
     for (const move of moves) {
         if (Object.is(latestMoveOf(deviceId, move.paramId), move.sequence)) {
             continue;
         }
-        const preview = latestParameterPreview.get(parameterKey(deviceId, move.paramId));
-        if (preview === undefined) {
-            continue;
-        }
-        if (!newestMoveSurvivedUndo(deviceId, move.paramId)) {
-            continue;
-        }
-        previewParameter(deviceId, move.paramId, preview);
+        reconcilePreviewDecision(deviceId, move.paramId);
     }
 }
 
 /** Put back what the project still holds where a commit left a parameter on the value it previewed. */
-function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[], committed: boolean): void {
+function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[]): void {
     const target = bridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
         return;
@@ -182,10 +307,14 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
         if (resting === undefined) {
             continue;
         }
-        settleLatestMove(deviceId, move, resting, committed);
+        settleLatestMove(deviceId, move, resting);
     }
     reapplyNewerPreviews(deviceId, moves);
 }
+
+undoNavigationStore.subscribe(() => {
+    drainPendingSettlements();
+});
 
 /**
  * Move one Gluten parameter, splitting the gesture from its commit.
@@ -230,23 +359,24 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    const compositeKey = `${deviceId}:${key}`;
     const encodedValue = encodeGlutenValue(key, value);
     noteParameterMove(deviceId, key, encodedValue ?? undefined);
     setGlutenParam(deviceId, key, value);
     if (encodedValue === null) {
         return;
     }
+    const gestureId = openGesture(compositeKey);
 
     // Amount sets Threshold and Ratio along with it, and VCA type sets Color,
     // so the panel moves them too. Back at the saved source they show, and
     // play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     const linkedWrites = glutenLinkedWrites(linked.writes);
-    applyLinkedPanelValues(deviceId, linkedWrites);
 
-    const compositeKey = `${deviceId}:${key}`;
     const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
+        applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
         // An undo before the frame restores the saved value and the engine; this preview is then stale.
         const savedAtGesture = savedGlutenValue(deviceId, key);
         const navigationRevisionAtGesture = currentNavigationRevision();
@@ -268,29 +398,40 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     const restsAtProjectValue =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
     if (restsAtProjectValue && !parameterMoveHolders.has(compositeKey)) {
+        // This gesture writes nothing. Its transient linked previews must not outrank a pending
+        // direct commit on one of those targets; that commit restores the target from post-commit truth.
+        withdrawGestureLinkedMoves(gestureId);
+        const unheldLinkedWrites = linkedWrites.filter(
+            ({ paramId }) => !parameterMoveHolders.has(parameterKey(deviceId, paramId))
+        );
+        applyLinkedPanelValues(deviceId, unheldLinkedWrites, gestureId);
+        closeGesture(compositeKey);
         previewParam(compositeKey, entry);
         return;
     }
 
-    const moves = movesForCommit(deviceId, key, encodedValue, linkedWrites);
-    const receipt = { committed: false };
+    applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
+    closeGesture(compositeKey);
+
+    const moves = movesForCommit(deviceId, key, linkedWrites);
     const commit = bridgeDeps.executeUserAppAction(
         {
             type: 'setDeviceParameter',
             payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
-        },
-        {
-            onCommitted: () => {
-                receipt.committed = true;
-            },
         }
     );
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
     }
     function settleMove(): void {
+        // Settling now would release this move and any newer preview before the
+        // replay says whether project truth moved past them.
+        if (navigationIsActive()) {
+            pendingSettlements.push(settleMove);
+            return;
+        }
         try {
-            restoreSettledMove(deviceId, moves, receipt.committed);
+            restoreSettledMove(deviceId, moves);
         } finally {
             for (const move of moves) {
                 releaseParameterMove(deviceId, move.paramId);

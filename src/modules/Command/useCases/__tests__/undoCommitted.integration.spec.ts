@@ -6,7 +6,6 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { type ActionUndoEntry } from '../../models/UndoEntry';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
-import { undoNavigationRevisionStore } from '../../stores/undoNavigationRevisionStore';
 import { undoStore } from '../../stores/undoStore';
 import { redo } from '../redo';
 import { undo } from '../undo';
@@ -18,7 +17,6 @@ describe('undo and redo committed notifications through real dispatch', () => {
     let noWrite: boolean;
     let postCommitError: Error | null;
     let reconciliationError: Error | null;
-    let navigationRevisionAtWrite: number | null;
 
     const entry: ActionUndoEntry = {
         kind: 'action',
@@ -44,7 +42,6 @@ describe('undo and redo committed notifications through real dispatch', () => {
         noWrite = false;
         postCommitError = null;
         reconciliationError = null;
-        navigationRevisionAtWrite = null;
         clearHandlerRegistry();
         undoStore.set({ past: [], future: [] });
         registerHandlerMap({
@@ -62,7 +59,6 @@ describe('undo and redo committed notifications through real dispatch', () => {
                     if (noWrite) {
                         return { status: 'no-write' };
                     }
-                    navigationRevisionAtWrite = undoNavigationRevisionStore.value;
                     applied += 1;
                     const error = postCommitError;
                     if (error !== null) {
@@ -90,20 +86,6 @@ describe('undo and redo committed notifications through real dispatch', () => {
         clearHandlerRegistry();
         undoStore.set({ past: [], future: [] });
     });
-
-    it.each(['undo', 'redo'] as const)(
-        'publishes the navigation revision before the %s handler writes',
-        async (direction) => {
-            const before = undoNavigationRevisionStore.value ?? 0;
-            undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
-
-            await (direction === 'undo' ? undo() : redo());
-
-            expect(applied).toBe(1);
-            expect(navigationRevisionAtWrite).not.toBeNull();
-            expect(navigationRevisionAtWrite!).toBeGreaterThan(before);
-        }
-    );
 
     it.each(['undo', 'redo'] as const)(
         'does not notify for a %s inverse/replay that writes nothing',

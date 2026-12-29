@@ -39,6 +39,7 @@ import { createSingleActionMaterializationContext } from './createSingleActionMa
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
+import { captureHistoryReplayWrite, withHistoryReplayNavigation } from './historyReplayNavigation';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
@@ -146,7 +147,7 @@ function assertHandlerAdmitsForwardDispatch(
     }
 }
 
-export const executeAppAction: ExecuteAppAction = inject({ logger })(
+const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
     ({ logger }) =>
         async function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
             const requestedAction = action;
@@ -450,6 +451,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                       }
                     : null;
             let evictedEntryIds: string[] = [];
+            const replayWrite = captureHistoryReplayWrite(options, storage_transaction);
 
             try {
                 registerHandlerCommitValidation(
@@ -466,10 +468,12 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     }
                 });
                 storage_transaction.commit();
+                replayWrite.committed();
             } catch (error) {
                 // A commit that already reached storage cannot be undone by rolling the
                 // runtime back; the ambiguous-commit reconciliation below owns that case.
                 const reachedStorage = error instanceof AutomergeStorageTransactionCommittedError;
+                replayWrite.failed(reachedStorage);
                 const abortFailures = reachedStorage
                     ? null
                     : await compensateRollbackAndAbort(storage_transaction, attempted);
@@ -590,3 +594,5 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
         }
 );
+
+export const executeAppAction: ExecuteAppAction = withHistoryReplayNavigation(executeAppActionImpl);
