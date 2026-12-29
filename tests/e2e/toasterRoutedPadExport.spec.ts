@@ -17,84 +17,87 @@ async function prepareHit(page: Page, routed: boolean) {
     await load.click();
     await expect(load).toHaveAttribute('aria-pressed', 'true');
 
-    return page.evaluate(async ({ entry, routed }) => {
-        const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
-        const tracks = arrangement.trackStore.value?.tracks ?? [];
-        const host = tracks.find((track) => track.devices.some((device) => device.type === 'toaster'));
-        const device = host?.devices.find((candidate) => candidate.type === 'toaster');
-        const children = tracks.filter((track) => track.parentId === host?.id);
-        if (!host || !device || children.length !== 16 || tracks.some((track) => track.soloed)) {
-            throw new Error('Expected a Toaster with sixteen pad tracks');
-        }
-        const state = crdt
-            .getCrdtDoc<{ tracks: NonNullable<typeof arrangement.trackStore.value> }>('root')
-            ?.tracks.tracks.find((track) => track.id === host.id)
-            ?.devices.find((candidate) => candidate.id === device.id)?.deviceState;
-        const kit = state?.data.kit;
-        if (!state || !kit || typeof kit !== 'object' || Array.isArray(kit) || !Array.isArray(kit.pads)) {
-            throw new Error('Expected a committed kit');
-        }
-        const pad = kit.pads[0];
-        if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
-            throw new Error('Expected the first pad');
-        }
-        const pads = kit.pads.slice();
-        pads[0] = {
-            ...pad,
-            engineType: 'kick-808',
-            engineParams: {},
-            volume: 0.7,
-            pan: 0,
-            muted: false,
-            soloed: false,
-            sendReverb: 0,
-            sendDelay: 0,
-        };
-        await command.executeAppAction({
-            type: 'setDeviceState',
-            payload: {
-                deviceId: device.id,
-                state: { ...state, data: { ...state.data, kit: { ...kit, pads, reverbMix: 0, delayMix: 0 } } },
-            },
-        });
-
-        if (!routed) {
-            for (const child of children) {
-                await command.executeAppAction({ type: 'removeTrack', payload: { trackId: child.id } });
+    return page.evaluate(
+        async ({ entry, routed }) => {
+            const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const host = tracks.find((track) => track.devices.some((device) => device.type === 'toaster'));
+            const device = host?.devices.find((candidate) => candidate.type === 'toaster');
+            const children = tracks.filter((track) => track.parentId === host?.id);
+            if (!host || !device || children.length !== 16 || tracks.some((track) => track.soloed)) {
+                throw new Error('Expected a Toaster with sixteen pad tracks');
             }
-        }
-        const firstChild = children[0];
-        if (!firstChild) {
-            throw new Error('Expected the first pad track');
-        }
-        const trackId = routed ? firstChild.id : host.id;
-        if (routed) {
+            const state = crdt
+                .getCrdtDoc<{ tracks: NonNullable<typeof arrangement.trackStore.value> }>('root')
+                ?.tracks.tracks.find((track) => track.id === host.id)
+                ?.devices.find((candidate) => candidate.id === device.id)?.deviceState;
+            const kit = state?.data.kit;
+            if (!state || !kit || typeof kit !== 'object' || Array.isArray(kit) || !Array.isArray(kit.pads)) {
+                throw new Error('Expected a committed kit');
+            }
+            const pad = kit.pads[0];
+            if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
+                throw new Error('Expected the first pad');
+            }
+            const pads = kit.pads.slice();
+            pads[0] = {
+                ...pad,
+                engineType: 'kick-808',
+                engineParams: {},
+                volume: 0.7,
+                pan: 0,
+                muted: false,
+                soloed: false,
+                sendReverb: 0,
+                sendDelay: 0,
+            };
             await command.executeAppAction({
-                type: 'setTrackGain',
-                payload: { trackId, gain: 1, expectedGain: firstChild.gain },
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: device.id,
+                    state: { ...state, data: { ...state.data, kit: { ...kit, pads, reverbMix: 0, delayMix: 0 } } },
+                },
             });
-        }
-        const clipId = crypto.randomUUID();
-        await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
-        await command.executeAppAction({
-            type: 'addClip',
-            payload: { id: clipId, trackId, name: 'Synthetic kick', startBeat: 0, endBeat: 4, type: 'midi' },
-        });
-        await command.executeAppAction({
-            type: 'addNotes',
-            payload: { clipId, notes: [{ pitch: 36, velocity: 100, startBeat: 0.5, duration: 0.125 }] },
-        });
-        crdt.settlePendingProjectWritesAndCaptureRevision();
-        const current = arrangement.trackStore.value?.tracks ?? [];
-        const child = current.find((track) => track.id === trackId);
-        if (!child || child.soloed || child.muted || (routed && child.outputId !== host.id)) {
-            throw new Error('The witness track must be audible and routed to its host');
-        }
-        if (routed && child.gain !== 1) {
-            throw new Error('The routed pad must be at unity');
-        }
-        return { trackId, hostId: host.id };
-    }, { entry: ENTRY, routed });
+
+            if (!routed) {
+                for (const child of children) {
+                    await command.executeAppAction({ type: 'removeTrack', payload: { trackId: child.id } });
+                }
+            }
+            const firstChild = children[0];
+            if (!firstChild) {
+                throw new Error('Expected the first pad track');
+            }
+            const trackId = routed ? firstChild.id : host.id;
+            if (routed) {
+                await command.executeAppAction({
+                    type: 'setTrackGain',
+                    payload: { trackId, gain: 1, expectedGain: firstChild.gain },
+                });
+            }
+            const clipId = crypto.randomUUID();
+            await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+            await command.executeAppAction({
+                type: 'addClip',
+                payload: { id: clipId, trackId, name: 'Synthetic kick', startBeat: 0, endBeat: 4, type: 'midi' },
+            });
+            await command.executeAppAction({
+                type: 'addNotes',
+                payload: { clipId, notes: [{ pitch: 36, velocity: 100, startBeat: 0.5, duration: 0.125 }] },
+            });
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+            const current = arrangement.trackStore.value?.tracks ?? [];
+            const child = current.find((track) => track.id === trackId);
+            if (!child || child.soloed || child.muted || (routed && child.outputId !== host.id)) {
+                throw new Error('The witness track must be audible and routed to its host');
+            }
+            if (routed && child.gain !== 1) {
+                throw new Error('The routed pad must be at unity');
+            }
+            return { trackId, hostId: host.id };
+        },
+        { entry: ENTRY, routed }
+    );
 }
 
 async function exportWav(page: Page, path: string) {
@@ -170,21 +173,24 @@ test('direct and routed Toaster pad mixdowns preserve dry level and child attenu
     expect(routed.trackId).not.toBe(routed.hostId);
     const unityLevel = await exportWav(page, testInfo.outputPath('routed-unity.wav'));
     const attenuation = 0.25;
-    await page.evaluate(async ({ entry, trackId, gain }) => {
-        const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
-        const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-        if (!track) {
-            throw new Error('Missing routed pad track');
-        }
-        await command.executeAppAction({
-            type: 'setTrackGain',
-            payload: { trackId, gain, expectedGain: track.gain },
-        });
-        crdt.settlePendingProjectWritesAndCaptureRevision();
-        if (arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId)?.gain !== gain) {
-            throw new Error('Routed pad gain was not committed');
-        }
-    }, { entry: ENTRY, trackId: routed.trackId, gain: attenuation });
+    await page.evaluate(
+        async ({ entry, trackId, gain }) => {
+            const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            if (!track) {
+                throw new Error('Missing routed pad track');
+            }
+            await command.executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId, gain, expectedGain: track.gain },
+            });
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+            if (arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId)?.gain !== gain) {
+                throw new Error('Routed pad gain was not committed');
+            }
+        },
+        { entry: ENTRY, trackId: routed.trackId, gain: attenuation }
+    );
     const attenuatedLevel = await exportWav(page, testInfo.outputPath('routed-attenuated.wav'));
     expect(directLevel).toBeGreaterThan(0.0001);
     expect(unityLevel / directLevel).toBeCloseTo(1, 2);
