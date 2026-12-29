@@ -1,12 +1,11 @@
 /**
- * #4928 export control: two track-level lanes on one parameter, the later one
- * carrying exactly a single point — the duplicate the add-lane action refuses
- * to create but a CRDT collab merge or legacy/preset data can produce. This
- * pins the export side of the law as the agreement target the live apply
- * mirrors: the single-point lane compiles to a lone zero-length terminator
- * covering no span, so it contributes nothing and the earlier lane's curve is
- * what every export family plays. Live's own half is asserted at the
- * `applyAutomation` seam (Transport `applyAutomation.spec.ts`, #4928).
+ * Two track-level lanes on one parameter, the later one carrying exactly a
+ * single point — the duplicate the add-lane action refuses to create but a
+ * CRDT collab merge or legacy/preset data can produce. This pins the export
+ * side of the law as the agreement target the live apply mirrors: the
+ * single-point lane compiles to a lone zero-length terminator covering no span,
+ * so it contributes nothing and the earlier lane's curve is what every export
+ * family plays. Live's own half is asserted at the `applyAutomation` seam.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -24,8 +23,7 @@ const FLAT_TEMPO_PROJECTOR = constantTempoProjector(120);
 const DURATION_SECONDS = 20;
 const SAMPLE_RATE = 100;
 
-// The finding's own scratch-spec journal pair (PR #4924 review round 1): a
-// track gain ramp and a later track lane holding 0.9.
+// A track gain ramp and a later track lane holding 0.9.
 const RAMP_POINTS: AutomationPoint[] = [
     { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
     { beat: 16, value: 0.6, curve: 'linear', tension: 0 },
