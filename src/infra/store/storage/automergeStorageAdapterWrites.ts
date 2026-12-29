@@ -22,6 +22,7 @@ import {
     resolveAutomergeStorageMessage,
     waitForAutomergeSnapshotTransaction,
 } from './automergeStorageRuntime';
+import { canonicalProjectionKey } from './projectionPreservesRawValue';
 
 import type { AutomergeStorageAdapterAuthority } from './automergeStorageAdapterAuthority';
 import type { AutomergeStorageSlotCodec } from './automergeStorageAdapterCodec';
@@ -205,6 +206,15 @@ export class AutomergeStorageAdapterWrites<TData, TWriteMetadata> {
         const write: PendingAutomergeStorageWrite = {
             abort: () => this.authority.abortPendingWrite(getPending()),
             commitOwner: context.commitOwner,
+            readDurableWitness: () => {
+                const current = getPending();
+                const durableValue = this.codec.narrowToCrdt(current.value);
+                const durableBase = this.codec.narrowToCrdt(current.baseValue);
+                if (this.codec.sameDurableValue(durableValue, durableBase)) {
+                    return null;
+                }
+                return canonicalProjectionKey(durableValue);
+            },
             // Audit CC-5 — the deferred terminal. The write is dropped but
             // its value stays visible: the value is retained as the effective
             // committed baseline (issue #4109), so later recomputes fall back
