@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
-it('reports growth against the actual merged tree', () => {
-    const root = mkdtempSync(join(tmpdir(), 'folder-growth-'));
+function fixture(prefix: string) {
+    const root = mkdtempSync(join(tmpdir(), prefix));
     const env = {
         ...process.env,
         GIT_CONFIG_GLOBAL: '/dev/null',
@@ -18,7 +18,19 @@ it('reports growth against the actual merged tree', () => {
         GIT_COMMITTER_EMAIL: 'test@example.test',
     };
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim();
-    const cli = resolve('scripts/folderGrowthMeasurement.ts');
+    const run = (...args: string[]) =>
+        spawnSync(process.execPath, [resolve('scripts/folderGrowthMeasurement.ts'), ...args], {
+            cwd: root,
+            env,
+            encoding: 'utf8',
+            timeout: 10000,
+        });
+    const cleanup = () => rmSync(root, { recursive: true, force: true });
+    return { root, git, run, cleanup };
+}
+
+it('reports growth against the actual merged tree', () => {
+    const { root, git, run, cleanup } = fixture('folder-growth-');
     try {
         git('init', '-b', 'main');
         mkdirSync(join(root, 'src'));
@@ -36,18 +48,28 @@ it('reports growth against the actual merged tree', () => {
         git('add', '.');
         git('commit', '-m', 'main');
         const main = git('rev-parse', 'HEAD');
+        const baseTree = git('rev-parse', `${base}^{tree}`);
+        for (const tip of [main, other]) {
+            const tipTree = git('rev-parse', `${tip}^{tree}`);
+            const control = run(baseTree, tipTree);
+            expect(control.error).toBeUndefined();
+            expect(control.status).toBe(0);
+            expect(JSON.parse(control.stdout).directories).toEqual([
+                {
+                    directory: 'src',
+                    before: { production: 58, test: 0, generated: 0 },
+                    after: { production: 59, test: 0, generated: 0 },
+                    band: 'architecture review',
+                },
+            ]);
+        }
         git('merge', '--no-ff', '--no-edit', other);
         expect(git('rev-parse', 'HEAD^1')).toBe(main);
         expect(git('rev-parse', 'HEAD^2')).toBe(other);
         expect(git('merge-base', main, other)).toBe(base);
         const before = git('rev-parse', `${main}^{tree}`);
         const after = git('rev-parse', 'HEAD^{tree}');
-        const result = spawnSync(process.execPath, [cli, before, after], {
-            cwd: root,
-            env,
-            encoding: 'utf8',
-            timeout: 10000,
-        });
+        const result = run(before, after);
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(0);
         expect(JSON.parse(result.stdout)).toMatchObject({
@@ -63,22 +85,12 @@ it('reports growth against the actual merged tree', () => {
             ],
         });
     } finally {
-        rmSync(root, { recursive: true, force: true });
+        cleanup();
     }
-}, 30000);
+}, 45000);
 
 it('classifies boundary growth and ignores unchanged large directories', () => {
-    const root = mkdtempSync(join(tmpdir(), 'folder-bands-'));
-    const env = {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_AUTHOR_NAME: 'Test',
-        GIT_AUTHOR_EMAIL: 'test@example.test',
-        GIT_COMMITTER_NAME: 'Test',
-        GIT_COMMITTER_EMAIL: 'test@example.test',
-    };
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim();
+    const { root, git, run, cleanup } = fixture('folder-bands-');
     try {
         git('init', '-b', 'main');
         for (const n of [0, 20, 21, 30, 31, 39, 40, 59, 60, 99, 100]) {
@@ -96,15 +108,16 @@ it('classifies boundary growth and ignores unchanged large directories', () => {
         git('add', '.');
         git('commit', '-m', 'growth');
         const after = git('rev-parse', 'HEAD^{tree}');
-        const result = spawnSync(process.execPath, [resolve('scripts/folderGrowthMeasurement.ts'), before, after], {
-            cwd: root,
-            env,
-            encoding: 'utf8',
-            timeout: 10000,
-        });
+        const result = run(before, after);
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(0);
         const output = JSON.parse(result.stdout);
+        expect(output.directories.find((row: { directory: string }) => row.directory === 'src/d0')).toEqual({
+            directory: 'src/d0',
+            before: { production: 0, test: 0, generated: 0 },
+            after: { production: 1, test: 0, generated: 0 },
+            band: 'normal',
+        });
         expect(output.directories.map((row: { directory: string; band: string }) => [row.directory, row.band])).toEqual(
             [
                 ['src/d0', 'normal'],
@@ -121,22 +134,12 @@ it('classifies boundary growth and ignores unchanged large directories', () => {
             ]
         );
     } finally {
-        rmSync(root, { recursive: true, force: true });
+        cleanup();
     }
 }, 30000);
 
 it('reports direct composition changes and rejects non-tree arguments', () => {
-    const root = mkdtempSync(join(tmpdir(), 'folder-composition-'));
-    const env = {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_AUTHOR_NAME: 'Test',
-        GIT_AUTHOR_EMAIL: 'test@example.test',
-        GIT_COMMITTER_NAME: 'Test',
-        GIT_COMMITTER_EMAIL: 'test@example.test',
-    };
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim();
+    const { root, git, run, cleanup } = fixture('folder-composition-');
     try {
         git('init', '-b', 'main');
         mkdirSync(join(root, 'src/a'), { recursive: true });
@@ -156,13 +159,7 @@ it('reports direct composition changes and rejects non-tree arguments', () => {
         git('add', '.');
         git('commit', '-m', 'changes');
         const after = git('rev-parse', 'HEAD^{tree}');
-        const cli = resolve('scripts/folderGrowthMeasurement.ts');
-        const result = spawnSync(process.execPath, [cli, before, after], {
-            cwd: root,
-            env,
-            encoding: 'utf8',
-            timeout: 10000,
-        });
+        const result = run(before, after);
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(0);
         expect(JSON.parse(result.stdout).directories).toEqual([
@@ -190,32 +187,17 @@ it('reports direct composition changes and rejects non-tree arguments', () => {
                 band: 'normal',
             },
         ]);
-        const bad = spawnSync(process.execPath, [cli, 'HEAD', after], {
-            cwd: root,
-            env,
-            encoding: 'utf8',
-            timeout: 10000,
-        });
+        const bad = run('HEAD', after);
         expect(bad.error).toBeUndefined();
         expect(bad.status).not.toBe(0);
         expect(bad.stderr).not.toBe('');
     } finally {
-        rmSync(root, { recursive: true, force: true });
+        cleanup();
     }
 }, 30000);
 
 it('counts only trusted unchanged generated source separately', () => {
-    const root = mkdtempSync(join(tmpdir(), 'folder-generated-'));
-    const env = {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_AUTHOR_NAME: 'Test',
-        GIT_AUTHOR_EMAIL: 'test@example.test',
-        GIT_COMMITTER_NAME: 'Test',
-        GIT_COMMITTER_EMAIL: 'test@example.test',
-    };
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim();
+    const { root, git, run, cleanup } = fixture('folder-generated-');
     try {
         git('init', '-b', 'main');
         const path = 'src/modules/AudioEngine/wasm/daw_dsp.js';
@@ -231,16 +213,27 @@ it('counts only trusted unchanged generated source separately', () => {
         git('add', '.');
         git('commit', '-m', 'base');
         const before = git('rev-parse', 'HEAD^{tree}');
+        writeFileSync(join(root, 'src/modules/AudioEngine/wasm/new.ts'), '// generated but unverified\n');
+        git('add', '.');
+        git('commit', '-m', 'new source');
+        const unchangedGeneratedTree = git('rev-parse', 'HEAD^{tree}');
+        const unchanged = run(before, unchangedGeneratedTree);
+        expect(unchanged.error).toBeUndefined();
+        expect(unchanged.status).toBe(0);
+        expect(JSON.parse(unchanged.stdout).directories).toEqual([
+            {
+                directory: 'src/modules/AudioEngine/wasm',
+                before: { production: 0, test: 0, generated: 1 },
+                after: { production: 1, test: 0, generated: 1 },
+                band: 'normal',
+            },
+        ]);
+        git('rm', 'src/modules/AudioEngine/wasm/new.ts');
         writeFileSync(join(root, path), '// changed generated source\n');
         git('add', '.');
         git('commit', '-m', 'changed');
         const after = git('rev-parse', 'HEAD^{tree}');
-        const result = spawnSync(process.execPath, [resolve('scripts/folderGrowthMeasurement.ts'), before, after], {
-            cwd: root,
-            env,
-            encoding: 'utf8',
-            timeout: 10000,
-        });
+        const result = run(before, after);
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(0);
         expect(JSON.parse(result.stdout).directories).toEqual([
@@ -252,6 +245,91 @@ it('counts only trusted unchanged generated source separately', () => {
             },
         ]);
     } finally {
-        rmSync(root, { recursive: true, force: true });
+        cleanup();
     }
 }, 30000);
+
+it('reports a destination crossing and neutral or reduced legacy composition', () => {
+    const { root, git, run, cleanup } = fixture('folder-rename-');
+    try {
+        git('init', '-b', 'main');
+        for (const name of ['source', 'destination', 'neutral', 'reduced', 'same'])
+            mkdirSync(join(root, 'src', name), { recursive: true });
+        for (let i = 0; i < 100; i++) {
+            writeFileSync(join(root, `src/neutral/f${i}.ts`), 'export {};\n');
+            writeFileSync(join(root, `src/reduced/f${i}.ts`), 'export {};\n');
+        }
+        for (let i = 0; i < 59; i++) writeFileSync(join(root, `src/destination/f${i}.ts`), 'export {};\n');
+        writeFileSync(join(root, 'src/source/move.ts'), 'export {};\n');
+        writeFileSync(join(root, 'src/same/old.ts'), 'export {};\n');
+        git('add', '.');
+        git('commit', '-m', 'base');
+        const before = git('rev-parse', 'HEAD^{tree}');
+        git('mv', 'src/source/move.ts', 'src/destination/move.ts');
+        git('mv', 'src/same/old.ts', 'src/same/new.ts');
+        git('mv', 'src/neutral/f0.ts', 'src/neutral/f0.spec.ts');
+        git('rm', 'src/reduced/f0.ts');
+        git('commit', '-m', 'changes');
+        const after = git('rev-parse', 'HEAD^{tree}');
+        const result = run(before, after);
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(0);
+        expect(JSON.parse(result.stdout).directories).toEqual([
+            {
+                directory: 'src/destination',
+                before: { production: 59, test: 0, generated: 0 },
+                after: { production: 60, test: 0, generated: 0 },
+                band: 'candidate default block',
+            },
+            {
+                directory: 'src/neutral',
+                before: { production: 100, test: 0, generated: 0 },
+                after: { production: 99, test: 1, generated: 0 },
+            },
+            {
+                directory: 'src/reduced',
+                before: { production: 100, test: 0, generated: 0 },
+                after: { production: 99, test: 0, generated: 0 },
+            },
+            {
+                directory: 'src/source',
+                before: { production: 1, test: 0, generated: 0 },
+                after: { production: 0, test: 0, generated: 0 },
+            },
+        ]);
+    } finally {
+        cleanup();
+    }
+}, 30000);
+
+it('rejects invalid CLI arguments and malformed trusted evidence', () => {
+    const { root, git, run, cleanup } = fixture('folder-invalid-');
+    try {
+        git('init', '-b', 'main');
+        writeFileSync(join(root, 'root.spec.ts'), 'export {};\n');
+        git('add', '.');
+        git('commit', '-m', 'valid');
+        const commit = git('rev-parse', 'HEAD');
+        const tree = git('rev-parse', 'HEAD^{tree}');
+        mkdirSync(join(root, 'public/wasm'), { recursive: true });
+        writeFileSync(join(root, 'public/wasm/manifest.json'), '{invalid');
+        git('add', '.');
+        git('commit', '-m', 'invalid evidence');
+        const badTree = git('rev-parse', 'HEAD^{tree}');
+        for (const args of [
+            [],
+            [tree],
+            [tree, tree, tree],
+            [commit, tree],
+            [tree.slice(0, 8), tree],
+            [badTree, tree],
+        ]) {
+            const result = run(...args);
+            expect(result.error).toBeUndefined();
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).not.toBe('');
+        }
+    } finally {
+        cleanup();
+    }
+}, 75000);
