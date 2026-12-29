@@ -3,6 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type RippleShiftSnapshot } from '../../events/arrangementClipSnapshots';
 import { type ClipAutomationLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
+import { type ClipFieldReplayContext } from '../clipEditing/projectClipFields';
 import { projectClipReplayPrefix } from '../clipEditing/projectClipReplayPrefix';
 
 /** Authenticate every collateral owner before any part of the restore writes. */
@@ -10,9 +11,10 @@ export function rippleDeleteShiftStateMatchesStore(
     trackId: string,
     shiftedClips: readonly RippleShiftSnapshot[],
     restoredLanes: readonly ClipAutomationLaneSnapshot[] = [],
-    priorActions: readonly AppAction[] = []
+    priorActions: readonly AppAction[] = [],
+    replayContext?: ClipFieldReplayContext
 ): boolean {
-    const state = projectClipReplayPrefix(priorActions);
+    const state = projectClipReplayPrefix(priorActions, undefined, replayContext);
     if (!state) {
         return false;
     }

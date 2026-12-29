@@ -1052,6 +1052,38 @@ describe('clip edits batched with actions the plan does not project', () => {
         expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 3 });
     });
 
+    it('replays a grouped legacy no-loopChange trim then audio split without minting loop fields', async () => {
+        seedAudioClip();
+        const track = trackStore.value?.tracks[0];
+        const clip = clipA();
+        if (!track || !clip) {
+            throw new Error('Expected the seeded audio clip');
+        }
+        const looped = { ...clip, loopEnabled: true };
+        delete looped.loopLength;
+        delete looped.loopOriginBeat;
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, clips: [looped] }] });
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 5 } },
+                { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 3 } },
+            ],
+            { ...ATOMIC_OPTIONS, undoEntryIds: ['legacy-trim', 'recorded-split'], skipUndo: true }
+        );
+
+        expect(result.status).toBe('committed');
+        const left = clipA();
+        const right = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== CLIP_ID);
+        expect(left).toMatchObject({ startBeat: 0, endBeat: 3, loopEnabled: true });
+        expect(Object.hasOwn(left ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(left ?? {}, 'loopOriginBeat')).toBe(false);
+        expect(right).toMatchObject({ startBeat: 3, endBeat: 5, loopEnabled: true });
+        expect(Object.hasOwn(right ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(right ?? {}, 'loopOriginBeat')).toBe(false);
+    });
+
     it('splits an audio clip after a fade of it and restores it on undo', async () => {
         seedAudioClip();
         const { observed, expected } = await runBatchRoundTrip([

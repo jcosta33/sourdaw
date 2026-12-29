@@ -25,6 +25,7 @@ import { audioClipStartTrimState } from './audioClipStartTrimState';
 import { clipSplitSource } from './clipSplitSource';
 import { observeClipSplitSource } from './observeClipSplitSource';
 import { type PreparedClipSplit } from './preparedClipSplit';
+import { type ClipFieldReplayContext } from './projectClipFields';
 import { projectClipReplayPrefix } from './projectClipReplayPrefix';
 import { readClipSplitSourceAuthority } from './readClipSplitSourceAuthority';
 
@@ -74,7 +75,11 @@ function readSplitSourceOwners(
     });
 }
 
-function readAuthoritativeSplitPrefix(root: Root, priorActions: readonly AppAction[]) {
+function readAuthoritativeSplitPrefix(
+    root: Root,
+    priorActions: readonly AppAction[],
+    replayContext: ClipFieldReplayContext | undefined
+) {
     const lanes = isRecord(root.takeLanes) ? root.takeLanes.lanes : [];
     const takes = Array.isArray(lanes) ? decodeExactTakeLaneSnapshots(Array.from(lanes), 'source-prefix') : null;
     const automation = isRecord(root.automation) ? root.automation.lanes : [];
@@ -90,12 +95,16 @@ function readAuthoritativeSplitPrefix(root: Root, priorActions: readonly AppActi
     ) {
         return null;
     }
-    return projectClipReplayPrefix(priorActions, {
-        tracks: projectAudioSourcePrefixTracks(root.tracks ?? { tracks: [] }),
-        takeLanes: takes,
-        automationLanes: Array.from(automation),
-        clock: { tempo, changes },
-    });
+    return projectClipReplayPrefix(
+        priorActions,
+        {
+            tracks: projectAudioSourcePrefixTracks(root.tracks ?? { tracks: [] }),
+            takeLanes: takes,
+            automationLanes: Array.from(automation),
+            clock: { tempo, changes },
+        },
+        replayContext
+    );
 }
 
 function prefixTakeLanesMatchPlan(prefixTakeLanes: readonly unknown[], plan: PreparedClipSplit): boolean {
@@ -136,9 +145,10 @@ function matchesAuthoritativeSplitPrefix(
     root: Root,
     plan: PreparedClipSplit,
     clock: TempoSourceClock,
-    priorActions: readonly AppAction[]
+    priorActions: readonly AppAction[],
+    replayContext: ClipFieldReplayContext | undefined
 ): boolean {
-    const prefix = readAuthoritativeSplitPrefix(root, priorActions);
+    const prefix = readAuthoritativeSplitPrefix(root, priorActions, replayContext);
     if (!prefix) {
         return false;
     }
@@ -185,7 +195,8 @@ export function captureClipSplitSource(
     clock: TempoSourceClock,
     undoEntryId: string | undefined,
     reference: CommandSourceProof,
-    priorActions: readonly AppAction[]
+    priorActions: readonly AppAction[],
+    replayContext?: ClipFieldReplayContext
 ): { validation: HandlerCommitValidation; captureWrittenState: () => boolean } | null {
     const owner = getCurrentAutomergeStorageMutationOwner();
     const root = getCrdtDoc<Root>('root');
@@ -195,7 +206,7 @@ export function captureClipSplitSource(
         !undoEntryId ||
         hasForeignPendingProjectWrites() ||
         !valuesEqual(audioClipStartTrimState.captureClock(), clock) ||
-        !matchesAuthoritativeSplitPrefix(root, plan, clock, priorActions)
+        !matchesAuthoritativeSplitPrefix(root, plan, clock, priorActions, replayContext)
     ) {
         return null;
     }

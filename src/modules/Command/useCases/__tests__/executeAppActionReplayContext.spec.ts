@@ -9,6 +9,7 @@ import {
     type ActionHandler,
     type AppAction,
     type HandlerDescribeResult,
+    type HandlerMaterializationContext,
     type HandlerNoopContext,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
@@ -54,12 +55,17 @@ function createObservingHandler(kind: 'project' | 'runtime' = 'project'): {
     handler: ActionHandler<SetEditingToolAction>;
     describeCalls: DescribeCall[];
     executeContexts: (HandlerValidationContext | undefined)[];
+    materializeContexts: (HandlerMaterializationContext | undefined)[];
     isNoopContexts: (HandlerNoopContext | undefined)[];
 } {
     const describeCalls: DescribeCall[] = [];
     const executeContexts: (HandlerValidationContext | undefined)[] = [];
+    const materializeContexts: (HandlerMaterializationContext | undefined)[] = [];
     const isNoopContexts: (HandlerNoopContext | undefined)[] = [];
     const handler: ActionHandler<SetEditingToolAction> = {
+        materializeCommandArguments: (_candidate, context) => {
+            materializeContexts.push(context);
+        },
         execute: (_candidate, context) => {
             executeContexts.push(context);
             return undefined;
@@ -78,7 +84,7 @@ function createObservingHandler(kind: 'project' | 'runtime' = 'project'): {
     if (kind === 'runtime') {
         handler.executionKind = 'runtime';
     }
-    return { handler, describeCalls, executeContexts, isNoopContexts };
+    return { handler, describeCalls, executeContexts, materializeContexts, isNoopContexts };
 }
 
 describe('telling a handler a dispatch replays recorded history', () => {
@@ -112,12 +118,13 @@ describe('telling a handler a dispatch replays recorded history', () => {
     });
 
     it('describes a fresh single dispatch without a context, and judges its no-op without the replay flag', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action);
 
         expect(describeCalls.map((call) => call.context)).toEqual([undefined]);
+        expect(materializeContexts).toEqual([undefined]);
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBeUndefined();
@@ -139,7 +146,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
     });
 
     it('tells isNoop and describe a single replay replays recorded history', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
@@ -150,6 +157,12 @@ describe('telling a handler a dispatch replays recorded history', () => {
             actionIndex: 0,
             replaysRecordedHistory: true,
         });
+        expect(materializeContexts[0]).toMatchObject({
+            actions: [action],
+            actionIndex: 0,
+            undoEntryId: ENTRY_ID,
+            replaysRecordedHistory: true,
+        });
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
@@ -157,23 +170,25 @@ describe('telling a handler a dispatch replays recorded history', () => {
     });
 
     it('describes a macro-style recorded replay without entry provenance', async () => {
-        const { handler, describeCalls } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action, { replaysRecordedAction: true });
 
         expect(describeCalls).toHaveLength(1);
         expect(describeCalls[0]?.context).toBeUndefined();
+        expect(materializeContexts[0]?.replaysRecordedHistory).toBeUndefined();
     });
 
     it('describes a fresh batch without the replay flag', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppActionBatch([action]);
 
         expect(describeCalls).toHaveLength(1);
         expect(describeCalls[0]?.context?.replaysRecordedHistory).toBeUndefined();
+        expect(materializeContexts[0]?.replaysRecordedHistory).toBeUndefined();
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBeUndefined();
@@ -181,13 +196,19 @@ describe('telling a handler a dispatch replays recorded history', () => {
     });
 
     it('tells describe and every isNoop read a batch replaying recorded entries replays recorded history', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppActionBatch([action], { undoEntryIds: [ENTRY_ID], skipUndo: true });
 
         expect(describeCalls).toHaveLength(1);
         expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(materializeContexts[0]).toMatchObject({
+            actions: [action],
+            actionIndex: 0,
+            undoEntryId: ENTRY_ID,
+            replaysRecordedHistory: true,
+        });
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);

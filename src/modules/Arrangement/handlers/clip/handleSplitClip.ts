@@ -57,9 +57,7 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
     }
     const rightClipId = action.payload.rightClipId ?? getNextAppActionClipId();
     action.payload.rightClipId = rightClipId;
-    const replayContext = {
-        replaysRecordedHistory: context?.undoEntryId !== undefined || context?.recordedRedo !== undefined,
-    };
+    const replayContext = context?.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
     const prefix = projectClipReplayPrefix(
         context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex),
         undefined,
@@ -127,7 +125,8 @@ function capturePreparedSplitSource(
             clock,
             context?.undoEntryId,
             pending.splitSourceProof,
-            context?.actions.slice(0, context.actionIndex) ?? []
+            context?.actions.slice(0, context.actionIndex) ?? [],
+            context
         );
     }
     return source;

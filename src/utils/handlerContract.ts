@@ -142,7 +142,7 @@ export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecorded
 
 export type HandlerMaterializationContext = Pick<
     HandlerValidationContext,
-    'actions' | 'actionIndex' | 'undoEntryId' | 'recordedRedo'
+    'actions' | 'actionIndex' | 'undoEntryId' | 'recordedRedo' | 'replaysRecordedHistory'
 > & {
     /** Previously prepared actions; the full raw caller batch remains in `actions`. */
     readonly preparedPrefix?: readonly AppAction[];

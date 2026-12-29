@@ -142,10 +142,7 @@ function runtimePreflightFailure(input: {
 }): ExecuteAppActionBatchResult | null {
     assertExecutionAuthorized(input.options?.shouldExecute);
     if (
-        input.prepared.handler.isNoop?.(
-            input.prepared.action,
-            recordedHistoryExecutionContext(input.undoEntryIds?.[0])
-        )
+        input.prepared.handler.isNoop?.(input.prepared.action, recordedHistoryExecutionContext(input.undoEntryIds?.[0]))
     ) {
         return { status: 'no-op', actions: [] };
     }

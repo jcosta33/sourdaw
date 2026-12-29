@@ -130,20 +130,20 @@ async function executePreparedBatch(input: {
     attemptedActions: PreparedBatchAction[];
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-    }): Promise<PreparedBatchAction[]> {
-        const executedActions: PreparedBatchAction[] = [];
-        let approvalConsumed = false;
-        try {
-            for (const [actionIndex, prepared] of input.preparedActions.entries()) {
-                assertExecutionAuthorized(input.options?.shouldExecute);
-                if (
-                    prepared.handler.isNoop?.(
-                        prepared.action,
-                        recordedHistoryExecutionContext(input.undoEntryIds?.[actionIndex])
-                    )
-                ) {
-                    continue;
-                }
+}): Promise<PreparedBatchAction[]> {
+    const executedActions: PreparedBatchAction[] = [];
+    let approvalConsumed = false;
+    try {
+        for (const [actionIndex, prepared] of input.preparedActions.entries()) {
+            assertExecutionAuthorized(input.options?.shouldExecute);
+            if (
+                prepared.handler.isNoop?.(
+                    prepared.action,
+                    recordedHistoryExecutionContext(input.undoEntryIds?.[actionIndex])
+                )
+            ) {
+                continue;
+            }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
             const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
             prepared.afterAbort = prepareBatchAbort(

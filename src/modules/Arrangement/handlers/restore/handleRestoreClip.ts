@@ -244,7 +244,8 @@ function restoreStateMatches(
             action.payload.trackId,
             action.payload.ripplePlan?.shiftedClips ?? [],
             action.payload.ripplePlan?.clipAutomationLanes ?? [],
-            projectedPriorActions
+            projectedPriorActions,
+            context
         )
     ) {
         return false;

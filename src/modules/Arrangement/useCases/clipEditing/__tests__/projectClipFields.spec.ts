@@ -88,11 +88,9 @@ describe('projectClipFields', () => {
         const saved = structuredClone(clip);
         const projected = trackWith(clip);
 
-        projectClipFields(
-            { type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } },
-            projected,
-            { replaysRecordedHistory: true }
-        );
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } }, projected, {
+            replaysRecordedHistory: true,
+        });
 
         expect(clip).toStrictEqual({ ...saved, endBeat: 16 });
     });

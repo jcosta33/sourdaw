@@ -57,10 +57,7 @@ function materializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.action);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function materializeAdmissionBatchActions(input: {
@@ -129,10 +126,7 @@ function canonicalMaterializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.requestedAction);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function envelopeRejectsAction(input: {
@@ -340,7 +334,7 @@ function prepareActionBatchCommands(input: {
         const { handler } = canonicalized;
         const action = canonicalized.action;
         const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
-        let context: HandlerValidationContext = {
+        const context: HandlerValidationContext = {
             actions: canonicalActions,
             actionIndex: index,
             signal: input.options?.signal,

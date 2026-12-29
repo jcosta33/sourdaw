@@ -28,7 +28,7 @@ import { readTempoScalarTransition } from './readTempoScalarTransition';
 type Input = {
     readonly promotion: Extract<AppAction, { type: 'restoreTempoEdit' }>['payload']['audioSourcePromotion'];
     readonly direction: 'promote' | 'restore';
-    readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex'>;
+    readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex' | 'replaysRecordedHistory'>;
 } & TempoAudioSourceWriteClock;
 type State = NonNullable<ReturnType<typeof projectClipReplayPrefix>>;
 type SourceState = Pick<State, 'tracks' | 'takeLanes'>;
@@ -138,6 +138,7 @@ export function prepareAudioSourcePrefixWitness(
         return null;
     }
     const owners = new Map<string, OwnerFields>();
+    const replayContext = input.context?.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
     let read = state;
     for (const [actionIndex, action] of actions.entries()) {
         if (!state.tracks) {
@@ -146,12 +147,16 @@ export function prepareAudioSourcePrefixWitness(
         if (actionIndex === index) {
             read = state;
         }
-        const next = projectClipReplayPrefix([action], {
-            tracks: state.tracks,
-            takeLanes: state.takeLanes,
-            automationLanes: state.lanes,
-            clock: state.clock,
-        });
+        const next = projectClipReplayPrefix(
+            [action],
+            {
+                tracks: state.tracks,
+                takeLanes: state.takeLanes,
+                automationLanes: state.lanes,
+                clock: state.clock,
+            },
+            replayContext
+        );
         if (!next?.tracks) {
             return null;
         }
