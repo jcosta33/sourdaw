@@ -237,6 +237,8 @@ describe('isProductUnitSpec', () => {
         'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts',
         'tests/e2e/playback.spec.ts',
         'server/room.spec.ts',
+        'tools/helper.spec.ts',
+        'root.spec.ts',
         'src/feature.ts',
         'src/modules/Audio/foo.ts',
     ])('rejects script-tooling, CI-run, excluded or non-spec path %s', (repoPath) => {
@@ -291,6 +293,8 @@ describe('planStaleBaseSpecCheck', () => {
                     'scripts/runCheck.ts',
                     'scripts/tool.mjs',
                     'scripts/__tests__/tooling.spec.ts',
+                    'tools/helper.spec.ts',
+                    'root.spec.ts',
                     'tests/e2e/fixtures/hmrDisconnect/App.js',
                     'src/z.spec.ts',
                     'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts',
@@ -471,7 +475,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         writeRepoFile(root, 'base.txt', 'base');
         commitAll(root, 'base');
         runGit(root, ['checkout', '-b', 'feature', '--quiet']);
-        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        writeRepoFile(root, 'src/owned.spec.mjs', 'export {};\n');
         const headOid = commitAll(root, 'spec');
         runGit(root, ['checkout', 'main', '--quiet']);
         writeRepoFile(root, 'main.txt', 'main');
@@ -488,7 +492,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
                 scratch = dirname(worktreeDir);
                 expect(dirname(scratch)).toBe(storage);
                 expect(statSync(worktreeDir).dev).toBe(statSync(root).dev);
-                expect(specs).toEqual(['owned.spec.mjs']);
+                expect(specs).toEqual(['src/owned.spec.mjs']);
                 expect(
                     parseWorktrees(runGit(root, ['worktree', 'list', '--porcelain', '-z'])).some(
                         (entry) => realpathSync(entry.path) === realpathSync(worktreeDir)
@@ -509,7 +513,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         writeRepoFile(root, 'base.txt', 'base');
         commitAll(root, 'base');
         runGit(root, ['checkout', '-b', 'feature', '--quiet']);
-        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        writeRepoFile(root, 'src/owned.spec.mjs', 'export {};\n');
         const headOid = commitAll(root, 'spec');
         runGit(root, ['checkout', 'main', '--quiet']);
         writeRepoFile(root, 'main.txt', 'main');
@@ -551,7 +555,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         writeRepoFile(root, 'base.txt', 'base');
         commitAll(root, 'base');
         runGit(root, ['checkout', '-b', 'feature', '--quiet']);
-        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        writeRepoFile(root, 'src/owned.spec.mjs', 'export {};\n');
         const headOid = commitAll(root, 'spec');
         runGit(root, ['checkout', 'main', '--quiet']);
         writeRepoFile(root, 'main.txt', 'main');
@@ -568,14 +572,14 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
     it('fails when main changes a contract after PR base and the new spec fails on the merged tree', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'contract.mjs', 'export function greet(name) { return `hi ${name}`; }\n');
+        writeRepoFile(root, 'src/contract.mjs', 'export function greet(name) { return `hi ${name}`; }\n');
         const baseOid = commitAll(root, 'chore: initial contract');
 
         // PR branch based on old contract adds a new spec that passes on old base.
         runGit(root, ['checkout', '-b', 'pr/new-spec', '--quiet']);
         writeRepoFile(
             root,
-            'newContract.spec.mjs',
+            'src/newContract.spec.mjs',
             [
                 "import assert from 'node:assert/strict';",
                 "import { greet } from './contract.mjs';",
@@ -587,7 +591,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
         // Main advances with a breaking contract change.
         runGit(root, ['checkout', 'main', '--quiet']);
-        writeRepoFile(root, 'contract.mjs', 'export function greet(name) { return `hello ${name}!`; }\n');
+        writeRepoFile(root, 'src/contract.mjs', 'export function greet(name) { return `hello ${name}!`; }\n');
         const mainOid = commitAll(root, 'feat: change greet format');
         runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
 
@@ -599,7 +603,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             headRefOid: headOid,
             runChecks: (context) => {
                 observedWorktreeDir = context.worktreeDir;
-                expect(readFileSync(join(context.worktreeDir, 'contract.mjs'), 'utf8')).toContain('hello ${name}!');
+                expect(readFileSync(join(context.worktreeDir, 'src/contract.mjs'), 'utf8')).toContain('hello ${name}!');
                 return evaluateMergedSpecsWithNode(context);
             },
         });
@@ -608,7 +612,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             status: 'specs-failed',
             mainOid,
             mergeBase: baseOid,
-            specs: ['newContract.spec.mjs'],
+            specs: ['src/newContract.spec.mjs'],
             detail: expect.stringContaining('AssertionError'),
         });
         expect(observedWorktreeDir).not.toBe('');
@@ -619,10 +623,10 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
     it('fails when main changes a contract and a modified existing spec breaks on the merged tree', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'contract.mjs', 'export function count() { return 1; }\n');
+        writeRepoFile(root, 'src/contract.mjs', 'export function count() { return 1; }\n');
         writeRepoFile(
             root,
-            'contract.spec.mjs',
+            'src/contract.spec.mjs',
             [
                 "import assert from 'node:assert/strict';",
                 "import { count } from './contract.mjs';",
@@ -635,7 +639,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         runGit(root, ['checkout', '-b', 'pr/edit-spec', '--quiet']);
         writeRepoFile(
             root,
-            'contract.spec.mjs',
+            'src/contract.spec.mjs',
             [
                 "import assert from 'node:assert/strict';",
                 "import { count } from './contract.mjs';",
@@ -647,7 +651,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         const headOid = commitAll(root, 'test: expand contract assertion');
 
         runGit(root, ['checkout', 'main', '--quiet']);
-        writeRepoFile(root, 'contract.mjs', 'export function count() { return 2; }\n');
+        writeRepoFile(root, 'src/contract.mjs', 'export function count() { return 2; }\n');
         const mainOid = commitAll(root, 'feat: bump count to 2');
         runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
 
@@ -659,7 +663,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             headRefOid: headOid,
             runChecks: (context) => {
                 observedWorktreeDir = context.worktreeDir;
-                expect(readFileSync(join(context.worktreeDir, 'contract.spec.mjs'), 'utf8')).toContain(
+                expect(readFileSync(join(context.worktreeDir, 'src/contract.spec.mjs'), 'utf8')).toContain(
                     'typeof count()'
                 );
                 return evaluateMergedSpecsWithNode(context);
@@ -667,23 +671,23 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         });
 
         expect(result.status).toBe('specs-failed');
-        expect(result.specs).toEqual(['contract.spec.mjs']);
+        expect(result.specs).toEqual(['src/contract.spec.mjs']);
         expect(existsSync(observedWorktreeDir)).toBe(false);
         expect(snapshotRepoState(root)).toEqual(before);
     });
 
     it('returns merge-conflict without running specs and cleans up the temporary worktree', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'shared.mjs', 'export const value = "base";\n');
+        writeRepoFile(root, 'src/shared.mjs', 'export const value = "base";\n');
         commitAll(root, 'chore: base');
 
         runGit(root, ['checkout', '-b', 'pr/conflict', '--quiet']);
-        writeRepoFile(root, 'shared.mjs', 'export const value = "pr";\n');
-        writeRepoFile(root, 'shared.spec.mjs', 'export {};\n');
+        writeRepoFile(root, 'src/shared.mjs', 'export const value = "pr";\n');
+        writeRepoFile(root, 'src/shared.spec.mjs', 'export {};\n');
         const headOid = commitAll(root, 'feat: pr change');
 
         runGit(root, ['checkout', 'main', '--quiet']);
-        writeRepoFile(root, 'shared.mjs', 'export const value = "main";\n');
+        writeRepoFile(root, 'src/shared.mjs', 'export const value = "main";\n');
         const mainOid = commitAll(root, 'feat: main change');
         runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
 
@@ -709,13 +713,13 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
     it('passes when a new spec remains compatible with moved main and cleans up the worktree', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'math.mjs', 'export function add(a, b) { return a + b; }\n');
+        writeRepoFile(root, 'src/math.mjs', 'export function add(a, b) { return a + b; }\n');
         commitAll(root, 'chore: base');
 
         runGit(root, ['checkout', '-b', 'pr/compatible', '--quiet']);
         writeRepoFile(
             root,
-            'math.spec.mjs',
+            'src/math.spec.mjs',
             [
                 "import assert from 'node:assert/strict';",
                 "import { add } from './math.mjs';",
@@ -746,7 +750,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             status: 'passed',
             mainOid,
             mergeBase: expect.any(String),
-            specs: ['math.spec.mjs'],
+            specs: ['src/math.spec.mjs'],
         });
         expect(existsSync(observedWorktreeDir)).toBe(false);
         expect(snapshotRepoState(root)).toEqual(before);
@@ -833,13 +837,13 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
     it('skips cached (mainOid, headRefOid) pairs and re-runs when mainOid advances', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'lib.mjs', 'export const ok = true;\n');
+        writeRepoFile(root, 'src/lib.mjs', 'export const ok = true;\n');
         commitAll(root, 'chore: base');
 
         runGit(root, ['checkout', '-b', 'pr/cached', '--quiet']);
         writeRepoFile(
             root,
-            'lib.spec.mjs',
+            'src/lib.spec.mjs',
             [
                 "import assert from 'node:assert/strict';",
                 "import { ok } from './lib.mjs';",
@@ -899,11 +903,11 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
     it('removes the temporary worktree and directory even when runChecks throws', () => {
         const root = makeTempRepo();
-        writeRepoFile(root, 'lib.mjs', 'export const ok = true;\n');
+        writeRepoFile(root, 'src/lib.mjs', 'export const ok = true;\n');
         commitAll(root, 'chore: base');
 
         runGit(root, ['checkout', '-b', 'pr/throw', '--quiet']);
-        writeRepoFile(root, 'lib.spec.mjs', 'export {};\n');
+        writeRepoFile(root, 'src/lib.spec.mjs', 'export {};\n');
         const headOid = commitAll(root, 'test: spec');
 
         runGit(root, ['checkout', 'main', '--quiet']);

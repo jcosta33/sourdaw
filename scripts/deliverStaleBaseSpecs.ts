@@ -70,7 +70,7 @@ export function isRunnableVitestUnitSpec(repoPath: string): boolean {
 export function isProductUnitSpec(repoPath: string): boolean {
     return (
         isRunnableVitestUnitSpec(repoPath) &&
-        !repoPath.startsWith('scripts/') &&
+        (repoPath.startsWith('src/') || repoPath.startsWith('electron/')) &&
         !REQUIRED_CI_PRODUCT_SPECS.includes(repoPath)
     );
 }
