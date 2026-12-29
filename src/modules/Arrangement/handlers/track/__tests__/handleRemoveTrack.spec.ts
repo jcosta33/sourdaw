@@ -24,7 +24,8 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { decodeTrackSnapshot, trackStore } from '../../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../../stores/trackSnapshotDecode';
+import { trackStore } from '../../../stores/trackStore';
 import { handleRemoveTrack } from '../handleRemoveTrack';
 
 beforeEach(() => {
