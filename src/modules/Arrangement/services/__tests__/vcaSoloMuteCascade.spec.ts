@@ -93,6 +93,8 @@ describe('Canonical VCA gain, mute, solo cascade, and removal', () => {
         });
         expect(sip.anySoloed).toBe(true);
         expect(sip.audibleByTrackId.get('kick')).toBe(true);
+        expect(sip.audibleByTrackId.get('bus-1')).toBe(true);
+        expect(sip.soloGatedByTrackId.get('bus-1')).toBe(false);
         expect(sip.audibleByTrackId.get('pad')).toBe(false);
         expect(sip.soloGatedByTrackId.get('pad')).toBe(true);
 

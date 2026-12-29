@@ -172,7 +172,7 @@ describe('createWebAudioOfflineBackend', () => {
         expect(strip?.postFaderGain.gain.value).toBe(1);
     });
 
-    it('keeps a planner-open strip open while another strip is soloed', async () => {
+    it('honors an explicit open solo gate while another strip is marked soloed', async () => {
         const { backend } = backendUnderTest();
 
         await backend.apply({
