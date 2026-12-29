@@ -133,13 +133,13 @@ const savedChunk = {
 };
 
 /** A project holding one Crumbs device, optionally carrying a saved sample. */
-function projectWithCrumbs(options: { saved?: boolean; modeOnly?: boolean } = {}): void {
+function projectWithCrumbs(options: { saved?: boolean; modeOnly?: boolean; masterGain?: number } = {}): void {
     const bare = {
         id: DEVICE,
         name: 'Crumbs',
         type: 'builtin-crumbs',
         bypassed: false,
-        parameterValues: {},
+        parameterValues: options.masterGain === undefined ? {} : { masterGain: options.masterGain },
     };
     const deviceState = options.modeOnly ? { version: 1, data: { mode: 'drum' } } : savedChunk;
     const device = options.saved || options.modeOnly ? { ...bare, deviceState } : bare;
@@ -846,16 +846,17 @@ describe('syncCrumbsNativeInstances', () => {
         });
         try {
             stop = syncCrumbsNativeInstances();
-            projectWithCrumbs();
+            projectWithCrumbs({ masterGain: 0.25 });
             await vi.waitFor(() => expect(createMock).toHaveBeenCalledWith(DEVICE));
             await settle();
+            expect(crumbsStore.value?.[DEVICE]?.masterGain).toBe(0.25);
             const old = acquireCrumbsTelemetry(DEVICE);
             old.promote();
             const pending = acquireCrumbsTelemetry(DEVICE);
 
             emptyProject();
             await vi.waitFor(() => expect(detach).toHaveBeenCalledWith(DEVICE, 'detach'));
-            projectWithCrumbs({ saved: true });
+            projectWithCrumbs({ saved: true, masterGain: 0.75 });
             ensureCrumbsInstanceFromProject(DEVICE);
             const restored = crumbsStore.value?.[DEVICE];
             expect(restored?.activeSample).toEqual(savedChunk.data.activeSample);
@@ -869,6 +870,7 @@ describe('syncCrumbsNativeInstances', () => {
             old.release();
             expect(successor.isCurrent()).toBe(true);
             expect(crumbsStore.value?.[DEVICE]?.activeVoices).toBe(2);
+            expect(crumbsStore.value?.[DEVICE]?.masterGain).toBe(0.75);
         } finally {
             detached.resolve();
             detach.mockRestore();
