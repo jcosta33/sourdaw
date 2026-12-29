@@ -471,7 +471,9 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             await stopPlayback();
             await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));
             expect(
-                automationStore.value?.lanes.every((candidate) => candidate.points.every((point) => point.value !== 0.7))
+                automationStore.value?.lanes.every((candidate) =>
+                    candidate.points.every((point) => point.value !== 0.7)
+                )
             ).toBe(true);
             expect(
                 undoHistoryStore.value?.past.filter(

@@ -920,6 +920,12 @@ pub trait HostedPluginRuntime: AudioPlugin {
         }
     }
 
+    /// Whether live Touch writes can be served now, read under exclusive audio access.
+    /// Must not allocate, lock, or change the processing state.
+    fn accepts_live_parameter_touch(&self) -> bool {
+        self.is_activated()
+    }
+
     /// The processing-state gate shared with the runtime owner.
     fn processing_gate(&self) -> Arc<ProcessingGate>;
 

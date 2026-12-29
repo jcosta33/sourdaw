@@ -250,6 +250,10 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => backend.is_activated())
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        delegate!(self, backend => backend.accepts_live_parameter_touch())
+    }
+
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         delegate!(self, backend => backend.audio_ports())
     }

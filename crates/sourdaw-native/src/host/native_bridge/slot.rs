@@ -312,7 +312,12 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
             return false;
         }
         self.plugin
-            .with_process(|_, pending| pending.enqueue(id, value, 0).is_ok())
+            .with_process(|wrapper, pending| {
+                if !wrapper.accepts_live_parameter_touch() {
+                    return false;
+                }
+                pending.enqueue(id, value, 0).is_ok()
+            })
             .unwrap_or(false)
     }
 
@@ -323,6 +328,9 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
     fn acquire_parameter_on_audio_thread(&mut self, id: u32, value: f64) -> bool {
         self.plugin
             .with_process(|wrapper, pending| {
+                if !wrapper.accepts_live_parameter_touch() {
+                    return false;
+                }
                 pending.acquire_live(id, value, || wrapper.acquire_parameter_on_audio_thread(id))
             })
             .unwrap_or(false)

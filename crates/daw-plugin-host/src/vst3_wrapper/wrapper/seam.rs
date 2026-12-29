@@ -238,6 +238,13 @@ impl HostedPluginRuntime for Vst3Wrapper {
         self.activated
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        self.activated
+            && self.processing.wants_processing()
+            && self.processing.is_processing()
+            && self.layout_refusal.is_none()
+    }
+
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         if self.activated && self.layout_refusal.is_none() {
             self.audio_ports.as_deref().map_err(|reason| *reason)
