@@ -107,10 +107,10 @@ function findValidationRefusal(action: RestoreMidiOutputAction, context: Handler
     if (track === null) {
         return `Track "${action.payload.trackId}" was not found`;
     }
-    const tracks =
-        track.kind === 'midi' && action.payload.replacement !== null
-            ? readPlannedDisplayTracks(context)
-            : [track];
+    let tracks: Track[] = [track];
+    if (track.kind === 'midi' && action.payload.replacement !== null) {
+        tracks = readPlannedDisplayTracks(context);
+    }
     const routeRefusal = findRouteRefusal(track, action.payload.replacement, tracks);
     if (routeRefusal !== null) {
         return routeRefusal;

@@ -315,9 +315,7 @@ describe('guarded track restores', () => {
             const context = { actions: [action], actionIndex: 0 };
 
             expect(handleRestoreMidiOutput.validate?.(action, context)).toBe(false);
-            expect(handleRestoreMidiOutput.validationRefusalReason?.(action, context)).toBe(
-                'Track "t1" was not found'
-            );
+            expect(handleRestoreMidiOutput.validationRefusalReason?.(action, context)).toBe('Track "t1" was not found');
             expect(handleRestoreMidiOutput.execute(action)).toEqual({ status: 'conflict' });
             expect(mocks.updateTrack).not.toHaveBeenCalled();
         });
