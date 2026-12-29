@@ -13,9 +13,7 @@ import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
-import {
-    type OfflineBeatAtSecondsFromAnchor,
-} from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { type OfflineBeatAtSecondsFromAnchor } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { resolveDrumKit } from '../../services/deviceResolution';
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
@@ -273,12 +271,10 @@ export function resolveOfflineTrackNoteTargets(input: ResolveOfflineTrackNoteTar
         getDrumKitDefByIndex: voice.getDrumKitDefByIndex,
         resolveFactoryKit: resolveDrumKit,
     });
-    const family = resolveOfflineTargetFamily(
-        instrumentControls,
-        drumKitVoice.kitDef,
-        drumKitVoice.drumKit,
-        { voice, devices: track.devices }
-    );
+    const family = resolveOfflineTargetFamily(instrumentControls, drumKitVoice.kitDef, drumKitVoice.drumKit, {
+        voice,
+        devices: track.devices,
+    });
 
     const followSynthNote = createOfflineTargetSynthAutomation(input, family);
     const projectPitch = createOfflineTargetPitchProjector({
