@@ -29,9 +29,27 @@ const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
     'scripts/lintQualityBudget.ts',
 ]);
 const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
+const LINT_CONFIG_BASENAMES = new Set([
+    'tsconfig.json',
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+]);
+const LINT_CONFIG_BASENAME_PATTERNS = [
+    /^tsconfig\..+\.json$/u,
+    /^\.oxlint-preflight-.*\.json$/u,
+    /^eslint\.config\..+$/u,
+];
+
+function isLintConfigBasename(path: string): boolean {
+    const basename = path.slice(path.lastIndexOf('/') + 1);
+    return (
+        LINT_CONFIG_BASENAMES.has(basename) || LINT_CONFIG_BASENAME_PATTERNS.some((pattern) => pattern.test(basename))
+    );
+}
 
 function isRuleConfigBaselineChange(path: string): boolean {
-    if (LINT_RULE_CONFIG_BASELINE_PATHS.has(path)) {
+    if (LINT_RULE_CONFIG_BASELINE_PATHS.has(path) || isLintConfigBasename(path)) {
         return true;
     }
     if (!path.startsWith('scripts/lint/') && !path.startsWith('scripts/oxlintCraft/')) {
@@ -87,9 +105,9 @@ export function planPrLint(
         skipped.sort((left, right) => compareText(left.path, right.path));
         const declaredChanges: LintChange[] = changes.map(({ path, status }) => ({ path, status }));
         if (files.length > 0) {
-            return { mode: 'files', checkout, changes: declaredChanges, files, skipped };
+            return { mode: 'files', checkout, diff, changes: declaredChanges, files, skipped };
         }
-        return { mode: 'skipped', checkout, changes: declaredChanges, skipped };
+        return { mode: 'skipped', checkout, diff, changes: declaredChanges, skipped };
     } catch {
         return FULL;
     }

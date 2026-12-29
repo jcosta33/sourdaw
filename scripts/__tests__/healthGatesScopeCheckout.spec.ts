@@ -402,6 +402,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],
@@ -455,6 +456,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],
@@ -491,6 +493,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [
                 { path: 'src/newName.ts', status: 'R100' },
                 { path: 'src/oldName.ts', status: 'R100' },
@@ -559,6 +562,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],
@@ -604,6 +608,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [
                 { path: 'package.json', status: 'M' },
                 { path: 'src/newName.ts', status: 'R100' },
@@ -645,6 +650,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],
@@ -681,6 +687,13 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, [
+                'diff',
+                '--name-status',
+                '-z',
+                '--find-renames',
+                `${fixture.firstParent}...${fixture.head}`,
+            ]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],
@@ -735,6 +748,13 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, [
+                'diff',
+                '--name-status',
+                '-z',
+                '--find-renames',
+                `${fixture.firstParent}...${fixture.head}`,
+            ]),
             changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
             skipped: [],

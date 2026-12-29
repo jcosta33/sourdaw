@@ -925,6 +925,7 @@ describe('required validation plan command', () => {
             };
             const filesExpected = (path: string, status: string) => ({
                 mode: 'files' as const,
+                diff: `${status}\0${path}\0`,
                 changes: [{ path, status }],
                 files: [path],
                 skipped: [],
@@ -937,12 +938,14 @@ describe('required validation plan command', () => {
                     | { mode: 'full'; reason: string }
                     | {
                           mode: 'files';
+                          diff: string;
                           changes: { path: string; status: string }[];
                           files: string[];
                           skipped: { path: string; reason: string }[];
                       }
                     | {
                           mode: 'skipped';
+                          diff: string;
                           changes: { path: string; status: string }[];
                           skipped: { path: string; reason: string }[];
                       },
@@ -953,6 +956,7 @@ describe('required validation plan command', () => {
                     'fn changed() {}\n',
                     {
                         mode: 'skipped',
+                        diff: `M\0${native}\0`,
                         changes: [{ path: native, status: 'M' }],
                         skipped: [{ path: native, reason: 'not-a-lint-target' }],
                     },

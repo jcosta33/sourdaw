@@ -168,6 +168,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: expectedChanges,
             files: expectedFiles,
             skipped: expectedSkips,
@@ -194,6 +195,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: PRODUCT, status: 'M' }],
             files: [PRODUCT],
             skipped: [],
@@ -210,6 +212,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: UNIT_SPEC, status: 'M' }],
             files: [UNIT_SPEC],
             skipped: [],
@@ -224,6 +227,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: PRODUCT, status: 'M' }],
             files: [PRODUCT],
             skipped: [],
@@ -245,6 +249,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path, status: 'M' }],
             files: [path],
             skipped: [],
@@ -260,6 +265,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'skipped',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: ROUTE_TREE, status: 'M' }],
             skipped: [{ path: ROUTE_TREE, reason: 'not-a-lint-target' }],
         });
@@ -276,6 +282,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: sortByPath([
                 { path: removed, status: 'D' },
                 { path: PRODUCT, status: 'M' },
@@ -292,6 +299,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(plan).toEqual({
             mode: 'skipped',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: PRODUCT, status: 'D' }],
             skipped: [{ path: PRODUCT, reason: 'deleted' }],
         });
@@ -312,6 +320,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(plan).toEqual({
             mode: 'skipped',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: README, status: 'M' }],
             skipped: [{ path: README, reason: 'not-a-lint-target' }],
         });
@@ -333,6 +342,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: sortByPath([
                 { path: oldPath, status: 'R100' },
                 { path: newPath, status: 'R100' },
@@ -349,6 +359,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path: added, status: 'A' }],
             files: [added],
             skipped: [],
@@ -364,6 +375,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: sortByPath(paths.map((path) => ({ path, status: 'M' }))),
             files: [...paths].sort(),
             skipped: [],
@@ -413,6 +425,55 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['the eslint config', 'eslint.config.mjs', 'export default [];\n', 'export default [{ rules: {} }];\n'],
         ['the oxlint quality baseline', 'oxlint-quality-baseline.json', '{"rules":[]}\n', '{"rules":["x"]}\n'],
         ['the eslint suppressions', 'eslint-suppressions.json', '{}\n', '{"rule":1}\n'],
+        ['the root tsconfig', 'tsconfig.json', '{"compilerOptions":{}}\n', '{"compilerOptions":{"strict":true}}\n'],
+        [
+            'the tests tsconfig',
+            'tests/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
+        [
+            'the server tsconfig',
+            'server/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
+        [
+            'the server test tsconfig',
+            'server/__tests__/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
+        [
+            'the electron tsconfig',
+            'electron/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
+        [
+            'the scripts tsconfig',
+            'scripts/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
+        [
+            'a nested oxlint config',
+            'src/modules/Example/.oxlintrc.json',
+            '{"ignorePatterns":[]}\n',
+            '{"ignorePatterns":["src/example.ts"]}\n',
+        ],
+        [
+            'a nested eslint config',
+            'src/modules/Example/eslint.config.js',
+            'export default [];\n',
+            'export default [{}];\n',
+        ],
+        [
+            'a fixture tsconfig',
+            'tests/e2e/fixtures/hmrDisconnect/tsconfig.json',
+            '{"compilerOptions":{}}\n',
+            '{"compilerOptions":{"strict":true}}\n',
+        ],
     ])('requires the explicit full-lint exception for %s', (_label, path, before, after) => {
         const fixture = integrationFixture({ [path]: before }, { [path]: after });
         const plan = fixture.plan();
@@ -468,6 +529,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path, status: 'M' }],
             files: [path],
             skipped: [],
@@ -481,6 +543,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'skipped',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: [{ path, status: 'M' }],
             skipped: [{ path, reason: 'not-a-lint-target' }],
         });
@@ -525,6 +588,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(plan).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: fixture.integration().diff,
             changes: sortByPath([
                 { path: PRODUCT, status: 'M' },
                 { path: OTHER, status: 'M' },
@@ -548,6 +612,39 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(moved.stdout).not.toContain('lint\n--\n');
     });
 
+    it('falls back to full lint when a changed target is removed from changes, files and skipped', () => {
+        const fixture = integrationFixture(
+            { [PRODUCT]: BEFORE, [OTHER]: BEFORE },
+            { [PRODUCT]: AFTER, [OTHER]: AFTER }
+        );
+        const plan = fixture.plan();
+        if (plan.mode !== 'files') {
+            throw new Error('expected a focused lint plan');
+        }
+
+        expect(plan.diff).toBe(fixture.integration().diff);
+        expect(plan.changes).toEqual(
+            sortByPath([
+                { path: PRODUCT, status: 'M' },
+                { path: OTHER, status: 'M' },
+            ])
+        );
+
+        const run = pnpmRunner(fixture);
+        const removed = run(
+            {
+                ...plan,
+                changes: plan.changes.filter(({ path }) => path === PRODUCT),
+                files: [PRODUCT],
+                skipped: [],
+            },
+            fixture.checkout
+        );
+        expect(removed.status, removed.stderr).toBe(7);
+        expect(removed.invoked).toBe('lint:full\n');
+        expect(removed.stdout).not.toContain('lint\n--\n');
+    });
+
     it('focuses on changed lint targets when the checkout is the candidate head', () => {
         const fixture = integrationFixture({ [PRODUCT]: BEFORE }, { [PRODUCT]: AFTER });
         fixture.git('checkout', '-q', '--detach', fixture.head);
@@ -558,6 +655,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(plan).toEqual({
             mode: 'files',
             checkout: fixture.head,
+            diff: integration.diff,
             changes: [{ path: PRODUCT, status: 'M' }],
             files: [PRODUCT],
             skipped: [],
@@ -594,11 +692,13 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
 
         expect(fixture.plan()).toEqual({ mode: 'full' });
 
+        const diff = fixture.integration().diff;
         const run = pnpmRunner(fixture);
         const result = run(
             {
                 mode: 'files',
                 checkout: fixture.checkout,
+                diff,
                 changes: [{ path: unsafe, status: 'M' }],
                 files: [unsafe],
                 skipped: [],
@@ -614,11 +714,13 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
 
         expect(fixture.plan()).toEqual({ mode: 'full' });
 
+        const diff = fixture.integration().diff;
         const run = pnpmRunner(fixture);
         const result = run(
             {
                 mode: 'files',
                 checkout: fixture.checkout,
+                diff,
                 changes: [{ path: PRODUCT, status: 'M' }],
                 files: [PRODUCT],
                 skipped: [],
@@ -637,7 +739,8 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         fixture.write('diff-order', `${PRODUCT}\n${UNIT_SPEC}\n`);
         fixture.git('config', 'diff.orderFile', 'diff-order');
 
-        expect(fixture.integration()).toEqual({
+        const integration = fixture.integration();
+        expect(integration).toEqual({
             checkout: fixture.checkout,
             firstParent: fixture.firstParent,
             diff: `M\0${PRODUCT}\0M\0${UNIT_SPEC}\0`,
@@ -646,6 +749,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(fixture.plan()).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: integration.diff,
             changes: sortByPath([
                 { path: PRODUCT, status: 'M' },
                 { path: UNIT_SPEC, status: 'M' },

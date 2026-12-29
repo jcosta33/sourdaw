@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
+import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
 import { isIgnoredByPattern, readIgnorePatterns } from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
@@ -22,8 +23,15 @@ export type LintSkip = { path: string; reason: LintSkipReason };
 export type LintPlan =
     | typeof FULL
     | { mode: 'full'; reason: typeof LINT_FULL_REASON }
-    | { mode: 'files'; checkout: string; changes: LintChange[]; files: string[]; skipped: LintSkip[] }
-    | { mode: 'skipped'; checkout: string; changes: LintChange[]; skipped: LintSkip[] };
+    | {
+          mode: 'files';
+          checkout: string;
+          diff: string;
+          changes: LintChange[];
+          files: string[];
+          skipped: LintSkip[];
+      }
+    | { mode: 'skipped'; checkout: string; diff: string; changes: LintChange[]; skipped: LintSkip[] };
 
 export function git(root: string, args: string[]): string {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -176,22 +184,33 @@ function sameSkips(actual: readonly LintSkip[], expected: readonly LintSkip[]): 
     );
 }
 
+function sameChanges(actual: readonly LintChange[], expected: readonly LintChange[]): boolean {
+    return (
+        actual.length === expected.length &&
+        actual.every((entry, index) => {
+            const other = expected[index];
+            return other !== undefined && entry.path === other.path && entry.status === other.status;
+        })
+    );
+}
+
 function readFocusedPlan(
     root: string,
     mode: 'files' | 'skipped',
     plan: Record<string, unknown>,
     expectedCheckout: string | undefined
 ): LintPlan {
-    const keys = ['mode', 'checkout', 'changes', 'skipped'];
+    const keys = ['mode', 'checkout', 'diff', 'changes', 'skipped'];
     if (mode === 'files') {
         keys.push('files');
     }
     if (!hasExactKeys(plan, keys)) {
         return FULL;
     }
-    const { checkout, changes, skipped } = plan;
+    const { checkout, diff, changes, skipped } = plan;
     if (
         typeof checkout !== 'string' ||
+        typeof diff !== 'string' ||
         expectedCheckout === undefined ||
         !CHECKOUT_SHA.test(expectedCheckout) ||
         checkout !== expectedCheckout ||
@@ -212,7 +231,11 @@ function readFocusedPlan(
         if (git(root, ['rev-parse', 'HEAD']).trim() !== expectedCheckout) {
             return FULL;
         }
-        const expected = expectedLintPlan(root, changes);
+        const evidence = canonicalChangedRecords(parseChangedRecords(diff));
+        if (!sameChanges(changes, evidence)) {
+            return FULL;
+        }
+        const expected = expectedLintPlan(root, evidence);
         if (expected === undefined) {
             return FULL;
         }
@@ -220,7 +243,7 @@ function readFocusedPlan(
             if (expected.files.length > 0 || !sameSkips(skipped, expected.skipped)) {
                 return FULL;
             }
-            return { mode: 'skipped', checkout, changes, skipped };
+            return { mode: 'skipped', checkout, diff, changes, skipped };
         }
         if (
             expected.files.length === 0 ||
@@ -229,7 +252,7 @@ function readFocusedPlan(
         ) {
             return FULL;
         }
-        return { mode: 'files', checkout, changes, files, skipped };
+        return { mode: 'files', checkout, diff, changes, files, skipped };
     } catch {
         return FULL;
     }
