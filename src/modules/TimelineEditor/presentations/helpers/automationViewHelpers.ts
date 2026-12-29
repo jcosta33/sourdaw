@@ -16,30 +16,14 @@ import { type AutomationPoint } from '../../models/AutomationViewTypes';
 
 export const LANE_HEIGHT = 100;
 
-export const getAutomationParameterOptions = (
-    trackId: string,
-    devices: { id?: string; type: string; name: string; externalInstanceId?: string }[],
-    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
-): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
-    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
-        // The fader's real ceiling, and the same one `addAutomationLane` writes
-        // into a new gain lane. Both of this helper's callers currently read only
-        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
-        // structure named for parameter ranges hands the next reader who wires it
-        // up a unity lane on a fader with `+6 dB` of headroom.
-        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
-        { id: 'pan', name: 'Pan', min: -1, max: 1 },
-    ];
+type AutomationOption = { id: string; name: string; min: number; max: number; unavailableReason?: string };
+type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
-    const tracks = trackStore.value?.tracks ?? [];
-    const track = tracks.find((candidate) => candidate.id === trackId);
-    const trackDevices = track?.devices ?? [];
-    for (const send of track?.sends ?? []) {
-        const bus = tracks.find((candidate) => candidate.id === send.busId && candidate.kind === 'bus');
-        if (bus) {
-            params.push({ id: `send:${bus.id}`, name: `Send: ${bus.name}`, min: 0, max: 1 });
-        }
-    }
+function getDeviceAutomationOptions(
+    devices: PickerDevice[],
+    trackDevices: { id?: string; externalInstanceId?: string }[]
+): AutomationOption[] {
+    const params: AutomationOption[] = [];
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index]!;
         const deviceId = device.id ?? trackDevices[index]?.id;
@@ -71,6 +55,35 @@ export const getAutomationParameterOptions = (
             }
         }
     }
+
+    return params;
+}
+
+export const getAutomationParameterOptions = (
+    trackId: string,
+    devices: PickerDevice[],
+    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
+): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
+    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
+        // The fader's real ceiling, and the same one `addAutomationLane` writes
+        // into a new gain lane. Both of this helper's callers currently read only
+        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
+        // structure named for parameter ranges hands the next reader who wires it
+        // up a unity lane on a fader with `+6 dB` of headroom.
+        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
+        { id: 'pan', name: 'Pan', min: -1, max: 1 },
+    ];
+
+    const tracks = trackStore.value?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const trackDevices = track?.devices ?? [];
+    for (const send of track?.sends ?? []) {
+        const bus = tracks.find((candidate) => candidate.id === send.busId && candidate.kind === 'bus');
+        if (bus) {
+            params.push({ id: `send:${bus.id}`, name: `Send: ${bus.name}`, min: 0, max: 1 });
+        }
+    }
+    params.push(...getDeviceAutomationOptions(devices, trackDevices));
 
     const trackLanes = (lanes ?? automationStore.value?.lanes ?? []).filter(
         (lane) => (lane.trackId === undefined || lane.trackId === trackId) && !lane.clipId

@@ -8329,11 +8329,6 @@
             "count": 8
         }
     },
-    "src/modules/Automation/useCases/automation/addAutomationLane.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Automation/useCases/automation/automationTimeStateCodec.ts": {
         "eslint/complexity": {
             "count": 1
