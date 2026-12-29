@@ -1265,14 +1265,18 @@ describe('affected unit plan classification', () => {
             combined: [expensive, SPEC_B, SPEC_A],
         });
         expect(content.outcome).toBe('partial');
-        expect(content.affectedCount).toBe(3);
+        const affectedCount = content.affectedCount;
+        if (affectedCount === null) {
+            throw new Error('partial plan must carry the complete affected count');
+        }
+        expect(affectedCount).toBe(3);
         expect(content.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
         expect(content.selectedCount).toBe(2);
         expect(content.selectedSpecs).not.toContain(expensive);
         expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
         expect(estimateAffectedUnitCostMs(content.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
-        expect(content.affectedCount - content.selectedCount).toBe(1);
+        expect(affectedCount - content.selectedCount).toBe(1);
         expect(calls.affected).toEqual([[expensiveSource]]);
     });
 
