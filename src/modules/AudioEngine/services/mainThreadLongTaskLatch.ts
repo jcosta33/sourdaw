@@ -2,11 +2,9 @@
  * The main-thread long-task tally, and whether anything is counting it.
  *
  * It lives here rather than beside the observer that fills it because a
- * repository file exports exactly one function value
- * (`sourdaw/no-multiple-function-exports`), and a count needs both a writer and
- * a reader. The observer in
- * `repositories/engineDiagnostics/observeMainThreadLongTasks.ts` owns the
- * platform call; this owns the figure it produces.
+ * repository module exports exactly one function value, and a count needs both
+ * a writer and a reader. The observer owns the platform call; this owns the
+ * figure it produces.
  *
  * Coverage starts closed. A tally nothing is registered to fill is not a tally
  * of zero long tasks, and a reader told `0` would take an unobserved platform

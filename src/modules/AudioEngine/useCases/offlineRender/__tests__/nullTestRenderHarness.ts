@@ -2,32 +2,16 @@
  * A deterministic, *sample-producing* model of Web Audio, built so two
  * production graph-construction paths can be rendered and subtracted.
  *
- * ── What this is for ──────────────────────────────────────────────────────
+ * Answering "does an export sound like the session?" needs samples out of both
+ * runtimes, and jsdom has no Web Audio beyond enough for `instanceof` checks
+ * and node construction. Call-shape checks cannot answer it: a projection that
+ * is wrong but self-consistent passes them.
  *
- * The question `liveOfflineNullTest.spec.ts` asks is "does an export sound like
- * the session?". Answering it needs samples out of both runtimes, and nothing
- * in the suite could produce them: jsdom has no Web Audio, and `setupTests.ts`
- * supplies only enough of one for `instanceof` checks and node construction.
- * Every existing live/offline parity spec therefore asserts a *call shape* —
- * `toasterLiveOfflineParity.spec.ts` stubs `getTrackStrip` outright, so the live
- * side is never built at all — and a projection that is wrong but
- * self-consistent passes all of them.
- *
- * `src/helpers/__tests__/offlineWorkletRenderHarness.ts` renders, and is the
- * right instrument for the question it was built for ("did the transport
- * deliver any energy at all?"). It cannot answer this one, by its own
- * declaration: its `AudioParam`s are `vi.fn()` no-ops, its delay lines do not
- * delay, its oscillators emit one fixed-frequency sine whatever waveform and
- * pitch they were given, and it has no filter, waveshaper or analyser. A null
- * test run on it would report a clean null for a fixture whose filter cutoff
- * differed by an octave, because neither side would filter — and for one whose
- * waveform differed, because both would come back a sine. An instrument that
- * cannot see the parameter under test is worse than none.
- *
- * ── What it models, and what that buys ────────────────────────────────────
- *
- * Every node whose *output depends on a parameter the two paths might set
- * differently* is implemented for real:
+ * An instrument that cannot see the parameter under test is worse than none: a
+ * harness whose `AudioParam`s are no-ops, whose delay lines do not delay or
+ * whose oscillators emit one fixed sine would report a clean null for a fixture
+ * whose filter cutoff differed by an octave. Every node whose *output depends
+ * on a parameter the two paths might set differently* is implemented for real:
  *
  *   - `GainNode`               multiplies.
  *   - `StereoPannerNode`       the spec's equal-power laws, chosen by input
@@ -43,26 +27,22 @@
  *                              playback algorithm — so `d / r`
  *                              of the timeline at rate `r`), and interpolates
  *                              between frames at a non-unity rate. Only on a
- *                              `scheduled` context — see the automation
- *                              sections below.
+ *                              `scheduled` context.
  *
  * A node type nothing here models throws on construction rather than degrading
- * to a pass-through. That is deliberate: a silently-inert node turns this from a
- * null test into a shape test, which is the defect the whole file exists to stop
- * repeating. Adding a fixture device that needs a compressor or a delay line
+ * to a pass-through: a silently-inert node turns this from a null test into a
+ * shape test. Adding a fixture device that needs a compressor or a delay line
  * means implementing it here first.
  *
  * **The throw alone does not reach the caller on the offline leg, and must not
  * be relied on there.** `buildDeviceChain` catches every construction failure,
- * routes it to `onWarning` and `continue`s (`buildDeviceChain.ts:254-296`), so
- * the device is dropped and the render *succeeds* — `builtin-delay`,
- * `builtin-compressor`, `builtin-reverb` and `builtin-tremolo` all null to
- * `-Infinity` against a bare strip that way, because neither leg has the device.
- * That is correct production behaviour, not a harness bug: an export degrades
- * rather than refusing. It means the *fixture* has to be what refuses.
- * `liveOfflineNullTest.spec.ts` does that in `renderOffline` — an `onWarning`
- * that throws, plus a post-build check that every fixtured device id is present
- * in `deviceEntries`. Any new caller of this harness owes the same two guards.
+ * routes it to `onWarning` and `continue`s, so the device is dropped and the
+ * render *succeeds* — a fixture device would then null to `-Infinity` against a
+ * bare strip because neither leg has it. That is correct production behaviour,
+ * not a harness bug: an export degrades rather than refusing. It means the
+ * *fixture* has to be what refuses: an `onWarning` that throws, plus a
+ * post-build check that every fixtured device id is present in `deviceEntries`.
+ * Any new caller of this harness owes the same two guards.
  *
  * ── What it is not ────────────────────────────────────────────────────────
  *
@@ -72,15 +52,15 @@
  * made, because **both legs run through the same model**: what is measured is
  * the difference between two production construction paths, and the model
  * cancels out of the subtraction. A residual it reports is a real divergence in
- * `src/`. A null it reports is proof that the two paths configure the graph
- * identically — not proof that an un-modelled browser behaviour also agrees.
+ * production code. A null it reports is proof that the two paths configure the
+ * graph identically — not proof that an un-modelled browser behaviour also
+ * agrees.
  *
- * **The cancellation is conditional on both legs being this model, and one
- * caller's are not**: `renderOfflineNativeParity.spec.ts` subtracts a native
- * render from a harness render, so there every modelled shortcut is measured
- * rather than cancelled. A shortcut taken here on the grounds that "no fixture
- * exercises it" therefore has to be revisited, not restated, when a fixture
- * does — which is why the panner below reads its position a-rate.
+ * **The cancellation is conditional on both legs using this model**: when a
+ * native render is subtracted from a harness render, every modelled shortcut is
+ * measured rather than cancelled. A shortcut taken here on the grounds that "no
+ * fixture exercises it" therefore has to be revisited, not restated, when a
+ * fixture does — which is why the panner below reads its position a-rate.
  *
  * ── Automation is settled, not glided ─────────────────────────────────────
  *
@@ -96,7 +76,7 @@
  * modelled here. It costs no sensitivity to the thing under test: settling
  * collapses to the value live actually wrote, so a live target that differs from
  * the offline assignment still reds. Automation *during* a render is a different
- * property with its own specs (`automationScheduling`, `offlineVcaGainParity`).
+ * property.
  *
  * **The settle is where a cancel-and-replace sequence comes to rest**, which is
  * what makes it an instrument for `ramp-to` and `hold` rather than a blind spot:
@@ -126,8 +106,7 @@ import { vi } from 'vitest';
 const QUANTUM_FRAMES = 128;
 
 /**
- * How a context resolves its parameters. See the two automation sections in the
- * module header.
+ * How a context resolves its parameters.
  */
 export type HarnessAutomationMode = 'settled' | 'scheduled';
 
@@ -150,8 +129,8 @@ type ActiveApproach = { from: number; target: number; timeConstant: number; star
  * Records what was written, reports where the graph comes to rest, and — when
  * the context asked for it — reports where the graph *is* at a given time.
  *
- * See the automation notes in the module header for why rest is the default
- * state this harness renders and why walking the timeline is opt-in.
+ * Rest is the default state this harness renders; walking the timeline is
+ * opt-in.
  */
 class HarnessAudioParam {
     private readonly writes: ScheduledWrite[] = [];
@@ -375,13 +354,13 @@ class HarnessAudioNode {
      * Input 0 only — any other destination index or an `AudioParam` throws.
      *
      * Web Audio's `connect` also takes output/input indices and accepts an
-     * `AudioParam` as a destination. Production uses both:
-     * `connectOfflineSidechainRoutes.ts:70` connects to input 1 of a two-input
-     * node, and the deterministic offline sum connects its root with an explicit
-     * `connect(destination, 0, inputIndex)`. The explicit output 0 / input 0 form
-     * is the same edge as an unindexed connect; other indices are not modelled,
-     * because collapsing them onto input 0 would render confidently wrong audio.
-     * Refusing is the same discipline the unmodelled node constructors follow.
+     * `AudioParam` as a destination. Production uses both: a sidechain route
+     * connects to input 1 of a two-input node, and the deterministic offline sum
+     * connects its root with an explicit `connect(destination, 0, inputIndex)`.
+     * The explicit output 0 / input 0 form is the same edge as an unindexed
+     * connect; other indices are not modelled, because collapsing them onto
+     * input 0 would render confidently wrong audio. Refusing is the same
+     * discipline the unmodelled node constructors follow.
      */
     connect(destination: unknown, ...indices: unknown[]): unknown {
         const outputIndex = indices.length > 0 ? indices[0] : 0;
@@ -519,12 +498,9 @@ class HarnessGainNode extends HarnessAudioNode {
  * two-channel input, the equal-power mono law for a one-channel one.
  *
  * A-rate, as the spec defines `pan`: the position is read once per frame, not
- * once per quantum. An earlier revision read it per quantum on the reasoning
- * that no fixture moves a pan lane inside one — which held only because every
- * fixture time landed on a quantum boundary at 48 kHz. It stops holding the
- * moment a fixture renders at another rate (44 100 is not a multiple of 128),
- * and a block-rate read then quantises a step to the next boundary and reads
- * as a backend divergence that is really the model's.
+ * once per quantum. A fixture rendering at another rate (44 100 is not a
+ * multiple of 128) makes a block-rate read quantise a step to the next boundary
+ * and read as a backend divergence that is really the model's.
  */
 class HarnessStereoPannerNode extends HarnessAudioNode {
     constructor(
@@ -654,7 +630,7 @@ class HarnessBiquadFilterNode extends HarnessAudioNode {
     protected override transform(): void {
         // Coefficients are computed once, from the parameters as they stand at
         // the head of the render. A filter whose cutoff is automated mid-render
-        // is out of scope for this model either way; see the module header.
+        // is out of scope for this model either way.
         const at = (this.renderedQuantum * QUANTUM_FRAMES) / this.sampleRate;
         this.coefficients ??= biquadCoefficients({
             type: this.type,
@@ -681,7 +657,7 @@ class HarnessBiquadFilterNode extends HarnessAudioNode {
     }
 }
 
-/** The spec's `WaveShaperNode`. `oversample` is ignored; see the module header. */
+/** The spec's `WaveShaperNode`. `oversample` is ignored. */
 class HarnessWaveShaperNode extends HarnessAudioNode {
     curve: Float32Array | null = null;
     oversample = 'none';
@@ -747,7 +723,7 @@ function createPortPair(): { outer: HarnessPort; inner: HarnessPort } {
 }
 
 export type HarnessContextOptions = {
-    /** Defaults to `settled`. See the two automation sections in the header. */
+    /** Defaults to `settled`. */
     automation?: HarnessAutomationMode;
 };
 
@@ -781,7 +757,7 @@ export type HarnessRenderContext = {
     createAnalyser: () => unknown;
     createBufferSource: () => unknown;
     createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => HarnessAudioBuffer;
-    /** A fixed, pre-computed stereo signal. Not part of Web Audio; see `createSignalSource`. */
+    /** A fixed, pre-computed stereo signal. Not part of Web Audio. */
     createSignalSource: (samples: { left: Float32Array; right: Float32Array }) => HarnessAudioNode;
     startRendering: () => Promise<RenderedBuffer>;
 };
@@ -1081,7 +1057,7 @@ export function createNullTestRenderHarness(): NullTestRenderHarness {
             return new HarnessSignalSourceNode(samples);
         }
 
-        // Unmodelled constructors throw rather than degrade. See the module header.
+        // Unmodelled constructors throw rather than degrade.
         createDelay(): never {
             throw new Error(
                 'nullTestRenderHarness models no DelayNode — implement one before fixturing a device that needs it'
@@ -1179,10 +1155,9 @@ export type NullTestResult = {
 /**
  * Subtract two renders sample-for-sample and report the peak of what is left.
  *
- * `signalPeakDbfs` is not decoration. Per ADR 0015 rule 4, an assertion that a
- * residual is absent is satisfied forever by two renders that are both silent —
- * which is precisely the failure `renderTrackSubgraphOffline` shipped (97–99 %
- * silence, INVENTORY-device-clock-parity G-1). Every caller must pin the signal.
+ * `signalPeakDbfs` is not decoration: an assertion that a residual is absent is
+ * satisfied forever by two renders that are both silent. Every caller must pin
+ * the signal.
  */
 export function nullTest(input: { a: RenderedBuffer; b: RenderedBuffer }): NullTestResult {
     const { a, b } = input;
