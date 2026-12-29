@@ -387,9 +387,7 @@ impl NeuralCapture {
                 }
                 signal
             }
-            ModelTier::Recurrent => {
-                self.lstm.process(shaped_input)
-            }
+            ModelTier::Recurrent => self.lstm.process(shaped_input),
         };
 
         let contour_coeff = (2.0 * std::f32::consts::PI * 1_800.0 / self.sample_rate).min(0.3);
