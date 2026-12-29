@@ -2,8 +2,9 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { isValidMidiNoteExpression, isValidMidiProbabilitySeed, sanitizeMidiStoreState } from '#/modules/MIDI/stores';
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
+import { areMidiOutputRoutesStructurallyValid, clearInvalidMidiOutputRoutes } from '#/utils/midiOutputRouting';
 
-import { clearInvalidSnapshotMidiRoutes, discardInvalidSnapshotMidiRoutes } from './arrangementSnapshotMidiRoutes';
+import { discardInvalidSnapshotMidiRoutes } from './arrangementSnapshotMidiRoutes';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -897,6 +898,18 @@ function is_exact_arrangement_store_state(value: unknown): value is ArrangementS
         value.arrangements.every((snapshot) => is_exact_snapshot(snapshot)) &&
         (!Object.hasOwn(value, 'vcaTracksMigrated') || typeof value.vcaTracksMigrated === 'boolean')
     );
+}
+
+function clearInvalidSnapshotMidiRoutes(state: ArrangementStoreState): ArrangementStoreState {
+    const arrangements = state.arrangements.map((snapshot) => {
+        const tracks = snapshot.tracks.tracks;
+        if (areMidiOutputRoutesStructurallyValid(tracks)) {
+            return snapshot;
+        }
+        return { ...snapshot, tracks: { ...snapshot.tracks, tracks: clearInvalidMidiOutputRoutes(tracks) } };
+    });
+    const changed = arrangements.some((snapshot, index) => snapshot !== state.arrangements[index]);
+    return changed ? { ...state, arrangements } : state;
 }
 
 export function sanitize_arrangement_store_state(value: unknown): ArrangementStoreState {

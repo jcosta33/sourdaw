@@ -4,30 +4,12 @@ import {
     type MidiOutputRoutingTrack,
 } from '#/utils/midiOutputRouting';
 
-import type { ArrangementStoreState } from './arrangementStore';
-
 type PlainObject = { [key: string]: unknown };
 
 const invalid_raw_route_placeholder = '\u0000invalid-midi-route';
 
 function is_plain_object(value: unknown): value is PlainObject {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function clearInvalidSnapshotMidiRoutes(state: ArrangementStoreState): ArrangementStoreState {
-    let changed = false;
-    const arrangements = state.arrangements.map((snapshot) => {
-        const tracks = snapshot.tracks.tracks;
-        if (areMidiOutputRoutesStructurallyValid(tracks)) {
-            return snapshot;
-        }
-        changed = true;
-        return {
-            ...snapshot,
-            tracks: { ...snapshot.tracks, tracks: clearInvalidMidiOutputRoutes(tracks) },
-        };
-    });
-    return changed ? { ...state, arrangements } : state;
 }
 
 function raw_route(value: unknown): string | null {

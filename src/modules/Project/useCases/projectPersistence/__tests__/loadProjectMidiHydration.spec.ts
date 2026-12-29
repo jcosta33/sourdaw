@@ -163,7 +163,7 @@ describe('project-load MIDI hydration', () => {
             name: 'Inactive destination',
             kind: 'midi',
         });
-        const active_state = {
+        const persisted_arrangements = {
             arrangements: [
                 arrangement_snapshot('active', []),
                 arrangement_snapshot('inactive', [
@@ -180,7 +180,7 @@ describe('project-load MIDI hydration', () => {
             ],
             activeArrangementId: 'active',
         };
-        const peer = createPeer(from<RootDocument>({ arrangements: active_state }));
+        const peer = createPeer(from<RootDocument>({ arrangements: persisted_arrangements }));
         configureAutomergeStoragePort(peer.port);
 
         resetModuleStoresToDefault({
