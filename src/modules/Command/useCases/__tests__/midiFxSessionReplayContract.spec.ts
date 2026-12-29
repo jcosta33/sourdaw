@@ -104,6 +104,71 @@ describe('MIDI FX session replay contracts', () => {
         ).toBe(false);
     });
 
+    it('accepts restore-shaped addMidiFx entries recorded when a removal is reverted', () => {
+        const contract = getContract('addMidiFx');
+        const fx = {
+            id: 'fx1',
+            name: 'Arpeggiator',
+            type: 'arp' as const,
+            bypassed: true,
+            parameterValues: { rate: 0.5 },
+        };
+        const action = {
+            type: 'addMidiFx' as const,
+            payload: {
+                trackId: 't1',
+                fxType: 'arp' as const,
+                name: 'Arpeggiator',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx0'],
+                restore: { fx, atIndex: 0 },
+            },
+        };
+        const inverse = {
+            type: 'removeMidiFx' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx1', 'fx0'],
+                expectedFx: fx,
+            },
+        };
+        const validate = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(inverse)).toBe(true);
+        expect(validate(inverse, action)).toBe(true);
+
+        // The restored snapshot must agree between the forward restore and the remove inverse.
+        expect(
+            validate({
+                ...inverse,
+                payload: { ...inverse.payload, expectedFx: { ...fx, bypassed: false } },
+            })
+        ).toBe(false);
+        // The inverse's id list must place the restored effect at the same index.
+        expect(
+            validate({
+                ...inverse,
+                payload: { ...inverse.payload, expectedMidiFxIds: ['fx0', 'fx1'] },
+            })
+        ).toBe(false);
+        // A restore forward must not already hold the id it restores.
+        expect(
+            contract.validateEntry?.({
+                action: { ...action, payload: { ...action.payload, expectedMidiFxIds: ['fx1'] } },
+                inverseAction: inverse,
+            })
+        ).toBe(false);
+        // A redo, when present, must be the same guarded restore.
+        expect(
+            validate(inverse, {
+                type: 'addMidiFx',
+                payload: { trackId: 't1', fxType: 'arp', name: 'Arpeggiator', fxId: 'fx1' },
+            })
+        ).toBe(false);
+    });
+
     it('validates removeMidiFx arguments (including expectedMidiFxIds and expectedFx) and entries', () => {
         const contract = getContract('removeMidiFx');
         expect(contract.validateArguments({ trackId: 't1', fxId: 'fx1' })).toBe(true);

@@ -10,7 +10,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
@@ -56,6 +56,24 @@ const PROJECT_ID = 'midi-fx-revert-session-undo-project';
 const TRACK_ID = 'track-midi-fx';
 const FX_ID = 'fx-arp';
 
+type SeededMidiFx = Track['midiFx'][number];
+
+const ARP_FX: SeededMidiFx = {
+    id: FX_ID,
+    name: 'Arpeggiator',
+    type: 'arp',
+    bypassed: false,
+    parameterValues: {},
+};
+
+const TUNED_FX: SeededMidiFx = {
+    id: FX_ID,
+    name: 'Arpeggiator',
+    type: 'arp',
+    bypassed: true,
+    parameterValues: { rate: 0.5 },
+};
+
 type NotificationEvents = {
     'ui.notify': NotifyPayload;
     'ui.confirm': ConfirmPayload;
@@ -79,11 +97,11 @@ function reconcile(): void {
     reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
 }
 
-function primeProject(): void {
+function primeProject(midiFx: readonly SeededMidiFx[] = [ARP_FX]): void {
     const track = {
         ...createTrack({ name: 'Synth Lead', kind: 'midi', withoutDefaultDevice: true }),
         id: TRACK_ID,
-        midiFx: [{ id: FX_ID, name: 'Arpeggiator', type: 'arp' as const, bypassed: false, parameterValues: {} }],
+        midiFx: structuredClone([...midiFx]),
     };
     trackStore.set({ tracks: [track], selectedTrackId: null });
     flushAutomergeStorageWrites();
@@ -110,15 +128,17 @@ function pastTypes(): string[] {
     return (undoStore.value?.past ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
 }
 
+function currentMidiFx(): Track['midiFx'] {
+    return trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.midiFx ?? [];
+}
+
 function parameterPresent(): boolean {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID);
-    const fx = track?.midiFx.find((candidate) => candidate.id === FX_ID);
+    const fx = currentMidiFx().find((candidate) => candidate.id === FX_ID);
     return fx !== undefined && Object.hasOwn(fx.parameterValues, 'rate');
 }
 
 function parameterValue(): number | undefined {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID);
-    return track?.midiFx.find((candidate) => candidate.id === FX_ID)?.parameterValues.rate;
+    return currentMidiFx().find((candidate) => candidate.id === FX_ID)?.parameterValues.rate;
 }
 
 function reloadSavedProject(): string[] {
@@ -262,5 +282,42 @@ describe('MIDI FX revert undo entries across session reload', () => {
         expect(parameterValue()).toBe(0.5);
         await redo();
         expect(parameterPresent()).toBe(false);
+    });
+
+    it('keeps a reverted MIDI FX removal in the saved undo history', async () => {
+        primeProject([TUNED_FX]);
+        await executeAppAction({ type: 'removeMidiFx', payload: { trackId: TRACK_ID, fxId: FX_ID } });
+        expect(currentMidiFx()).toEqual([]);
+
+        await revertRecorded('removeMidiFx');
+        expect(currentMidiFx()).toEqual([TUNED_FX]);
+        expect(pastTypes()).toEqual(['removeMidiFx', 'addMidiFx']);
+
+        const savedTypes = reloadSavedProject();
+        expect(savedTypes).toEqual(['removeMidiFx', 'addMidiFx']);
+        expect(pastTypes()).toEqual(['removeMidiFx', 'addMidiFx']);
+        expect(currentMidiFx()).toEqual([TUNED_FX]);
+
+        const saved = savedSessionObject();
+        if (!isRecord(saved) || !Array.isArray(saved.past)) {
+            throw new Error('Expected a saved undo history');
+        }
+        const reverted = saved.past[1];
+        const revertedAction = isRecord(reverted) ? reverted.action : undefined;
+        expect(revertedAction).toMatchObject({
+            type: 'addMidiFx',
+            payload: {
+                trackId: TRACK_ID,
+                fxId: FX_ID,
+                fxType: TUNED_FX.type,
+                expectedMidiFxIds: [],
+                restore: { fx: TUNED_FX, atIndex: 0 },
+            },
+        });
+
+        await undo();
+        expect(currentMidiFx()).toEqual([]);
+        await redo();
+        expect(currentMidiFx()).toEqual([TUNED_FX]);
     });
 });

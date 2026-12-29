@@ -18,6 +18,11 @@ import {
 } from './midiFxGuards';
 
 type AddMidiFxAction = Extract<AppAction, { type: 'addMidiFx' }>;
+type MidiFxRestore = NonNullable<AddMidiFxAction['payload']['restore']>;
+type RestoreAddEntry = {
+    readonly restore: MidiFxRestore;
+    readonly expectedBefore: readonly string[];
+};
 
 const pendingBareChains = new WeakMap<object, { beforeIds: string[]; afterIds: string[] }>();
 
@@ -130,6 +135,102 @@ function buildCreatedFxSnapshot(action: AddMidiFxAction, fxId: string): MidiFxSn
     };
 }
 
+function readRestoreAddEntry(action: AddMidiFxAction): RestoreAddEntry | null {
+    const restore = action.payload.restore;
+    if (!isRecord(restore) || !isRecord(restore.fx)) {
+        return null;
+    }
+    if (
+        !isValidMidiFxSnapshot(restore.fx) ||
+        !Number.isSafeInteger(restore.atIndex) ||
+        restore.atIndex < 0 ||
+        action.payload.fxId !== restore.fx.id ||
+        action.payload.fxType !== restore.fx.type ||
+        !isStringArray(action.payload.expectedMidiFxIds) ||
+        action.payload.expectedMidiFxIds.includes(restore.fx.id)
+    ) {
+        return null;
+    }
+    return {
+        restore: { fx: restore.fx, atIndex: restore.atIndex },
+        expectedBefore: action.payload.expectedMidiFxIds,
+    };
+}
+
+function idsWithRestoredFx(entry: RestoreAddEntry): string[] {
+    const insertIndex = Math.min(entry.expectedBefore.length, entry.restore.atIndex);
+    return [
+        ...entry.expectedBefore.slice(0, insertIndex),
+        entry.restore.fx.id,
+        ...entry.expectedBefore.slice(insertIndex),
+    ];
+}
+
+function sameIds(actual: readonly string[], expected: readonly string[]): boolean {
+    return actual.length === expected.length && actual.every((id, index) => id === expected[index]);
+}
+
+function validateRestoreAddInverse(
+    action: AddMidiFxAction,
+    entry: RestoreAddEntry,
+    inverseAction: AppAction | null
+): boolean {
+    if (inverseAction === null || inverseAction.type !== 'removeMidiFx') {
+        return false;
+    }
+    if (
+        inverseAction.payload.trackId !== action.payload.trackId ||
+        inverseAction.payload.fxId !== entry.restore.fx.id
+    ) {
+        return false;
+    }
+    const { expectedFx, expectedMidiFxIds } = inverseAction.payload;
+    if (!isValidMidiFxSnapshot(expectedFx) || !isSameMidiFxSnapshot(expectedFx, entry.restore.fx)) {
+        return false;
+    }
+    if (!isStringArray(expectedMidiFxIds)) {
+        return false;
+    }
+    return sameIds(expectedMidiFxIds, idsWithRestoredFx(entry));
+}
+
+function validateRestoreAddRedo(
+    action: AddMidiFxAction,
+    entry: RestoreAddEntry,
+    redoAction: AppAction | undefined
+): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    if (redoAction.type !== 'addMidiFx') {
+        return false;
+    }
+    const redoRestore = redoAction.payload.restore;
+    if (!isRecord(redoRestore) || !isRecord(redoRestore.fx)) {
+        return false;
+    }
+    if (
+        redoAction.payload.trackId !== action.payload.trackId ||
+        redoAction.payload.fxId !== entry.restore.fx.id ||
+        redoAction.payload.fxType !== entry.restore.fx.type ||
+        !Number.isSafeInteger(redoRestore.atIndex) ||
+        redoRestore.atIndex !== entry.restore.atIndex
+    ) {
+        return false;
+    }
+    if (!isValidMidiFxSnapshot(redoRestore.fx)) {
+        return false;
+    }
+    if (!isSameMidiFxSnapshot(redoRestore.fx, entry.restore.fx)) {
+        return false;
+    }
+    const redoExpectedBefore = redoAction.payload.expectedMidiFxIds;
+    if (!isStringArray(redoExpectedBefore)) {
+        return false;
+    }
+    return sameIds(redoExpectedBefore, entry.expectedBefore);
+}
+
 function hasAddGuardConflict(action: AddMidiFxAction, track: Track | null, fxId: string | undefined): boolean {
     const hasGuards = action.payload.expectedMidiFxIds !== undefined || action.payload.restore !== undefined;
     if (hasGuards) {
@@ -168,12 +269,21 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
         return !hasMidiFxIdCollision(fxId, context);
     },
     validateSessionEntry: ({ action, inverseAction, redoAction }) => {
-        if (
-            action.type !== 'addMidiFx' ||
-            action.payload.restore !== undefined ||
-            typeof action.payload.fxId !== 'string' ||
-            action.payload.fxId.length === 0
-        ) {
+        if (action.type !== 'addMidiFx') {
+            return false;
+        }
+        // Action History reverts a removal by replaying this restore as a new forward action.
+        if (action.payload.restore !== undefined) {
+            const entry = readRestoreAddEntry(action);
+            if (entry === null) {
+                return false;
+            }
+            return (
+                validateRestoreAddInverse(action, entry, inverseAction) &&
+                validateRestoreAddRedo(action, entry, redoAction)
+            );
+        }
+        if (typeof action.payload.fxId !== 'string' || action.payload.fxId.length === 0) {
             return false;
         }
         const fxId = action.payload.fxId;
