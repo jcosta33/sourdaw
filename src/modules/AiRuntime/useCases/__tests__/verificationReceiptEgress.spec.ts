@@ -22,7 +22,10 @@ import {
     type OpenAiCloudRuntime,
     type OpenAiCompatibleCloudRuntime,
 } from '../../repositories/cloudLlm/cloudSession';
-import { compileProviderAdapterInstallation, OPENAI_RESPONSES_ADAPTER_ID } from '../../repositories/providerAdapterRegistry';
+import {
+    compileProviderAdapterInstallation,
+    OPENAI_RESPONSES_ADAPTER_ID,
+} from '../../repositories/providerAdapterRegistry';
 import { chatStore } from '../../stores/chatStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { sendChatMessage } from '../sendChatMessage';
