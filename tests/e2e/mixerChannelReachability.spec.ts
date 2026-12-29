@@ -70,6 +70,67 @@ async function expectHeaderControlReachable(control: Locator, name: string): Pro
     expect(geometry.hit, `${name} receives its center point`).toBe(true);
 }
 
+async function expectHeaderControlsShareOneRow(controls: readonly Locator[]): Promise<void> {
+    const centers = await Promise.all(
+        controls.map((control) =>
+            control.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                return rect.top + rect.height / 2;
+            })
+        )
+    );
+    const spread = Math.max(...centers) - Math.min(...centers);
+    expect(spread, 'Mixer header controls share one action row').toBeLessThanOrEqual(1);
+}
+
+async function expectMixerGridFitsViewport(viewport: Locator): Promise<void> {
+    const geometry = await viewport.evaluate((element) => {
+        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label="Mixer channels"]');
+        if (!grid) {
+            throw new Error('Mixer grid geometry is unavailable');
+        }
+        const viewportRect = element.getBoundingClientRect();
+        const gridRect = grid.getBoundingClientRect();
+        const names = Array.from(grid.querySelectorAll<HTMLElement>('.mixer-strip-name'));
+        const [firstName] = names;
+        if (!firstName) {
+            throw new Error('Mixer strip name geometry is unavailable');
+        }
+        const firstNameRect = firstName.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+            firstNameRect.left + firstNameRect.width / 2,
+            firstNameRect.top + firstNameRect.height / 2
+        );
+        return {
+            scrollTop: element.scrollTop,
+            verticalOverflow: element.scrollHeight - element.clientHeight,
+            gridTopOverflow: viewportRect.top - gridRect.top,
+            gridBottomOverflow: gridRect.bottom - viewportRect.bottom,
+            gridHeight: gridRect.height,
+            nameOverflows: names.map((name) => {
+                const rect = name.getBoundingClientRect();
+                return Math.max(viewportRect.top - rect.top, rect.bottom - viewportRect.bottom);
+            }),
+            firstNameOverflow: Math.max(
+                viewportRect.left - firstNameRect.left,
+                firstNameRect.right - viewportRect.right
+            ),
+            firstNameHit: hit === firstName || (hit !== null && firstName.contains(hit)),
+        };
+    });
+
+    expect(geometry.scrollTop, 'Mixer viewport starts at its initial scroll position').toBe(0);
+    expect(geometry.verticalOverflow, 'Mixer viewport has no vertical overflow').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridTopOverflow, 'Mixer grid starts inside the viewport').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridBottomOverflow, 'Mixer grid bottom stays inside the viewport').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridHeight, 'Mixer grid keeps its 205px minimum').toBeGreaterThanOrEqual(204.5);
+    expect(geometry.firstNameOverflow, 'First channel name stays horizontally in view').toBeLessThanOrEqual(0.5);
+    expect(geometry.firstNameHit, 'First channel name receives its center point').toBe(true);
+    for (const [index, overflow] of geometry.nameOverflows.entries()) {
+        expect(overflow, `Channel name ${index + 1} stays vertically in view`).toBeLessThanOrEqual(0.5);
+    }
+}
+
 test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -142,6 +203,9 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     await expect
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
         .toBeGreaterThan(0);
+    await expectMixerGridFitsViewport(viewport);
+    const allHeaderControls = [...headerControls.map(({ control }) => control), recallSnapshot];
+    await expectHeaderControlsShareOneRow(allHeaderControls);
     const viewportBox = await viewport.boundingBox();
     assert(viewportBox !== null, 'Mixer scroll viewport has no rendered geometry');
     await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);

@@ -114,9 +114,9 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
             <DawHeaderBand
                 title={`Mixer - ${channelTracks.length} channels`}
                 tone="strong"
-                className="flex-wrap"
+                className="flex-wrap gap-0.5 px-2 py-px"
                 actions={
-                    <Row gap={1} wrap>
+                    <Row gap={0.5} wrap>
                         <MixerSectionSwitches />
 
                         <div className="h-4 w-px daw-seam" />
