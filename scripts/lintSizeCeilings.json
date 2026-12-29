@@ -19,7 +19,6 @@
     "scripts/githubAppIdentity.ts": 1162,
     "scripts/measureBrowserAiModelStorage.ts": 600,
     "scripts/measureTransportClock.ts": 829,
-    "scripts/prContract.ts": 1439,
     "scripts/publishLane.ts": 3076,
     "scripts/pullRequestMutationLock.ts": 1175,
     "scripts/releaseProof.ts": 4492,

@@ -1225,7 +1225,6 @@
                 "scripts/findingLineage.ts",
                 "scripts/gitCheckpointMount.ts",
                 "scripts/githubAppIdentity.ts",
-                "scripts/prContract.ts",
                 "scripts/prValidationScopeCheckout.ts",
                 "scripts/reviewPublicationBinding.ts",
                 "scripts/reviewRepair.ts",

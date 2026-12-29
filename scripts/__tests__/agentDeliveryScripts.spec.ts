@@ -121,6 +121,17 @@ const approvalSources = [
     'scripts/reviewPolicyMarker.ts',
     ...stackSummarySources,
 ];
+const prContractModuleFiles = [
+    'scripts/pr-contract/shared.ts',
+    'scripts/pr-contract/lane-contract.ts',
+    'scripts/pr-contract/pull-request-body.ts',
+    'scripts/pr-contract/publish-body.ts',
+    'scripts/pr-contract/review-publication.ts',
+    'scripts/pr-contract/supersession.ts',
+    'scripts/pr-contract/adoption-record.ts',
+    'scripts/pr-contract/adoption-ownership.ts',
+    'scripts/pr-contract/adoption-operation.ts',
+];
 
 function removeTemporaryDirectory(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
@@ -706,6 +717,10 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
     ]) {
         writeFileSync(join(root, 'scripts', path), 'export {};\n');
     }
+    for (const path of prContractModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
     writeTrustedLauncherRuntime(root);
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
@@ -1270,6 +1285,7 @@ describe('package scripts and gitignore', () => {
             'scripts/pnpmModulesPreflight.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/processSnapshot.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/pullRequestReviewState.ts',
@@ -1311,6 +1327,7 @@ describe('package scripts and gitignore', () => {
             'scripts/resolveThread.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
         expect(trustedDependencyPaths('review:publish:recover')).toEqual([
@@ -1356,6 +1373,7 @@ describe('package scripts and gitignore', () => {
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...approvalSources,
             ...trustedLauncherRuntimeFiles,
         ]);
@@ -1466,6 +1484,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/pnpmModulesPreflight.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/processSnapshot.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/pullRequestReviewState.ts',
@@ -1545,6 +1564,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
                     ...trustedLauncherRuntimeFiles,
                 ],
@@ -1590,6 +1610,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
                     ...trustedLauncherRuntimeFiles,
                 ],
@@ -1641,6 +1662,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
                     ...trustedLauncherRuntimeFiles,
                 ],
@@ -1676,6 +1698,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1694,6 +1717,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1706,6 +1730,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/resolveThread.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1720,6 +1745,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1735,6 +1761,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1757,6 +1784,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/testInstructionValidation.ts',
                     ...stackSummarySources,
                     ...trustedLauncherRuntimeFiles,
@@ -1776,6 +1804,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1794,6 +1823,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -1817,6 +1847,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...trustedLauncherRuntimeFiles,
                 ],
             },
@@ -2068,6 +2099,7 @@ describe('package scripts and gitignore', () => {
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/testInstructionValidation.ts',
             ...stackSummarySources,
             ...trustedLauncherRuntimeFiles,
@@ -2815,6 +2847,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
     });
@@ -2830,6 +2863,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
     });
@@ -2846,6 +2880,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
     });
@@ -2867,6 +2902,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
     });
@@ -2880,6 +2916,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...trustedLauncherRuntimeFiles,
         ]);
     });

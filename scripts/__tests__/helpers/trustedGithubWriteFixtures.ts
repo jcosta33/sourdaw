@@ -40,6 +40,15 @@ const supersessionPaths = [
     'scripts/tokenBearingChildPlacement.ts',
     'scripts/prContract.ts',
     'scripts/guardFailureReceipt.ts',
+    'scripts/pr-contract/shared.ts',
+    'scripts/pr-contract/lane-contract.ts',
+    'scripts/pr-contract/pull-request-body.ts',
+    'scripts/pr-contract/publish-body.ts',
+    'scripts/pr-contract/review-publication.ts',
+    'scripts/pr-contract/supersession.ts',
+    'scripts/pr-contract/adoption-record.ts',
+    'scripts/pr-contract/adoption-ownership.ts',
+    'scripts/pr-contract/adoption-operation.ts',
     ...trustedLauncherRuntimeFiles,
 ];
 export const retirementPaths = [...supersessionPaths, 'scripts/retirePullRequest.ts', 'scripts/retirementRecord.ts'];
