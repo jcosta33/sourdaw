@@ -11150,14 +11150,6 @@
             "count": 2
         }
     },
-    "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -11317,17 +11309,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/Gluten/presentations/views/GlutenPanel.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
         }
     },
     "src/modules/Gluten/presentations/views/__tests__/glutenDiodeRecoveryHint.spec.tsx": {
@@ -13924,7 +13905,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -15514,20 +15495,6 @@
     "src/modules/Yeast/presentations/views/GrooveTemplateLifecycleControls.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/Yeast/presentations/views/YeastPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 10
         }
     },
     "src/modules/Yeast/presentations/views/YeastPreviewSurface.tsx": {
