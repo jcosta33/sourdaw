@@ -472,7 +472,6 @@
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/recoverPublishReviewLock.ts",
                 "scripts/releaseHistory.ts",
-                "scripts/releaseProof.ts",
                 "scripts/repairReviewFinding.ts",
                 "scripts/resourceGuardStorage.ts",
                 "scripts/reviewDocumentParser.ts",

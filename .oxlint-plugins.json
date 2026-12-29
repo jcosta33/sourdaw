@@ -327,7 +327,6 @@
                 "scripts/measureBrowserAiModelStorage.ts",
                 "scripts/measureTransportClock.ts",
                 "scripts/pullRequestMutationLock.ts",
-                "scripts/releaseProof.ts",
                 "src/app/captureCommandBatchPreflightState.ts",
                 "src/components/daw/Fader.tsx",
                 "src/components/daw/RotaryKnob.tsx",

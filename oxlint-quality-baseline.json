@@ -797,23 +797,6 @@
             "count": 4
         }
     },
-    "scripts/releaseProof.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 9
-        },
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "scripts/releaseVersion.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
