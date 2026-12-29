@@ -72,6 +72,7 @@ vi.mock('fflate', async (importOriginal) => {
 
 import { readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract';
+import { STAGED_ELECTRON_FFMPEG_PATH } from '../patentFreeElectronFfmpeg';
 import {
     ELECTRON_FFMPEG_BUILD_INPUTS,
     RELEASE_PROOF_ARCHIVE_LIMITS,
@@ -372,10 +373,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
                 : packagedFfmpegBytes
         );
     }
-    const runtimeFfmpeg = join(
-        fixture.root,
-        'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
-    );
+    const runtimeFfmpeg = join(fixture.root, STAGED_ELECTRON_FFMPEG_PATH);
     if (options.runtimeFfmpeg !== 'missing') {
         write(
             runtimeFfmpeg,

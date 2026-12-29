@@ -66,6 +66,7 @@ import {
     electronReleaseTarget,
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
+import { replaceExtractedElectronFfmpeg, type ReplaceExtractedElectronFfmpeg } from './patentFreeElectronFfmpeg.ts';
 import { verifyPackagedNativeArtifacts } from './verifyPackagedNativeArtifacts.ts';
 
 /**
@@ -148,9 +149,14 @@ export const stageElectronLegalFiles = async (
 };
 
 export const createAfterExtract =
-    (contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT) =>
-    (context: AfterPackContext): Promise<void> =>
-        stageElectronLegalFiles(context, contract);
+    (
+        contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+        replaceFfmpeg: ReplaceExtractedElectronFfmpeg = replaceExtractedElectronFfmpeg
+    ) =>
+    async (context: AfterPackContext): Promise<void> => {
+        await stageElectronLegalFiles(context, contract);
+        await replaceFfmpeg(context, contract);
+    };
 
 export const afterExtract = createAfterExtract();
 

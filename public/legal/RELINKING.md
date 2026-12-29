@@ -104,9 +104,17 @@ it as `LGPL-3.0-only` in [SOURCES.json](./SOURCES.json)). Its source commit
 
 ## Electron FFmpeg
 
+Desktop packages ship Electron's official non-proprietary `libffmpeg` build, distributed by Electron
+as `ffmpeg-v<version>-<platform>-<arch>.zip` and pinned in
+[ELECTRON-SOURCES.json](./ELECTRON-SOURCES.json). It is built from FFmpeg revision
+`9db86ce5b5b454dfc96c435f9f0723012980c37f` under LGPL-2.1-or-later and excludes the AAC and H.264
+software decoders, while retaining MP3, FLAC, Vorbis and Opus decoders.
+
 1. Build an ABI-compatible FFmpeg library from revision
    `9db86ce5b5b454dfc96c435f9f0723012980c37f`, pinned in
-   [ELECTRON-SOURCES.json](./ELECTRON-SOURCES.json), or another compatible LGPL version.
+   [ELECTRON-SOURCES.json](./ELECTRON-SOURCES.json), or another compatible LGPL version. Build it with
+   a configuration compatible with that non-proprietary library, and do not reintroduce unlicensed
+   AAC or H.264 software decoders into a replacement you distribute.
 2. Replace `libffmpeg.dylib` inside the macOS Electron framework, `libffmpeg.so` on Linux, or
    `ffmpeg.dll` on Windows.
 3. Repackage the application. Re-sign macOS and Windows packages after replacement.
