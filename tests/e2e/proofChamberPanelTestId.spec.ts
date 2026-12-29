@@ -14,9 +14,6 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
  * via the inspector's "Add device" menu creates a real device card whose panel
  * mounts always-rendered Core knobs — Size, Decay, Mix, Pre — each a
  * `role="slider"` with `aria-label={label}` and `aria-valuenow`.
- *
- * This spec asserts a state change: the bypass count rises by one, and a Core
- * knob's `aria-valuenow` moves on ArrowUp.
  */
 test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob', () => {
     test.beforeEach(async ({ page }) => {

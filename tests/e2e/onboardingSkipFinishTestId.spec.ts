@@ -20,8 +20,6 @@ async function setup_fresh_onboarding_workspace(page: Page): Promise<void> {
     await page.waitForLoadState('domcontentloaded');
 }
 
-// Exercises the two dismiss paths — "Skip tour" (any step) and "Finish" (the
-// last step's Next). Both call dismissOnboardingTour, removing the tour dialog.
 test.describe('Onboarding tour — skip and finish dismiss the tour', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);

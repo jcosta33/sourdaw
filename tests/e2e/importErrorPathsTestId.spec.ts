@@ -3,8 +3,6 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-// A corrupt MIDI import notifies with an error through the alert region naming
-// the file and the corrupt-MIDI reason; the track count must not rise.
 test.describe('Import error paths — corrupt MIDI rejected', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);

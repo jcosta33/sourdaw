@@ -8,8 +8,7 @@ import { enable_direct_e2e_viewport, launch_new_project } from './e2eUtils';
  * Resilient workspace setup that seeds the onboarding / alpha-notice
  * localStorage flags but navigates with `domcontentloaded` instead of the
  * default `load`: in dev mode the `load` event can hang on first-run worker
- * compilation, while the app is fully interactive after DOM ready. The
- * element-based `launch_new_project` readiness gate is unchanged.
+ * compilation, while the app is fully interactive after DOM ready.
  */
 async function setup_workspace_dom_ready(page: Page): Promise<void> {
     const alphaDismissed = superjsonStringify(true);

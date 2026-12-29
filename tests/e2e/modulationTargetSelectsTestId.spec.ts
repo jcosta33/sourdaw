@@ -1,12 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-// The Add Mapping picker has three cascade selects: Target track, Target device
-// and Target parameter. This spec explicitly drives the device and parameter
-// comboboxes and asserts the committed MappingRow names the selected
-// destination — proving the cascade resets and the explicit selections carry
-// through addMapping. It also drives the New Modulator form's LFO waveform
-// select.
 async function open_dock_tab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     if (!/true/i.test((await toggle.getAttribute('aria-pressed')) ?? '')) {
@@ -43,9 +37,8 @@ test.describe('Modulation picker — explicit target device/parameter and LFO wa
         await expect(targetTrack).toBeVisible({ timeout: 5000 });
         await targetTrack.selectOption({ label: 'Bass' });
 
-        // Target device defaults to the track's first device (Sub Bass).
-        // Selecting Bass EQ must change the value and cascade-reset the
-        // parameter select to the EQ's first automatable param.
+        // Target device defaults to the track's first device (Sub Bass);
+        // selecting Bass EQ must change the value.
         const targetDevice = matrix.getByRole('combobox', { name: 'Target device' });
         await expect(targetDevice).toBeEnabled({ timeout: 5000 });
         const deviceBefore = await targetDevice.inputValue();
@@ -53,8 +46,6 @@ test.describe('Modulation picker — explicit target device/parameter and LFO wa
         const deviceAfter = await targetDevice.inputValue();
         expect(deviceAfter).not.toBe(deviceBefore);
 
-        // Target parameter is now the EQ's first automatable param (Low Gain).
-        // Selecting a different param must change the value.
         const targetParam = matrix.getByRole('combobox', { name: 'Target parameter' });
         await expect(targetParam).toBeEnabled({ timeout: 5000 });
         const paramBefore = await targetParam.inputValue();

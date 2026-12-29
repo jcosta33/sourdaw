@@ -1,10 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-// The matrix's primary purpose is routing a modulator to a device parameter
-// with an amount: this spec creates an LFO modulator, routes it to a synth
-// parameter, and asserts the MappingRow renders with the resolved destination
-// and a working amount.
 async function open_dock_tab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     if (!/true/i.test((await toggle.getAttribute('aria-pressed')) ?? '')) {

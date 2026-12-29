@@ -1,15 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-/**
- * Depth coverage for the Export "Render range" radios.
- *
- * Presence-only specs assert the Loop and Marquee radios exist and are disabled in
- * a fresh project, with Whole project as default. These specs exercise selection:
- * set a real loop region via the beat ruler's Shift+drag, open The Bakery, and
- * assert the checked radio follows the click in both directions.
- */
-
 async function setLoopRegionViaRuler(page: import('@playwright/test').Page): Promise<void> {
     // Shift+drag on the beat ruler is the documented loop-region gesture
     // (title="... Shift+drag to set loop region ..."). A horizontal drag of

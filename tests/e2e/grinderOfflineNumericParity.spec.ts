@@ -505,10 +505,8 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                 // it from frame 0, while stored contrast 3 would render differently.
                 const staticTarget = 5;
                 const storedContrast = 3;
-                // An automation lane at 120 BPM spanning 256 beats is scaled by
-                // 1/32 into a bounded 8-beat export region. The source stays
-                // low enough that gain moves the amp's RMS monotonically, so
-                // each window's direction is an observable.
+                // The source stays low enough that gain moves the amp's RMS
+                // monotonically, so each window's direction is an observable.
                 const movingPoints = [
                     { beat: 0, value: 2.8, curve: 'linear' as const, tension: 0 },
                     { beat: 1, value: 3.4, curve: 'linear' as const, tension: 0 },
