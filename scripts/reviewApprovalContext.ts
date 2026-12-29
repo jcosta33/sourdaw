@@ -267,11 +267,16 @@ export function readLiveReviewComparison(
     };
 }
 
+type SupplementalApprovalMergeability = 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING';
+
 export type SupplementalApprovalContext =
     | { kind: 'historical' }
-    | { kind: 'current'; mergeable: 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING'; review: ReviewState };
+    | { kind: 'current'; mergeable: SupplementalApprovalMergeability; review: ReviewState };
 
-function readSupplementalApprovalBase(gh: (args: string[]) => string, number: number) {
+function readSupplementalApprovalBase(
+    gh: (args: string[]) => string,
+    number: number
+): ReturnType<typeof readLivePullRequestApprovalBase> & { mergeable: SupplementalApprovalMergeability } {
     const label = 'supplemental approval context';
     const base = readLivePullRequestApprovalBase(gh, number, label);
     if (base.state !== 'OPEN' && base.state !== 'CLOSED' && base.state !== 'MERGED') {
