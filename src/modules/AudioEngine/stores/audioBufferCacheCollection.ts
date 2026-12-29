@@ -173,14 +173,14 @@ function isResidentFreezeCollectable(
     key: string,
     owner: number | undefined,
     context: FreezeContext,
-    protected: ReadonlySet<string>
+    protectedKeys: ReadonlySet<string>
 ): boolean {
     return (
         key.startsWith('freeze-') &&
         !hasActivePersistenceGeneration(key) &&
         !context.activeIds.has(key) &&
         !context.durable.ids.has(key) &&
-        !protected.has(key) &&
+        !protectedKeys.has(key) &&
         !isAudioBufferBeingRead(key) &&
         !context.retainedIds.has(key) &&
         !preparedAudioBufferLifecycle.hasProjectCollectionReservation(key) &&
@@ -194,14 +194,14 @@ function collectFreezeKeys(
     context: FreezeContext
 ): Set<string> {
     const collectedKeys = new Set<string>();
-    const protected = new Set<string>();
+    const protectedKeys = new Set<string>();
     for (const [index, key] of metaKeys.entries()) {
         if (typeof key !== 'string') {
             continue;
         }
         const metadata = rows[index];
         if (isProtectedFreezeKey(key, metadata, context.retainedIds)) {
-            protected.add(key);
+            protectedKeys.add(key);
             continue;
         }
         const owner = readFreezeOwner(key, metadata);
@@ -210,7 +210,7 @@ function collectFreezeKeys(
         }
     }
     for (const [key, owner] of residentFreezeProjectIds) {
-        if (isResidentFreezeCollectable(key, owner, context, protected)) {
+        if (isResidentFreezeCollectable(key, owner, context, protectedKeys)) {
             collectedKeys.add(key);
         }
     }
