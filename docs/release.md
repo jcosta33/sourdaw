@@ -93,11 +93,10 @@ clean Sourdaw checkout and local Electron and FFmpeg Git checkouts at the revisi
 `public/legal/ELECTRON-SOURCES.json`:
 
 ```sh
-pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
-  pnpm release:proof:assemble -- \
-    --output <candidate-directory> \
-    --electron-source <electron-git-checkout> \
-    --ffmpeg-source <ffmpeg-git-checkout>
+pnpm release:proof:assemble -- \
+  --output <candidate-directory> \
+  --electron-source <electron-git-checkout> \
+  --ffmpeg-source <ffmpeg-git-checkout>
 ```
 
 The assembler clears the ignored web output, runs `pnpm build`, and snapshots
@@ -118,8 +117,7 @@ identify the macOS arm64 release target and `libffmpeg.dylib` output.
 Validate the complete candidate from the same Sourdaw revision:
 
 ```sh
-pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
-  pnpm release:proof -- --candidate <candidate-directory>
+pnpm release:proof -- --candidate <candidate-directory>
 ```
 
 Validation fails when any manifest is malformed or stale; an artifact,
@@ -147,7 +145,7 @@ and local Git checkouts at the pinned revisions: Electron and FFmpeg from
 `faust-libraries`, and component `lamejs` source `lamejs`).
 
 ```sh
-pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
+node scripts/releaseProof.ts assemble-source \
   --output <private-source-candidate-directory> \
   --electron-source <electron-git-checkout> \
   --ffmpeg-source <ffmpeg-git-checkout> \
@@ -155,7 +153,7 @@ pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
   --faustlibraries-source <faustlibraries-git-checkout> \
   --lamejs-source <lamejs-git-checkout>
 
-pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
+node scripts/releaseProof.ts check-source \
   --candidate <private-source-candidate-directory>
 ```
 
@@ -248,7 +246,7 @@ commits the restamped tree under the lane's author App identity.
 
 Deliver the replacement lane through the standard route:
 
-1. Run `pnpm typecheck` and affected tests in the lane if the bump introduces API changes.
+1. Let PR CI's typecheck and affected-unit checks cover any API changes the bump introduces.
 2. Publish from the protected primary checkout with `pnpm lane:publish --lane <lane-path> --summary ... --test ...`.
 3. Complete `Gate` and blind review (`pnpm review:prepare`, blind draws, `pnpm review:publish`), then merge with `pnpm deliver <new-pr>`.
 4. Close the original Dependabot PR with `pnpm pr:supersede <pr-number> --head <dependabot-head-sha> --replacement <merged-pr> --lineage <lineage-json>`.

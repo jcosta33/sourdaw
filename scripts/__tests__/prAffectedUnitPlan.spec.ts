@@ -1322,21 +1322,23 @@ describe('affected unit plan classification', () => {
         expect(manifestDigest(tampered)).not.toBe(sealed.digest);
     });
 
-    it('renders full and error summaries and annotations with fail-closed copy', async () => {
+    it('renders full and error summaries and annotations with required copy', async () => {
         const { content: fullContent } = await planFor([change('src/modules/Sample/models/unreferenced.ts')], {
             unitSpecs: [SPEC_A],
             combined: [],
         });
         const full = sealAffectedUnitPlan(fullContent);
         expect(full.outcome).toBe('full');
+        expect(renderAffectedUnitStepSummary(full)).toContain('required execution');
         expect(renderAffectedUnitStepSummary(full)).toContain(
-            'A full-suite safety fallback is required. The execution step fails closed: it runs no unit tests and launches no full suite.'
+            'A full-suite safety fallback is required. The execution step runs no affected-only subset and exits 0; the complete unit suite is covered by Nightly.'
         );
         const fullAnnotations = renderAffectedUnitAnnotations(full);
         expect(fullAnnotations).toHaveLength(1);
-        expect(fullAnnotations[0]).toContain('::warning title=Affected unit tests (non-gating)::');
+        expect(fullAnnotations[0]).toContain('::warning title=Affected unit tests::');
+        expect(fullAnnotations[0]).toContain('Full-unit selection required');
         expect(fullAnnotations[0]).toContain(
-            'The execution step fails closed: no unit tests will run and no full suite will be launched.'
+            'This required job runs no unit tests here; the complete unit suite is covered by Nightly.'
         );
 
         const { content: errorContent } = await planFor([change(SOURCE)], {
@@ -1346,11 +1348,11 @@ describe('affected unit plan classification', () => {
         const error = sealAffectedUnitPlan(errorContent);
         expect(error.outcome).toBe('error');
         expect(renderAffectedUnitStepSummary(error)).toContain(
-            'The plan reported an error. The execution step fails closed: it runs no unit tests, launches no full suite, and the condition is not converted into a fallback or a pass.'
+            'The plan failed. The execution step fails closed; the condition is not converted into a fallback or a pass.'
         );
         const errorAnnotations = renderAffectedUnitAnnotations(error);
         expect(errorAnnotations).toHaveLength(1);
-        expect(errorAnnotations[0]).toContain('::error title=Affected unit tests (non-gating)::');
+        expect(errorAnnotations[0]).toContain('::error title=Affected unit tests::');
         expect(errorAnnotations[0]).toContain(
             'Fail closed: the execution step runs no unit tests and launches no full suite.'
         );
@@ -1486,11 +1488,8 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(typeof plan.digest).toBe('string');
         expect(readFileSync(output, 'utf8')).toMatch(/^outcome=error\n/u);
         expect(readFileSync(output, 'utf8')).toContain('totalUnitSpecs=\n');
-        expect(readFileSync(summary, 'utf8')).toContain('The plan reported an error. The execution step fails closed');
-        expect(result.stdout).toContain('::error title=Affected unit tests (non-gating)::');
-        expect(result.stdout).toContain(
-            'Fail closed: the execution step runs no unit tests and launches no full suite.'
-        );
+        expect(readFileSync(summary, 'utf8')).toContain('required execution');
+        expect(result.stdout).toContain('::error title=Affected unit tests::');
     });
 
     it('writes a sealed not-applicable plan, outputs and summary and exits zero', () => {
@@ -1548,12 +1547,10 @@ describe('validation scope manifest validation and error outcomes', () => {
             'outcome=not-applicable\nselectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\n'
         );
         const summaryText = readFileSync(summary, 'utf8');
-        expect(summaryText).toContain(
-            'No v1 `src/**` unit input changed. The execution step runs no unit tests and exits 0'
-        );
+        expect(summaryText).toContain('required execution');
         expect(summaryText).toContain('not-applicable');
         expect(result.stdout).toContain(
-            '::notice title=Affected unit tests (non-gating)::No v1 src unit input changed; not-applicable. No unit tests will run.'
+            '::notice title=Affected unit tests::No v1 src unit input changed; not-applicable. The execution step runs no unit tests.'
         );
     });
 });

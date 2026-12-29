@@ -5,7 +5,8 @@
  * checkout identity, outcome and selection before any runner call. Only an `affected` outcome
  * launches tests, with absolute selected spec paths as argv after Vitest's programmatic collection
  * confirms the collected specs exactly equal the sealed selection. `not-applicable` runs nothing
- * and exits 0; `full`, `error` and rejected manifests fail closed without launching a full suite.
+ * and exits 0; `full` runs nothing and exits 0 with an explicit Nightly-coverage notice; `error`
+ * and rejected manifests fail closed without launching a full suite.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -26,12 +27,12 @@ import {
     type ValidatedPlanReason,
 } from './prAffectedUnitExecutionPlan.ts';
 
-export const AFFECTED_UNIT_EXECUTION_TITLE = 'Affected unit tests (non-gating)';
+export const AFFECTED_UNIT_EXECUTION_TITLE = 'Affected unit tests';
 export const AFFECTED_UNIT_MAX_WORKERS = 2;
 export const AFFECTED_UNIT_RUNNER_TIMEOUT_MS = 14 * 60 * 1000;
 
-const NON_GATING_NOTE =
-    '**Non-gating job:** this job is not in `validation-gate`/Gate and cannot block a merge. A passing selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.';
+const REQUIRED_JOB_NOTE =
+    '**Required PR check:** this job is in `validation-gate`/Gate, so a failed selected run fails the Gate. A passing selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.';
 
 export { AffectedUnitExecutionError };
 export type { AffectedUnitSpecCollector };
@@ -187,7 +188,7 @@ function runSelectedSpecs(
 }
 
 function summaryStart(headingLabel: string): string[] {
-    return [`## ${AFFECTED_UNIT_EXECUTION_TITLE} — ${headingLabel}`, '', NON_GATING_NOTE, ''];
+    return [`## ${AFFECTED_UNIT_EXECUTION_TITLE} — ${headingLabel}`, '', REQUIRED_JOB_NOTE, ''];
 }
 
 function finishSummary(lines: readonly string[]): string {
@@ -276,22 +277,22 @@ function fullResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecutionResul
     const detail = reasonsText(plan.reasons);
     const annotationMessage =
         detail === ''
-            ? 'Full fallback required. Fail closed: no unit tests were run and no full suite was launched. Nightly remains the complete unit-suite and coverage authority.'
-            : `Full fallback required (${detail}). Fail closed: no unit tests were run and no full suite was launched. Nightly remains the complete unit-suite and coverage authority.`;
+            ? 'Full-unit selection required. No affected-only subset can be bounded, so this required job runs no unit tests here; the complete unit suite is covered by Nightly.'
+            : `Full-unit selection required (${detail}). No affected-only subset can be bounded, so this required job runs no unit tests here; the complete unit suite is covered by Nightly.`;
     const summary = finishSummary([
-        ...summaryStart('full fallback required (fail closed)'),
+        ...summaryStart('full-unit selection required (Nightly coverage)'),
         '- **Outcome:** `full`',
         '- **Tests run:** none',
-        '- **Result:** the plan requires a full-suite fallback. The execution step fails closed: no unit tests were run and no full suite was launched. Nightly remains the complete unit-suite and coverage authority.',
+        '- **Result:** the plan requires a full-suite fallback, so no affected-only subset is claimed. This required job succeeds explicitly without running unit tests here; the complete unit suite is covered by Nightly.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
     ]);
     return {
-        exitCode: 1,
+        exitCode: 0,
         status: 'full',
         summary,
-        annotations: [renderAnnotation('error', annotationMessage)],
+        annotations: [renderAnnotation('notice', annotationMessage)],
     };
 }
 
@@ -334,12 +335,12 @@ function affectedResult(
         ...planIdentityLines(plan),
         passed
             ? '- **Result:** the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.'
-            : '- **Result:** the selected unit tests failed or could not run. This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.',
+            : '- **Result:** the selected unit tests failed or could not run. This required job fails and fails the Gate; no full suite ran and no coverage claim is made.',
         '',
     ]);
     const annotationMessage = passed
-        ? `Selected ${absoluteSpecs.length} affected unit specs passed (exit status 0). Non-gating: this selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.`
-        : `Selected affected unit tests failed: ${analysis.detail}. This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.`;
+        ? `Selected ${absoluteSpecs.length} affected unit specs passed (exit status 0). This selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.`
+        : `Selected affected unit tests failed: ${analysis.detail}. This required job fails the Gate; no full suite ran and no coverage claim is made.`;
     return {
         exitCode: analysis.exitCode,
         status: passed ? 'success' : 'failure',

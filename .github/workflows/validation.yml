@@ -35,7 +35,7 @@ on:
         description: Whether the head carries anything but prose.
         value: ${{ jobs.decide.outputs.code }}
       tooling:
-        description: Whether known review tooling requires the script unit suite.
+        description: Whether known review tooling narrows to script and security static checks.
         value: ${{ jobs.decide.outputs.tooling }}
       guard:
         description: Whether the head touches the resource guard storage census closure or its test configuration.
@@ -947,60 +947,17 @@ jobs:
       - name: Validate the dependency graph
         run: pnpm deps:validate
 
-  tooling-unit:
-    name: Review tooling unit suite
-    needs: decide
-    if: needs.decide.outputs.tooling == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Release proof and agent delivery specs run once in static, outside a
-      # pooled unit run. The guard storage specs refuse cleanup while any
-      # same-UID process is uninspectable, which the hosted runner account
-      # holds, so Nightly's isolated `unit` account runs them. A tooling
-      # profile cannot change the guard: its sources are not review tooling
-      # (scripts/prValidationScope.ts), so a head touching them takes the broad
-      # profile; Nightly runs the complete unit suite and its shards.
-      - name: Run script suite
-        run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
-
-  # Non-gating affected-unit execution: this job validates the sealed affected-unit plan and,
-  # for outcome=affected, runs only the selected v1 unit specs. not-applicable runs no tests and
-  # exits 0; full and error fail closed and launch no full suite. It stays out of
-  # validation-gate.needs and the gate assertion. Job-level continue-on-error prevents an
-  # unexpected failure from failing the reusable workflow and Gate, but a failed job still blocks
-  # delivery admission. The plan and execution steps therefore also carry step-level
-  # continue-on-error: expected full/error/test failures remain visible as failed steps and error
-  # annotations while the job and its check stay successful. The artifact upload remains blocking,
-  # so a missing sealed plan is a real failure rather than a soft advisory outcome. A passing
-  # selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and
-  # coverage authority.
+  # Required affected-unit execution: this job validates the sealed affected-unit plan and, for
+  # outcome=affected, runs only the selected v1 unit specs; a failure fails validation-gate/Gate.
+  # not-applicable runs no tests. full runs no tests and states explicitly that Nightly covers the
+  # complete unit suite; error fails closed. No full suite is launched here; Nightly owns the
+  # complete unit suite and coverage.
   affected-unit:
-    name: Affected unit tests (non-gating)
+    name: Affected unit tests
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    continue-on-error: true
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1031,7 +988,6 @@ jobs:
 
       - name: Plan affected unit selection
         id: plan
-        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1046,9 +1002,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Run selected affected unit specs
-        if: ${{ !cancelled() }}
-        continue-on-error: true
+      - name: Run selected affected unit specs or record Nightly coverage
         timeout-minutes: 16
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -2088,7 +2042,7 @@ jobs:
       - static
       - lint
       - boundaries
-      - tooling-unit
+      - affected-unit
       - build
       - rust
       - wasm-freshness
@@ -2114,12 +2068,12 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "build", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.code) and
-            .["tooling-unit"].result == selected(.decide.outputs.tooling) and
+            .["affected-unit"].result == selected(.decide.outputs.web) and
             .build.result == selected(.decide.outputs.web) and
             .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and

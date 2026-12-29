@@ -212,12 +212,12 @@ describe('affected unit execution', () => {
         expect(result.annotations[0]).toContain(
             `::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::Selected 2 affected unit specs passed`
         );
-        expect(result.summary).toContain('Non-gating job');
+        expect(result.summary).toContain('Required PR check');
         expect(result.summary).toContain('2 selected v1 unit specs from the sealed plan');
         expect(result.summary).toContain(
             'This is a selected run, not a full-suite result, and makes no coverage claim.'
         );
-        expect(result.summary).toContain('Nightly remains the complete unit-suite and coverage authority');
+        expect(result.summary).toContain('the complete unit suite is covered by Nightly');
     });
 
     it('accepts a checkout whose base and pull-request head are distinct from git HEAD', async () => {
@@ -764,24 +764,25 @@ describe('affected unit execution', () => {
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('fails closed for full without launching tests or a full suite', async () => {
+    it('explicitly covers a full selection with Nightly without launching tests or a full suite', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'full', [], [{ code: 'no-covering-spec', path: 'src/source.ts' }]));
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
-        expect(result.exitCode).toBe(1);
+        expect(result.exitCode).toBe(0);
         expect(result.status).toBe('full');
         expect(calls).toHaveLength(0);
         expect(result.annotations).toHaveLength(1);
-        expect(result.annotations[0]).toContain('::error ');
-        expect(result.annotations[0]).toContain('Full fallback required');
-        expect(result.annotations[0]).toContain('no unit tests were run and no full suite was launched');
-        expect(result.annotations[0]).toContain('Nightly remains the complete unit-suite and coverage authority');
-        expect(result.summary).toContain('full fallback required (fail closed)');
+        expect(result.annotations[0]).toContain('::notice ');
+        expect(result.annotations[0]).toContain('Full-unit selection required');
+        expect(result.annotations[0]).toContain('runs no unit tests here');
+        expect(result.annotations[0]).toContain('the complete unit suite is covered by Nightly');
+        expect(result.summary).toContain('full-unit selection required (Nightly coverage)');
         expect(result.summary).toContain('- **Tests run:** none');
-        expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+        expect(result.summary).toContain('This required job succeeds explicitly without running unit tests here');
+        expect(result.summary).toContain('the complete unit suite is covered by Nightly');
         expect(result.summary).toContain('`no-covering-spec`');
         expect(result.summary).not.toContain('selected unit specs passed');
     });
@@ -824,7 +825,7 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('selected specs failed');
         expect(result.summary).toContain('exit status 7');
         expect(result.summary).toContain(
-            'This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.'
+            'This required job fails and fails the Gate; no full suite ran and no coverage claim is made.'
         );
         expect(result.summary).not.toContain('selected unit specs passed');
     });
