@@ -64,7 +64,6 @@ function makeContext(root: string, platform: string, arch: number): AfterPackCon
     };
 }
 
-// Literal per-OS layout independent of extractedElectronFfmpegPath under test.
 function literalLibraryPath(appOutDir: string, platform: string): string {
     if (platform === 'darwin') {
         return join(

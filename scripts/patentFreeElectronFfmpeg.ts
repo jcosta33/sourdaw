@@ -1,10 +1,6 @@
 /**
- * Replaces Electron's bundled `libffmpeg` with Electron's official non-proprietary
- * `ffmpeg-v<version>-<platform>-<arch>.zip` build (no AAC or H.264 software decoders).
- *
- * Runs from `afterExtract`, after Electron is unpacked into `appOutDir` and before
- * electron-builder renames `Electron.app` / `electron.exe` / `electron`, flips fuses
- * in `afterPack`, or code-signs the package.
+ * Replaces Electron's bundled library with Electron's official non-proprietary build (no AAC or H.264
+ * software decoders) during extraction, before bundle renaming, fuse flipping, and code signing.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -23,7 +19,7 @@ import {
 export const MAX_FFMPEG_ARCHIVE_BYTES = 32 * 1024 * 1024;
 export const FFMPEG_DOWNLOAD_TIMEOUT_MS = 60_000;
 
-/** Repository-relative cache directory shared by `afterExtract` and `releaseProof`. */
+/** Repository-relative cache directory for the verified non-proprietary macOS library. */
 export const PATENT_FREE_FFMPEG_CACHE_DIR = 'node_modules/.cache/sourdaw-electron-ffmpeg';
 export const STAGED_ELECTRON_FFMPEG_PATH = `${PATENT_FREE_FFMPEG_CACHE_DIR}/libffmpeg.dylib`;
 
@@ -61,10 +57,7 @@ export function ffmpegMemberFileName(platform: string): string {
     }
 }
 
-/**
- * Target path during `afterExtract`. electron-builder has unpacked Electron and moved legal files
- * into `Contents/Resources` on macOS, but has not yet renamed `Electron.app` in `beforeCopyExtraFiles`.
- */
+/** Path during extraction, after unpack/legal cleanup and before the macOS bundle rename. */
 export function extractedElectronFfmpegPath(context: ElectronFfmpegExtractContext): string {
     if (context.electronPlatformName === 'darwin' || context.electronPlatformName === 'mas') {
         return join(context.appOutDir, 'Electron.app', MACOS_ELECTRON_FFMPEG_PATH);
@@ -239,18 +232,13 @@ export async function replaceExtractedElectronFfmpeg(
         chmodSync(destination, 0o755);
     }
 
-    // Only the darwin target refreshes the shared dylib reference so cross-packing Windows or Linux
-    // on a macOS build host cannot overwrite the bytes releaseProof reads as its upstream input.
+    // Only the darwin target refreshes the shared macOS reference so cross-packing another target cannot clobber it.
     if (target.platform === 'darwin') {
         writeFileAtomic(join(cacheDir, basename(STAGED_ELECTRON_FFMPEG_PATH)), member);
     }
 }
 
-/**
- * Ensures the verified non-proprietary darwin/arm64 `libffmpeg.dylib` is staged at the cache path
- * `releaseProof` reads as its upstream input (works without a prior `desktop:build`). Returns its
- * absolute path. Shares `replaceExtractedElectronFfmpeg`'s archive cache and default cacheDir.
- */
+/** Stages the verified darwin/arm64 non-proprietary library into the shared cache and returns its absolute path. */
 export async function ensureStagedElectronFfmpeg(
     contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
     options: ReplaceElectronFfmpegOptions = {},
