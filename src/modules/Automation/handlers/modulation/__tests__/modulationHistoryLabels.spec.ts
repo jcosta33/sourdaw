@@ -101,6 +101,23 @@ describe('modulation mapping history labels', () => {
         });
     });
 
+    it('uses an unresolved label after an unprojected preset replacement', () => {
+        const preset = {
+            type: 'loadPreset',
+            payload: {
+                presetId: 'preset',
+                trackId: 'track-1',
+                expectedBefore: { id: 'track-1', kind: 'audio', devices: [] },
+                expectedFrozen: false,
+                devices: [],
+            },
+        } as const;
+        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
+        expect(handleAddMapping.describe(action, { actions: [preset, action], actionIndex: 1 }).label).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
+    });
+
     it('identifies an unresolved destination without losing the original mapping', () => {
         const unresolved = { ...mapping, targetDeviceId: 'missing-device' };
         const described = handleAddMapping.describe({

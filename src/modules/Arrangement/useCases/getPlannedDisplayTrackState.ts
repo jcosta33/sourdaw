@@ -10,7 +10,10 @@ export function getPlannedDisplayTrackState(context: HandlerValidationContext, t
             action.type === 'discardCreatedTrack' ||
             action.type === 'discardCreatedTracks' ||
             action.type === 'discardImportedStemSet' ||
-            action.type === 'restoreTracks'
+            action.type === 'restoreTracks' ||
+            action.type === 'loadPreset' ||
+            action.type === 'restorePresetDeviceChain' ||
+            action.type === 'loadExternalPlugin'
         );
     });
     if (unsupported) {
