@@ -17,7 +17,7 @@ export const LICENCE_PROJECTED_SNAPSHOT_PATHS: readonly string[] = ['package.jso
 
 /**
  * Pins only the hand-curated `packages` proofs; the generated Cargo runtime inventory is
- * validated live elsewhere instead.
+ * validated live rather than digested here.
  */
 export function curatedDependencyLicenseProofsDigest(root: string): string {
     const projection = curatedDependencyLicenseProofsProjection(

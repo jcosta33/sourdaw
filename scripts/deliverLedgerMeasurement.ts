@@ -26,7 +26,7 @@ export const DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS = {
     contents: 'write',
 } as const satisfies MintPermissions;
 
-/** One ledger-measurement workflow run as GitHub's REST API lists it; `displayTitle` is its run-name. */
+/** One measurement workflow run as GitHub's REST API lists it; `displayTitle` is its run-name. */
 export type LedgerMeasurementRun = {
     id: number;
     runNumber: number;

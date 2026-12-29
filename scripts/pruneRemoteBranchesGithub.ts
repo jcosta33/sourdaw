@@ -288,7 +288,7 @@ export function listOpenPullRequestHeads(gh: Gh): { heads: string[]; complete: b
     }
 }
 
-/** The branches of one status's ledger-measurement runs, refused unless the pages add up to its total. */
+/** The branches of one status's measurement runs, refused unless the pages add up to its total. */
 function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, status: string): string[] {
     const label = `${status} ledger measurement run listing`;
     const pages = JSON.parse(
@@ -326,7 +326,7 @@ function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, s
 }
 
 /**
- * The branches of ledger-measurement runs that have not completed, read in full for every live
+ * The branches of measurement runs that have not completed, read in full for every live
  * status; a listing that stops short of its total is refused, so the caller keeps every branch.
  */
 export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {
