@@ -65,33 +65,31 @@ describe('getAutomationParameterOptions', () => {
         };
         const bus = createTrack({ id: 'bus-1', name: 'Room', kind: 'bus' });
         const other = createTrack({ id: 'track-2', name: 'Other', kind: 'audio' });
+        const send = { id: 'send:bus-1', name: 'Send: Room', min: 0, max: 1 };
+        const clipLane = { trackId: track.id, clipId: 'clip-1', parameterId: send.id };
+        const trackLane = { trackId: track.id, parameterId: send.id };
+        const isSend = (option: { id: string }) => option.id.startsWith('send:');
+
         try {
             setTrackStoreState({ ...defaultTrackState, tracks: [track, bus, other] });
-            expect(getAutomationParameterOptions(track.id, [])).toContainEqual({
-                id: 'send:bus-1',
-                name: 'Send: Room',
-                min: 0,
-                max: 1,
-            });
-            expect(
-                getAutomationParameterOptions(track.id, []).filter((option) => option.id.startsWith('send:'))
-            ).toHaveLength(1);
-            expect(
-                getAutomationParameterOptions(track.id, [], [
-                    { trackId: track.id, clipId: 'clip-1', parameterId: 'send:bus-1' },
-                ])
-            ).toContainEqual(expect.objectContaining({ id: 'send:bus-1' }));
-            expect(
-                getAutomationParameterOptions(track.id, [], [{ trackId: track.id, parameterId: 'send:bus-1' }])
-            ).not.toContainEqual(expect.objectContaining({ id: 'send:bus-1' }));
+            const options = getAutomationParameterOptions(track.id, []);
+            const sends = options.filter(isSend);
+            expect(options).toContainEqual(send);
+            expect(sends).toHaveLength(1);
+
+            const clipOptions = getAutomationParameterOptions(track.id, [], [clipLane]);
+            const laneOptions = getAutomationParameterOptions(track.id, [], [trackLane]);
+            expect(clipOptions).toContainEqual(expect.objectContaining({ id: send.id }));
+            expect(laneOptions).not.toContainEqual(expect.objectContaining({ id: send.id }));
+
             setTrackStoreState({ ...defaultTrackState, tracks: [track, { ...bus, name: 'Hall' }, other] });
-            expect(getAutomationParameterOptions(track.id, [])).toContainEqual(
-                expect.objectContaining({ id: 'send:bus-1', name: 'Send: Hall' })
-            );
+            const renamedOptions = getAutomationParameterOptions(track.id, []);
+            const renamedSend = { id: send.id, name: 'Send: Hall' };
+            expect(renamedOptions).toContainEqual(expect.objectContaining(renamedSend));
+
             setTrackStoreState({ ...defaultTrackState, tracks: [{ ...track, sends: [] }, bus] });
-            expect(
-                getAutomationParameterOptions(track.id, []).some((option) => option.id.startsWith('send:'))
-            ).toBe(false);
+            const emptyOptions = getAutomationParameterOptions(track.id, []);
+            expect(emptyOptions.some(isSend)).toBe(false);
         } finally {
             setTrackStoreState(previous ?? defaultTrackState);
         }
@@ -108,25 +106,23 @@ describe('getAutomationParameterOptions', () => {
             devices,
             sends: [{ busId: 'lim_lookahead', level: 0.5, preFader: false }],
         };
+        const bus = createTrack({ id: 'lim_lookahead', name: 'Room', kind: 'bus' });
+        const send = { id: 'send:lim_lookahead', name: 'Send: Room', min: 0, max: 1 };
+        const input = { id: 'device-1:input_gain', name: 'Proof → Input Gain' };
+        const lookahead = {
+            id: 'device-1:lim_lookahead',
+            unavailableReason: expect.stringContaining('Lookahead'),
+        };
+
         try {
-            setTrackStoreState({
-                ...defaultTrackState,
-                tracks: [source, createTrack({ id: 'lim_lookahead', name: 'Room', kind: 'bus' })],
-            });
+            setTrackStoreState({ ...defaultTrackState, tracks: [source, bus] });
             const options = getAutomationParameterOptions(source.id, devices);
-            expect(options.filter((option) => option.id === 'send:lim_lookahead')).toEqual([
-                { id: 'send:lim_lookahead', name: 'Send: Room', min: 0, max: 1 },
-            ]);
-            expect(options).toContainEqual(
-                expect.objectContaining({ id: 'device-1:input_gain', name: 'Proof → Input Gain' })
-            );
-            expect(options).toContainEqual(
-                expect.objectContaining({
-                    id: 'device-1:lim_lookahead',
-                    unavailableReason: expect.stringContaining('Lookahead'),
-                })
-            );
-            expect(options.filter((option) => option.id.startsWith('send:'))).toHaveLength(1);
+            const matching = options.filter((option) => option.id === send.id);
+            const sends = options.filter((option) => option.id.startsWith('send:'));
+            expect(matching).toEqual([send]);
+            expect(options).toContainEqual(expect.objectContaining(input));
+            expect(options).toContainEqual(expect.objectContaining(lookahead));
+            expect(sends).toHaveLength(1);
         } finally {
             setTrackStoreState(previous ?? defaultTrackState);
         }
