@@ -43,6 +43,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -819,6 +820,14 @@ describe('TrackContextMenu', () => {
         expect(item).toHaveAttribute('aria-checked', String(checked));
         expect(item.querySelector('.lucide-check') !== null).toBe(checked);
     };
+
+    it('puts a checked switch tick in the left margin slot', () => {
+        openMenu({ ...mockTrack, muted: true });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        const tick = item.querySelector('.lucide-check');
+        expect(tick).not.toBeNull();
+        expect(tick?.parentElement).toHaveClass(MENU_MARGIN_SLOT_CLASS_NAME);
+    });
 
     it.each([false, true])('checks Variation Lanes while the lanes are shown: %s', (shown) => {
         openMenu({ ...mockTrack, showVariationLanes: shown });

@@ -68,15 +68,14 @@ export type ReviewDocument = {
     /**
      * The model that performed the review stance, in the same token form
      * `lane:open --model` records (e.g. `glm-5.3`, `glm-5.3-flash`). Required
-     * on fresh review publications so `review:publish` can enforce the
-     * reviewer-diversity rule and its governing same-model admission policy.
+     * on fresh review publications to record the reviewer identity; model
+     * diversity is advisory.
      */
     reviewerModel?: string;
     /**
-     * Legacy same-model fallback when no other harness model was available:
-     * one non-empty line naming what was unavailable. Its presence is the
-     * deliberate fallback assertion, and the published body must still name the
-     * reviewer model so the deviation is recorded in the review itself.
+     * An optional historical reason recorded when no other harness model was
+     * available: one non-empty line naming what was unavailable. Parsed and
+     * validated when supplied; no longer required.
      */
     modelExhaustion?: string;
     /**
