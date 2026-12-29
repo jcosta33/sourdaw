@@ -28,8 +28,7 @@ import { refreshAccessTime, residentAudioBuffers, residentFreezeProjectIds } fro
 import { readOrdinaryPcmAndMetadata } from './audioBufferCacheRows';
 
 async function readBufferMetadata(metadataStore: IDBObjectStore, id: string): Promise<BufferMeta | undefined> {
-    const metadata: BufferMeta | undefined = await awaitRequest(metadataStore.get(id));
-    return metadata;
+    return awaitRequest(metadataStore.get(id) as IDBRequest<BufferMeta | undefined>);
 }
 
 async function readExportMetadata(ids: readonly string[], temporaryIds: Set<string>): Promise<Map<string, BufferMeta>> {

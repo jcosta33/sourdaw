@@ -180,12 +180,17 @@ export function runPreparedAudioStoragePhase<TResult>(operation: () => Promise<T
     });
 }
 
+function hasWebLocks(): boolean {
+    const environment: { navigator?: { locks?: unknown } } = globalThis;
+    return environment.navigator?.locks !== undefined;
+}
+
 export function runPreparedAudioStorageWrite<TResult>(
     id: string,
     operation: (runStoragePhase: RunPreparedAudioStoragePhase) => Promise<TResult>
 ): Promise<TResult> {
     const ticket = beginPreparedAudioStorageAdmission(id);
-    if (globalThis.navigator?.locks === undefined) {
+    if (!hasWebLocks()) {
         return Promise.reject<TResult>(new Error('Project audio storage requires the Web Locks API')).finally(() =>
             finishPreparedAudioStorageAdmission(ticket)
         );

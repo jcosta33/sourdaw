@@ -35,12 +35,10 @@ import {
     recordProjectAudioStorageTransitionIntent,
     releasePersistenceGeneration,
 } from './audioBufferCacheStorageWrite';
-import {
-    createPreparedAudioBufferLifecycle,
-    type PreparedAudioBufferLifecycleHost,
-} from './preparedAudioBufferLifecycle';
+import { createPreparedAudioBufferLifecycle } from './preparedAudioBufferLifecycle';
 
 import type {
+    PreparedAudioBufferLifecycleHost,
     PreparedPcmInvalidationWitness,
     PreparedPcmPublicationAuthority,
 } from './preparedAudioBufferLifecycleState';
