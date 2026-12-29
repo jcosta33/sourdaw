@@ -45,7 +45,7 @@ const CURRENT_STORES = [
     CHECKPOINT_AUDIO_VERSION_STORE,
     CHECKPOINT_AUDIO_VERSION_META_STORE,
 ] as const;
-// MUST mirror MAX_AUDIO_BUFFER_ENTRIES in ../audioBufferCache.ts.
+// MUST mirror the cache's MAX_AUDIO_BUFFER_ENTRIES.
 const MAX_AUDIO_BUFFER_ENTRIES = 64;
 
 let controls: FakeAudioIndexedDbControls;
