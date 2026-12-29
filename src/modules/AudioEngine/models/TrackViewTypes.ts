@@ -1,6 +1,5 @@
 /**
- * AudioEngine-local view shape of Arrangement's Device/Clip/Track models
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * AudioEngine-local view shape of Arrangement's Device/Clip/Track models.
  * Not re-exports.
  */
 

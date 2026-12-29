@@ -410,23 +410,39 @@ describe('clip protection on the route the clip menu and palette dispatch throug
 
     it('reverses the freshly duplicated clip referenced by a later macro step', async () => {
         macroStore.set({
-            macros: [{
-                id: 'remap-macro', name: 'Duplicate and reverse', createdAt: 0,
-                actions: [
-                    { type: 'duplicateClipAt', payload: { clipId: 'verse', destinationTrackId: 'audio-1', startBeat: 12, targetClipId: 'recorded-copy' } },
-                    { type: 'reverseClip', payload: { clipId: 'recorded-copy', reversedBufferId: 'recorded-buffer' } },
-                ],
-            }],
+            macros: [
+                {
+                    id: 'remap-macro',
+                    name: 'Duplicate and reverse',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'duplicateClipAt',
+                            payload: {
+                                clipId: 'verse',
+                                destinationTrackId: 'audio-1',
+                                startBeat: 12,
+                                targetClipId: 'recorded-copy',
+                            },
+                        },
+                        { type: 'reverseClip', payload: { clipId: 'recorded-copy', reversedBufferId: 'recorded-buffer' } },
+                    ],
+                },
+            ],
             recording: false,
             currentRecording: [],
         });
 
         await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'remap-macro' } });
 
-        const copy = trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips.find((clip) => clip.startBeat === 12);
+        const copy = trackStore.value?.tracks
+            .find((track) => track.id === 'audio-1')
+            ?.clips.find((clip) => clip.startBeat === 12);
         expect(copy?.id).not.toBe('recorded-copy');
         expect(copy?.name).toContain('(reversed)');
+        expect(copy?.audioBufferId).toMatch(/^reversed-command-/);
         expect(copy?.audioBufferId).not.toBe('recorded-buffer');
+        expect(copy?.audioBufferId).not.toBe('loaded');
         expect(readClip('verse')?.audioBufferId).toBe('loaded');
         expect(notifyUser).not.toHaveBeenCalled();
     });
@@ -438,9 +454,12 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         }
         trackStore.set({
             ...state,
-            tracks: state.tracks.filter((track) => track.id === 'audio-1').map((track) => ({
-                ...track, clips: track.clips.filter((clip) => clip.id === 'verse'),
-            })),
+            tracks: state.tracks
+                .filter((track) => track.id === 'audio-1')
+                .map((track) => ({
+                    ...track,
+                    clips: track.clips.filter((clip) => clip.id === 'verse'),
+                })),
         });
         flushAutomergeStorageWrites();
         await executeAppAction({ type: 'duplicateTimeRange', payload: { startBeat: 0, endBeat: 4 } });
@@ -450,6 +469,10 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         if (recorded?.type !== 'duplicateTimeRange' || !firstCopy) {
             throw new Error('Expected a recorded time operation and copy');
         }
+        expect(recorded.payload.replayPlan?.clips).toContainEqual(
+            expect.objectContaining({ sourceClipId: 'verse', targetClipId: firstCopy.id })
+        );
+
         await undo();
         macroStore.set({
             macros: [{ id: 'time-macro', name: 'Duplicate time', actions: [recorded], createdAt: 0 }],
@@ -460,9 +483,18 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'time-macro' } });
 
         const replayCopy = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== 'verse');
+        const replayEntry = undoHistoryStore.value?.past.at(-1);
+        const replayed = replayEntry?.kind === 'action' ? replayEntry.action : undefined;
         expect(replayCopy).toBeDefined();
         expect(replayCopy?.id).not.toBe(firstCopy.id);
         expect(replayCopy?.startBeat).toBe(4);
+        expect(replayed?.type).toBe('duplicateTimeRange');
+        if (replayed?.type !== 'duplicateTimeRange' || !replayCopy) {
+            throw new Error('Expected a replayed time operation and copy');
+        }
+        expect(replayed.payload.replayPlan?.clips).toContainEqual(
+            expect.objectContaining({ sourceClipId: 'verse', targetClipId: replayCopy.id })
+        );
         expect(notifyUser).not.toHaveBeenCalled();
     });
 

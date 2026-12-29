@@ -1324,9 +1324,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the

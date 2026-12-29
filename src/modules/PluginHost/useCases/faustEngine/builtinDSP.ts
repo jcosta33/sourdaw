@@ -25,6 +25,7 @@ import springReverbDsp from './dsp/spring-reverb.dsp?raw';
 import stereoWidenerDsp from './dsp/stereo-widener.dsp?raw';
 import tapeDelayDsp from './dsp/tape-delay.dsp?raw';
 import zitaRev1Dsp from './dsp/zita-rev1.dsp?raw';
+import { HAMMOND_B3_DRAWBAR_FOOTAGES } from './hammondB3DrawbarFootages';
 import { registerFaustDSP } from './registerFaustDSP';
 import { registerSupersawUnison } from './registerSupersawUnison';
 
@@ -706,7 +707,7 @@ export function registerBuiltinFaustDSP(): void {
         [
             {
                 address: '/Hammond_B3/drawbar_16',
-                label: "16'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_16,
                 min: 0,
                 max: 8,
                 defaultValue: 8,
@@ -715,7 +716,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_8',
-                label: "8'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_8,
                 min: 0,
                 max: 8,
                 defaultValue: 8,
@@ -724,7 +725,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_513',
-                label: "5⅓'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_513,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -733,7 +734,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_4',
-                label: "4'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_4,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -742,7 +743,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_223',
-                label: "2⅔'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_223,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -751,7 +752,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_2',
-                label: "2'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_2,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -760,7 +761,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_135',
-                label: "1⅗'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_135,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -769,7 +770,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_113',
-                label: "1⅓'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_113,
                 min: 0,
                 max: 8,
                 defaultValue: 0,
@@ -778,7 +779,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Hammond_B3/drawbar_1',
-                label: "1'",
+                label: HAMMOND_B3_DRAWBAR_FOOTAGES.drawbar_1,
                 min: 0,
                 max: 8,
                 defaultValue: 0,

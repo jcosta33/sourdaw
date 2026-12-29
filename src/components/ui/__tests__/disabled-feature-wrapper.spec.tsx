@@ -27,7 +27,7 @@ describe('DisabledFeatureWrapper', () => {
         expect(screen.getByRole('button', { name: 'Click me' })).not.toBeDisabled();
     });
 
-    it('should wrap disabled children and pass reason into tooltip content', () => {
+    it('should wrap disabled children with the reason and without an opacity fade', () => {
         render(
             <DisabledFeatureWrapper disabled reason="Not on web">
                 {(disabled) => (
@@ -37,7 +37,13 @@ describe('DisabledFeatureWrapper', () => {
                 )}
             </DisabledFeatureWrapper>
         );
-        expect(screen.getByRole('button', { name: 'Native only' })).toBeDisabled();
+        const button = screen.getByRole('button', { name: 'Native only' });
+        expect(button).toBeDisabled();
+        const wrapper = button.closest('.cursor-not-allowed');
+        expect(wrapper).not.toBeNull();
+        expect(wrapper).toHaveClass('cursor-not-allowed');
+        expect(wrapper).not.toHaveClass('opacity-50');
+        expect(wrapper?.className ?? '').not.toMatch(/\bopacity-/u);
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent('Not on web');
     });
 });

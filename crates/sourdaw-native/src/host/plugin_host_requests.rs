@@ -64,10 +64,10 @@ use daw_plugin_host::{
     signal_pending_editor_resize, signal_pending_latency_requery,
     signal_pending_main_thread_callback, signal_pending_parameter_flush,
     signal_pending_tail_change, take_pending_main_thread_callback_signal, AudioPlugin,
-    HostedPluginRuntime, PluginHostRequest,
+    HostedPluginRuntime, PluginFormat, PluginHostRequest,
 };
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -392,31 +392,51 @@ fn apply_instance_resize(
 /// list through the command it already has, so one parameter DTO stays on the
 /// wire rather than two that can disagree.
 fn rescan_parameters(
-    runtime: &SharedHostedPlugin,
+    runtime: &Arc<SharedHostedPlugin>,
     instance_id: &str,
     engine_plugins: &EnginePlugins,
     events: &dyn EventSink,
     ui: &dyn UiThread,
 ) -> Result<(), HostRequestError> {
-    let rescanned = runtime
-        .control_visit()
-        .map_err(PluginControlError::Refused)?
-        .on_ui_thread_within(ui, EDITOR_DRAIN_HOP_DEADLINE, CONTROL_TIMEOUT, |plugin| {
-            if !plugin.take_parameters_rescan() {
-                return None;
-            }
-            Some(plugin.get_parameters())
-        })
+    let visit = runtime.control_visit()?;
+    let owner = Arc::clone(runtime);
+    let rescanned = visit
+        .on_ui_thread_within(
+            ui,
+            EDITOR_DRAIN_HOP_DEADLINE,
+            CONTROL_TIMEOUT,
+            move |plugin| {
+                if !plugin.take_parameters_rescan() {
+                    return None;
+                }
+                let pending_ids = if plugin.format() == PluginFormat::Clap {
+                    owner.pending_parameter_ids()
+                } else {
+                    HashSet::new()
+                };
+                Some((plugin.get_parameters(), pending_ids))
+            },
+        )
         .map_err(HostRequestError::from)?;
 
-    if let Some(mut parameters) = rescanned {
-        cache_parameters(engine_plugins, instance_id, runtime, parameters.clone());
+    if let Some((mut parameters, pending_ids)) = rescanned {
+        // Audio may drain after enumeration; a newer host write must wait
+        // until this snapshot's values have reached the cache.
+        cache_parameters(
+            engine_plugins,
+            instance_id,
+            runtime,
+            &mut parameters,
+            &pending_ids,
+        );
+        drop(visit);
+
         runtime.fill_parameter_text_on_ui_thread(&mut parameters, PARAMETER_TEXT_BUDGET, ui);
         cache_parameter_text(engine_plugins, instance_id, runtime, &parameters);
         let current = runtime_for_instance(engine_plugins, instance_id, "parameter rescan");
         if current
             .as_deref()
-            .is_some_and(|current| std::ptr::eq(current, runtime))
+            .is_some_and(|current| std::ptr::eq(current, runtime.as_ref()))
         {
             events.emit(
                 PLUGIN_PARAMETERS_RESCANNED_EVENT,
@@ -454,7 +474,8 @@ pub fn rescanned_parameters(
     }
 }
 
-/// Replace the parameter list held on an instance record.
+/// Refresh the contract, retaining accepted writable values while CLAP still
+/// owes their delivery to the processor.
 ///
 /// A miss is ordinary — the instance unloaded between the re-enumeration and
 /// this write — and a poisoned lock is reported once rather than panicking a
@@ -463,7 +484,8 @@ fn cache_parameters(
     engine_plugins: &EnginePlugins,
     instance_id: &str,
     runtime: &SharedHostedPlugin,
-    parameters: Vec<daw_plugin_host::PluginParameter>,
+    parameters: &mut [daw_plugin_host::PluginParameter],
+    pending_ids: &HashSet<u32>,
 ) {
     let Ok(mut guard) = engine_plugins.lock() else {
         eprintln!(
@@ -471,11 +493,33 @@ fn cache_parameters(
         );
         return;
     };
-    if let Some(instance) = guard.get_mut(instance_id) {
-        if std::ptr::eq(&*instance.runtime, runtime) {
-            instance.parameters = parameters;
+    let Some(instance) = guard.get_mut(instance_id) else {
+        return;
+    };
+    if !std::ptr::eq(&*instance.runtime, runtime) {
+        return;
+    }
+
+    if !pending_ids.is_empty() {
+        let writable_values: HashMap<_, _> = instance
+            .parameters
+            .iter()
+            .filter(|parameter| !parameter.is_read_only && pending_ids.contains(&parameter.id))
+            .map(|parameter| (parameter.id, parameter.value))
+            .collect();
+
+        for parameter in parameters.iter_mut() {
+            if parameter.is_read_only {
+                continue;
+            }
+            if let Some(value) = writable_values.get(&parameter.id) {
+                parameter.value = *value;
+                parameter.display_text = None;
+            }
         }
     }
+
+    instance.parameters = parameters.to_vec();
 }
 
 /// Merge the text a pass read into the cached list, where the cached value is
@@ -831,7 +875,7 @@ fn serve_channel_wake(
 
 /// Carry one ask out to the follow-up that answers it.
 fn carry_request(
-    runtime: &SharedHostedPlugin,
+    runtime: &Arc<SharedHostedPlugin>,
     instance_id: &str,
     request: PluginHostRequest,
     engine_plugins: &EnginePlugins,
@@ -860,6 +904,8 @@ mod tests {
     use super::*;
     use daw_engine::timeline::DeviceKind;
     use daw_plugin_host::ClapWrapper;
+
+    mod rescan_pending_values;
 
     /// A UI thread that is never the caller's, and runs what it is handed
     /// inline while counting it.
@@ -930,7 +976,7 @@ mod tests {
     fn a_component_restart_wake_with_no_ui_thread_registered_is_refused_not_parked() {
         let _registered = registered_ui_thread_guard(None);
         let bundle = InstalledVst3::create("component-restart-no-ui");
-        let runtime = restart_asking_vst3(&bundle);
+        let runtime = Arc::new(restart_asking_vst3(&bundle));
         let engine_plugins: EnginePlugins = Arc::new(Mutex::new(HashMap::new()));
         let events = RecordingEventSink::default();
 

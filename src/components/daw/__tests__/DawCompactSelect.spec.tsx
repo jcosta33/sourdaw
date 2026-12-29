@@ -34,6 +34,27 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
+    it('keeps a disabled select value at secondary text colour, not opacity', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" disabled>
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+        expect(select).toHaveClass('disabled:text-text-secondary');
+        expect(select.className).not.toMatch(/opacity-/u);
+    });
+
+    it('takes the system grey when disabled under forced colours', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" disabled>
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+
+        expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('forced-colors:disabled:text-[GrayText]');
+    });
+
     it('draws the panel size 28px high with its own chevron and line height, weighted by its size alone', () => {
         render(
             <>
