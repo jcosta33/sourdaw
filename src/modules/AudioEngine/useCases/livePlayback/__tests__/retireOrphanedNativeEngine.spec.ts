@@ -1,9 +1,8 @@
 /**
- * What the renderer does with the engine slot a stalled session left behind
- * (#3960).
+ * What the renderer does with the engine slot a stalled session left behind.
  *
  * The doubled boundary is `retireNativeEngine`, the repository root that owns
- * the command, and `#/modules/PluginHost/useCases`, the foreign contract this
+ * the command, and PluginHost's use-case contract, the foreign contract this
  * use case reaches for. Everything else is real: the session state it clears
  * and the store it publishes the offer on are what a caller observes.
  */
@@ -37,9 +36,9 @@ vi.mock('../../../repositories/engineLifecycle/retireNativeEngine', () => ({
     retireNativeEngine: () => mocks.retireNativeEngine(),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
-    // Spread rather than replaced: the start imported above reaches this same
+    // Spread rather than replaced: the start imported here reaches this same
     // barrel for the attach correction, and a factory naming one export would
-    // break its import rather than double the one call this file owns.
+    // break its import rather than double the one call this test owns.
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
         ...actual,

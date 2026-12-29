@@ -1,6 +1,6 @@
 /**
- * Arrangement-local view shape of Automation's lane/point/curve models
- * (AGENTS.md §95 — model isolation). These are NOT re-exports.
+ * Arrangement-local view shape of Automation's lane/point/curve models.
+ * These are NOT re-exports.
  */
 
 export type AutomationCurveType = 'linear' | 'exponential' | 'step' | 's-curve' | 'stairs' | 'smooth' | 'bezier';

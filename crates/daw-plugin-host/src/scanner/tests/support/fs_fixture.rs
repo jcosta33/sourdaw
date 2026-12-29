@@ -43,9 +43,9 @@ pub(crate) fn link_directory(target: &Path, link: &Path) {
     }
 }
 
-/// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
-/// root, `outside/Planted.clap`. Canonical because the walk refuses a
-/// root reached through any link, and macOS's temp folder sits under one.
+/// A canonical temp tree holding the kept bundle under the root and a planted
+/// bundle beside the root. Canonical because the walk refuses a root reached
+/// through any link, and macOS's temp folder sits under one.
 pub(crate) fn kept_and_planted_tree(test_name: &str) -> PathBuf {
     let temp_root = unique_temp_scan_root(test_name);
     fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");

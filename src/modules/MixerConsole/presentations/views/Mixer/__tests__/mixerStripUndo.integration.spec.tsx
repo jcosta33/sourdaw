@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -31,6 +31,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
+import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
@@ -39,6 +40,14 @@ import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+
+    // jsdom has no layout: give a fader's track the 100px that the pointer positions here assume.
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLDivElement) {
+        if (this.dataset.role === 'fader-track') {
+            return new DOMRect(0, 0, 40, 100);
+        }
+        return Element.prototype.getBoundingClientRect.call(this);
+    });
 });
 
 /**
@@ -89,7 +98,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),
@@ -277,6 +285,7 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
@@ -312,6 +321,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isToasterDevice: actual.isToasterDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         captureOfflineRenderProjectSource: vi.fn(() => {
@@ -488,6 +498,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
@@ -683,7 +694,7 @@ const MixerStripRow = (): ReactElement => {
                     key={track.id}
                     track={track}
                     isSelected={track.id === selectedTrackId}
-                    widthClass="w-24"
+                    width="normal"
                 />
             ))}
         </TooltipProvider>
@@ -868,6 +879,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         resetActionReplayAuthority();
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        workspaceStore.set(defaultWorkspaceState);
         automationStore.set({ lanes: [] });
         transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
@@ -900,6 +912,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         await vi.waitFor(() => {
             expect(screen.getByRole('row', { name: 'Lead Vocal channel' })).toBeTruthy();
         });
+        act(() => workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true }));
         expect(screen.getByLabelText(`Remove ${DEVICE_NAME}`)).toBeTruthy();
     });
 
@@ -942,6 +955,8 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         const cap = fader.querySelector('[data-role="fader-cap"]')!;
+        // The strip's fader takes whatever height the strip leaves it.
+        expect(fader).toHaveClass('flex-1', 'self-stretch');
 
         // Downward, so every sample stays inside `clampFaderGain`'s [0,
         // FADER_MAX_GAIN] — a clamped sample would hide a lost intermediate
@@ -956,7 +971,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // nonetheless followed the thumb down to -14.0.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
-        expect(within(strip()).getByText('-14.0 dB')).toBeTruthy();
+        expect(within(strip()).getByText('-14.0')).toBeTruthy();
         // The fader itself, not only the readout beside it: `aria-valuenow` is
         // what a screen reader is told the control is currently set to.
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.2, 5);
@@ -1015,7 +1030,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
+        expect(within(strip()).getByText('-1.9')).toBeTruthy();
 
         fireEvent.doubleClick(fader);
 
@@ -1023,11 +1038,11 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(storedTrack()?.gain).toBeCloseTo(1, 5);
             expect(undoLabels()).toEqual(['Set track gain']);
         });
-        expect(within(strip()).getByText('0.0 dB')).toBeTruthy();
+        expect(within(strip()).getByText('0.0')).toBeTruthy();
 
         await undo();
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
+        expect(within(strip()).getByText('-1.9')).toBeTruthy();
     });
 
     it('draws the pan gesture while it is in flight and commits it once', async () => {
@@ -1161,7 +1176,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // releasing the fader and the write landing.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.4, 5);
-        expect(within(strip()).getByText('-8.0 dB')).toBeTruthy();
+        expect(within(strip()).getByText('-8.0')).toBeTruthy();
 
         await vi.waitFor(() => {
             expect(storedTrack()?.gain).toBeCloseTo(0.4, 5);
@@ -1270,10 +1285,11 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
     it('records an output change from the Out picker and gives it back on undo and redo', async () => {
         addBus();
+        workspaceStore.set({ ...defaultWorkspaceState, mixerRoutingShown: true });
         render(<MixerStripRow />);
 
-        fireEvent.click(within(strip()).getByRole('button', { name: 'Master' }));
-        fireEvent.click(within(strip()).getByRole('option', { name: BUS_NAME }));
+        fireEvent.keyDown(within(strip()).getByRole('button', { name: 'Master' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: BUS_NAME }));
 
         await vi.waitFor(() => {
             expect(undoLabels()).toEqual(['Set track output']);

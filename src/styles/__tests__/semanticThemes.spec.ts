@@ -62,6 +62,20 @@ const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
 );
+const grinderPanelSource = [
+    'src/modules/Grinder/presentations/views/GrinderPanel.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderPanelPrimitives.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderToneControls.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderStatusStrip.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderBrowserSection.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderAmpSection.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderDriveSection.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderCabSection.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderNeuralSection.tsx',
+    'src/modules/Grinder/presentations/views/grinderPanel/GrinderLabSection.tsx',
+]
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n');
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
@@ -478,23 +492,19 @@ describe('semantic light theme', () => {
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
-    it('keeps the Browser ghost search placeholder opaque and readable on its base surface', () => {
+    it('keeps the Browser search placeholder opaque and readable on its recess floor', () => {
         const browserSource = readFileSync(
             resolve(process.cwd(), 'src/modules/ContentBrowser/presentations/views/Sidebar.tsx'),
             'utf8'
         );
-        const [, headerClass = '', searchRoute = ''] =
-            /<Row\b[^>]*className="([^"]*)"[^>]*>\s*(<DawSearchInput\b[^>]*placeholder="Search library\.\.\."[^>]*\/>)/u.exec(
-                browserSource
-            ) ?? [];
-        expect(headerClass).toContain('bg-surface-base');
-        expect(headerClass).not.toContain('bg-surface-base/');
-        expect(searchRoute).toContain('variant="ghost"');
+        const searchRoute = /<DawSearchInput\b[^>]*placeholder="Search"[^>]*\/>/u.exec(browserSource)?.[0] ?? '';
+        expect(searchRoute).toContain('placeholder="Search"');
+        expect(searchRoute).not.toContain('variant="ghost"');
         const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
-        const placeholderClass = renderedPlaceholderClass({ variant: 'ghost', inputClassName: routeInputClass });
+        const placeholderClass = renderedPlaceholderClass({ inputClassName: routeInputClass });
         expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
-        const background = readLightColor('--surface-base');
+        const background = readLightColor('--color-recess-floor');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
@@ -667,10 +677,7 @@ describe('semantic light theme', () => {
     ])(
         'keeps the $theme Grinder search placeholder readable and subordinate on every faceplate stop',
         ({ readColor }) => {
-            const grinderSource = readFileSync(
-                resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-                'utf8'
-            );
+            const grinderSource = grinderPanelSource;
             const searchRoute =
                 /<DawSearchInput\b[^>]*placeholder="Search presets"[^>]*\/>/u.exec(grinderSource)?.[0] ?? '';
             expect(searchRoute).toContain('aria-label="Search Grinder presets"');
@@ -1142,10 +1149,7 @@ describe('semantic light theme', () => {
     });
 
     it('keeps every Grinder plain-text route semantic and readable on its real Light surfaces', () => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
+        const grinderSource = grinderPanelSource;
         const importedSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/components/ImportedNeuralLibraryCard.tsx'),
             'utf8'
@@ -1210,10 +1214,7 @@ describe('semantic light theme', () => {
     });
 
     it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
+        const grinderSource = grinderPanelSource;
         const toggleSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginToggle.tsx'), 'utf8');
         expect(toggleSource).toMatch(/<DawPluginChip active=\{pressed\}[^>]*tone=\{tone\}/u);
 
@@ -1233,7 +1234,7 @@ describe('semantic light theme', () => {
         expect(usages).toContainEqual({ component: 'DawPluginToggle', tone: 'cyan' });
         expect(usages).toContainEqual({ component: 'DawPluginToggle', tone: 'amber' });
         expect(grinderSource).toMatch(
-            /<div\s+key=\{`chain-[^`]+`\}\s+className="rounded-\[18px\][^"]*bg-black\/20[^"]*"[^>]*>[\s\S]*?<DawPluginToggle\b[^>]*?\btone="amber"/u
+            /function DriveChainCard\([\s\S]*?<div className="rounded-\[18px\][^"]*bg-black\/20[^"]*"[^>]*>[\s\S]*?<DawPluginToggle\b[^>]*?\btone="amber"/u
         );
 
         for (const { component, tone } of usages) {
@@ -1252,10 +1253,7 @@ describe('semantic light theme', () => {
     });
 
     it('keeps the lit Grinder category chip label at 4.75:1 on the lit key in Light', () => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
+        const grinderSource = grinderPanelSource;
         const categoryChip =
             /\{categories\.map\(\(item\) => \(\s*(<DawPluginChip\b[\s\S]*?<\/DawPluginChip>)\s*\)\)\}/u.exec(
                 grinderSource
@@ -1270,10 +1268,7 @@ describe('semantic light theme', () => {
     });
 
     it('keeps Grinder Diagnostics orange readable on every real Light window stop', () => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
+        const grinderSource = grinderPanelSource;
         expect(grinderSource).toMatch(/text-\[var\(--color-accent-orange\)\][^"]*">\s*Diagnostics/u);
         const orange = readToken(lightBlock, '--color-accent-orange');
         for (const [stop, background] of Object.entries(grinderWindowStops())) {
@@ -1304,10 +1299,7 @@ describe('semantic light theme', () => {
     });
 
     it('keeps the Neural import error readable on its resolved Light danger surface', () => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
+        const grinderSource = grinderPanelSource;
         const errorClass = /<div className="([^"]+)">\s*\{neural_library_state.error\}/u.exec(grinderSource)?.[1] ?? '';
         expect(errorClass).toContain('text-state-danger');
         expect(errorClass).toContain('border-state-danger/30');

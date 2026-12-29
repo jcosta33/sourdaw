@@ -4,7 +4,7 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { getAlternativeClips, getHeldClips } from '../../models/TrackAlternativeClips';
 import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { isRestoreTrackSessionPayload, isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { hasCleanCreatedTrackDefaults } from './hasCleanCreatedTrackDefaults';

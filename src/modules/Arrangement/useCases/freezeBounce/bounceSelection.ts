@@ -11,7 +11,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
-import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';
@@ -271,14 +270,7 @@ function buildSelectionBouncedClip(input: {
     audioBufferId: string;
     rendered: RenderedSelectionBounce;
 }): Clip {
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some(
-            (lane) => lane.trackId === input.track.id && lane.activeCompRegions.length > 0
-        ) === true;
-    let edgeCheckClips = input.track.clips;
-    if (hasActiveCompRegions) {
-        edgeCheckClips = resolveClipsWithComping(input.track.id, input.track.clips);
-    }
+    const edgeCheckClips = resolveClipsWithComping(input.track.id, input.track.clips);
     return {
         id: `bounced-sel-${crypto.randomUUID()}`,
         trackId: input.trackId,

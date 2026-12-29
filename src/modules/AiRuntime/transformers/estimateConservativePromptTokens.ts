@@ -1,4 +1,4 @@
-// The pre-tokenizer split of Qwen2 and Qwen3's tokenizer.json, with the case-insensitive
+// The pre-tokenizer split of Qwen2 and Qwen3's tokenizers, with the case-insensitive
 // contraction group spelled out: every chunk it yields is encoded separately, so it costs at least
 // one token.
 const QWEN_PRETOKENIZER_SPLIT =

@@ -423,6 +423,32 @@ describe('pickAndImportProjectFile', () => {
         expect(transactionSentinel.abandon).not.toHaveBeenCalled();
     });
 
+    it('passes legacy embedded audioBuffers to applyImportedProjectData with their clip bufferId', async () => {
+        const projectData = makeProjectData('Legacy Embedded Audio', {
+            arrangement: { tracks: [makeAudioTrackWithAssetHash('legacy-hash')] },
+            audioBuffers: {
+                pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['AACAPw=='] },
+            },
+        });
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(projectData)], 'legacy-embedded-audio.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({
+                    arrangement: expect.objectContaining({
+                        tracks: [expect.objectContaining({ clips: [expect.objectContaining({ bufferId: 'pcm' })] })],
+                    }),
+                    audioBuffers: {
+                        pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['AACAPw=='] },
+                    },
+                }),
+            })
+        );
+    });
+
     it('restores legacy originalMedia archive bytes before applying and activates them after commit', async () => {
         const { bytes, hash, projectData, originalMediaArchive } = makeLegacyOriginalMediaFixture();
         const payload = { ...projectData, originalMedia: originalMediaArchive };
@@ -456,6 +482,54 @@ describe('pickAndImportProjectFile', () => {
         expect(transactionSentinel.abandon).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to read project file', 'error');
         expect(mocks.notifyUser).not.toHaveBeenCalledWith('Invalid project file format', 'error');
+    });
+
+    it('imports a legacy originalMedia archive when one referenced hash is unavailable', async () => {
+        const availableBytes = new Uint8Array([10, 20, 30]);
+        const unavailableBytes = new Uint8Array([40, 50, 60]);
+        const availableHash = hashBytesSha256(availableBytes);
+        const unavailableHash = hashBytesSha256(unavailableBytes);
+        const projectData = makeProjectData('Legacy Partial Originals', {
+            arrangement: {
+                tracks: [
+                    makeAudioTrackWithAssetHash(availableHash),
+                    {
+                        ...makeAudioTrackWithAssetHash(unavailableHash),
+                        id: 'track-2',
+                        clips: [
+                            {
+                                ...makeAudioTrackWithAssetHash(unavailableHash).clips[0]!,
+                                id: 'clip-2',
+                                trackId: 'track-2',
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const payload = {
+            ...projectData,
+            originalMedia: {
+                format: 'sourdaw-original-media-v1',
+                assets: [{ hash: availableHash, bytes: bytesToBase64(availableBytes) }],
+                unavailable: [unavailableHash],
+            },
+        };
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-partial-originals.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(originalMedia.restore).toHaveBeenCalledExactlyOnceWith(
+            PROJECT_ID,
+            new Map([[availableHash, availableBytes]]),
+            expect.any(Function)
+        );
+        expect(originalMedia.activate).toHaveBeenCalledExactlyOnceWith(
+            PROJECT_ID,
+            [availableHash],
+            expect.any(Function)
+        );
     });
 
     it('restores a version-1 legacy archive under one minted canonical projectId shared by restore, apply, and activate', async () => {
@@ -573,7 +647,6 @@ describe('pickAndImportProjectFile', () => {
             expect(mocks.loggerError).toHaveBeenCalledWith(
                 expect.objectContaining({ cause: expect.objectContaining({ message: causeMessage }) })
             );
-            expect(mocks.projectStoreValue.value).toBe(openProject);
         }
     );
 

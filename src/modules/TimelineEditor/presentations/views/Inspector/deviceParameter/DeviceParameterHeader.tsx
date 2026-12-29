@@ -79,7 +79,7 @@ type DeviceParameterHeaderProps = {
     param: DeviceParameter;
     device: Device;
     trackId: string;
-    displayValue: string;
+    display: { value: string; unit: string };
     isDiscrete: boolean;
     isStacked: boolean;
     targetId: string;
@@ -90,7 +90,7 @@ export const DeviceParameterHeader = ({
     param,
     device,
     trackId,
-    displayValue,
+    display,
     isDiscrete,
     isStacked,
     targetId,
@@ -105,8 +105,8 @@ export const DeviceParameterHeader = ({
                 <Row gap={1.5} shrink={false} className="ml-auto mt-0.5">
                     {isDiscrete ? null : (
                         <span className="shrink-0 font-mono text-value tabular-nums text-muted-foreground">
-                            {displayValue}
-                            {param.unit ? ` ${param.unit}` : ''}
+                            {display.value}
+                            {display.unit ? ` ${display.unit}` : ''}
                         </span>
                     )}
                     <DeviceParameterActions
@@ -127,8 +127,8 @@ export const DeviceParameterHeader = ({
             </label>
             {!isDiscrete ? (
                 <span className="min-w-0 truncate font-mono text-value tabular-nums text-muted-foreground">
-                    {displayValue}
-                    {param.unit ? ` ${param.unit}` : ''}
+                    {display.value}
+                    {display.unit ? ` ${display.unit}` : ''}
                 </span>
             ) : null}
             <Row gap={1.5} wrap className="mt-0.5">

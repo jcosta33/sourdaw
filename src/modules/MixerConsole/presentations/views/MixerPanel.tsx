@@ -2,9 +2,9 @@ import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
 import { Columns3, Save, RotateCcw, Sparkles, Pencil, Plus } from 'lucide-react';
 
-import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -16,6 +16,8 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/TrackViewTypes';
@@ -25,12 +27,12 @@ import { useWorkspaceState } from '../hooks/useWorkspaceState';
 import { getMixerChannelTracks } from './getMixerChannelTracks';
 import { ExpandedChannelStrip } from './Mixer/ExpandedChannelStrip';
 import { MasterChannelStrip } from './Mixer/MasterChannelStrip';
+import { MixerSectionSwitches } from './Mixer/MixerSectionSwitches';
 import { MixHealthDialog } from './Mixer/MixHealthDialog';
 import { VcaChannelStrip } from './Mixer/VcaChannelStrip';
 
 type MixerSnapshotAction = Extract<AppAction, { type: 'editMixerSnapshot' | 'applyMixerSnapshot' }>;
 type SnapshotMenu = { rootIdentity: string; editingId: string | null };
-type ChannelStripWidth = 'narrow' | 'normal' | 'wide';
 
 type MixerPanelProps = {
     style?: CSSProperties;
@@ -55,11 +57,13 @@ const getMixerTabStopIndex = (
     return 0;
 };
 
-const STRIP_WIDTH_CLASS: Record<ChannelStripWidth, string> = {
-    narrow: 'w-20',
-    normal: 'w-28',
-    wide: 'w-36',
-};
+const EmptyMixer = (): ReactElement => (
+    <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
+        <p className="text-xs text-text-primary">No tracks in the oven yet</p>
+        <p className="text-[11px] text-text-secondary">Add a few channels to start shaping the mix.</p>
+    </div>
+);
+
 export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const { tracks, selectedTrackId } = useTracks();
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
@@ -67,7 +71,6 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const masterTrack = tracks.find((track) => track.kind === 'master');
     const tabStopIndex = getMixerTabStopIndex(channelTracks, masterTrack, selectedTrackId);
     const { channelStripWidth } = useWorkspaceState();
-    const widthClass = STRIP_WIDTH_CLASS[channelStripWidth];
 
     const snapshots = useStoreSelector(mixerSnapshotStore, (state) => state?.snapshots);
     const rootIdentity = captureProjectRootIdentity();
@@ -111,8 +114,13 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
             <DawHeaderBand
                 title={`Mixer - ${channelTracks.length} channels`}
                 tone="strong"
+                className="flex-wrap gap-0.5 px-2 py-px"
                 actions={
-                    <Row gap={1}>
+                    <Row gap={0.5} wrap>
+                        <MixerSectionSwitches />
+
+                        <div className="h-4 w-px daw-seam" />
+
                         <Button
                             variant="ghost"
                             size="xs"
@@ -186,7 +194,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                             {isSnapshotListOpen ? (
                                 <div
                                     ref={snapshotsRef}
-                                    className="daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg p-1"
+                                    className={cn(
+                                        'daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px]',
+                                        MENU_PANEL_CLASS_NAME
+                                    )}
                                     role="menu"
                                 >
                                     {snapshots?.map((snap) => (
@@ -212,15 +223,12 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                     }}
                                                 />
                                             ) : (
-                                                <Button
-                                                    variant="row"
-                                                    size="sm"
-                                                    type="button"
-                                                    grow
+                                                <DawMenuButton
+                                                    className="w-auto min-w-0 flex-1"
                                                     onClick={() => handleRecallSnapshot(snap.id)}
                                                 >
                                                     {snap.name}
-                                                </Button>
+                                                </DawMenuButton>
                                             )}
                                             <Button
                                                 variant="bare"
@@ -251,8 +259,15 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                 }
             />
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
-            <ScrollArea className="flex-1">
-                <Row role="grid" aria-label="Mixer channels" align="stretch" gap={1} className="h-full p-2">
+            {/* The viewport content fills the dock; the padding keeps a strip that takes the focus clear of Master,
+                which stays at the right edge. */}
+            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full">
+                <Row
+                    role="grid"
+                    aria-label="Mixer channels"
+                    align="stretch"
+                    className="h-full min-h-[205px] w-max min-w-full"
+                >
                     {channelTracks.map((track, index) =>
                         track.kind === 'vca' ? (
                             <VcaChannelStrip
@@ -260,7 +275,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 track={track}
                                 isSelected={track.id === selectedTrackId}
                                 isTabStop={index === tabStopIndex}
-                                widthClass={widthClass}
+                                width={channelStripWidth}
                             />
                         ) : (
                             <ExpandedChannelStrip
@@ -268,31 +283,22 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 track={track}
                                 isSelected={track.id === selectedTrackId}
                                 isTabStop={index === tabStopIndex}
-                                widthClass={widthClass}
+                                width={channelStripWidth}
                             />
                         )
                     )}
 
+                    {channelTracks.length === 0 ? (
+                        <EmptyMixer />
+                    ) : (
+                        <div aria-hidden="true" className="min-w-0 flex-1" />
+                    )}
+
                     <MasterChannelStrip
-                        widthClass={widthClass}
                         track={masterTrack}
                         isSelected={masterTrack !== undefined && masterTrack.id === selectedTrackId}
                         isTabStop={tabStopIndex === -1}
                     />
-
-                    {channelTracks.length === 0 ? (
-                        <Row grow justify="center">
-                            <div className="max-w-64">
-                                <DawBlockedState
-                                    compact
-                                    eyebrow="Mixer"
-                                    title="No tracks in the oven yet"
-                                    description="Add a few channels to start shaping the mix."
-                                    summary="Channel strips, meters, and send levels appear here once the session has tracks."
-                                />
-                            </div>
-                        </Row>
-                    ) : null}
                 </Row>
                 <ScrollBar orientation="horizontal" />
             </ScrollArea>

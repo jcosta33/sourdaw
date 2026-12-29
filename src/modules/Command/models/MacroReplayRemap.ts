@@ -317,6 +317,7 @@ export const macroReplayRemapByActionType: {
     removeShortMidiOverlaps: remapClip,
     createDrumPreviewBranches: leaveReferencesUnmapped,
     deleteDrumPreviewBranches: leaveReferencesUnmapped,
+    pruneUnreachableYeastRacks: leaveReferencesUnmapped,
     copyMidiArticulations: remapCopyMidiArticulations,
     restoreMidiClipNotes: remapRestoreMidiClipNotes,
     quantizeNoteLengths: remapClip,
@@ -570,5 +571,9 @@ export const macroReplayRemapByActionType: {
     discardRecording: remapClip,
     restoreRecording: leaveReferencesUnmapped,
     appendOverdubControllers: leaveReferencesUnmapped,
+    addMidiFx: leaveReferencesUnmapped,
+    removeMidiFx: leaveReferencesUnmapped,
+    bypassMidiFx: leaveReferencesUnmapped,
+    updateMidiFxParam: leaveReferencesUnmapped,
     removeOverdubControllers: leaveReferencesUnmapped,
 };

@@ -7,6 +7,7 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import {
     clampOversampling,
     DEFAULT_PATCH,
+    glutenPresetMetadataFromState,
     SC_LPF_FREQ_RANGE,
     type GlutenPatch,
     type GlutenTopology,
@@ -132,6 +133,18 @@ function hydrateEncodedField<Key extends keyof GlutenPatch>(
     return withField(patch, key, decode(stored));
 }
 
+function initialPatchForHydration(
+    currentPatch: GlutenPatch,
+    deviceState: { version: number; data: { [key: string]: unknown } } | undefined,
+    committedName: string | undefined
+): GlutenPatch {
+    if (committedName !== undefined) {
+        return { ...DEFAULT_PATCH, name: committedName };
+    }
+    const persistedName = glutenPresetMetadataFromState(deviceState).presetName ?? DEFAULT_PATCH.name;
+    return withField(currentPatch, 'name', persistedName);
+}
+
 export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: string): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -145,7 +158,7 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
 
     const encoded = device.parameterValues;
     const currentPatch = getGlutenState(deviceId).patch;
-    let patch = committedName === undefined ? currentPatch : { ...DEFAULT_PATCH, name: committedName };
+    let patch = initialPatchForHydration(currentPatch, device.deviceState, committedName);
 
     for (const field of NUMERIC_FIELDS) {
         patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);

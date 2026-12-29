@@ -267,6 +267,8 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configureSharedProjectOpenerMock,
+    openSharedProjectMock,
     configureProjectOriginalMediaMock,
     originalMediaMocks,
     configureDurableAssetCommitProofMock,
@@ -358,6 +360,8 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configureSharedProjectOpenerMock: vi.fn(),
+        openSharedProjectMock: vi.fn(),
         configureProjectOriginalMediaMock: vi.fn(),
         originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
@@ -617,6 +621,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     initEngineDeviceCollaborators: initEngineDeviceCollaboratorsMock,
     recordNativeChainReleases: recordNativeChainReleasesMock,
     isTunerTelemetryNativelyOwned: isTunerTelemetryNativelyOwnedMock,
+    isNativeDeviceTelemetryOwned: vi.fn(() => false),
     startMainThreadLongTaskObservation: noop,
 }));
 
@@ -666,12 +671,13 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
-    leaveSession: noop,
+    leaveSessionForProjectSwitch: noop,
     restoreProjectOriginalMedia: originalMediaMocks.restore,
 }));
 
 vi.mock('#/modules/Collaboration/ports', () => ({
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
+    configureSharedProjectOpener: configureSharedProjectOpenerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -735,9 +741,11 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectIdentity: captureProjectIdentityMock,
     captureProjectRootIdentity: captureProjectRootIdentityMock,
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
+    subscribeToProjectStoreProjections: () => noop,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
     whenProjectLoadsSettled: () => Promise.resolve(),
+    waitForBranchTransitionSettlement: () => null,
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
@@ -886,6 +894,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     getExternalPluginContractVersionForCommand: callbackWiring.getExternalPluginContractVersionForCommand,
     getPluginHostHandlers: sentinelHandlers('PluginHost'),
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,
@@ -908,6 +917,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     initMissingMediaTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
+    openSharedProject: openSharedProjectMock,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock,
 }));
@@ -1387,6 +1397,12 @@ describe('bootstrap', () => {
     it('gives Collaboration only Project-owned settled identity reads', () => {
         expect(configureCollaborationAssetOwnerMock).toHaveBeenCalledExactlyOnceWith({
             captureOwnerId: getDurableProjectOwnerIdMock,
+        });
+    });
+
+    it('fills the shared project opener port with Project', () => {
+        expect(configureSharedProjectOpenerMock).toHaveBeenCalledExactlyOnceWith({
+            openSharedProject: openSharedProjectMock,
         });
     });
 

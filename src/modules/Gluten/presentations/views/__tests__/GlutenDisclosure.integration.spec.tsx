@@ -281,7 +281,10 @@ describe('Gluten complete editor through the real project action', () => {
         await waitFor(() => expectPatchName('Gentle Glue'));
         const after = structuredClone(rawTrack());
         expect(after.devices[0]!.parameterValues).toEqual(GENTLE_GLUE_PARAMETERS);
-        expect(after.devices[0]?.deviceState).toEqual(deviceStateWithDisclosure);
+        expect(after.devices[0]?.deviceState).toEqual({
+            version: 1,
+            data: { ...deviceStateWithDisclosure.data, presetName: 'Gentle Glue' },
+        });
         expect(after.devices[1]).toEqual(before.devices[1]);
         expect(threshold).toHaveAttribute('aria-valuenow', '-12');
         expect(ratio).toHaveAttribute('aria-valuenow', '2');
@@ -332,7 +335,7 @@ describe('Gluten complete editor through the real project action', () => {
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
     });
 
-    it('marks an equal explicit Bus Glue pick without changing project history', async () => {
+    it('commits an equal explicit Bus Glue pick as a preset name edit and undoes it to Init', async () => {
         const project = trackStore.value!;
         const track = project.tracks[0]!;
         const devices = [{ ...track.devices[0]!, parameterValues: INIT_PARAMETERS }, ...track.devices.slice(1)];
@@ -344,10 +347,17 @@ describe('Gluten complete editor through the real project action', () => {
         openSection('Presets');
         const preset = selectPresetRow('Bus Glue');
         await waitFor(() => expectPatchName('Bus Glue'));
-        expect(rawTrack()).toEqual(before);
-        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(rawTrack().devices[0]?.parameterValues).toEqual(before.devices[0]?.parameterValues);
+        expect(rawTrack().devices[0]?.deviceState).toEqual({ version: 1, data: { presetName: 'Bus Glue' } });
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(preset).toHaveFocus();
         expectRuntimePreset(INIT_PARAMETERS);
+
+        await act(() => undo());
+        expect(rawTrack()).toEqual(before);
+        await waitFor(() => expectPatchName('Init'));
+        expectRuntimePreset(INIT_PARAMETERS);
+        expect(undoHistoryStore.value?.past).toEqual([]);
     });
 
     it('refuses a frozen owner before project, history, or runtime changes', async () => {

@@ -1,10 +1,7 @@
 /**
  * `projectStripAutomationWrites` is the export's per-strip automation
- * projection, extracted out of `renderOfflineWithNativeEngine.ts` so the live
- * producer can share it (#3068). These specs pin its own contract directly,
- * with plain lane fixtures and no store or backend — the parity between this
- * projection and the actual export is `renderOfflineNativeParity.spec.ts`'s
- * job, not this file's.
+ * projection, shared with the live producer. These specs pin its own contract
+ * directly, with plain lane fixtures and no store or backend.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -265,12 +262,11 @@ describe('projectStripAutomationWrites — the seam-value inversions', () => {
 describe('projectStripAutomationWrites — an orphan device lane (#3124)', () => {
     it('silently drops an enabled lane outside the fader, pan, and admitted-send families, matching main', () => {
         // A device lane with no device left to resolve against — the shape
-        // `prepareRemoveDevice.ts` leaves behind, since it deletes the device
-        // and never the lane. `scheduleTrackAutomation` resolves it against an
-        // empty device chain, finds nothing, and drops it; this projection
-        // must reproduce exactly that, never decline the whole strip over it
-        // (the live producer detects and names the lane on its own — see
-        // `projectLiveAutomationWrites.spec.ts`).
+        // device removal leaves behind, since it deletes the device and never
+        // the lane. `scheduleTrackAutomation` resolves it against an empty
+        // device chain, finds nothing, and drops it; this projection must
+        // reproduce exactly that, never decline the whole strip over it (the
+        // live producer detects and names the lane on its own).
         const track = createTrack();
         const lanes: AutomationLane[] = [
             lane({ parameterId: 'gain', points: [point(0, 0.8)] }),
@@ -375,10 +371,10 @@ describe('projectStripAutomationWrites — no lanes', () => {
 });
 
 /**
- * The device half of the projection (#3568). A caller that names devices and
- * supplies a law gets an entry per automated parameter, addressed by the
- * plugin's own numeric parameter id; a caller that names none gets exactly what
- * it got before, which is what keeps the export byte-for-byte unchanged.
+ * The device half of the projection. A caller that names devices and supplies a
+ * law gets an entry per automated parameter, addressed by the plugin's own
+ * numeric parameter id; a caller that names none gets exactly what it got
+ * before, which is what keeps the export byte-for-byte unchanged.
  */
 describe('projectStripAutomationWrites — a hosted device lane (#3568)', () => {
     const hostedDevice: Device = {
@@ -429,9 +425,9 @@ describe('projectStripAutomationWrites — a hosted device lane (#3568)', () => 
         expect(entry?.writes[0]).toEqual({ shape: 'step', value: 0.6, time: 0 });
     });
 
-    // #4684: the recording binding shares `compileAutomationSegments`, so a
-    // non-zero `compensationDelaySec` must land in the recorded step writes
-    // too. `slewTickSeconds: 0` disables the offline glide so the step is exact.
+    // The recording binding shares `compileAutomationSegments`, so a non-zero
+    // `compensationDelaySec` must land in the recorded step writes too.
+    // `slewTickSeconds: 0` disables the offline glide so the step is exact.
     it('shifts a recorded device step later by the track compensation delay', () => {
         const track = createTrack({ devices: [hostedDevice] });
         // baseInput.projectBeatToSeconds is the identity function, so a
@@ -456,8 +452,8 @@ describe('projectStripAutomationWrites — a hosted device lane (#3568)', () => 
             throw new Error('unreachable: asserted above');
         }
         const entry = result.entries.find((candidate) => candidate.target.kind === 'device-parameter');
-        // The opening value holds the delay's gap and is stated again where the delay
-        // ends, which a live loop pass that drops the hold still hears (#7610).
+        // The opening value holds the delay's gap and is stated again where the
+        // delay ends, which a live loop pass that drops the hold still hears.
         expect(entry?.writes).toEqual([
             { shape: 'step', value: 0.6, time: 0 },
             { shape: 'step', value: 0.6, time: 0.01 },

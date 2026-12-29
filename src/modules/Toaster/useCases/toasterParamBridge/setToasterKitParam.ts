@@ -37,12 +37,11 @@ function flushKitParam(cacheKey: string): void {
     if (!strip) {
         return;
     }
-    // Scoped by id — a track can host two Toasters, and this flush used to take
-    // whichever came first, so dragging Swing on the second panel retuned the
-    // first. No readiness gate on purpose: a Toaster still loading publishes a
-    // placeholder whose `setParam` buffers into `pendingParams`, which the
-    // loader replays once the worklet is up
-    // (AudioEngine/engine/wasmDeviceRegistry.ts). Skipping a not-ready node
+    // Scoped by id — a track can host two Toasters, so an unscoped flush would
+    // take whichever came first and dragging Swing on the second panel would
+    // retune the first. No readiness gate on purpose: a Toaster still loading
+    // publishes a placeholder whose `setParam` buffers into `pendingParams`,
+    // which the loader replays once the worklet is up. Skipping a not-ready node
     // here would discard every kit edit made during load rather than defer it.
     const deviceNode = findToasterNodeOnStrip({ strip, deviceId: entry.deviceId });
     writeToasterKitScalar({

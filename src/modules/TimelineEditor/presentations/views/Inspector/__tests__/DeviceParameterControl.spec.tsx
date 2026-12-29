@@ -207,6 +207,47 @@ describe('DeviceParameterControl', () => {
         expect(screen.getByTestId('rotary-knob')).toHaveAttribute('aria-label', 'Gain');
     });
 
+    it.each([
+        ['faust-gain-utility', 'invert_phase', 'Invert Phase'],
+        ['faust-de-esser', 'listen', 'Listen'],
+    ] as const)('shows %s/%s according to the Faust selector', (deviceType, paramId, name) => {
+        const param = declaredParam(deviceType, paramId);
+        const device: Device = {
+            id: 'faust-device',
+            name: deviceType,
+            type: deviceType,
+            bypassed: false,
+            parameterValues: { [paramId]: 0.99 },
+        };
+        const view = render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+        const control = screen.getByRole('switch', { name });
+        expect(control).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(control);
+        expect(mockExecuteUserAppAction).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ paramId, value: 1, expectedValue: 0.99 }),
+            }),
+            { shouldExecute: expect.any(Function) }
+        );
+        view.rerender(
+            <DeviceParameterControl
+                param={param}
+                device={{ ...device, parameterValues: { [paramId]: 1 } }}
+                trackId="track-1"
+            />
+        );
+        expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('switch', { name }));
+        expect(mockExecuteUserAppAction).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ paramId, value: 0, expectedValue: 1 }),
+            }),
+            { shouldExecute: expect.any(Function) }
+        );
+    });
+
     it('renders a declared bool as a named switch with its checked state', () => {
         const param = declaredParam('builtin-stereo-widener', 'width-mono-bass-steep');
         expect(param.type).toBe('bool');

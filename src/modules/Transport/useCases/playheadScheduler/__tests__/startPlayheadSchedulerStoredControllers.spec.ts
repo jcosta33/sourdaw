@@ -42,6 +42,7 @@ const pedalCalls = vi.hoisted(() => [] as { position: number; frame: number | un
 const otherPedalCalls = vi.hoisted(() => [] as string[]);
 
 const grandBouleControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -202,6 +203,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },
@@ -265,6 +267,7 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         registerFaustDSP: actual.registerFaustDSP,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,

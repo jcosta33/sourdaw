@@ -23,13 +23,10 @@ let currentInviteRequest = 0;
  * document. There are no roles, no read-only or listen-only mode, no
  * per-peer capabilities and no host approval step between joining and
  * writing. The only asymmetry left is that branch metadata (`__branches__`)
- * is host-authoritative; see `buildAutomergeSyncHooks` in `sessionManagement`.
+ * is host-authoritative.
  *
- * This is deliberate, not an oversight: a role scaffold (`viewer`,
- * `transport-controller`, capability checks) existed here and was deleted
- * under ADR 0016 ruling 4 because it was unreachable and only ever granted
- * `editor`. Treat an invite as you would a write-capable share link — the
- * way to un-invite someone is to end the session.
+ * Treat an invite as you would a write-capable share link — the way to
+ * un-invite someone is to end the session.
  *
  * The invite also carries the session's relay capability, so it is the single
  * thing a joiner needs whether the session runs peer-to-peer or through the

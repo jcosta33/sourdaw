@@ -4,18 +4,8 @@ import { type DeviceParameter, type LegalValueSet } from './DeviceParameterTypes
 /**
  * What a device parameter's declared contract means at the moment of writing.
  *
- * `automatable` and `minValue`/`maxValue` used to be advisory. `automatable`
- * was read in exactly one place — the picker that offers parameters for a new
- * lane — and the runtime gates that decided whether automation could drive a
- * parameter tested only whether the key was present in `parameterValues`, which
- * it is for anything a panel has ever written. So a lane the UI would refuse to
- * create drove the parameter at full range as soon as it arrived by any other
- * route: a preset, a project file, a stored modulation binding, a model
- * emission. `minValue`/`maxValue` were worse: nothing anywhere clamped a write
- * against them, so narrowing a declared range changed the picker and the
- * modulation depth and nothing else.
- *
- * Both laws live here so there is one definition to read and one to change.
+ * The declared minimum/maximum and `automatable` flag are the two laws this module
+ * owns, so there is one definition to read and one to change.
  *
  * Absence of a descriptor means "no declared contract", not "forbidden".
  * Faust devices, hosted plugins and anything with dynamically discovered
@@ -100,9 +90,8 @@ type SnapToDeclaredLegalValueInput = {
  * that has to display it — calls `quantiseDeviceParameterValue`, so there is
  * one answer rather than two that can drift.
  *
- * `values` is required ascending (`DeviceParameterLaw.spec.ts` holds the
- * registry to it), so the `floor` scan can stop at the first member above the
- * value.
+ * `values` is required ascending (the registry is held to it), so the `floor`
+ * scan can stop at the first member above the value.
  */
 function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueInput): number {
     if (legalSet.resolution === 'fallback') {
@@ -146,37 +135,34 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * ride to engine index 6 stalls at 5 and never arrives. The filter has to run in
  * the continuous domain; quantisation is a property of the *delivery*, applied
  * once at the point the value leaves for the DSP. The clamp is also on the
- * persistence path (`persistDeviceParam`, `presetLoading`, `setDeviceParameter`),
- * where rounding would silently rewrite stored project data for every stepped
- * parameter — the exact failure `DeviceParameterTypes` warns about for range.
+ * persistence paths (`persistDeviceParam`, `setDeviceParameter`, preset
+ * loads), where rounding would silently rewrite stored project data for every
+ * stepped parameter.
  *
  * **What this does NOT cover.** Only the delivery path. A value that arrives by
  * a *persistence* route is clamped and not rounded, and that includes the most
  * common hardware route: a learned MIDI CC scales 0..127 across the declared
- * span (`ControlSurface` `scaleMidiValue`) and calls `setDeviceParameter`, so
+ * span (`scaleMidiValue`) and calls `setDeviceParameter`, so
  * CC 64 on `bacteria/bitDepth` stores and delivers 12.59. That is the same rule
  * as everywhere else here — rounding on a persistence path silently rewrites
  * project data — and it is why `restoreAutomationBaseValue` quantises: the
  * fractional base has to be caught where it *leaves*, not where it is stored.
- * MIDI-FX parameters are not covered either; see `applyAutomation`'s MIDI-FX
- * branch for why that is structural rather than a gap.
+ * MIDI-FX parameters are not covered either: they are not automation targets.
+ * The note transforms read their stored values once per clip pass, never a
+ * moving value, so a curve driving one would write nothing.
  *
- * **Why `Math.round` and not a step grid.** `step` is declared on
+ * **Why integer quantisation and not a step grid.** `step` is declared on
  * `PluginParamDef` and is consumed by the descriptor builders to *derive* the
  * type (`step === 1 ? 'int' : 'float'`); it is never copied onto
  * `DeviceParameter`, so no non-unit step survives into the write contract. The
  * params carrying `step: 0.5`, `10` or `100` are all typed `float` and are
  * deliberately continuous here — those steps are knob increments, not a
- * legal-value law. That heuristic used to mis-classify ten logarithmic frequency
- * and time controls that carried `step: 1` as a knob increment; they no longer
- * declare a step at all, and `DeviceParameterLaw.spec.ts` holds the registry to
- * "no logarithmic parameter is stepped" so the next one reds instead of shipping
- * onto a 1 Hz grid.
+ * legal-value law. The registry is held to "no logarithmic parameter is stepped",
+ * so the next one reds instead of shipping onto a 1 Hz grid.
  *
  * Every parameter that reaches this function as stepped declares integer
- * `minValue` and `maxValue` (asserted over the whole registry in
- * `DeviceParameterLaw.spec.ts`), so rounding to the nearest integer cannot leave
- * the declared range.
+ * `minValue` and `maxValue` (asserted over the whole registry), so rounding to
+ * the nearest integer cannot leave the declared range.
  *
  * It does **not** follow that every integer in that range is a distinct legal
  * setting, and a parameter that knows it is not says so with a
@@ -202,10 +188,6 @@ function snapToDeclaredLegalValue({ legalSet, value }: SnapToDeclaredLegalValueI
  * its dispatch is a `match` whose `_ =>` arm is Plate, so its reserved 4 and 5
  * resolve to 0 rather than to the neighbouring Spring. The declaration is being
  * corrected; the audio is not.
- *
- * `DeviceLegalParameterValues.json` holds this to the engines value by value,
- * from both sides: `DeviceLegalParameterValues.spec.ts` here, and
- * `legal_parameter_values.rs` in `daw-dsp` and `proof-chamber`.
  */
 export function quantiseDeviceParameterValue({ deviceType, paramId, value }: ClampDeviceParameterValueInput): number {
     const descriptor = findParameterDescriptor({ deviceType, paramId });
@@ -213,7 +195,7 @@ export function quantiseDeviceParameterValue({ deviceType, paramId, value }: Cla
         return value;
     }
 
-    const rounded = Math.round(value);
+    const rounded = descriptor.quantisation === 'floor' ? Math.floor(value) : Math.round(value);
     if (descriptor.legalSet) {
         // The `-0` canonicalisation below is not repeated here:
         // `snapToDeclaredLegalValue` answers with a member of the declared set
@@ -225,9 +207,7 @@ export function quantiseDeviceParameterValue({ deviceType, paramId, value }: Cla
         // `Math.round(-0.2)` is `-0`, and the input is reachable: two stepped
         // parameters declare a negative minimum (`fermenter/oscCoarse` -24..24
         // and `grinder/gateThreshold` -80..0), so a ride through zero produces
-        // it. `fermenter/oscFine` was a third until it stopped declaring a
-        // step — cents are continuous in the engine and in every synth that
-        // ships a fine-tune control, so it is `float` and never reaches here.
+        // it.
         //
         // Nothing downstream is broken by `-0` today — the only comparison on a
         // delivered value is `delivered !== previousDelivered`, and `-0 !== 0`

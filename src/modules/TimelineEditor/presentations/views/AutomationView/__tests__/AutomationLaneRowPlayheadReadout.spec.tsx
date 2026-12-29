@@ -2,9 +2,8 @@
  * The lane-header value readout must follow the playhead the user hears.
  *
  * `transportStore.playheadPosition` is written only on discrete events
- * (start, seek, pause) — see `Transport/stores/playheadPositionRef.ts`. The
- * ~100 Hz channel is `playheadPositionRef`. A readout driven by the store
- * therefore freezes at the beat playback started from.
+ * (start, seek, pause); the ~100 Hz channel is `playheadPositionRef`. A readout
+ * driven by the store therefore freezes at the beat playback started from.
  *
  * These specs render the real `AutomationLaneHeader` and the real
  * `formatParameterValue`, and assert the rendered readout string.

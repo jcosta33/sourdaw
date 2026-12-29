@@ -170,6 +170,7 @@ export const semanticDiffClassificationByActionType: {
     removeShortMidiOverlaps: NONE,
     createDrumPreviewBranches: NONE,
     deleteDrumPreviewBranches: NONE,
+    pruneUnreachableYeastRacks: NONE,
     copyMidiArticulations: { overwrite: true },
     restoreMidiClipNotes: NONE,
     quantizeNoteLengths: NONE,
@@ -424,5 +425,9 @@ export const semanticDiffClassificationByActionType: {
     discardRecording: NONE,
     restoreRecording: NONE,
     appendOverdubControllers: NONE,
+    addMidiFx: NONE,
+    removeMidiFx: NONE,
+    bypassMidiFx: NONE,
+    updateMidiFxParam: NONE,
     removeOverdubControllers: NONE,
 };

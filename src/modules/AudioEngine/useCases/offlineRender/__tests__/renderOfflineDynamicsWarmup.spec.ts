@@ -58,6 +58,7 @@ vi.mock('#/modules/Automation/stores', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,

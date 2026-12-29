@@ -45,6 +45,7 @@ export { readDrumKitOutputGain } from './deviceCapabilities/readDrumKitOutputGai
 export { readStoredControllerDefault } from './deviceCapabilities/readStoredControllerDefault';
 export { resolveDrumKitBy } from './deviceCapabilities/resolveDrumKitBy';
 export { resolveDrumKitOutputGain } from './deviceCapabilities/resolveDrumKitOutputGain';
+export { resolveDrumKitVoice } from './resolveDrumKitVoice';
 export { resolveLiveNoteControls } from './deviceCapabilities/resolveLiveNoteControls';
 export { resolveStoredControllerHosting } from './deviceCapabilities/resolveStoredControllerHosting';
 export { resolveNoteReceivingInstrument } from './deviceCapabilities/resolveNoteReceivingInstrument';
@@ -196,6 +197,7 @@ export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedBy
 export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
+export { isNativeDeviceTelemetryOwned } from './livePlayback/isNativeDeviceTelemetryOwned';
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
 // Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
 export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
@@ -290,6 +292,8 @@ export { createRuntimeGraphTopologyFingerprint } from './createRuntimeGraphTopol
 export { applyRuntimeGraphDelta } from './applyRuntimeGraphDelta';
 export { getRuntimeGraphRevision } from './getRuntimeGraphRevision';
 export { initializeTrackStripFromSnapshot } from './initializeTrackStripFromSnapshot';
+export { initializeRetiredCrumbsFromSnapshot } from './initializeRetiredCrumbsFromSnapshot';
+export { retireCrumbsWorkletsForRootReplacement } from './retireCrumbsWorkletsForRootReplacement';
 export { matchesRuntimeDeviceChainTopology } from './matchesRuntimeDeviceChainTopology';
 
 export { captureOfflineRenderInput } from './offlineRender/captureOfflineRenderInput';

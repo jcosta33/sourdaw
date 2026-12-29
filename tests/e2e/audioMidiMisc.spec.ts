@@ -4,7 +4,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openBottomDock(page: Page): Promise<void> {
-    const toggle = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const toggle = page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true });
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
         await toggle.click();
     }

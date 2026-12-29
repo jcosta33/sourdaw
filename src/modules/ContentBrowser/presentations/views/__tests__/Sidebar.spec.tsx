@@ -173,6 +173,20 @@ describe('Sidebar', () => {
         expect(screen.getByTestId('instruments-tab')).toBeInTheDocument();
     });
 
+    it.each([
+        { requestedTab: 'project' as const, name: 'Project' },
+        { requestedTab: 'macros' as const, name: 'Macros' },
+    ])('shows the $name tab asked for from outside, stops the preview and reports it shown', (request) => {
+        const onRequestedTabShown = vi.fn();
+        const { rerender } = render(<Sidebar />);
+
+        rerender(<Sidebar requestedTab={request.requestedTab} onRequestedTabShown={onRequestedTabShown} />);
+
+        expect(screen.getByRole('tab', { name: request.name })).toHaveAttribute('aria-selected', 'true');
+        expect(previewStop).toHaveBeenCalled();
+        expect(onRequestedTabShown).toHaveBeenCalled();
+    });
+
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {
         render(<Sidebar />);
 
@@ -252,6 +266,16 @@ describe('Sidebar', () => {
     it('should show search input', () => {
         render(<Sidebar />);
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
+    });
+
+    it('closes the browser from its own header through the injected handler', () => {
+        const onClose = vi.fn();
+        render(<Sidebar onClose={onClose} />);
+
+        const closeButton = screen.getByRole('button', { name: 'Close browser' });
+        expect(closeButton).toBeInTheDocument();
+        fireEvent.click(closeButton);
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {

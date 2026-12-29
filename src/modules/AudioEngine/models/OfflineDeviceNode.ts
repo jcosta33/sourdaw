@@ -18,6 +18,8 @@ export type OfflineDeviceNode = {
         setParam: (name: string, value: number) => void;
         scheduleParam: (name: string, value: number, time: number) => void;
         keyOn?: (channel: number, pitch: number, velocity: number, time?: number) => void;
+        /** Whether key-on reaches a real dispatch: the loaded node's method or an offline note plan. */
+        keyOnAvailable?: boolean;
         keyOff?: (channel: number, pitch: number, velocity: number, time?: number) => void;
         destroy?: () => void;
     };

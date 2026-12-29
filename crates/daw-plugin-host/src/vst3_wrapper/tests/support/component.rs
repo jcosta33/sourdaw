@@ -261,6 +261,11 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_set_state(
     state: &FakeState,
     stream: *mut IBStream,
 ) -> tresult {
+    state
+        .state_calls
+        .lock()
+        .expect("state calls")
+        .push(StateCall::Component);
     if state.refuses_set_state.load(Ordering::Acquire) {
         return kResultFalse;
     }

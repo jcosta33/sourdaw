@@ -323,9 +323,14 @@ async function bootRestoreBlankProjectB(): Promise<void> {
     expect(projectStore.value?.initialized).toBe(true);
 }
 
+const projectMenu = (
+    <RecentProjectsMenu name="Blank" shortcuts={{ save: '⌘ S', exportAudio: '⌘ ⇧ E' }} onRename={vi.fn()} />
+);
+
 // Radix opens a dropdown on pointer down, as a real press does.
-const openProjectMenu = (): void => {
-    fireEvent.pointerDown(screen.getByLabelText(/Project menu/i), { pointerId: 1, button: 0 });
+const openRecent = (): void => {
+    fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recent' }));
 };
 
 registerSupportingServicePorts();
@@ -394,8 +399,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         // ends up holding, only the menu's pre-switch save can have written it.
         renameProject(RENAMED_BLANK_NAME);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         const savedEntry = await screen.findByText(SAVED_PROJECT_NAME);
         // A committed switch restarts durability once the loaded project is
         // open, after its persistence; that call is the switch's own end.
@@ -457,8 +462,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
             vi.mocked(notifyUser).mockImplementation(() => resolve());
         });
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
 
         await act(() => imported);

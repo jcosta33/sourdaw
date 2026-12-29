@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, readFileSync } from 'node:fs';
 import { devNull } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readCustomLaneId } from './customLanePath.ts';
@@ -45,7 +45,6 @@ import {
     issueRelationshipFromBody,
     LEGACY_LANE_BRANCH_PREFIX,
     parseLaneBranch,
-    readGuardFailureReceipt,
     TITLE_PATTERN,
     TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GH_PATH_ENV,
@@ -53,7 +52,6 @@ import {
     TRUSTED_ORIGIN_COMMIT_ENV,
     TRUSTED_PRIMARY_ROOT_ENV,
     whatFromBody,
-    type GuardFailureReceipt,
     type IssueRelationship,
     type LaneChangeType,
     assertNoAdoptionGuardFailure,
@@ -70,6 +68,7 @@ import {
     adoptionPathExists,
     assertAdoptionParent,
 } from './prContract.ts';
+import { measure } from './prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     executePullRequestReadyTransition,
@@ -672,6 +671,7 @@ export type PublishLanePort = {
     stackBase?: (lane: string, branch: string, head: string, main: string) => StackPublicationContext | undefined;
     pinStackParent?: (branch: string, number: number) => void;
     reportDiff?: (lane: string, base: string, head: string) => void;
+    reportOpeningSize?: (lane: string, base: string, head: string) => void;
     /** Read after the push: the pull request's live mergeability, never a pre-push guess. */
     readPullRequestMergeability: (number: number) => PullRequestMergeability;
     /** The paths a real trial merge of `base` and `head` conflicts on, in the lane's own repository. */
@@ -695,7 +695,6 @@ export type PublishLanePort = {
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
     log: (message: string) => void;
-    guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
 };
 
 export function parsePublishLaneArgs(args: string[]): {
@@ -1331,10 +1330,25 @@ function resolveAuthorizedLane(
     }
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
-    if (currentBaseSha !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, currentBaseSha, 'during authorization');
     return { worktrees, lane, headSha, baseSha };
+}
+
+function assertPublicationBase(
+    branch: string,
+    head: string,
+    expected: string,
+    observed: string,
+    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step'
+): void {
+    if (observed !== expected) {
+        const target = `${branch} at authorized head ${head}`;
+        const recovery =
+            phase === 'after the remote branch step'
+                ? 'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Retain the evidence and stop on ambiguity or conflict.'
+                : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+        fail(`GitHub main moved ${phase} for ${target}: expected ${expected}, observed ${observed}. ${recovery}`);
+    }
 }
 
 export function readyLanePullRequest(
@@ -1346,12 +1360,12 @@ export function readyLanePullRequest(
         fail('ready transition requires branch pull-request read and ready-mutation ports');
     }
     const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
+    // Validate any registered explicit-lane binding; its identifier no longer gates readiness.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     return executePullRequestReadyTransition({
         lane,
         headSha,
         baseSha,
-        laneName,
         port,
         dirtyFailureMessage: DIRTY_LANE_FAILURE,
         objectStoreRewritesMessage: objectStoreRewritesRefusal,
@@ -1381,15 +1395,8 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
-    const guardFailure = port.guardFailure(laneName);
-    if (guardFailure !== undefined) {
-        fail(
-            `refusing publish: lane ${lane.branch} has an unresolved guard-failure receipt ` +
-                `(${guardFailure.reason} at ${guardFailure.headSha.slice(0, 9)} during '${guardFailure.command} ${guardFailure.args.join(' ')}'): ` +
-                `prove it resolved under pnpm guard or run 'pnpm guard --recover' before publishing`
-        );
-    }
+    // Validate any registered explicit-lane binding; its identifier no longer gates publication.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     if (laneIssue !== undefined && !port.issueExists(laneIssue)) {
         fail(`issue #${laneIssue} does not exist in ${REQUIRED_REPOSITORY}`);
     }
@@ -1480,9 +1487,14 @@ export function publishLane(
         assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
+    if (write !== undefined && write.existing === undefined) {
+        if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
+            port.reportOpeningSize?.(lane.path, baseSha, headSha);
+        } else {
+            port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
+        }
     }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext();
     const mutationPort = adopted?.bind() ?? port;
     // The pin is permanent (a recorded parent pull request is never replaced), so it waits until
@@ -1491,9 +1503,7 @@ export function publishLane(
         port.pinStackParent?.(lane.branch, stack.parentNumber);
     }
     mutationPort.push(lane.path, lane.branch, headSha);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'after the remote branch step');
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this
     // create-or-update, and the collision guard in resolution has already proven any same-named
@@ -2377,6 +2387,21 @@ export function shellPort(
             }
             console.log(formatReviewDiffSummary(summarizeReviewDiff(lane, result.stdout)));
         },
+        reportOpeningSize: (lane, base, head) => {
+            try {
+                const result = measure(base, head, lane, executables.git);
+                const { files, added, deleted } = result.categories.production;
+                if (!result.productionLines.complete) {
+                    console.log('Production line evidence is incomplete; binary changes have unknown line counts.');
+                }
+                if (result.advisory.warn === true) {
+                    console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
+                    console.log('Consider splitting independent changes.');
+                }
+            } catch {
+                console.log('PR size advisory unavailable. Publication will continue.');
+            }
+        },
         // Merge-base range, like reportDiff above: a two-dot range would diff against main's moving
         // tip, so unrelated origin/main movement past the merge base would fabricate product scope
         // for a lane that never touched it. Classified from the lane root like reportDiff, so the
@@ -2494,7 +2519,6 @@ export function shellPort(
         log: (message) => {
             console.log(message);
         },
-        guardFailure: (laneName) => readGuardFailureReceipt(primaryRoot, laneName),
     };
 }
 

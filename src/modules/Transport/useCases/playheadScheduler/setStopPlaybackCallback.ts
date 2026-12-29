@@ -2,8 +2,8 @@ import { schedulerSession } from './schedulerSession';
 
 /**
  * Wire the scheduler's follow-action stop path to the full `stopPlayback`
- * routine. Registered once from `src/app/bootstrap.ts` after all modules
- * have loaded, so the scheduler never needs a static or dynamic import of
+ * routine. Registered once at composition after all modules have loaded, so
+ * the scheduler never needs a static or dynamic import of
  * `stopPlayback` (which would form a scheduler ↔ stopPlayback cycle).
  *
  * If the callback has not been registered yet (e.g. during tests that boot

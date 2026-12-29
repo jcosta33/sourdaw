@@ -249,7 +249,7 @@ const calcFade = (d: number) => d * 1.2;
 - Express fixed collections as `as const` arrays or frozen objects. Compute a derived constant from the constants it derives from; never restate the arithmetic at a second site.
 - Keep module-private constants at the top of the owning file. Add a dedicated constants file only when several files of one feature must agree on the values — not for a value one file uses. That dedicated file is a domain-named vocabulary file in the owning layer, never a module-root `constants.ts`: domain and wire vocabulary (protocol discriminants, param-id tables, format constants) lives in `models/`, service behaviour in `services/`, and view-only values in `presentations/` — because workers, engine, and use cases may import `models/` but nothing below them may import `presentations/`.
 - Cross-module constants live in a `src/utils` law file named for the rule it encodes (for example `audioLevelLaw.ts`, `midiNoteBatchLimits.ts`); UI-shared constants live in `src/components`; IPC channel names are declared only in `electron/channels.ts`.
-- Worklets stay isolated: a constant a worklet needs is restated in the worklet file with a pointer comment naming the app-side owner, and a parity spec pins the two equal. TS↔Rust wire values have no shared mechanism — each side owns one constant, each carries a lockstep comment cross-referencing the other side, and a parity spec covers the pair where feasible.
+- Worklets stay isolated: a constant a worklet needs is restated in the worklet file with a concise lockstep comment stating the shared invariant in self-contained role language with no file or path names, and a parity spec pins the two equal. TS↔Rust wire values have no shared mechanism — each side owns one constant and carries a concise lockstep comment stating the shared invariant in self-contained role language with no file or path names, and a parity spec covers the pair where feasible.
 - Never re-hardcode a literal an exported constant already owns — import the constant. If two files must agree on a value, they share one constant; a second copy is a defect even while the copies still agree.
 
 ### Component and class names
@@ -754,7 +754,9 @@ export const renderMixdown = async (project: Project): Promise<void> => {
 ### Comments
 
 A comment explains what the code cannot make self-explanatory: the why, or non-obvious mechanics
-such as real-time constraints, hardware quirks, or a spec mandate. A comment narrating what simple
+such as real-time constraints, hardware quirks, or a mandated behavior. Comment only for non-obvious
+reasons, invariants, safety constraints or necessary interface documentation; keep comments minimal
+and never name another file, path, skill, spec or decision record. A comment narrating what simple
 code does is a smell — rename or extract until it is unnecessary, then delete it. No commented-out
 code and no changelog comments: git is the history.
 

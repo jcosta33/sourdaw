@@ -7,7 +7,12 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getPluginById,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifacts } from '#/modules/AudioRendering/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -325,6 +330,168 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it('carries conditional fader undo guidance through read-only command search receipts', async () => {
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        script([
+            [
+                { id: 'gain', name: 'agent.command-index.search', arguments: { intent: 'set track fader undo' } },
+                {
+                    id: 'add',
+                    name: 'agent.command-index.search',
+                    arguments: { intent: 'add device to chain', page: { limit: 1 } },
+                },
+            ],
+            [
+                {
+                    ...answer,
+                    arguments: { answer: 'Fader undo depends on the recorded edit.', receiptIds: ['gain', 'add'] },
+                },
+            ],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Can I undo a track fader change?', { mode: 'explain' });
+        } finally {
+            clearHandlerRegistry();
+            verifyProject();
+        }
+
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode: 'explain', phase: 'completed' });
+        const receipts = run?.plan?.applicationToolReceipts ?? [];
+        expect(receipts.map(({ callId, status, error }) => ({ callId, status, error }))).toEqual([
+            { callId: 'gain', status: 'success', error: null },
+            { callId: 'add', status: 'success', error: null },
+        ]);
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([
+            expect.objectContaining({ callId: 'gain' }),
+            expect.objectContaining({ callId: 'add' }),
+        ]);
+        expect(provider).toHaveBeenCalledTimes(2);
+        const request = provider.mock.calls[1]?.[0];
+        if (request === undefined) {
+            throw new TypeError('Expected receipt provider request');
+        }
+        const text = localReceiptText(request);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+
+        const gainData = asRecord(receipts.find(({ callId }) => callId === 'gain')?.data);
+        const addData = asRecord(receipts.find(({ callId }) => callId === 'add')?.data);
+        if (!Array.isArray(gainData.items) || !Array.isArray(addData.items)) {
+            throw new TypeError('Expected command catalog items');
+        }
+        expect(gainData.page).toMatchObject({ limit: 8, offset: 0 });
+        expect(gainData.items.length).toBeLessThanOrEqual(8);
+        expect(addData.page).toMatchObject({ limit: 1, offset: 0 });
+        expect(addData.truncated).toBe(true);
+        expect(addData.nextCursor).toEqual(expect.any(String));
+        expect(addData.items).toHaveLength(1);
+        const addEntry = addData.items.map(asRecord).find(({ name }) => name === 'addDevice');
+        expect(addEntry).toMatchObject({
+            name: 'addDevice',
+            purpose: 'Insert a platform-available built-in device into a track device chain.',
+            semanticCategories: expect.any(Array),
+        });
+        expect(addEntry).not.toHaveProperty('undoGuidance');
+        const gainEntry = gainData.items.map(asRecord).find(({ name }) => name === 'setTrackGain');
+        expect(gainEntry).toMatchObject({
+            name: 'setTrackGain',
+            purpose:
+                'Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. -60 dB (floor) to 6 dB (ceiling); 0 dB is unity.',
+            semanticCategories: expect.any(Array),
+            undoGuidance:
+                'A committed fader change in Undo history can be undone while its entry is available and the track gain still matches the recorded edit.',
+        });
+    });
+
+    const crustUsage = {
+        name: 'Crust',
+        usage: 'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.',
+    };
+    it.each([
+        { mode: 'explain', expectedFacts: [crustUsage] },
+        { mode: 'plan', expectedFacts: [] },
+    ] as const)('includes readonly-only Crust usage in $mode context', async ({ mode, expectedFacts }) => {
+        await selectHostedFixture();
+        const reply = 'Crust is available as built-in processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What does Crust do?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        if (typeof userContext !== 'string') {
+            throw new TypeError('Expected provider user context');
+        }
+
+        expect(getPluginById('crust')).toMatchObject({
+            name: crustUsage.name,
+            guidance: { usage: crustUsage.usage },
+        });
+        const lines = userContext.split('\n');
+        const facts = lines
+            .filter((_line, index) => lines[index - 1] === 'built_in_device_usage:')
+            .map((line) => JSON.parse(line));
+        expect(facts).toEqual(expectedFacts);
+    });
+
+    it('omits Crust usage when the platform does not advertise Crust and completes Explain without writes', async () => {
+        const arrangement = await import('#/modules/Arrangement/useCases');
+        const advertised = arrangement.getPlatformPlugins();
+        expect(advertised.some((plugin) => plugin.id === 'crust')).toBe(true);
+        vi.spyOn(arrangement, 'getPlatformPlugins').mockReturnValue(
+            advertised.filter((plugin) => plugin.id !== 'crust')
+        );
+        await selectHostedFixture();
+        const reply = 'I can explain the available processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What built-in processing is available?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        expect(userContext).not.toContain('built_in_device_usage:');
+        const usage = getPluginById('crust')?.guidance?.usage;
+        expect(usage).toEqual(expect.any(String));
+        expect(userContext).not.toContain(usage);
+    });
+
+    it.each([
+        { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
+        { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
+    ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Use the Prompt Bar.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where is the Prompt Bar?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe('Use the Prompt Bar.');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
@@ -516,14 +683,45 @@ describe('Explain reaches the shared answer kernel', () => {
             }
         }
     );
+    function verifyWebLlmReceipts() {
+        const receipts = agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts ?? [];
+        expect(provider).toHaveBeenCalledTimes(3);
+        const text = localReceiptText(provider.mock.calls[2]![0]);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+        const rawBytes = receipts.map((receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength);
+        expect(rawBytes.every((size) => size <= 16384)).toBe(true);
+        expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
+    }
+
+    function verifyCloudReceipts() {
+        expect(boundary.cloud).toHaveBeenCalledTimes(3);
+        const usage = agentRunStore.value?.runs[0]?.providerUsage ?? [];
+        expect(new Set(usage.map((entry) => entry.correlationId)).size).toBe(3);
+    }
+
     it.each([
-        { backend: 'webllm', mode: 'explain' },
-        { backend: 'cloud', mode: 'explain' },
-        { backend: 'webllm', mode: 'plan' },
-        { backend: 'cloud', mode: 'plan' },
+        {
+            backend: 'webllm',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyWebLlmReceipts();
+                expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
+            },
+        },
+        {
+            backend: 'cloud',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyCloudReceipts();
+                expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
+            },
+        },
+        { backend: 'webllm', mode: 'plan', verifyBackend: verifyWebLlmReceipts },
+        { backend: 'cloud', mode: 'plan', verifyBackend: verifyCloudReceipts },
     ] as const)(
         'answers from real query, measurement and recipe receipts through $backend/$mode without project writes',
-        async ({ backend, mode }) => {
+        async ({ backend, mode, verifyBackend }) => {
             if (backend === 'cloud') {
                 await cloudSession.replace_runtime({
                     provider: 'openai-compatible',
@@ -600,26 +798,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 canPreview: false,
                 canCommit: false,
             });
-            if (backend === 'webllm') {
-                expect(provider).toHaveBeenCalledTimes(3);
-                if (mode === 'explain') {
-                    expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
-                }
-                const text = localReceiptText(provider.mock.calls[2]![0]);
-                expect(text.length).toBeLessThanOrEqual(8192);
-                expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
-                const rawBytes = receipts.map(
-                    (receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength
-                );
-                expect(rawBytes.every((size) => size <= 16384)).toBe(true);
-                expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
-            } else {
-                expect(boundary.cloud).toHaveBeenCalledTimes(3);
-                if (mode === 'explain') {
-                    expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
-                }
-                expect(new Set(runs[0]?.providerUsage.map((usage) => usage.correlationId)).size).toBe(3);
-            }
+            verifyBackend();
         }
     );
 

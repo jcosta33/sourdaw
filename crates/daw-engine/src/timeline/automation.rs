@@ -50,13 +50,11 @@ pub enum AutomationTarget {
 /// vocabularies to grow without the wire changing shape.
 ///
 /// Levain's own vocabulary is the one that presses closest to it:
-/// `LevainEngine::set_param` (`crates/daw-dsp/src/levain/engine.rs`) owns
-/// `legato_portamento_velocity_threshold`, 36 bytes — four bytes of headroom
-/// under this ceiling. Grinder's dynamic `neuralCustomConvWeight{layer}_{idx}`
-/// family (`neural.rs`'s `parse_custom_conv_weight_param`, fed by
-/// `grinderProcessor.ts`'s `MAX_NEURAL_CONV_LAYERS` of 10 layers and a 3-wide
-/// weight index) tops out at `neuralCustomConvWeight9_2`, 25 bytes, well under
-/// both.
+/// `LevainEngine::set_param` owns `legato_portamento_velocity_threshold`,
+/// 36 bytes — four bytes of headroom under this ceiling. Grinder's dynamic
+/// `neuralCustomConvWeight{layer}_{idx}` family, over ten layers and a
+/// three-wide weight index, tops out at `neuralCustomConvWeight9_2`, 25 bytes,
+/// well under both.
 pub const BUILTIN_PARAM_NAME_CAPACITY: usize = 40;
 
 /// One built-in body's own parameter name, carried inline.
@@ -175,9 +173,8 @@ impl DeviceParam {
     }
 
     /// Resolve a `SetParam` name onto its address — the inverse of
-    /// [`Self::name`]. `None` refuses the name control-side: the scheduler's
-    /// named command no longer exists, so a name with no address cannot cross
-    /// the ring to be counted as unmapped after the fact.
+    /// [`Self::name`]. `None` refuses the name control-side: a name with no
+    /// address cannot cross the ring to be counted as unmapped after the fact.
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "shift_semitones" => Some(Self::ShiftSemitones),

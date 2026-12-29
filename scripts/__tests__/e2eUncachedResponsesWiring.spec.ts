@@ -10,8 +10,8 @@ import { isSourdawE2eServeMode } from '../e2eServerIdentity.ts';
  * Structural pins for the uncached-responses wiring. The behavioral spec
  * builds its own Vite server around the plugin, so it stays green when the
  * real e2e dev server stops installing it: the registration, the serve-only
- * e2e gate, and the launcher's mode argument ARE the protection. Same
- * compiler idiom as e2eServerIdentityWiring.spec.ts.
+ * e2e gate, and the launcher's mode argument ARE the protection. This spec
+ * parses the target file and asserts the structure that must survive.
  */
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
@@ -21,7 +21,9 @@ function parseSource(relativePath: string): ts.SourceFile {
     return ts.createSourceFile(absolutePath, readFileSync(absolutePath, 'utf8'), ts.ScriptTarget.Latest);
 }
 
-// forEachChild, never getChildren: see e2eServerIdentityWiring.spec.ts.
+// forEachChild, never getChildren: getChildren needs parent pointers to find
+// the source file, and these parsed nodes have none; forEachChild visits parsed
+// nodes without them.
 function findNode<T extends ts.Node>(node: ts.Node, matches: (candidate: ts.Node) => candidate is T): T | undefined {
     if (matches(node)) {
         return node;

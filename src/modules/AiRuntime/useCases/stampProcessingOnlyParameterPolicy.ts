@@ -188,6 +188,7 @@ const stampByActionType: Stamp = {
     removeShortMidiOverlaps: leaveUnstamped,
     createDrumPreviewBranches: leaveUnstamped,
     deleteDrumPreviewBranches: leaveUnstamped,
+    pruneUnreachableYeastRacks: leaveUnstamped,
     copyMidiArticulations: leaveUnstamped,
     restoreMidiClipNotes: leaveUnstamped,
     quantizeNoteLengths: leaveUnstamped,
@@ -441,6 +442,10 @@ const stampByActionType: Stamp = {
     discardRecording: leaveUnstamped,
     restoreRecording: leaveUnstamped,
     appendOverdubControllers: leaveUnstamped,
+    addMidiFx: leaveUnstamped,
+    removeMidiFx: leaveUnstamped,
+    bypassMidiFx: leaveUnstamped,
+    updateMidiFxParam: leaveUnstamped,
     removeOverdubControllers: leaveUnstamped,
 };
 
