@@ -26,8 +26,10 @@ type Current = {
     finishRefused?: true;
     recorder?: Recorder;
 };
+type QueuedTouch = { event: Touch; synthetic: boolean };
 type Actor = {
-    queue: Touch[];
+    queue: QueuedTouch[];
+    retired?: Touch;
     current?: Current;
     draining: Promise<void> | null;
     saturated: boolean;
@@ -173,7 +175,10 @@ async function terminate(current: Current, deliberate: boolean): Promise<boolean
     return true;
 }
 
-async function consumeTerminal(actor: Actor, event: Touch): Promise<void> {
+async function consumeTerminal(actor: Actor, event: Touch, synthetic: boolean): Promise<void> {
+    if (!synthetic && actor.retired && sameGesture(actor.retired, event)) {
+        actor.retired = undefined;
+    }
     if (!actor.current || !sameGesture(actor.current.event, event)) {
         return;
     }
@@ -211,12 +216,31 @@ async function recordAcceptedSample(
         result.isCurrent
     );
     if (!current.recorder || !(await current.recorder.sample(event.value, result.beat, result.loopWraps))) {
+        actor.retired = current.event;
         await terminate(current, false);
         actor.current = undefined;
     }
 }
 
+function admitsGesture(actor: Actor, event: ValueTouch): boolean {
+    const latest = actor.retired ?? actor.current?.event;
+    if (!latest) {
+        return true;
+    }
+    if (event.generation === latest.generation && event.gesture <= latest.gesture) {
+        return actor.retired === undefined && event.gesture === latest.gesture;
+    }
+    if (!isExternalPluginEditorActivationCurrent(event.instanceId, event.generation)) {
+        return false;
+    }
+    actor.retired = undefined;
+    return true;
+}
+
 async function consumeValue(actor: Actor, event: ValueTouch): Promise<void> {
+    if (!admitsGesture(actor, event)) {
+        return;
+    }
     if (actor.current && !sameGesture(actor.current.event, event)) {
         const previous = actor.current;
         actor.current = undefined;
@@ -258,28 +282,30 @@ async function consumeValue(actor: Actor, event: ValueTouch): Promise<void> {
     await recordAcceptedSample(actor, current, event, result);
 }
 
-async function consume(actor: Actor, event: Touch): Promise<void> {
+async function consume(actor: Actor, queued: QueuedTouch): Promise<void> {
+    const event = queued.event;
     if (event.kind === 'value') {
         await consumeValue(actor, event);
     } else {
-        await consumeTerminal(actor, event);
+        await consumeTerminal(actor, event, queued.synthetic);
     }
 }
 
-function appendEvent(actor: Actor, event: Touch): void {
+function appendEvent(actor: Actor, event: Touch, synthetic: boolean): void {
     if (event.kind !== 'value') {
         actor.saturated = false;
     }
     const last = actor.queue.at(-1);
-    if (event.kind === 'value' && last?.kind === 'value' && sameGesture(last, event)) {
-        actor.queue[actor.queue.length - 1] = event;
+    if (event.kind === 'value' && last?.event.kind === 'value' && sameGesture(last.event, event)) {
+        actor.queue[actor.queue.length - 1] = { event, synthetic };
     } else {
-        actor.queue.push(event);
+        actor.queue.push({ event, synthetic });
     }
     if (actor.queue.length > MAX_PENDING_EVENTS) {
         actor.saturated = true;
         const cancelled = actor.current?.event ?? event;
-        actor.queue = [{ ...cancelled, kind: 'cancel' }];
+        actor.retired = cancelled;
+        actor.queue = [{ event: { ...cancelled, kind: 'cancel' }, synthetic: true }];
         report('The editor event backlog exceeded its bound; the pending ride was cancelled.');
     }
 }
@@ -297,6 +323,7 @@ async function drain(actor: Actor): Promise<void> {
         if (actor.current) {
             const current = actor.current;
             actor.current = undefined;
+            actor.retired = current.event;
             await terminate(current, false);
         }
         actor.queue = [];
@@ -306,7 +333,7 @@ async function drain(actor: Actor): Promise<void> {
 export function initHostedPluginTouchRecording(): () => Promise<void> {
     const actors = new Map<string, Actor>();
     let disposed = false;
-    function enqueue(event: Touch): void {
+    function enqueue(event: Touch, synthetic = false): void {
         if (disposed) {
             return;
         }
@@ -316,13 +343,16 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
         if (actor.saturated && event.kind === 'value') {
             return;
         }
-        appendEvent(actor, event);
+        if (synthetic) {
+            actor.retired = event;
+        }
+        appendEvent(actor, event, synthetic);
         if (actor.draining) {
             return;
         }
         actor.draining = drain(actor).finally(() => {
             actor.draining = null;
-            if (!actor.current && !actor.saturated) {
+            if (!actor.current && !actor.saturated && !actor.retired) {
                 actors.delete(key);
             }
         });
@@ -330,13 +360,22 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
     }
     const unobserve = observeExternalPluginEditorTouches(enqueue);
     function retireLostSources(): void {
-        for (const actor of actors.values()) {
+        for (const [key, actor] of actors) {
+            if (
+                actor.retired &&
+                !isExternalPluginEditorActivationCurrent(actor.retired.instanceId, actor.retired.generation)
+            ) {
+                actor.retired = undefined;
+                if (!actor.current && !actor.draining) {
+                    actors.delete(key);
+                }
+            }
             if (actor.current && !sourceCurrent(actor.current)) {
                 if (!sourceEligible(actor.current)) {
                     actor.current.retired = true;
                     actor.current.recorder?.retire();
                 }
-                enqueue({ ...actor.current.event, kind: 'cancel' });
+                enqueue({ ...actor.current.event, kind: 'cancel' }, true);
             }
         }
     }
@@ -354,7 +393,7 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
             if (actor.current) {
                 actor.current.retired = true;
                 actor.current.recorder?.retire();
-                enqueue({ ...actor.current.event, kind: 'cancel' });
+                enqueue({ ...actor.current.event, kind: 'cancel' }, true);
             }
         }
         disposed = true;

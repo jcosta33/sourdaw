@@ -488,14 +488,22 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             );
             transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
             startAutomationRecording();
-            expectCommittedRelease = true;
+            push({ ...address, kind: 'value', value: 0.95 });
             const fresh = { ...address, gesture: 2 };
+            expectCommittedRelease = true;
             await emit({ ...fresh, kind: 'value', value: 0.7 }, 3);
             await emit({ ...fresh, kind: 'release' }, 4);
             await dispose();
+            expect(operations).toEqual(['acquire', 'release', 'acquire', 'release']);
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
+                3,
+                expect.objectContaining({ operation: 'acquire', generation: 55, gesture: 2, value: 0.7 }),
+                expect.any(Function)
+            );
             const freshLane = automationStore.value?.lanes.find((candidate) => candidate.id === 'ride');
             const clipLane = automationStore.value?.lanes.find((candidate) => candidate.id === 'clip-ride');
             expect(freshLane?.points.some((point) => point.value === 0.7)).toBe(true);
+            expect(freshLane?.points.some((point) => point.value === 0.95)).toBe(false);
             expect(clipLane?.points).toEqual(initialPoints);
         }
     );
