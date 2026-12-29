@@ -311,7 +311,7 @@ test('public offline PCM follows a gain step during a held built-in synth note',
             const command: typeof import('../../src/modules/Command/useCases') = await import(urls.command);
             const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(urls.audio);
             if (typeof OfflineAudioContext !== 'function') {
-                throw new Error('The synth gain render requires real Web Audio');
+                throw new TypeError('The synth gain render requires real Web Audio');
             }
 
             const sampleRate = 48_000;
@@ -360,7 +360,10 @@ test('public offline PCM follows a gain step during a held built-in synth note',
                 type: 'addAutomationLane',
                 payload: { trackId, parameterId: `${deviceId}:gain`, parameterName: 'Synth Gain', laneId },
             });
-            for (const [beat, value] of [[0, 0.15], [1, 0.6]]) {
+            for (const [beat, value] of [
+                [0, 0.15],
+                [1, 0.6],
+            ]) {
                 await command.executeAppAction({
                     type: 'addAutomationPoint',
                     payload: { laneId, beat, value, curve: 'step' },
