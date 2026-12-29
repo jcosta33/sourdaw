@@ -4432,14 +4432,14 @@ export async function runReleaseProofCli(
     args: readonly string[],
     root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
     runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
-    options: { fetcher?: typeof fetch; cacheDir?: string } = {}
+    options: { fetcher?: typeof fetch } = {}
 ): Promise<string> {
     const mode = args[0] ?? 'check';
-    if (mode === 'check' || mode === 'assemble') {
-        await ensureStagedElectronFfmpeg(runtimeContract, options, root);
-    }
     if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
+        if (mode === 'check') {
+            await ensureStagedElectronFfmpeg(runtimeContract, { fetcher: options.fetcher }, root);
+        }
         const expectedRevision = gitRevision(root);
         const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
         const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
