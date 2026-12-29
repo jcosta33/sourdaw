@@ -1,5 +1,7 @@
 import { change, clone, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     flushAutomergeStorageWrites,
