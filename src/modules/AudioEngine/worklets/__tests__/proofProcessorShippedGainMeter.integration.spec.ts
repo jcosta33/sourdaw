@@ -129,7 +129,9 @@ describe('shipped Proof gain and metering', () => {
             expect(baseline.meter.outputLufs).toBeGreaterThan(-60);
             expect(Math.abs(attenuated.meter.inputLufs - baseline.meter.inputLufs)).toBeLessThan(0.1);
             const meterGainChange =
-                attenuated.meter.outputLufs - attenuated.meter.inputLufs - (baseline.meter.outputLufs - baseline.meter.inputLufs);
+                attenuated.meter.outputLufs -
+                attenuated.meter.inputLufs -
+                (baseline.meter.outputLufs - baseline.meter.inputLufs);
             expect(Math.abs(meterGainChange + 6)).toBeLessThan(0.4);
             expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
         } finally {
