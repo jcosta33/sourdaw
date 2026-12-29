@@ -3754,46 +3754,57 @@ describe('package scripts and gitignore', () => {
         }
     }, 30_000);
 
-    it('reports a recorded review-publication owner when delivery contends for the shared ref', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
-        initializeDeliveryLockRepository(root);
-        const ownerOid = writeDeliveryLockOwner(
-            root,
-            2495,
-            JSON.stringify({
-                version: 3,
-                pid: 99999,
-                token: '00000000-0000-4000-8000-000000000001',
-                operation: 'review-publication',
-                number: 2495,
-                expectedHead: 'a'.repeat(40),
-                payloadDigest: 'b'.repeat(64),
-                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
-                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
-                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
-            })
-        );
-        let contenderEntered = false;
+    it.each(['prepared', 'remote-mutation-attempted'] as const)(
+        'reports a recorded review-publication %s owner when delivery contends for the shared ref',
+        async (phase) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+            initializeDeliveryLockRepository(root);
+            const ownerOid = writeDeliveryLockOwner(
+                root,
+                2495,
+                JSON.stringify({
+                    version: 3,
+                    pid: 99999,
+                    token: '00000000-0000-4000-8000-000000000001',
+                    operation: 'review-publication',
+                    number: 2495,
+                    expectedHead: 'a'.repeat(40),
+                    payloadDigest: 'b'.repeat(64),
+                    reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                    ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                    mutation: { phase, epoch: phase === 'prepared' ? 0 : 1 },
+                })
+            );
+            let contenderEntered = false;
 
-        try {
-            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
-                contenderEntered = true;
-            });
+            try {
+                const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                    contenderEntered = true;
+                });
 
-            await expect(refusal).rejects.toThrow('recorded operation review-publication');
-            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
-            await expect(refusal).rejects.toThrow('recorded PID 99999');
-            await expect(refusal).rejects.toThrow('liveness unverified');
-            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
-            await expect(refusal).rejects.toThrow('payload');
-            await expect(refusal).rejects.toThrow('bundle');
-            await expect(refusal).rejects.toThrow('remote');
-            expect(contenderEntered).toBe(false);
-            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
-        } finally {
-            removeTemporaryDirectory(root);
-        }
-    }, 30_000);
+                await expect(refusal).rejects.toThrow('recorded operation review-publication');
+                await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+                await expect(refusal).rejects.toThrow('recorded PID 99999');
+                await expect(refusal).rejects.toThrow('liveness unverified');
+                await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+                await expect(refusal).rejects.toThrow('payload');
+                await expect(refusal).rejects.toThrow('bundle');
+                await expect(refusal).rejects.toThrow('remote');
+                await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
+                if (phase === 'remote-mutation-attempted') {
+                    await expect(refusal).rejects.toThrow('independently prove no review landed');
+                    await expect(refusal).rejects.toThrow('--attest-absent');
+                } else {
+                    await expect(refusal).rejects.not.toThrow('--attest-absent');
+                }
+                expect(contenderEntered).toBe(false);
+                expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
 
     it('does not invent a generic recovery command for a legacy owner with unknown operation', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
