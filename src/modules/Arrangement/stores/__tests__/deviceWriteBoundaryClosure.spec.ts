@@ -818,9 +818,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // still commits through Command; the remaining macro/mapping preview
         // calls, including the single paired XY macro write, and their shared
         // import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 5,
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
+        'src/modules/Gluten/presentations/views/useGlutenPanel.ts': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
@@ -830,7 +830,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // models onto newly loaded Grinder nodes; neither writes project truth.
         'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
-        'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
