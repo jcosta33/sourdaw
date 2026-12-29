@@ -1,6 +1,6 @@
-import { MICRO_FADE_SECONDS } from '../../src/utils/clipFadeScheduleClamp';
-
 import { type Page } from '@playwright/test';
+
+import { MICRO_FADE_SECONDS } from '../../src/utils/clipFadeScheduleClamp';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
