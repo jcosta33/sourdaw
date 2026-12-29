@@ -14,9 +14,6 @@ export function countJavaScriptSourceLines(path: string, source: string): number
             { cause: error }
         );
     }
-    if (ast.comments === undefined) {
-        throw new Error(`Parser did not return comments for ${JSON.stringify(path)}.`);
-    }
     let cursor = 0;
     let withoutComments = '';
 
