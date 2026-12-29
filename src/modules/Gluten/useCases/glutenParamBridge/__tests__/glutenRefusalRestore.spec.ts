@@ -156,6 +156,25 @@ describe('a Gluten change the project refused', () => {
         });
     });
 
+    it('repairs the engine when the newer release at saved truth is refused first', async () => {
+        savedDevice({ threshold: -24 });
+        const earlier = Promise.withResolvers<void>();
+        const later = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+        setGlutenParamWithAudio('d1', 'threshold', -24);
+
+        later.resolve();
+        await later.promise;
+
+        expect(getGlutenState('d1').patch.threshold).toBe(-24);
+        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'threshold', -24);
+
+        earlier.resolve();
+        await earlier.promise;
+    });
+
     it('restores the hydrated effective value of a malformed saved parameter', async () => {
         savedDevice({ oversampling: 3 });
 
@@ -227,6 +246,7 @@ describe('a Gluten change the project refused', () => {
         const commit = Promise.withResolvers<void>();
         mocks.executeUserAppAction.mockImplementationOnce((_action, options) => {
             void commit.promise.then(() => {
+                savedDevice({ threshold: -9 });
                 mocks.updateDeviceParam('t1', 'd1', 'threshold', -9);
                 options?.onCommitted?.();
                 return undefined;
@@ -248,6 +268,25 @@ describe('a Gluten change the project refused', () => {
         });
     });
 
+    it('does not reapply a newer preview after an undo moves saved truth during a pending commit', async () => {
+        savedDevice({ threshold: -24 });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+        setGlutenParamWithAudio('d1', 'threshold', -30, true);
+        await flushFrame();
+        expect(mocks.engineValues.get('threshold')).toBe(-30);
+
+        savedDevice({ threshold: -12 });
+        mocks.updateDeviceParam('t1', 'd1', 'threshold', -12);
+
+        commit.resolve();
+        await commit.promise;
+
+        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'threshold', -12);
+    });
+
     it('keeps a newer threshold preview when a refused Amount release re-derives it', async () => {
         savedDevice({ amount: 80, threshold: -33, ratio: 6.8 });
         const commit = Promise.withResolvers<void>();
@@ -262,6 +301,33 @@ describe('a Gluten change the project refused', () => {
 
         await vi.waitFor(() => {
             expect(getGlutenState('d1').patch.amount).toBe(80);
+            expect(getGlutenState('d1').patch.threshold).toBe(-20);
+            expect(mocks.engineValues.get('threshold')).toBe(-20);
+        });
+    });
+
+    it('keeps a newer threshold preview when a successful Amount commit re-derives it', async () => {
+        savedDevice({ amount: 80, threshold: -33, ratio: 6.8 });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockImplementationOnce((_action, options) => {
+            void commit.promise.then(() => {
+                savedDevice({ amount: 90, threshold: -36.5, ratio: 7.4 });
+                mocks.updateDeviceParam('t1', 'd1', 'amount', 90);
+                options?.onCommitted?.();
+                return undefined;
+            });
+            return commit.promise;
+        });
+
+        setGlutenParamWithAudio('d1', 'amount', 90);
+        setGlutenParamWithAudio('d1', 'threshold', -20, true);
+        await flushFrame();
+
+        commit.resolve();
+        await commit.promise;
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.amount).toBe(90);
             expect(getGlutenState('d1').patch.threshold).toBe(-20);
             expect(mocks.engineValues.get('threshold')).toBe(-20);
         });
@@ -283,6 +349,94 @@ describe('a Gluten change the project refused', () => {
             expect(getGlutenState('d1').patch.vcaType).toBe(2);
             expect(getGlutenState('d1').patch.vcaCharacter).toBe(0.012);
             expect(mocks.engineValues.get('vcaCharacter')).toBe(0.012);
+        });
+    });
+
+    it('lets a Threshold release at saved truth win while a successful Amount commit is pending', async () => {
+        savedDevice({ amount: 80, threshold: -33, ratio: 6.8 });
+        const amountCommit = Promise.withResolvers<void>();
+        const thresholdCommit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction
+            .mockImplementationOnce((_action, options) => {
+                void amountCommit.promise.then(() => {
+                    savedDevice({ amount: 90, threshold: -36.5, ratio: 7.4 });
+                    mocks.updateDeviceParam('t1', 'd1', 'amount', 90);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return amountCommit.promise;
+            })
+            .mockImplementationOnce((_action, options) => {
+                void thresholdCommit.promise.then(() => {
+                    savedDevice({ amount: 90, threshold: -33, ratio: 7.4 });
+                    mocks.updateDeviceParam('t1', 'd1', 'threshold', -33);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return thresholdCommit.promise;
+            });
+
+        setGlutenParamWithAudio('d1', 'amount', 90);
+        setGlutenParamWithAudio('d1', 'threshold', -33);
+
+        amountCommit.resolve();
+        await amountCommit.promise;
+        thresholdCommit.resolve();
+        await thresholdCommit.promise;
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
+            { type: 'setDeviceParameter', payload: { deviceId: 'd1', paramId: 'threshold', value: -33 } },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.amount).toBe(90);
+            expect(getGlutenState('d1').patch.threshold).toBe(-33);
+            expect(mocks.engineValues.get('threshold')).toBe(-33);
+        });
+    });
+
+    it('lets a Color release at saved truth win while a successful VCA type commit is pending', async () => {
+        savedDevice({ vcaType: 2, vcaCharacter: 0.015 });
+        const typeCommit = Promise.withResolvers<void>();
+        const colorCommit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction
+            .mockImplementationOnce((_action, options) => {
+                void typeCommit.promise.then(() => {
+                    savedDevice({ vcaType: 0, vcaCharacter: 0 });
+                    mocks.updateDeviceParam('t1', 'd1', 'vcaType', 0);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return typeCommit.promise;
+            })
+            .mockImplementationOnce((_action, options) => {
+                void colorCommit.promise.then(() => {
+                    savedDevice({ vcaType: 0, vcaCharacter: 0.015 });
+                    mocks.updateDeviceParam('t1', 'd1', 'vcaCharacter', 0.015);
+                    options?.onCommitted?.();
+                    return undefined;
+                });
+                return colorCommit.promise;
+            });
+
+        setGlutenParamWithAudio('d1', 'vcaType', 0);
+        setGlutenParamWithAudio('d1', 'vcaCharacter', 0.015);
+
+        typeCommit.resolve();
+        await typeCommit.promise;
+        colorCommit.resolve();
+        await colorCommit.promise;
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
+            { type: 'setDeviceParameter', payload: { deviceId: 'd1', paramId: 'vcaCharacter', value: 0.015 } },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.vcaType).toBe(0);
+            expect(getGlutenState('d1').patch.vcaCharacter).toBe(0.015);
+            expect(mocks.engineValues.get('vcaCharacter')).toBe(0.015);
         });
     });
 });

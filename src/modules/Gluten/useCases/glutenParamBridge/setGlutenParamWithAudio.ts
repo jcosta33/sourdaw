@@ -1,4 +1,4 @@
-import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
+import { clampDeviceParameterValue, planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -12,9 +12,6 @@ import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
-/** Commits from the panel not yet saved or refused, counted per device and parameter. */
-const commitsUnderWay = new Map<string, number>();
-
 /** The newest call to move each parameter, so an older refusal cannot overwrite a newer gesture. */
 const latestParameterMove = new Map<string, number>();
 
@@ -24,6 +21,14 @@ const latestParameterPreview = new Map<string, number>();
 /** Commits still referencing the newest move of each parameter. */
 const parameterMoveHolders = new Map<string, number>();
 
+type ProjectValue = number | null;
+
+/** Project values in-flight commits may leave, counted per device and parameter. */
+const pendingProjectValues = new Map<string, Map<ProjectValue, number>>();
+
+/** Project truth when the newest move was made, so an undo can invalidate a reapply. */
+const latestMoveProjectValue = new Map<string, ProjectValue>();
+
 function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
 }
@@ -32,15 +37,16 @@ type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes']
 
 type GlutenLinkedWrite = {
     paramId: GlutenLinkedParamId;
+    saved: ProjectValue;
     engine: number;
 };
 
 function glutenLinkedWrites(writes: LinkedWrites): GlutenLinkedWrite[] {
-    return writes.flatMap(({ paramId, engine }) => {
+    return writes.flatMap(({ paramId, saved, engine }) => {
         if (!isGlutenParamId(paramId)) {
             return [];
         }
-        return [{ paramId, engine }];
+        return [{ paramId, saved, engine }];
     });
 }
 
@@ -57,6 +63,7 @@ function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch, preview
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
     rememberParameterPreview(deviceId, paramId, preview);
+    latestMoveProjectValue.set(key, savedGlutenValue(deviceId, paramId) ?? null);
 }
 
 function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: number): void {
@@ -95,13 +102,66 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     parameterMoveHolders.delete(key);
     latestParameterMove.delete(key);
     latestParameterPreview.delete(key);
+    latestMoveProjectValue.delete(key);
+}
+
+function holdProjectValue(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): void {
+    const key = parameterKey(deviceId, paramId);
+    const values = pendingProjectValues.get(key) ?? new Map<ProjectValue, number>();
+    values.set(value, (values.get(value) ?? 0) + 1);
+    pendingProjectValues.set(key, values);
+}
+
+function releaseProjectValue(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): void {
+    const key = parameterKey(deviceId, paramId);
+    const values = pendingProjectValues.get(key);
+    if (values === undefined) {
+        return;
+    }
+
+    const remaining = (values.get(value) ?? 1) - 1;
+    if (remaining > 0) {
+        values.set(value, remaining);
+        return;
+    }
+    values.delete(value);
+    if (values.size === 0) {
+        pendingProjectValues.delete(key);
+    }
+}
+
+function projectValueIsPending(deviceId: string, paramId: keyof GlutenPatch, value: ProjectValue): boolean {
+    return pendingProjectValues.get(parameterKey(deviceId, paramId))?.has(value) ?? false;
 }
 
 type SettledParameterMove = {
     paramId: keyof GlutenPatch;
     value: number;
+    saved: ProjectValue;
     sequence: number;
 };
+
+function movesForCommit(
+    deviceId: string,
+    key: keyof GlutenPatch,
+    encodedValue: number,
+    linkedWrites: readonly GlutenLinkedWrite[]
+): SettledParameterMove[] {
+    return [
+        {
+            paramId: key,
+            value: encodedValue,
+            saved: clampDeviceParameterValue({ deviceType: 'gluten', paramId: key, value: encodedValue }),
+            sequence: latestMoveOf(deviceId, key),
+        },
+        ...linkedWrites.map(({ paramId, saved, engine }) => ({
+            paramId,
+            value: engine,
+            saved,
+            sequence: latestMoveOf(deviceId, paramId),
+        })),
+    ];
+}
 
 function settleLatestMove(
     deviceId: string,
@@ -120,6 +180,19 @@ function settleLatestMove(
     previewParameter(deviceId, move.paramId, resting.encoded);
 }
 
+/** A newer preview stays fresh unless saved truth moved to an unrelated value, such as an undo. */
+function savedTruthAllowsPreview(deviceId: string, paramId: keyof GlutenPatch, preview: number): boolean {
+    const key = parameterKey(deviceId, paramId);
+    const saved = savedGlutenValue(deviceId, paramId) ?? null;
+    if (Object.is(saved, preview)) {
+        return true;
+    }
+    if (Object.is(saved, latestMoveProjectValue.get(key))) {
+        return true;
+    }
+    return projectValueIsPending(deviceId, paramId, saved);
+}
+
 function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameterMove[]): void {
     for (const move of moves) {
         if (Object.is(latestMoveOf(deviceId, move.paramId), move.sequence)) {
@@ -127,6 +200,9 @@ function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameter
         }
         const preview = latestParameterPreview.get(parameterKey(deviceId, move.paramId));
         if (preview === undefined) {
+            continue;
+        }
+        if (!savedTruthAllowsPreview(deviceId, move.paramId, preview)) {
             continue;
         }
         previewParameter(deviceId, move.paramId, preview);
@@ -151,19 +227,6 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
         settleLatestMove(deviceId, move, resting, committed);
     }
     reapplyNewerPreviews(deviceId, moves);
-}
-
-function trackCommit(compositeKey: string, commit: Promise<void>): void {
-    commitsUnderWay.set(compositeKey, (commitsUnderWay.get(compositeKey) ?? 0) + 1);
-    // `finally` settles the count either way and leaves a failure to surface as before.
-    void commit.finally(() => {
-        const remaining = (commitsUnderWay.get(compositeKey) ?? 1) - 1;
-        if (remaining > 0) {
-            commitsUnderWay.set(compositeKey, remaining);
-            return;
-        }
-        commitsUnderWay.delete(compositeKey);
-    });
 }
 
 /**
@@ -242,19 +305,12 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // While an earlier commit is still saving, where the project rests is about to move.
     const restsAtProjectValue =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
-    if (restsAtProjectValue && !commitsUnderWay.has(compositeKey)) {
+    if (restsAtProjectValue && !parameterMoveHolders.has(compositeKey)) {
         previewParam(compositeKey, entry);
         return;
     }
 
-    const moves: SettledParameterMove[] = [
-        { paramId: key, value: encodedValue, sequence: latestMoveOf(deviceId, key) },
-        ...linkedWrites.map(({ paramId, engine }) => ({
-            paramId,
-            value: engine,
-            sequence: latestMoveOf(deviceId, paramId),
-        })),
-    ];
+    const moves = movesForCommit(deviceId, key, encodedValue, linkedWrites);
     const receipt = { committed: false };
     const commit = bridgeDeps.executeUserAppAction(
         {
@@ -269,16 +325,17 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     );
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
+        holdProjectValue(deviceId, move.paramId, move.saved);
     }
     function settleMove(): void {
         try {
             restoreSettledMove(deviceId, moves, receipt.committed);
         } finally {
             for (const move of moves) {
+                releaseProjectValue(deviceId, move.paramId, move.saved);
                 releaseParameterMove(deviceId, move.paramId);
             }
         }
     }
     void commit.then(settleMove, settleMove);
-    trackCommit(compositeKey, commit);
 }
