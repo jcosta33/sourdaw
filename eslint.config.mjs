@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /// <reference path="./scripts/types/eslint-plugin-promise.d.ts" />
 // @ts-check
-// Oxlint executes supported public JS plugins.
+// Oxlint executes supported public JS plugins in .oxlint-plugins.json.
 // These rules retain ESLint's parser services or core semantics.
 import { readFileSync } from 'node:fs';
 
@@ -351,7 +351,7 @@ export default tseslint.config(
         files: ['**/*.{ts,mts,cts}'],
         ignores: [
             '**/*.spec.ts',
-            // Browser end-to-end helpers seed and read page storage the way a test does.
+            // Browser end-to-end helpers seed and read page storage the way a spec does.
             'tests/e2e/**/*.ts',
             'src/infra/store/storage/createLocalStorage.ts',
             'src/infra/store/storage/createPartitionedLocalStorage.ts',
