@@ -203,7 +203,12 @@ function executeFreshTrim(
 }
 
 /** The scalar inverse and redo of a trim of the planned clip: each leg expects the state the other leaves. */
-function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: string): HandlerDescribeResult {
+function describeScalarTrim(
+    alpha: TrimClipStartAction,
+    clip: Clip,
+    label: string,
+    context: HandlerValidationContext | undefined
+): HandlerDescribeResult {
     const inversePayload: {
         clipId: string;
         newStartBeat: number;
@@ -242,7 +247,7 @@ function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: strin
     redoAction.payload.expectedMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
     // Each leg also guards the loop anchor it writes over, and the redo writes the exact anchor the forward
     // trim left rather than re-deriving it from the loop flag and start the redo finds.
-    const anchorAfter = trimmedLoopOriginBeat(clip, alpha.payload);
+    const anchorAfter = writtenAnchor(alpha, context) === null ? null : trimmedLoopOriginBeat(clip, alpha.payload);
     inversePayload.expectedLoopOriginBeat = anchorAfter;
     redoAction.payload.expectedLoopOriginBeat = clip.loopOriginBeat ?? null;
     redoAction.payload.appliedLoopOriginBeat = anchorAfter;
@@ -395,7 +400,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
                 return describeAudioTrim(alpha, clip, label);
             }
 
-            return describeScalarTrim(alpha, clip, label);
+            return describeScalarTrim(alpha, clip, label, context);
         } catch {
             return { label, inverseAction: null };
         }
