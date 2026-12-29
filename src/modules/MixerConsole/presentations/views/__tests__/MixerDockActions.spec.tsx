@@ -5,7 +5,6 @@ import { mixerSnapshotStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
-import { type AppAction } from '#/utils/handlerContract';
 
 import { MixerDockActions } from '../MixerDockActions';
 
@@ -33,15 +32,6 @@ const setSnapshots = (entries: { id: string; name: string }[]): void => {
     mixerSnapshotStore.set({
         snapshots: entries.map(({ id, name }) => ({ id, name, createdAt: 0, channels: [] })),
     });
-};
-
-const expectSnapshotAction = (
-    action: Extract<AppAction, { type: 'editMixerSnapshot' | 'applyMixerSnapshot' }>
-): void => {
-    expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
-        action,
-        expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
-    );
 };
 
 const options = (): HTMLElement => screen.getByRole('button', { name: 'Mixer options' });
@@ -177,7 +167,10 @@ describe('mixer menu', () => {
 
         fireEvent.click(item('Save Snapshot'));
 
-        expectSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'save' } });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'save' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('opens Mix Health and gives the focus back to the mixer options key when it closes', async () => {
@@ -208,7 +201,10 @@ describe('mixer snapshots', () => {
 
         fireEvent.click(item('Verse'));
 
-        expectSnapshotAction({ type: 'applyMixerSnapshot', payload: { kind: 'recall', snapshotId: 'verse' } });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'applyMixerSnapshot', payload: { kind: 'recall', snapshotId: 'verse' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('commits a trimmed name on Enter and returns the focus to its row', () => {
@@ -218,11 +214,13 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: '  Drum bus ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        expectSnapshotAction({
-            type: 'editMixerSnapshot',
-            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
+        act(() => {
+            setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]);
         });
-        act(() => setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]));
         expect(item('Drum bus')).toHaveFocus();
     });
 
@@ -233,10 +231,10 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: 'Drum bus' } });
         fireEvent.blur(input);
 
-        expectSnapshotAction({
-            type: 'editMixerSnapshot',
-            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
-        });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('commits the trimmed name once when the controls unmount while it is being typed', () => {
@@ -246,10 +244,10 @@ describe('mixer snapshots', () => {
 
         unmount();
 
-        expectSnapshotAction({
-            type: 'editMixerSnapshot',
-            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
-        });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('drops a blank name', () => {
@@ -303,11 +301,13 @@ describe('mixer snapshots', () => {
         const leftToTheBrowser = fireEvent.keyDown(input, { key, shiftKey });
 
         expect(leftToTheBrowser).toBe(false);
-        expectSnapshotAction({
-            type: 'editMixerSnapshot',
-            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
+        act(() => {
+            setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]);
         });
-        act(() => setSnapshots([{ id: 'verse', name: 'Drum bus' }, { id: 'chorus', name: 'Chorus' }]));
         expect(item('Drum bus')).toHaveFocus();
     });
 
@@ -355,10 +355,10 @@ describe('mixer snapshots', () => {
             window.dispatchEvent(new Event('blur'));
         });
 
-        expectSnapshotAction({
-            type: 'editMixerSnapshot',
-            payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' },
-        });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'rename', snapshotId: 'verse', name: 'Drum bus' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('moves the focus to the next snapshot when one is deleted, then to the mixer options key', async () => {
@@ -366,13 +366,20 @@ describe('mixer snapshots', () => {
         openRecall();
 
         fireEvent.click(item('Delete Verse'));
-        expectSnapshotAction({ type: 'editMixerSnapshot', payload: { kind: 'delete', snapshotId: 'verse' } });
-        act(() => setSnapshots([{ id: 'chorus', name: 'Chorus' }]));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editMixerSnapshot', payload: { kind: 'delete', snapshotId: 'verse' } },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
+        act(() => {
+            setSnapshots([{ id: 'chorus', name: 'Chorus' }]);
+        });
         expect(screen.queryByRole('menuitem', { name: 'Verse' })).not.toBeInTheDocument();
         expect(item('Chorus')).toHaveFocus();
 
         fireEvent.click(item('Delete Chorus'));
-        act(() => setSnapshots([]));
+        act(() => {
+            setSnapshots([]);
+        });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         await waitFor(() => expect(options()).toHaveFocus());
 
@@ -385,7 +392,9 @@ describe('mixer snapshots', () => {
         openRecall();
 
         fireEvent.click(item('Delete Chorus'));
-        act(() => setSnapshots([{ id: 'verse', name: 'Verse' }]));
+        act(() => {
+            setSnapshots([{ id: 'verse', name: 'Verse' }]);
+        });
 
         expect(item('Verse')).toHaveFocus();
     });
