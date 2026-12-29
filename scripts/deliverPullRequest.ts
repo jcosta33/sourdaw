@@ -32,13 +32,19 @@ import {
     sameExactDeliveryReceipt,
     type DeliveryReceiptPayload,
 } from './deliveryReceipt.ts';
-import { readLiveDeliveryTarget } from './deliveryRemoteInspection.ts';
+import {
+    classifiedDeliveryPort,
+    deliveryWorkflowWriteRequired,
+    observeDeliveryPair,
+    readLiveDeliveryTarget,
+    retryDeliveryClassification,
+    type DeliveryPair,
+} from './deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    authorWorkflowWriteRequired,
     isOrchestratorUserNodeId,
     isHistoricalMergerActor,
     assertRequiredRepository,
@@ -168,8 +174,6 @@ export type GateProvenanceFacts = {
         }>;
     }>;
 };
-
-type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
@@ -2980,14 +2984,6 @@ function validateHistoricalMerger(pullRequest: PullRequestSnapshot): void {
     }
 }
 
-function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
-    const target = port.liveDeliveryTarget(number);
-    if (target.head !== head) {
-        fail(`PR #${number} live delivery target does not match the approved head and base`);
-    }
-    return target;
-}
-
 function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
     validateLintLedgerCrossing(
         { number, headRefOid: pair.head },
@@ -3010,7 +3006,7 @@ function deliverPullRequestWithCiAdmission(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     port.fetch();
     const rawInitial = port.pullRequest(number);
     if (rawInitial.state === PR_STATE.CLOSED) {
@@ -3055,7 +3051,7 @@ function deliverPullRequestWithCiAdmission(
                 const target = trackerCompletionTarget(initial);
                 if (remaining.length === 0 && target === undefined) {
                     port.log(`PR #${number} was already merged; repaired 0 remaining dependent(s)`);
-                    return;
+                    return initial.headRefOid;
                 }
                 if (target !== undefined) {
                     assertClosingTargetBoundToMergeCommit(initial, target, port);
@@ -3079,7 +3075,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, receiptPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, receipt, recoveryPostMergeValidation, port);
         port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
-        return;
+        return initial.headRefOid;
     }
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
@@ -3152,7 +3148,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, recoveredPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, recoveredReceipt, preparedPostMergeValidation, port);
         port.log(`PR #${number} became merged during delivery; repaired ${finalDependents.length} dependent(s)`);
-        return;
+        return finalSnapshot.headRefOid;
     }
     const { finalDependents, finalTrackerTarget, finalReceipt, finalReceiptPayload, preMergeArmedAuthority } =
         withRestorablePreArmedDeliveryReceiptAuthority(
@@ -3262,6 +3258,7 @@ function deliverPullRequestWithCiAdmission(
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget),
         port
     );
+    return mergedSnapshot.headRefOid;
 }
 
 export function deliverPullRequest(
@@ -3269,8 +3266,14 @@ export function deliverPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, ACTIVE_CI_ADMISSION_MODE, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        ACTIVE_CI_ADMISSION_MODE,
+        markRemoteMutationKnownAbsent
+    );
 }
 
 /** Retained as the snapshot-backed cutover path if CI becomes merge-authoritative again. */
@@ -4527,7 +4530,7 @@ export type DeliveryCoordinatorDependencies = {
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
         markRemoteMutationKnownAbsent?: () => void
-    ) => void;
+    ) => string;
 };
 
 function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinatorDependencies {
@@ -4615,75 +4618,82 @@ export async function coordinateDelivery(
     const deliveredHead = await dependencies.serializeDelivery(
         primaryRoot,
         number,
-        async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
-            let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
-            let trackerAuth: DeliveryAuthentication | undefined;
-            try {
-                const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
-                assertRequiredRepository(repository);
-                // The snapshot read itself needs a session token, so delivery authenticates
-                // ordinarily first and classifies the pull request's committed merge diff
-                // afterwards: GitHub refuses a merge whose diff changes workflows unless the
-                // merging token carries workflows write. The derivation is fixed here, never
-                // caller input, and runs before any remote mutation.
-                const classificationPort = dependencies.deliveryPort(
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    markRemoteMutationAttempt
-                );
-                classificationPort.fetch();
-                const mergeSnapshot = classificationPort.pullRequest(number);
-                if (authorWorkflowWriteRequired(primaryRoot, mergeSnapshot.baseRefOid, mergeSnapshot.headRefOid)) {
-                    const ordinary = authorAuth;
-                    authorAuth = await dependencies.authenticateAuthor(
-                        primaryRoot,
-                        DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS
-                    );
-                    ordinary.session.dispose();
-                }
-                if (!isAuthorBotNodeId(authorAuth.minted.actorNodeId)) {
-                    fail(`minted actor ${authorAuth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
-                }
-                const authenticatedTracker = await dependencies.authenticateTracker(primaryRoot);
-                trackerAuth = authenticatedTracker;
-                const trackerPort = markTrackerMutationAttempts(
-                    dependencies.trackerPort(authenticatedTracker.session),
-                    markRemoteMutationAttempt
-                );
-                try {
-                    dependencies.deliver(
-                        number,
-                        dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
-                        {
-                            complete: (issueNumber) =>
-                                dependencies.completeIssue(
-                                    issueNumber,
-                                    authenticatedTracker.minted.actorNodeId,
-                                    trackerPort
+        ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) =>
+            retryDeliveryClassification(
+                async (markAttempt, observedPair) => {
+                    let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
+                    let trackerAuth: DeliveryAuthentication | undefined;
+                    try {
+                        const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
+                        assertRequiredRepository(repository);
+                        const classificationPort = dependencies.deliveryPort(
+                            repository,
+                            authorAuth,
+                            primaryRoot,
+                            markAttempt
+                        );
+                        classificationPort.fetch();
+                        const mergeSnapshot = classificationPort.pullRequest(number);
+                        const workflow = deliveryWorkflowWriteRequired(primaryRoot, mergeSnapshot, observedPair);
+                        if (workflow) {
+                            const ordinary = authorAuth;
+                            authorAuth = await dependencies.authenticateAuthor(
+                                primaryRoot,
+                                DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS
+                            );
+                            ordinary.session.dispose();
+                        }
+                        if (!isAuthorBotNodeId(authorAuth.minted.actorNodeId)) {
+                            fail(`minted actor ${authorAuth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
+                        }
+                        const authenticatedTracker = await dependencies.authenticateTracker(primaryRoot);
+                        trackerAuth = authenticatedTracker;
+                        const trackerPort = markTrackerMutationAttempts(
+                            dependencies.trackerPort(authenticatedTracker.session),
+                            markAttempt
+                        );
+                        let verifiedHead: string;
+                        try {
+                            verifiedHead = dependencies.deliver(
+                                number,
+                                classifiedDeliveryPort(
+                                    number,
+                                    primaryRoot,
+                                    mergeSnapshot,
+                                    workflow,
+                                    dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
                                 ),
-                        },
-                        markRemoteMutationKnownAbsent
-                    );
-                } catch (error) {
-                    if (!(error instanceof LedgerMeasurementDispatchRequired)) {
-                        throw error;
+                                {
+                                    complete: (issueNumber) =>
+                                        dependencies.completeIssue(
+                                            issueNumber,
+                                            authenticatedTracker.minted.actorNodeId,
+                                            trackerPort
+                                        ),
+                                },
+                                markRemoteMutationKnownAbsent
+                            );
+                        } catch (error) {
+                            if (!(error instanceof LedgerMeasurementDispatchRequired)) {
+                                throw error;
+                            }
+                            return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
+                        }
+                        sweepLedgerMeasurementRefsAfterDelivery(
+                            verifiedHead,
+                            repository,
+                            authorAuth,
+                            primaryRoot,
+                            dependencies
+                        );
+                        return verifiedHead;
+                    } finally {
+                        trackerAuth?.session.dispose();
+                        authorAuth.session.dispose();
                     }
-                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
-                }
-                sweepLedgerMeasurementRefsAfterDelivery(
-                    mergeSnapshot.headRefOid,
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    dependencies
-                );
-                return mergeSnapshot.headRefOid;
-            } finally {
-                trackerAuth?.session.dispose();
-                authorAuth.session.dispose();
-            }
-        }
+                },
+                markRemoteMutationAttempt
+            )
     );
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined) {

@@ -6,6 +6,7 @@ import {
 } from './deliveryLockLegacyIncidents.ts';
 import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import {
+    authorWorkflowWriteRequired,
     isHistoricalMergerActor,
     isAuthorBotNodeId,
     parseJson,
@@ -14,6 +15,100 @@ import {
     type GhSession,
 } from './githubAppIdentity.ts';
 import { fail, PR_STATE } from './prContract.ts';
+
+import type { DeliveryPort, PullRequestSnapshot } from './deliverPullRequest.ts';
+
+export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
+
+class DeliveryClassificationDrift extends Error {
+    readonly pair: DeliveryPair | undefined;
+
+    constructor(number: number, pair?: DeliveryPair) {
+        super(`PR #${number} delivery target changed authority; run pnpm deliver again after inspecting its state`);
+        this.pair = pair;
+    }
+}
+
+export async function retryDeliveryClassification<Value>(
+    operation: (markAttempt: () => void, observedPair?: DeliveryPair) => Promise<Value>,
+    markRemoteMutationAttempt: () => void
+): Promise<Value> {
+    let attempted = false;
+    const markAttempt = () => {
+        attempted = true;
+        markRemoteMutationAttempt();
+    };
+    try {
+        return await operation(markAttempt);
+    } catch (error) {
+        if (!(error instanceof DeliveryClassificationDrift) || attempted) {
+            throw error;
+        }
+        return operation(markAttempt, error.pair);
+    }
+}
+
+export function deliveryWorkflowWriteRequired(
+    primaryRoot: string,
+    snapshot: PullRequestSnapshot,
+    observedPair?: DeliveryPair
+): boolean {
+    if (snapshot.state !== PR_STATE.OPEN) {
+        return false;
+    }
+    const main = observedPair?.head === snapshot.headRefOid ? observedPair.main : snapshot.baseRefOid;
+    return authorWorkflowWriteRequired(primaryRoot, main, snapshot.headRefOid);
+}
+
+export function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
+    const target = port.liveDeliveryTarget(number);
+    if (target.head !== head) {
+        fail(`PR #${number} live delivery target does not match the approved head and base`);
+    }
+    return target;
+}
+
+export function classifiedDeliveryPort(
+    number: number,
+    primaryRoot: string,
+    classified: PullRequestSnapshot,
+    workflow: boolean,
+    port: DeliveryPort
+): DeliveryPort {
+    const assertHead = (head: string) => {
+        if (classified.state !== PR_STATE.OPEN || head !== classified.headRefOid) {
+            throw new DeliveryClassificationDrift(number);
+        }
+    };
+    return {
+        ...port,
+        pullRequest: (requestedNumber) => {
+            const snapshot = port.pullRequest(requestedNumber);
+            if (requestedNumber === number) {
+                if (snapshot.state === PR_STATE.OPEN) {
+                    assertHead(snapshot.headRefOid);
+                } else if (
+                    snapshot.state === PR_STATE.MERGED && workflow && snapshot.headRefOid !== classified.headRefOid
+                ) {
+                    throw new DeliveryClassificationDrift(number);
+                }
+            }
+            return snapshot;
+        },
+        liveDeliveryTarget: (requestedNumber) => {
+            const pair = port.liveDeliveryTarget(requestedNumber);
+            assertHead(pair.head);
+            return pair;
+        },
+        lintLedgerCrossing: (pair) => {
+            assertHead(pair.head);
+            if (authorWorkflowWriteRequired(primaryRoot, pair.main, pair.head) !== workflow) {
+                throw new DeliveryClassificationDrift(number, pair);
+            }
+            return port.lintLedgerCrossing(pair);
+        },
+    };
+}
 
 export type RejectedMergeRecoveryRemoteState = {
     state: string;
