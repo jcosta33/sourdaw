@@ -197,10 +197,10 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     const currentOpenedBy = currentEntry.openedBy;
 
     const pushRoute = (route: SidebarRoute) => {
-        setNavStacks((prev) => ({
-            ...prev,
-            [activeTab]: [...(prev[activeTab] ?? []), { route, openedBy: route.id }],
-        }));
+        setNavStacks((prev) => {
+            const tabStack = prev[activeTab] ?? [];
+            return { ...prev, [activeTab]: [...tabStack, { route, openedBy: route.id }] };
+        });
     };
 
     const popRoute = () => {
@@ -309,10 +309,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div
-                    className="flex h-full min-h-0 flex-col px-1"
-                    data-testid="browser-folders-content"
-                >
+                <div className="flex h-full min-h-0 flex-col px-1" data-testid="browser-folders-content">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
