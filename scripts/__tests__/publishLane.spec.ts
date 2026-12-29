@@ -1103,7 +1103,7 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(new RegExp(`before push.*${fixtureBase}.*${changedBase}.*No remote publication write`));
                 const afterPrePushRace = snapshotLogs();
                 expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
                 expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
@@ -1120,7 +1120,7 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(new RegExp(`after push phase.*${fixtureBase}.*${changedBase}.*no label or PR edits`));
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
                 expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
 

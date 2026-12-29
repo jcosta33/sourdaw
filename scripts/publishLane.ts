@@ -1332,9 +1332,16 @@ function resolveAuthorizedLane(
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
     if (currentBaseSha !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
+        fail(publicationBaseMovement('authorization', lane.branch, headSha, baseSha, currentBaseSha));
     }
     return { worktrees, lane, headSha, baseSha };
+}
+
+function publicationBaseMovement(phase: 'authorization' | 'before push' | 'after push phase', branch: string, head: string, expected: string, observed: string): string {
+    const recovery = phase === 'after push phase'
+        ? 'Branch push phase completed; no label or PR edits were attempted. Read the remote source ref and exact PR state, head and base before proceeding. Preserve and stop on ambiguity or conflict.'
+        : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+    return `GitHub main moved during ${phase} for ${branch} at authorized head ${head}: expected ${expected}, observed ${observed}. ${recovery}`;
 }
 
 export function readyLanePullRequest(
@@ -1480,8 +1487,9 @@ export function publishLane(
         assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
+    const prePushBaseSha = port.baseSha();
+    if (prePushBaseSha !== baseSha) {
+        fail(publicationBaseMovement('before push', lane.branch, headSha, baseSha, prePushBaseSha));
     }
     assertStackContext();
     const mutationPort = adopted?.bind() ?? port;
@@ -1491,8 +1499,9 @@ export function publishLane(
         port.pinStackParent?.(lane.branch, stack.parentNumber);
     }
     mutationPort.push(lane.path, lane.branch, headSha);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
+    const postPushBaseSha = port.baseSha();
+    if (postPushBaseSha !== baseSha) {
+        fail(publicationBaseMovement('after push phase', lane.branch, headSha, baseSha, postPushBaseSha));
     }
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this

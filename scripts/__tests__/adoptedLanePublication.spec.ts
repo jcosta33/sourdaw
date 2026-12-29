@@ -430,7 +430,7 @@ describe('one successor of the exact adopted PR', () => {
             return reads === 1 ? BASE : NEXT_BASE;
         };
         expect(() => publishLane(12, f.port)).toThrow(
-            'origin/main changed after its permission-scoped token was minted'
+            'GitHub main moved during authorization'
         );
         expect(f.effects).toEqual([]);
     });
