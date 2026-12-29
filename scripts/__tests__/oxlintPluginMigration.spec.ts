@@ -410,36 +410,36 @@ describe('production Oxlint public-plugin migration', () => {
         const input =
             "import { join } from 'node:path';\nimport {readFileSync} from 'node:fs';\n\nexport {join,readFileSync};\n";
         const budget = readFileSync('eslint-suppressions.json');
-        const rejected = runProductionLint(input, 'scripts/example.ts');
+        const rejected = runProductionLint(input, 'scripts/example.js');
         expect(rejected.status, rejected.output).toBe(1);
         expect(rejected.output).toContain('import-x-js(order)');
-        const fixed = runProductionLint(input, 'scripts/example.ts', true);
+        const fixed = runProductionLint(input, 'scripts/example.js', true);
         expect(fixed.status, fixed.output).toBe(0);
         expect(fixed.text).toBe(
             "import { readFileSync } from 'node:fs';\nimport { join } from 'node:path';\n\nexport { join, readFileSync };\n"
         );
-        const repeated = runProductionLint(fixed.text, 'scripts/example.ts', true);
+        const repeated = runProductionLint(fixed.text, 'scripts/example.js', true);
         expect(repeated.status, repeated.output).toBe(0);
         expect(repeated.text).toBe(fixed.text);
-        expect(runProductionLint(fixed.text, 'scripts/example.ts').status).toBe(0);
+        expect(runProductionLint(fixed.text, 'scripts/example.js').status).toBe(0);
         const directive =
             '/* eslint-disable import-x-js/order -- Canonical directive. */\n' +
             "import { join } from 'node:path';\nimport { readFileSync } from 'node:fs';\n\nexport { join, readFileSync };\n" +
             '/* eslint-enable import-x-js/order */\n';
         for (const fix of [false, true]) {
-            const accepted = runProductionLint(directive, 'scripts/example.ts', fix);
+            const accepted = runProductionLint(directive, 'scripts/example.js', fix);
             expect(accepted.status, accepted.output).toBe(0);
             expect(accepted.text).toBe(directive);
             for (const prefix of ['import-x', 'import-x-js']) {
                 const inactive = runProductionLint(
                     `// eslint-disable-next-line ${prefix}/no-unresolved -- Known inactive rule.\nexport const value = 1;\n`,
-                    'scripts/example.ts',
+                    'scripts/example.js',
                     fix
                 );
                 expect(inactive.status, inactive.output).toBe(0);
                 const unknown = runProductionLint(
                     `// eslint-disable-next-line ${prefix}/not-a-rule -- Unknown rule.\nexport const value = 1;\n`,
-                    'scripts/example.ts',
+                    'scripts/example.js',
                     fix
                 );
                 expect(unknown.status, unknown.output).toBe(1);
@@ -447,16 +447,6 @@ describe('production Oxlint public-plugin migration', () => {
             }
         }
         expect(readFileSync('eslint-suppressions.json')).toEqual(budget);
-    }, 180_000);
-
-    it('reports canonical import order on the Oxlint-only JavaScript route', () => {
-        const input =
-            "import { join } from 'node:path';\nimport {readFileSync} from 'node:fs';\n\nexport {join,readFileSync};\n";
-        const rejected = runProductionLint(input, 'scripts/example.js');
-        expect(rejected.status, rejected.output).toBe(1);
-        expect(rejected.output).toContain('import-x-js(order)');
-        expect(rejected.output).toContain('lint: oxlint-plugins failed');
-        expect(rejected.output).not.toContain('lint: eslint started');
     }, 180_000);
 
     it('runs stock Prettier through the public plugin API with identical formatting and stable second fixes', () => {
@@ -738,7 +728,9 @@ describe('production Oxlint public-plugin migration', () => {
     ])(
         'fails the actual production route on %s before ESLint starts',
         (rule, invalid) => {
-            const filename = 'scripts/example.ts';
+            const filename = ['preserve-caught-error', 'no-useless-computed-key'].includes(rule)
+                ? 'scripts/example.js'
+                : 'scripts/example.ts';
             const rejected = runProductionLint(invalid, filename);
             expect(rejected.status, rejected.output).toBe(1);
             expect(rejected.output).toContain(`eslint(${rule})`);
@@ -748,29 +740,14 @@ describe('production Oxlint public-plugin migration', () => {
         180_000
     );
 
-    it.each([
-        ['preserve-caught-error', "try { JSON.parse('bad'); } catch (error) { throw new Error(String(error)); }\n"],
-        ['no-useless-computed-key', "export const value = { ['key']: 1 };\n"],
-    ])(
-        'fails the actual production Oxlint-only JavaScript route on %s',
-        (rule, invalid) => {
-            const rejected = runProductionLint(invalid, 'scripts/example.js');
-            expect(rejected.status, rejected.output).toBe(1);
-            expect(rejected.output).toContain(`eslint(${rule})`);
-            expect(rejected.output).toContain('lint: oxlint-plugins failed');
-            expect(rejected.output).not.toContain('lint: eslint started');
-        },
-        180_000
-    );
-
     it('converges computed-key fixes with final formatting and rechecks unchanged bytes', () => {
-        const fixed = runProductionLint("export const value={['key']:1}\n", 'scripts/example.ts', true);
+        const fixed = runProductionLint("export const value={['key']:1}\n", 'scripts/example.js', true);
         expect(fixed.status, fixed.output).toBe(0);
         expect(fixed.text).toBe('export const value = { key: 1 };\n');
-        const repeated = runProductionLint(fixed.text, 'scripts/example.ts', true);
+        const repeated = runProductionLint(fixed.text, 'scripts/example.js', true);
         expect(repeated.status, repeated.output).toBe(0);
         expect(repeated.text).toBe(fixed.text);
-        const checked = runProductionLint(fixed.text, 'scripts/example.ts');
+        const checked = runProductionLint(fixed.text, 'scripts/example.js');
         expect(checked.status, checked.output).toBe(0);
     }, 180_000);
 
@@ -778,11 +755,11 @@ describe('production Oxlint public-plugin migration', () => {
         const input =
             '// eslint-disable-next-line no-useless-computed-key -- Controlled suppression scope probe.\n' +
             "export function example() { return { ['key']: 1 }; }\n";
-        const fixed = runProductionLint(input, 'scripts/example.ts', true);
+        const fixed = runProductionLint(input, 'scripts/example.js', true);
         expect(fixed.status, fixed.output).toBe(0);
         expect(fixed.text).toContain('    return { key: 1 };');
         expect(fixed.text).not.toContain("['key']");
-        const checked = runProductionLint(fixed.text, 'scripts/example.ts');
+        const checked = runProductionLint(fixed.text, 'scripts/example.js');
         expect(checked.status, checked.output).toBe(0);
     }, 180_000);
 
@@ -790,7 +767,7 @@ describe('production Oxlint public-plugin migration', () => {
         const input =
             '// eslint-disable-next-line preserve-caught-error -- Controlled suppression scope probe.\n' +
             "try { JSON.parse('bad'); } catch (error) { throw new Error(String(error)); }\n";
-        const fixed = runProductionLint(input, 'scripts/example.ts', true);
+        const fixed = runProductionLint(input, 'scripts/example.js', true);
         expect(fixed.text).toContain('    throw new Error(String(error));');
         expect(fixed.status, fixed.output).toBe(1);
         expect(fixed.output).toContain('preserve-caught-error');
@@ -1019,7 +996,7 @@ describe('production Oxlint public-plugin migration', () => {
             const input =
                 '// eslint-disable-next-line react-hooks/rules-of-hooks, promise/no-return-wrap, jsx-a11y-x/no-noninteractive-tabindex -- Preserve inactive legacy directives.\n' +
                 'export const value = 1;\n';
-            const result = runProductionLint(input, 'scripts/example.ts', fix);
+            const result = runProductionLint(input, 'scripts/example.mjs', fix);
             expect(result.status, result.output).toBe(0);
             expect(result.text).toBe(input);
             expect(result.output).toContain('lint: eslint passed');
@@ -1034,7 +1011,7 @@ describe('production Oxlint public-plugin migration', () => {
             const input =
                 '// eslint-disable-next-line react-hooks/not-a-real-rule -- Unknown rules must remain errors.\n' +
                 'export const value = 1;\n';
-            const result = runProductionLint(input, 'scripts/example.ts', fix);
+            const result = runProductionLint(input, 'scripts/example.mjs', fix);
             expect(result.status, result.output).toBe(1);
             expect(result.output).toContain("Definition for rule 'react-hooks/not-a-real-rule' was not found");
             expect(result.output).toContain('lint: eslint failed');
@@ -1042,56 +1019,26 @@ describe('production Oxlint public-plugin migration', () => {
         180_000
     );
 
-    it.each(['scripts/example.ts', 'src/app/example.ts', 'tests/e2e/example.ts', 'server/example.ts'])(
-        'keeps Prettier diagnostics and fixes on ESLint-covered %s',
+    it.each([
+        'scripts/example.mjs',
+        'scripts/example.cjs',
+        'src/app/example.mts',
+        'src/app/example.cts',
+        'tests/e2e/example.ts',
+        'server/example.ts',
+    ])(
+        'keeps Prettier diagnostics and fixes on %s',
         (filename) => {
-            const input = 'export const value=1';
-            const expected = 'export const value = 1;\n';
+            const input = filename.endsWith('.cjs') ? 'module.exports={value:1}' : 'export const value=1';
+            const expected = filename.endsWith('.cjs')
+                ? 'module.exports = { value: 1 };\n'
+                : 'export const value = 1;\n';
             const rejected = runProductionLint(input, filename);
             expect(rejected.status, rejected.output).toBe(1);
             expect(rejected.output).toContain('prettier/prettier');
             const fixed = runProductionLint(input, filename, true);
             expect(fixed.text).toBe(expected);
             expect(fixed.status, fixed.output).toBe(0);
-        },
-        180_000
-    );
-
-    it('keeps Prettier diagnostics and fixes on the ESLint-covered tooling .mjs target', async () => {
-        const root = createLintWorkspace();
-        try {
-            const input = 'export const value=1';
-            const expected = 'export const value = 1;\n';
-            const filePath = join(root, 'scripts/lint/sourdaw.mjs');
-            const [rejected] = await new ESLint({ cwd: root }).lintText(input, { filePath });
-            expect(rejected?.messages).toEqual(
-                expect.arrayContaining([expect.objectContaining({ ruleId: 'prettier/prettier' })])
-            );
-            const [fixed] = await new ESLint({ cwd: root, fix: true }).lintText(input, { filePath });
-            expect(fixed?.output).toBe(expected);
-            expect(fixed?.messages).toEqual([]);
-        } finally {
-            rmSync(root, { recursive: true, force: true });
-        }
-    }, 120_000);
-
-    it.each([
-        'scripts/example.js',
-        'scripts/example.mjs',
-        'scripts/example.cjs',
-        'src/app/example.mts',
-        'src/app/example.cts',
-    ])(
-        'leaves Prettier diagnostics and fixes off non-ESLint target %s',
-        (filename) => {
-            const input = filename.endsWith('.cjs') ? 'module.exports={value:1}' : 'export const value=1';
-            const rejected = runProductionLint(input, filename);
-            expect(rejected.status, rejected.output).toBe(0);
-            expect(rejected.output).not.toContain('lint: eslint started');
-            expect(rejected.output).not.toContain('prettier/prettier');
-            const fixed = runProductionLint(input, filename, true);
-            expect(fixed.status, fixed.output).toBe(0);
-            expect(fixed.text).toBe(input);
         },
         180_000
     );
@@ -1428,12 +1375,9 @@ describe('production Oxlint public-plugin migration', () => {
         expect(fix.tool.project).toBe(false);
     }, 130_000);
 
-    it.each([
-        { target: 'eslint.config.mjs', eslintStarted: false, eslintPassed: false },
-        { target: 'scripts/lint/sourdaw.mjs', eslintStarted: true, eslintPassed: true },
-    ])(
-        'routes focused $target to the ESLint pass only when its full pass covers it',
-        ({ target, eslintStarted, eslintPassed }) => {
+    it.each(['eslint.config.mjs', 'scripts/lint/sourdaw.mjs'])(
+        'runs both lint engines on %s',
+        (target) => {
             const result = spawnSync(process.execPath, ['scripts/runLint.ts', target], {
                 cwd: process.cwd(),
                 encoding: 'utf8',
@@ -1444,12 +1388,7 @@ describe('production Oxlint public-plugin migration', () => {
             expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
             expect(result.stdout).toMatch(/lint: oxlint passed/);
             expect(result.stdout).toMatch(/lint: oxlint-plugins passed/);
-
-            const observed = {
-                eslintStarted: result.stdout.includes('lint: eslint started'),
-                eslintPassed: /lint: eslint passed/.test(result.stdout),
-            };
-            expect(observed, result.stdout).toEqual({ eslintStarted, eslintPassed });
+            expect(result.stdout).toMatch(/lint: eslint passed/);
         },
         130_000
     );
@@ -1517,15 +1456,15 @@ describe('production Oxlint public-plugin migration', () => {
         180_000
     );
 
-    it('validates CommonJS parser admission in the Oxlint public-plugin pass', () => {
+    it('validates CommonJS parser admission after ESLint finishes fixing', () => {
         const invalid = runProductionLint('export const value = 1;\n', 'scripts/example.cjs', true);
         expect(invalid.status, invalid.output).toBe(1);
-        expect(invalid.output).not.toContain('lint: eslint started');
+        expect(invalid.output).toContain('lint: eslint passed');
+        expect(invalid.output).toMatch(/lint: eslint passed[^]*lint: oxlint-plugins started/);
         expect(invalid.output).toContain('lint: oxlint-plugins failed');
         const valid = runProductionLint('module.exports = { value: 1 };\n', 'scripts/example.cjs', true);
         expect(valid.status, valid.output).toBe(0);
-        expect(valid.output).not.toContain('lint: eslint started');
-        expect(valid.output).toContain('lint: oxlint-plugins passed');
+        expect(valid.output).toMatch(/lint: eslint passed[^]*lint: oxlint-plugins passed/);
         expect(valid.text).toBe('module.exports = { value: 1 };\n');
     }, 180_000);
 
