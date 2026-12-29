@@ -8,12 +8,11 @@ type RebuildFence = {
  * it. An operation still pending then is a call inside a plugin that has not
  * returned and may never return, and the fence goes on without it.
  *
- * Above the native control gate's own deadline (`CONTROL_GATE_DEADLINE`, 10 s,
- * in `crates/sourdaw-native/src/host/native_bridge.rs`) plus the 2 s real-time
- * seam wait a control call adds after it, with room for the IPC answer: a call
- * queued natively behind a hung one answers with the unresponsive refusal
- * before this fires, so it fires only for the hung call itself, whose IPC never
- * answers.
+ * Above the native control gate's own deadline (`CONTROL_GATE_DEADLINE`, 10 s)
+ * plus the 2 s real-time seam wait a control call adds after it, with room for
+ * the IPC answer: a call queued natively behind a hung one answers with the
+ * unresponsive refusal before this fires, so it fires only for the hung call
+ * itself, whose IPC never answers.
  */
 export const LIFECYCLE_SETTLEMENT_DEADLINE_MS = 15_000;
 

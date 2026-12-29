@@ -1,12 +1,6 @@
 import("stdfaust.lib");
 cs = library("sourdaw-current-sound.lib");
 
-// Three-band compressor. This file used to be `process = dm.compressor_demo;`
-// — a single-band stock demo with no `hslider` at all — while builtinDSP.ts
-// declared three thresholds and two crossovers and the device UI exposed all
-// five. Every one of those knobs failed to resolve against the compiled node
-// and was swallowed by faustDeviceFactory's `logger.warn` (#2300).
-//
 // The split is Linkwitz-Riley 4th order (two cascaded 2nd-order Butterworth
 // sections per leg). LR4 low + high at one frequency sums to an allpass with
 // both legs in phase, so the bands recombine flat. A three-band tree does NOT
@@ -38,7 +32,7 @@ band_ratio = 3;
 // Stereo-linked compression, detecting on the LOUDER channel rather than on
 // the SUM of the two.
 //
-// `co.compressor_stereo` in this toolchain's compressors.lib is
+// `co.compressor_stereo` in the standard compressor library is
 //   `cgm = compression_gain_mono(ratio,thresh,att,rel,abs(x)+abs(y))`,
 // and that sum goes straight into a `ba.linear2db`. Centred material presents
 // 2A where the same signal panned hard presents A — exactly +6.02 dB — so a
@@ -47,9 +41,9 @@ band_ratio = 3;
 // width. Three bands sharing that program-dependent offset cannot be matched
 // against each other, and no threshold knob means dBFS.
 //
-// `max(abs(x), abs(y))` is the linked-peak idiom already used by
-// `noise-gate.dsp`. One gain, computed once, applied to both channels, so the
-// stereo image is preserved exactly as `compressor_stereo` preserves it.
+// `max(abs(x), abs(y))` is the linked-peak idiom. One gain, computed once,
+// applied to both channels, so the stereo image is preserved exactly as
+// `compressor_stereo` preserves it.
 compress_stereo(ratio, threshold, attack, release, x, y) = gain * x, gain * y
 with {
     gain = max(abs(x), abs(y)) : co.compression_gain_mono(ratio, threshold, attack, release);
