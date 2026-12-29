@@ -72,6 +72,22 @@ describe('modulation mapping history labels', () => {
         for (const removal of [removeAll, discard, discardMany]) {
             expect(labelAfter(removal)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         }
+        const discardOther = { type: 'discardCreatedTrack', payload: { trackId: 'other' } } as const;
+        const discardOthers = { type: 'discardCreatedTracks', payload: { trackIds: ['other'] } } as const;
+        const discardStems: Extract<AppAction, { type: 'discardImportedStemSet' }> = {
+            type: 'discardImportedStemSet',
+            payload: { folderId: 'folder', stemTrackIds: ['stem'], guards: [] },
+        };
+        for (const removal of [discardOther, discardOthers, discardStems]) {
+            expect(labelAfter(removal)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
+        }
+        const discardTargetStem = {
+            ...discardStems,
+            payload: { ...discardStems.payload, stemTrackIds: ['track-1'] },
+        };
+        expect(labelAfter(discardTargetStem)).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
     });
 
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
