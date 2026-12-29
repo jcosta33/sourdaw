@@ -1,9 +1,9 @@
 /**
  * `projectNativeClipFade` must obey the same schedule law as both Web Audio
- * legs (#3068): `src/utils/clipFadeScheduleClamp.ts` is the single source of
- * truth for how long a scheduled fade may occupy, and this projector's job is
- * only to convert its duration/start vocabulary into the absolute endpoints
- * `schedule-clip` takes — never to re-derive the arithmetic.
+ * legs: the shared clamp is the single source of truth for how long a scheduled
+ * fade may occupy, and this projector's job is only to convert its
+ * duration/start vocabulary into the absolute endpoints `schedule-clip` takes —
+ * never to re-derive the arithmetic.
  *
  * The parity table (`describe('agrees with the shared schedule law')`) is the
  * test that actually enforces "do not fork the util": it recomputes each
