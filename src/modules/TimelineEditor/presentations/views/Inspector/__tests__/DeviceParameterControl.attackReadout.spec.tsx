@@ -58,6 +58,30 @@ describe('Attack readout', () => {
 
             fireEvent.keyDown(knob, { key: 'ArrowUp' });
             expect(screen.getByText('0.101 ms')).toBeInTheDocument();
+
+            fireEvent.keyDown(knob, { key: 'End' });
+            expect(screen.getByText('100.000 ms')).toBeInTheDocument();
         }
     );
+
+    it('keeps the Noise Gate Hold readout in seconds', () => {
+        const param = getPluginById('faust-noise-gate')?.parameters.find((candidate) => candidate.id === 'hold');
+        if (!param) {
+            throw new Error('Missing faust-noise-gate/hold');
+        }
+        const device: Device = {
+            id: 'device-1',
+            name: 'Noise Gate',
+            type: 'faust-noise-gate',
+            bypassed: false,
+            parameterValues: {},
+        };
+        render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const knob = screen.getByRole('slider', { name: 'Hold' });
+        fireEvent.keyDown(knob, { key: 'Home' });
+        expect(screen.getByText('0.000 s')).toBeInTheDocument();
+        fireEvent.keyDown(knob, { key: 'End' });
+        expect(screen.getByText('0.500 s')).toBeInTheDocument();
+    });
 });
