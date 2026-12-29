@@ -41,7 +41,6 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
@@ -49,23 +48,13 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { getAgentApprovalView } from '../getAgentApprovalView';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 
 import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import {
-    type ScriptedTurn,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -74,48 +63,8 @@ beforeEach(() => {
 
 registerDeviceEnginePorts();
 
-const SHARED_VOCAL_FX_PROMPT = 'Move vocal delays and reverbs to shared buses while preserving balance.';
-const SHARED_VOCAL_FX_PARAPHRASE =
-    'Put the vocal delay and reverb effects on shared buses, keeping the current wet and dry balance intact.';
-// Exact coefficient preservation is a separate handler/Undo obligation from perceived balance.
 const SHARED_VOCAL_FX_CONTROL_PROMPT =
     'Move vocal delays and reverbs to shared buses using the published device settings, send levels, and compensated track gains.';
-
-const sharedBalanceMetricIntake: ScriptedTurn = (userMessage, providerView) => {
-    const call = selectCreativeInterpretationCall({
-        catalog: readCreativeInterpretationCatalog(userMessage, providerView),
-        modeId: 'create',
-        creationSlotObjectTypes: ['track'],
-        dimensions: ['processing', 'arrangement'],
-    });
-    const objective = readMetricPublication({ function: advertisedAnswerSchema(providerView) }).find(
-        (candidate) => candidate.kind === 'unsupported'
-    );
-    if (objective === undefined) {
-        throw new TypeError('Expected the published unsupported perceptual balance objective.');
-    }
-    return [
-        {
-            ...call,
-            arguments: {
-                ...call.arguments,
-                answer: null,
-                metricIntent: {
-                    kind: 'perceptual',
-                    uncertainty: 'none',
-                    objectives: [
-                        {
-                            objectiveId: objective.id,
-                            scopeCandidateId: null,
-                            referenceScopeCandidateId: null,
-                            rangeCandidateId: null,
-                        },
-                    ],
-                },
-            },
-        },
-    ];
-};
 
 const fixtureStorageOwners = vi.hoisted(() => new Map<string, { flushPendingUnscopedWrite(): void }>());
 
@@ -264,15 +213,13 @@ const runtimeMocks = vi.hoisted(() => {
 });
 
 /**
- * `src/setupTests.ts`'s global `AudioContext` stub omits `createStereoPanner`
- * (and `currentTime`) because no other suite constructs a real `TrackNode`.
- * This one does, as soon as `ensureTrackStrip` is real, and the engine binds to
- * whatever `AudioContext` is global the moment this file's
- * `#/modules/AudioEngine/useCases` import first resolves. `vi.hoisted` runs
- * before that import, so augmenting the global here (never touching
- * `src/setupTests.ts`) is the only place this file can still reach: build on
- * the existing stub's object rather than replace it, so every other stubbed
- * method keeps its already-correct behaviour.
+ * The global `AudioContext` stub omits `createStereoPanner` (and `currentTime`).
+ * This test constructs a real `TrackNode` as soon as `ensureTrackStrip` is real, and
+ * the engine binds to whatever `AudioContext` is global the moment the AudioEngine
+ * use-case import first resolves. `vi.hoisted` runs before it, so augmenting the
+ * global here is the only place this file can still reach: build on the existing
+ * stub's object rather than replace it, so every other stubbed method keeps its
+ * already-correct behaviour.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;
@@ -333,13 +280,12 @@ vi.hoisted(() => {
 });
 
 /**
- * `src/setupTests.ts`'s `AudioWorkletNode` stub gives the meter worklet a port
- * with `postMessage` but no `close`, and `TrackNode.dispose()` calls
- * `port.close()` — so every strip rebuild this suite triggers dies inside its
- * own teardown with `meterNode.port.close is not a function` and the engine
- * reports the initialization rejected. `AudioEngine/engine/__tests__/TrackNode.spec.ts`
- * re-stubs the class for the same reason; this extends the existing stub
- * instead of replacing it, so the rest of its behaviour is untouched.
+ * The global `AudioWorkletNode` stub gives the meter worklet a port with `postMessage`
+ * but no `close`, and `TrackNode.dispose()` calls `port.close()` — so every strip
+ * rebuild this suite triggers dies inside its own teardown with
+ * `meterNode.port.close is not a function` and the engine reports the initialization
+ * rejected. This extends the existing stub instead of replacing it, so the rest of its
+ * behaviour is untouched.
  */
 vi.hoisted(() => {
     const OriginalAudioWorkletNode = globalThis.AudioWorkletNode;
@@ -611,7 +557,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discoveryReceipt) ||
         discoveryReceipt.status !== 'success' ||
-        discoveryReceipt.turn !== 2 ||
+        discoveryReceipt.turn !== 1 ||
         !isRecord(discoveryReceipt.data) ||
         discoveryReceipt.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discoveryReceipt.data.schemaVersion !== 1 ||
@@ -641,39 +587,23 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
 }
 
 /**
- * Runs actual intake before command discovery and the final proposal.
+ * Runs command discovery and the final proposal.
  */
 function createTurnTrackedWebLlmResponder(
-    buildFinalCalls: (userMessage: string) => ProviderPlanCall[],
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    buildFinalCalls: (userMessage: string) => ProviderPlanCall[]
 ): (systemPrompt: string, userMessage: string) => Promise<string> {
     let turn = 0;
-    const maxTurns = intake === sharedBalanceMetricIntake ? 4 : 3;
-    return (systemPrompt, userMessage) => {
+    return (_systemPrompt, userMessage) => {
         turn += 1;
-        if (turn > maxTurns) {
-            throw new Error(`Expected at most ${maxTurns} WebLLM provider turns`);
-        }
-        if (turn === 1) {
-            return Promise.resolve(JSON.stringify(intake(userMessage, systemPrompt)));
-        }
-        if (turn === 4 && intake === sharedBalanceMetricIntake) {
-            return Promise.resolve(
-                JSON.stringify([
-                    {
-                        name: 'analysis.measure',
-                        arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-                    },
-                ])
-            );
+        if (turn > 2) {
+            throw new Error('Expected at most 2 WebLLM provider turns');
         }
         const finalCalls = buildFinalCalls(userMessage);
-        if (turn === 2) {
+        if (turn === 1) {
             return Promise.resolve(JSON.stringify(catalogDiscoveryPlan(finalCalls)));
         }
         assertDiscoveredCommandSchemas(getApplicationToolReceipts(userMessage), finalCalls);
-        const response = finalCalls;
-        return Promise.resolve(JSON.stringify(response));
+        return Promise.resolve(JSON.stringify(finalCalls));
     };
 }
 
@@ -697,8 +627,7 @@ function toolCallsResponse(calls: readonly ProviderPlanCall[]): Response {
 
 /** The hosted-provider equivalent of {@link createTurnTrackedWebLlmResponder}. */
 function createTurnTrackedHostedResponder(
-    buildFinalCalls: (userMessage: string) => ProviderPlanCall[],
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    buildFinalCalls: (userMessage: string) => ProviderPlanCall[]
 ): (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> {
     let turn = 0;
     return (_input, init) => {
@@ -706,16 +635,12 @@ function createTurnTrackedHostedResponder(
             throw new TypeError('Expected hosted provider request body');
         }
         turn += 1;
-        if (turn > 3) {
-            throw new Error('Expected exactly three hosted provider turns');
+        if (turn > 2) {
+            throw new Error('Expected exactly two hosted provider turns');
         }
         const userMessage = getHostedUserMessage(init.body);
-        if (turn === 1) {
-            const request = JSON.parse(init.body) as { tools: ToolSchema[] };
-            return Promise.resolve(toolCallsResponse(intake(userMessage, request.tools)));
-        }
         const finalCalls = buildFinalCalls(userMessage);
-        if (turn === 2) {
+        if (turn === 1) {
             return Promise.resolve(toolCallsResponse(catalogDiscoveryPlan(finalCalls)));
         }
         assertDiscoveredCommandSchemas(getReplayedToolReceipts(init.body), finalCalls);
@@ -781,17 +706,14 @@ function useHostedSharedVocalFxFixture(): void {
 }
 
 function useWebSharedVocalFxFixture(
-    transform: (plan: ProviderPlanCall[]) => ProviderPlanCall[] = (plan) => plan,
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    transform: (plan: ProviderPlanCall[]) => ProviderPlanCall[] = (plan) => plan
 ): void {
     runtimeMocks.generateWebLlmCompletion.mockImplementation(
-        createTurnTrackedWebLlmResponder(
-            (userMessage) =>
-                withWorkflowCapabilitySelection(
-                    'shared-vocal-fx-buses',
-                    asCommandBatchProposal(transform(createSharedVocalFxProviderPlanFromUserMessage(userMessage)))
-                ),
-            intake
+        createTurnTrackedWebLlmResponder((userMessage) =>
+            withWorkflowCapabilitySelection(
+                'shared-vocal-fx-buses',
+                asCommandBatchProposal(transform(createSharedVocalFxProviderPlanFromUserMessage(userMessage)))
+            )
         )
     );
 }
@@ -855,13 +777,11 @@ function addConfiguredDevice({
 
 /**
  * The engine rejects a device-chain delta whose live source strip does not
- * already carry `before`'s exact chain — see `matchesRuntimeDeviceChain` in
- * `AudioEngine/repositories/createWebAudioEngine.ts`. Production builds those
- * strips from project truth on project open and on transport start
- * (`Transport/useCases/ensureTrackStrips`). This fixture installs its project
- * by writing `trackStore` directly, so it has to project the same strips
- * itself, or every device action it commits reports a post-commit runtime
- * failure the workflow never actually had.
+ * already carry `before`'s exact chain (`matchesRuntimeDeviceChainTopology`). Production
+ * builds those strips from project truth on project open and on transport start
+ * (`ensureTrackStrips`). This fixture installs its project by writing `trackStore`
+ * directly, so it has to project the same strips itself, or every device action it
+ * commits reports a post-commit runtime failure the workflow never actually had.
  */
 function ensureRealTrackStrips(trackIds: readonly string[]): void {
     for (const trackId of trackIds) {
@@ -1040,11 +960,10 @@ describe('shared vocal FX buses workflow', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
@@ -1125,61 +1044,13 @@ describe('shared vocal FX buses workflow', () => {
         vi.unstubAllGlobals();
     });
 
-    it.each([SHARED_VOCAL_FX_PROMPT, SHARED_VOCAL_FX_PARAPHRASE])(
-        'keeps the original perceptual balance request visible and blocked without compatible evidence: %s',
-        async (prompt) => {
-            installSharedVocalFxFixture();
-            useWebSharedVocalFxFixture((plan) => plan, sharedBalanceMetricIntake);
-            settleFixtureProjectWrites();
-            const before = {
-                tracks: structuredClone(trackStore.value),
-                undo: structuredClone(undoStore.value),
-                revision: captureProjectRevision(),
-            };
-
-            await sendChatMessage(prompt);
-
-            const confirmationId = getConfirmationId();
-            const confirmation = getPendingActionConfirmation(confirmationId);
-            if (!confirmation) {
-                throw new TypeError('Expected the complete original balance proposal to remain visible.');
-            }
-            const metricState = confirmation.approvalSnapshot.metricGoalState;
-            expect(metricGoalStateCodec(metricState)?.authorities).toMatchObject([
-                { kind: 'perceptual', goals: [{ relation: 'unsupported' }] },
-            ]);
-            expect(confirmation.approvalSnapshot.agentApproval?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.applicationToolReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'analysis.measure',
-                    status: 'failure',
-                    error: expect.objectContaining({ code: 'unknown-section' }),
-                })
-            );
-            expect(confirmation?.actions).toHaveLength(27);
-            expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
-                status: 'failed',
-                reason: expect.stringMatching(/metric|objective|measur/u),
-            });
-            expect(trackStore.value).toEqual(before.tracks);
-            expect(undoStore.value).toEqual(before.undo);
-            expect(captureProjectRevision()).toBe(before.revision);
-            expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
-        }
-    );
-
     it('compiles the separate literal coefficient-preservation control into one exact shared-effects confirmation', async () => {
         installSharedVocalFxFixture();
         useWebSharedVocalFxFixture();
 
         await sendChatMessage(SHARED_VOCAL_FX_CONTROL_PROMPT);
 
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
         const confirmation = getPendingActionConfirmation(getConfirmationId());
         expect(createSharedVocalFxProviderPlanFromUserMessage(getWebLlmUserMessage())).toEqual(
             sharedVocalFxProviderPlan
@@ -1336,7 +1207,7 @@ describe('shared vocal FX buses workflow', () => {
 
         await sendChatMessage(SHARED_VOCAL_FX_CONTROL_PROMPT);
 
-        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(2);
         const requestBody = runtimeMocks.fetch.mock.calls[0]?.[1]?.body;
         if (typeof requestBody !== 'string') {
             throw new TypeError('Expected one hosted provider request body');
@@ -1437,11 +1308,10 @@ describe('shared vocal FX buses workflow', () => {
         // The serial reverb must be written as a fresh immutable store state.
         // Mutating the committed fixture track in place makes the follow-up
         // `trackStore.set` carry a desired value identical to its base, and the
-        // CRDT reconciler's ownership law (#4858) then treats the write as
-        // carrying no delta of this writer's own: the document never receives
-        // the device, the document projection erases the alias-made local edit,
-        // and the workflow plans against a project without the serial chain —
-        // confirming instead of rejecting.
+        // CRDT reconciler treats the write as carrying no delta of this writer's own:
+        // the document never receives the device, the document projection erases the
+        // alias-made local edit, and the workflow plans against a project without the
+        // serial chain — confirming instead of rejecting.
         const tracks = structuredClone(trackStore.value?.tracks ?? []);
         const lead = tracks.find((track) => track.id === 'track-lead-vocal');
         if (!lead) {

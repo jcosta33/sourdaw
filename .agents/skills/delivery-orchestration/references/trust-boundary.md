@@ -18,12 +18,18 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
   credentials. `deliver` never mints the reviewer.
 - The verified `jcosta33` credential serves the trusted ruleset change, `issue:claim` tracker
   claim, `issue:release` claim release, `issue:migrate-status` status migration, `issue:handback`
-  tracker handback, and legacy `review:accept` and its recovery. The ruleset command selects it on
-  `github.com` and verifies actor type `User` and immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an
-  isolated API session. Never add credentials or grant this role to workers. Merge, receipts, and
-  tracker completion retain the author App's identity. `lane:publish` reads or writes project
-  membership only for an explicit `--project <title>` PR link, through the verified operator
-  credential.
+  tracker handback, `session-board` project lifecycle writes, and legacy `review:accept` and its
+  recovery. The ruleset command selects it on `github.com` and verifies actor type `User` and
+  immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an isolated API session. Never add credentials or grant
+  this role to workers. Merge, receipts, and tracker completion retain the author App's identity.
+  `session-board` creates, adds to, lists and closes user-level session-board Projects only through
+  the verified `jcosta33` user, refuses to run outside the protected primary, and sends no
+  issue-status mutation; with issue-status sync on, GitHub may mirror a board Status move, or the
+  `Item added to project` workflow result for an added issue, to the native status. It also reads
+  the template's or target board's workflows and refuses before any mutation when
+  an automatic-intake workflow (`Auto-add sub-issues to project` or `Auto-add to project`) is
+  enabled. `lane:publish` reads or writes project membership only for an explicit
+  `--project <title>` PR link, through the verified operator credential.
 
 ## Measurement branch writes
 
@@ -59,6 +65,27 @@ It then executes the command's module closure read from that commit, in a tempor
 module resolved outside the snapshot is the `yaml` package, which `deliver` loads lazily from the
 primary checkout's `node_modules`. That package is not verified. Executables resolve only from
 absolute `PATH` entries; an empty or relative entry is skipped.
+
+## Recovering prerequisites
+
+If the launcher reports `protected primary launcher does not match its pinned origin/main snapshot`,
+have the designated protected-primary operator compare the launcher with live GitHub `main`.
+Only that operator coordinates a safe fast-forward after checking that tracked, staged and
+untracked paths do not conflict. Preserve adoption custody and unrelated primary data. If the
+launcher already matches the live pin, no synchronization is needed. An author lane can trail
+`main` without merging it just to run protected commands.
+
+`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` occurs before Node starts. After resolving any launcher
+mismatch, inspect the pinned `packageManager` and the tracked manifest and lockfile state.
+If dependency metadata is genuinely stale, the designated protected-primary operator uses the
+manifest-pinned pnpm for `pnpm install --frozen-lockfile` only under the existing supply-chain
+approval and host permissions.
+Preserve a refusal and its evidence. Do not bypass approval or use an offline workaround.
+Current metadata needs no install.
+
+Confirm the launcher pin, manifest and lockfile state, and package readiness through the
+ordinary native command's integrity checks when resuming. Stop if custody or prerequisites
+changed unexpectedly. CI owns verification of the change.
 
 ## Lane tools without a credential
 

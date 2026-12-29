@@ -1,9 +1,9 @@
 /**
- * The advisory escalation on the reviewer change-request loop (ADR 0070): once a pull request's
- * public history holds `REVIEW_ROUND_FREEZE_THRESHOLD` reviewer `REQUEST_CHANGES` rounds,
- * `review:prepare`, `review:repair`, and `review:publish` warn the agent. The warning never blocks
- * a later review. The agent tells the user what is going wrong and asks whether further review
- * rounds are allowed. It does not silently open a replacement pull request to bypass the threshold.
+ * The advisory escalation on the reviewer change-request loop: once a pull request's public history
+ * holds `REVIEW_ROUND_FREEZE_THRESHOLD` reviewer `REQUEST_CHANGES` rounds, the review commands warn
+ * the agent. The warning never blocks a later review. The agent tells the user what is going wrong
+ * and asks whether further review rounds are allowed. It does not silently open a replacement pull
+ * request to bypass the threshold.
  *
  * Pure by construction: counting takes data, never a live session. The repair reader swallows an
  * unreadable history so a repair is never refused.
@@ -39,7 +39,7 @@ function reviewerRequestChangesReviewIds(reconstruction: ReviewReconstruction): 
 
 /**
  * The reviewer request-changes rounds the public history holds, the one count every escalation
- * reader uses. A dismissed reviewer review that owns an inline comment still counts: `review:publish`
+ * reader uses. A dismissed reviewer review that owns an inline comment still counts: publication
  * refuses an approval with comments and a request for changes without one, so only a request for
  * changes leaves that shape, and dismissing it must not lower the count. A dismissed comment-less
  * review is an approval a later push made stale, and stays uncounted.

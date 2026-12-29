@@ -11,10 +11,6 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// ---------------------------------------------------------------------------
-// Browser tabs — each tab renders distinct content; switching is observable.
-// ---------------------------------------------------------------------------
-
 test.describe('Browser tabs deep', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(60000);
@@ -31,7 +27,6 @@ test.describe('Browser tabs deep', () => {
     test('Project tab shows project metadata', async ({ page }) => {
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
         await browser.getByRole('tab', { name: 'Project', exact: true }).click();
-        // The Project tab surfaces project meta (name, created date, tuning).
         await expect(browser.getByText(/PROJECT META|Name|Created/i).first()).toBeVisible({ timeout: 5000 });
     });
 
@@ -44,10 +39,6 @@ test.describe('Browser tabs deep', () => {
         await expect(search).toHaveValue('');
     });
 });
-
-// ---------------------------------------------------------------------------
-// Inspector — track notes, gain slider, device chain add/remove.
-// ---------------------------------------------------------------------------
 
 test.describe('Inspector notes and gain', () => {
     test.beforeEach(async ({ page }) => {
@@ -66,19 +57,12 @@ test.describe('Inspector notes and gain', () => {
     test('Track gain slider holds a numeric value', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         const gain = inspector.getByRole('slider', { name: /gain/i });
-        // A new track's gain defaults to 0.8 (`createTrack` in
-        // src/modules/Arrangement/models/Track.ts, `input.gain ?? 0.8`),
-        // rendered as percent-of-unity (activeGain * 100). The slider's range
-        // is [0, FADER_MAX_GAIN * 100] (src/utils/audioLevelLaw.ts).
+        // A new track's gain defaults to 0.8, rendered as percent of unity.
         await expect(gain).toHaveAttribute('aria-valuenow', '80');
         await expect(gain).toHaveAttribute('aria-valuemin', '0');
         await expect(gain).toHaveAttribute('aria-valuemax', String(FADER_MAX_GAIN * 100));
     });
 });
-
-// ---------------------------------------------------------------------------
-// Device chain — adding Gluten creates a bypassable card; removing clears it.
-// ---------------------------------------------------------------------------
 
 test.describe('Device chain operations', () => {
     test.beforeEach(async ({ page }) => {
@@ -98,7 +82,6 @@ test.describe('Device chain operations', () => {
         await expect(bypass).toHaveAttribute('aria-pressed', 'false');
 
         await bypass.click();
-        // Relabels to "Enable Gluten" (pressed=true).
         const enable = inspector.getByRole('button', { name: /^Enable Gluten/i });
         await expect(enable).toBeVisible();
         await expect(enable).toHaveAttribute('aria-pressed', 'true');
@@ -120,10 +103,6 @@ test.describe('Device chain operations', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// Timeline empty-surface menu — right-click reveals track-creation items.
-// ---------------------------------------------------------------------------
-
 test.describe('Timeline context menu', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -142,10 +121,6 @@ test.describe('Timeline context menu', () => {
         expect(names).toMatch(/Add MIDI Track|Add Audio Track/);
     });
 });
-
-// ---------------------------------------------------------------------------
-// Export dialog — Escape closes.
-// ---------------------------------------------------------------------------
 
 test.describe('Export dialog escape close', () => {
     test.beforeEach(async ({ page }) => {

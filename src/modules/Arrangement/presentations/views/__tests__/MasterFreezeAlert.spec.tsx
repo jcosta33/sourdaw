@@ -4,6 +4,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { executeUserAppAction } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { normalizeTrack } from '../../../models/Track';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
@@ -19,6 +24,15 @@ vi.mock('../../hooks/useTracks', () => ({
 
 vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({
     selectTrack: vi.fn(),
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(),
+}));
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
+    stopPlayback: vi.fn(() => Promise.resolve()),
 }));
 
 const ALERT_NAME = 'Master track freeze failed';
@@ -63,6 +77,44 @@ const changeTracks = async (
         await act(() => vi.advanceTimersByTimeAsync(TOOLTIP_DELAY_MS));
     } finally {
         vi.useRealTimers();
+    }
+};
+
+function ShortcutHost(): null {
+    useGlobalKeyboardShortcuts();
+    return null;
+}
+
+/** The failed alert beside the real shortcut layer, with a project loaded and a transport to toggle. */
+const renderWithShortcuts = (): void => {
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+    clearHandlerRegistry();
+    registerHandlerMap({
+        togglePlayback: {
+            executionKind: 'runtime',
+            undoable: false,
+            execute: () => {},
+            describe: () => ({ label: 'togglePlayback' }),
+        },
+    });
+    showTracks(failedMaster('Retry failed'));
+    render(
+        <>
+            <ShortcutHost />
+            {freshAlert()}
+        </>
+    );
+};
+
+/**
+ * jsdom performs no default action for a key, so this presses the focused button as a browser
+ * would: Enter on keydown and Space on keyup, unless something prevented the key.
+ */
+const press = (button: HTMLElement, pressed: 'Enter' | ' '): void => {
+    const keyDownAllowed = fireEvent.keyDown(button, { key: pressed });
+    const keyUpAllowed = fireEvent.keyUp(button, { key: pressed });
+    if (keyDownAllowed && (pressed === 'Enter' || keyUpAllowed)) {
+        fireEvent.click(button, { detail: 0 });
     }
 };
 
@@ -259,25 +311,41 @@ describe('MasterFreezeAlert', () => {
         expect(selectTrack).toHaveBeenCalledWith('master');
     });
 
-    it('keeps Enter and Space from the window shortcuts and leaves other keys alone', () => {
-        showTracks(failedMaster('Retry failed'));
-        render(alert);
-        const windowListener = vi.fn();
-        window.addEventListener('keydown', windowListener);
-        try {
-            // jsdom turns no key into a click, so this holds what the browser needs to do it.
-            expect(readAlert().tagName).toBe('BUTTON');
+    it.each(['Enter', ' '] as const)(
+        'selects on %j when focused from the keyboard, and runs no shortcut',
+        (pressed) => {
+            renderWithShortcuts();
             expect(readAlert()).toHaveAttribute('type', 'button');
             expect(readAlert()).toBeEnabled();
-            expect(fireEvent.keyDown(readAlert(), { key: 'Enter' })).toBe(true);
-            expect(fireEvent.keyDown(readAlert(), { key: ' ' })).toBe(true);
-            expect(windowListener).not.toHaveBeenCalled();
+            act(() => readAlert().focus());
 
-            fireEvent.keyDown(readAlert(), { key: 'Escape' });
-            expect(windowListener).toHaveBeenCalledTimes(1);
-            expect(selectTrack).not.toHaveBeenCalled();
-        } finally {
-            window.removeEventListener('keydown', windowListener);
+            press(readAlert(), pressed);
+
+            expect(selectTrack).toHaveBeenCalledExactlyOnceWith('master');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(stopPlayback).not.toHaveBeenCalled();
         }
+    );
+
+    it('lets Space play after a mouse press on it, without selecting again', () => {
+        renderWithShortcuts();
+        fireEvent.pointerDown(readAlert());
+        act(() => readAlert().focus());
+        fireEvent.click(readAlert(), { detail: 1 });
+        vi.mocked(selectTrack).mockClear();
+
+        press(readAlert(), ' ');
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(selectTrack).not.toHaveBeenCalled();
+    });
+
+    it('selects nothing on other keys', () => {
+        showTracks(failedMaster('Retry failed'));
+        render(alert);
+
+        fireEvent.keyDown(readAlert(), { key: 'Escape' });
+
+        expect(selectTrack).not.toHaveBeenCalled();
     });
 });

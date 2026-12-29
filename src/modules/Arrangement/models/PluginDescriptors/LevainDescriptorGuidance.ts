@@ -4,16 +4,15 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for Levain, taken from `crates/daw-dsp/src/levain`.
+ * Guidance for Levain.
  *
- * `LevainEngine::set_param` (`engine.rs`) maps the descriptor ids through
- * `PARAM_MAP` (`worklets/levainProcessor.ts`). A note's gain is fixed at its
- * note-on as velocity/127 × the humanize level offset × the auto-divisi
- * gain; `masterGain` and the expression gain (CC11 expression × CC7 volume,
- * `expression.rs` `expression_gain`) scale each mic position's voice sum
- * afterwards. The mod wheel (CC1) drives the dynamic-layer crossfade, not
- * level. Humanize and vibrato limits quoted below
- * are the shipped patch defaults (`LevainPatch.ts`), which a patch can change.
+ * `LevainEngine::set_param` maps the descriptor ids through `PARAM_MAP`. A
+ * note's gain is fixed at its note-on as velocity/127 × the humanize level
+ * offset × the auto-divisi gain; `masterGain` and the expression gain (CC11
+ * expression × CC7 volume) scale each mic position's voice sum afterwards.
+ * The mod wheel (CC1) drives the dynamic-layer crossfade, not level. Humanize
+ * and vibrato limits quoted below are the shipped patch defaults, which a
+ * patch can change.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

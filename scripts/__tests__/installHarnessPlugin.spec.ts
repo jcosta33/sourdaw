@@ -32,8 +32,7 @@ describe('harness plugin install', () => {
     });
 
     it('should install into the per-user CLAP root the scanner already trusts', () => {
-        // Matches `default_plugin_scan_roots` in
-        // `crates/sourdaw-native/src/host/plugin_scan_policy.rs`: darwin and
+        // Matches the native scanner's `default_plugin_scan_roots`: darwin and
         // linux root under the user's home.
         expect(harnessPluginDestination('darwin', '/Users/musician')).toBe(
             '/Users/musician/Library/Audio/Plug-Ins/CLAP/Sourdaw Harness/Sourdaw Harness Tone.clap'

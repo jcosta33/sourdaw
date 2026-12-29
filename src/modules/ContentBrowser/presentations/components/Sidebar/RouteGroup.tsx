@@ -15,7 +15,7 @@ export function RouteGroup({
     children: ReactNode;
 }): ReactElement {
     return (
-        <div className="flex flex-col gap-[7px]">
+        <div role="group" aria-label={heading} className="flex flex-col gap-[7px]">
             <div className={cn('px-1 pt-0.5 pb-[3px] text-[11px] leading-[1.3] tracking-[0.01em]', headingClassName)}>
                 {heading}
             </div>

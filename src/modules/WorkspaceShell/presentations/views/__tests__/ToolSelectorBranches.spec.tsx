@@ -143,6 +143,20 @@ describe('ToolSelector — ripple toggle (conditional render)', () => {
         expect(screen.getByRole('button', { name: /ripple/i })).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it.each([true, false])('shows the word Ripple beside a lamp that follows the state (on: %s)', (on) => {
+        render(
+            <TooltipProvider>
+                <ToolSelector onToggleRipple={vi.fn()} rippleEditing={on} />
+            </TooltipProvider>
+        );
+        const ripple = screen.getByRole('button', { name: /ripple/i, pressed: on });
+
+        expect(ripple).toHaveTextContent('Ripple');
+        expect(ripple).toHaveClass('daw-lamp');
+        expect(ripple).toHaveAttribute('data-size', 'bar');
+        expect(screen.getByRole('radiogroup', { name: 'Editing tools' })).not.toContainElement(ripple);
+    });
+
     it('calls onToggleRipple when clicked', () => {
         const onToggleRipple = vi.fn();
         render(<ToolSelector onToggleRipple={onToggleRipple} rippleEditing={false} />);

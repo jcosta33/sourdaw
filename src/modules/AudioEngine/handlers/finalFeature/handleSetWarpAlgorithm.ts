@@ -1,6 +1,7 @@
 import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '#/modules/ElasticAudio/stores';
 import { setWarpAlgorithm } from '#/modules/ElasticAudio/useCases';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
+import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 
 export const handleSetWarpAlgorithm = createExpectedValueHandler<'setWarpAlgorithm', string>({
     canReportConflict: true,
@@ -31,4 +32,13 @@ export const handleSetWarpAlgorithm = createExpectedValueHandler<'setWarpAlgorit
         setWarpAlgorithm(action.payload.clipId, action.payload.algorithm as WarpAlgorithm);
         return { status: 'written' };
     },
+    validateSessionEntry: createExpectedValueSessionEntryValidator({
+        readLeg: (action) => {
+            if (action === null || action === undefined || action.type !== 'setWarpAlgorithm') {
+                return null;
+            }
+            const { clipId, algorithm, expectedAlgorithm } = action.payload;
+            return { target: clipId, value: algorithm, expected: expectedAlgorithm };
+        },
+    }),
 });

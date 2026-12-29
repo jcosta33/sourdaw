@@ -18,6 +18,11 @@ A leaked boundary — presentation importing a foreign repository, a use case im
 
 Keep high-frequency runtime telemetry separate from authoritative or editable state. Local presentation subscribers need a genuinely read-only surface containing only the telemetry they consume; do not project it by subscribing to a mixed store.
 
+When adding or moving files, review direct file growth in each affected folder. Keep files
+together when they share a responsibility and dependency direction. Split by ownership when
+the responsibilities differ. Avoid artificial subfolders and changes to existing code solely
+to reduce counts.
+
 ## Core rules
 
 ### 1. Cross-module imports only through contract-folder barrels
@@ -55,7 +60,7 @@ Inside `src/modules/Arrangement/`, import relatively (`../stores/trackStore`, `.
 
 Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (Oxlint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
 
-The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. When auditing boundary-gate blind spots, read [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
+The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles.
 
 Repository state projections connect explicitly in lifecycle initialization, own an idempotent subscription, and detach on teardown.
 

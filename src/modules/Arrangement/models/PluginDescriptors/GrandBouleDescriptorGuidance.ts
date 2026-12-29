@@ -4,15 +4,14 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for Grand Boule, taken from `crates/daw-dsp/src/grand_boule`.
+ * Guidance for Grand Boule.
  *
- * Per sample (`engine.rs` render loop): the voices sum into a bridge bus; the
- * sympathetic bank is driven by that bus and scaled by
- * `sympatheticSend × sympathetic_level × 2` (× 0.3 under una corda); the
- * bridge plus sympathetic output, times `soundboardSend`, feeds the FIR body;
- * dry bridge, body, sympathetic and mechanical noise are summed, shaped by the
- * lid and microphone radiation model (`radiation.rs`), and finally multiplied
- * by `masterGain`.
+ * Per sample: the voices sum into a bridge bus; the sympathetic bank is driven
+ * by that bus and scaled by `sympatheticSend × sympathetic_level × 2` (× 0.3
+ * under una corda); the bridge plus sympathetic output, times `soundboardSend`,
+ * feeds the FIR body; dry bridge, body, sympathetic and mechanical noise are
+ * summed, shaped by the lid and microphone radiation model, and finally
+ * multiplied by `masterGain`.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

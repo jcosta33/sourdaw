@@ -21,6 +21,7 @@ export type ChordTrackControlsProps = {
     eventCount: number;
     pending: boolean;
     showAddMenu: boolean;
+    useFlats: boolean;
     addRef: RefObject<HTMLDivElement | null>;
     /** The control the picker gives the focus back to. */
     pickerOpenerRef: RefObject<HTMLElement | null>;
@@ -70,11 +71,10 @@ const ChordOptionsContent = ({
             >
                 Harmonic following
             </DropdownMenuCheckboxItem>
-            <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>
+            <DropdownMenuItem disabled={pending} onClick={handleAddChord}>
                 Add chord
             </DropdownMenuItem>
             <DropdownMenuItem
-                inset
                 disabled={pending || eventCount === 0}
                 // A key press reaches the item as a click that counts no presses.
                 onClick={(event) => onClear(event.detail === 0)}
@@ -91,6 +91,7 @@ export const ChordTrackControls = ({
     eventCount,
     pending,
     showAddMenu,
+    useFlats,
     addRef,
     pickerOpenerRef,
     onToggleEnabled,
@@ -151,6 +152,7 @@ export const ChordTrackControls = ({
                     cardRef={pickerRef}
                     openerRef={pickerOpenerRef}
                     pending={pending}
+                    useFlats={useFlats}
                     onPick={onQuickAdd}
                     onClose={onCloseAddMenu}
                 />

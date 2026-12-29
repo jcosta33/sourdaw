@@ -49,6 +49,11 @@ pub use audio_thread::AudioThreadError;
 /// grows the ring, so every live engine's ring holds at least this many.
 pub const COMMAND_RING_CAPACITY: usize = 256;
 
+/// Capacity per channel of the non-shadowed master PCM analysis rings. Fixed at
+/// compile time (about 1.36 s at 48 kHz) so the rings can be allocated before
+/// the device stream negotiates its sample rate.
+pub const MASTER_PCM_RING_CAPACITY: usize = 65_536;
+
 use audio_thread::{spawn_audio_thread_with_diagnostics, AudioThreadHandle};
 use daw_dsp::toaster::transient::TransientShaperError;
 use engine_events::{engine_event_channel, EngineEvent, StreamErrorKind, StreamSide};
@@ -389,6 +394,12 @@ pub struct EngineHandle {
     /// Control half of the retrospective ring. The matching writer lives in
     /// the capture callback and retains input only while this side is armed.
     retrospective: crate::retrospective::RetrospectiveControl,
+    /// Non-shadowed master stereo PCM from the render callback, tapped after the
+    /// master insert chain and fader for display analysis. Two mono SPSC rings
+    /// read together by [`Self::read_master_pcm`]; shadowed callbacks push
+    /// nothing, so what crosses is what the device was actually handed.
+    master_pcm_left_rx: Consumer<f32>,
+    master_pcm_right_rx: Consumer<f32>,
 }
 
 /// A bounded native input request in engine frames.
@@ -412,6 +423,66 @@ pub struct ProjectTakeEndpoint {
 pub struct ProjectTake {
     pub first_frame: u64,
     pub channels: Vec<Vec<f32>>,
+}
+
+/// A bounded set of track selections sharing qualified endpoint streams.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedProjectTakeRequest {
+    pub first_frame: u64,
+    pub frame_count: u32,
+    pub routes: Vec<GroupedProjectTakeRoute>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedProjectTakeRoute {
+    pub track_id: String,
+    pub endpoint: String,
+    pub selection: ProjectTakeSelection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectTakeSelection {
+    Mono(u32),
+    Stereo(u32, u32),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GroupedProjectTake {
+    pub first_frame: u64,
+    pub tracks: Vec<GroupedProjectTakeTrack>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GroupedProjectTakeTrack {
+    pub track_id: String,
+    pub channels: Vec<Vec<f32>>,
+}
+
+pub struct GroupedProjectTakeTicket {
+    ticket: ProjectTakeTicket,
+    tracks: Vec<(String, usize)>,
+}
+
+impl GroupedProjectTakeTicket {
+    pub fn wait(self) -> Result<GroupedProjectTake, ProjectTakeError> {
+        let take = self.ticket.wait()?;
+        if take.channels.len() != self.tracks.iter().map(|(_, count)| count).sum::<usize>() {
+            return Err(ProjectTakeError::InputFailed);
+        }
+        let mut channels = take.channels.into_iter();
+        let tracks = self
+            .tracks
+            .into_iter()
+            .map(|(track_id, count)| GroupedProjectTakeTrack {
+                track_id,
+                channels: channels.by_ref().take(count).collect(),
+            })
+            .collect();
+        Ok(GroupedProjectTake {
+            first_frame: take.first_frame,
+            tracks,
+        })
+    }
 }
 
 /// Why a project take could not be captured.
@@ -445,20 +516,29 @@ impl Drop for ProjectTakeTicket {
     }
 }
 
-const PROJECT_TAKE_MAX_ROUTES: usize = 2;
+const PROJECT_TAKE_MAX_ENDPOINTS: usize = 2;
+const GROUPED_TAKE_MAX_CHANNELS: usize = 32;
 const PROJECT_TAKE_MAX_FRAMES: u32 = 65_536;
 const MAX_SAFE_JS_INTEGER: u64 = 9_007_199_254_740_991;
 
-fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
-    if request.frame_count == 0
-        || request.frame_count > PROJECT_TAKE_MAX_FRAMES
-        || request.endpoints.is_empty()
-        || request.endpoints.len() > PROJECT_TAKE_MAX_ROUTES
-        || request
-            .first_frame
-            .checked_add(u64::from(request.frame_count))
+fn validate_project_take_window(
+    first_frame: u64,
+    frame_count: u32,
+) -> Result<(), ProjectTakeError> {
+    if frame_count == 0
+        || frame_count > PROJECT_TAKE_MAX_FRAMES
+        || first_frame
+            .checked_add(u64::from(frame_count))
             .is_none_or(|end| end > MAX_SAFE_JS_INTEGER)
     {
+        return Err(ProjectTakeError::InvalidRequest);
+    }
+    Ok(())
+}
+
+fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
+    validate_project_take_window(request.first_frame, request.frame_count)?;
+    if request.endpoints.is_empty() || request.endpoints.len() > PROJECT_TAKE_MAX_ENDPOINTS {
         return Err(ProjectTakeError::InvalidRequest);
     }
     for (index, endpoint) in request.endpoints.iter().enumerate() {
@@ -481,19 +561,83 @@ impl EngineHandle {
         request: ProjectTakeRequest,
     ) -> Result<ProjectTakeTicket, ProjectTakeError> {
         validate_project_take(&request)?;
+        self.enqueue_project_take(project_take::PendingRequest::Legacy(request))
+    }
+
+    fn enqueue_project_take(
+        &mut self,
+        request: project_take::PendingRequest,
+    ) -> Result<ProjectTakeTicket, ProjectTakeError> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let pending = project_take::PendingProjectTake {
             request,
             engine_epoch: self.instance_id,
             result: sender,
             cancel: Arc::clone(&cancel),
             active: Arc::new(AtomicBool::new(true)),
-            deadline,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
         };
         self.audio_thread.request_project_take(pending)?;
         Ok(ProjectTakeTicket { receiver, cancel })
+    }
+
+    pub fn request_grouped_project_take(
+        &mut self,
+        request: GroupedProjectTakeRequest,
+    ) -> Result<GroupedProjectTakeTicket, ProjectTakeError> {
+        validate_project_take_window(request.first_frame, request.frame_count)?;
+        if request.routes.is_empty() || request.routes.len() > GROUPED_TAKE_MAX_CHANNELS {
+            return Err(ProjectTakeError::InvalidRequest);
+        }
+        let mut plan: Vec<project_take::EndpointPlan> = Vec::new();
+        let mut tracks = Vec::new();
+        let mut count = 0;
+        for route in request.routes {
+            if route.track_id.is_empty()
+                || route.endpoint.is_empty()
+                || tracks.iter().any(|(id, _)| id == &route.track_id)
+            {
+                return Err(ProjectTakeError::InvalidRequest);
+            }
+            let selection = match route.selection {
+                ProjectTakeSelection::Mono(channel) => vec![channel],
+                ProjectTakeSelection::Stereo(left, right) if left != right => vec![left, right],
+                ProjectTakeSelection::Stereo(_, _) => return Err(ProjectTakeError::InvalidRequest),
+            };
+            let width = selection.len();
+            if count + width > GROUPED_TAKE_MAX_CHANNELS {
+                return Err(ProjectTakeError::InvalidRequest);
+            }
+            let index = match plan.iter().position(|p| p.endpoint == route.endpoint) {
+                Some(index) => index,
+                None => {
+                    if plan.len() == PROJECT_TAKE_MAX_ENDPOINTS {
+                        return Err(ProjectTakeError::InvalidRequest);
+                    }
+                    plan.push(project_take::EndpointPlan {
+                        endpoint: route.endpoint,
+                        selections: Vec::new(),
+                    });
+                    plan.len() - 1
+                }
+            };
+            for channel in selection {
+                plan[index].selections.push(project_take::ChannelSelection {
+                    source: channel as usize,
+                    destination: count,
+                });
+                count += 1;
+            }
+            tracks.push((route.track_id, width));
+        }
+        let pending = project_take::PendingRequest::Grouped {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            groups: plan,
+        };
+        let ticket = self.enqueue_project_take(pending)?;
+        Ok(GroupedProjectTakeTicket { ticket, tracks })
     }
 
     pub fn instance_id(&self) -> u64 {
@@ -616,6 +760,8 @@ impl EngineHandle {
             output_buffer_frames: spawned.output_buffer_frames,
             output_path_frames: spawned.output_path_frames,
             retrospective: spawned.retrospective,
+            master_pcm_left_rx: spawned.master_pcm_left_rx,
+            master_pcm_right_rx: spawned.master_pcm_right_rx,
         })
     }
 
@@ -1123,6 +1269,78 @@ impl EngineHandle {
     /// whichever callback the poll happened to land after.
     pub fn meter_snapshot(&mut self) -> MeterSnapshot {
         self.meter.snapshot()
+    }
+
+    /// Pop up to the shorter of `left` and `right` (and the fewer frames both
+    /// master PCM rings hold) non-shadowed master samples into planar buffers,
+    /// returning the number of frames written to each.
+    ///
+    /// Consuming, not peeking, and bounded by both rings' `slots()` before
+    /// either is popped so the two channels never lose frame alignment even if
+    /// a caller's buffers are smaller than the backlog. Runs on the control
+    /// side, never in the audio callback.
+    pub fn read_master_pcm(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
+        let frames = left
+            .len()
+            .min(right.len())
+            .min(self.master_pcm_left_rx.slots())
+            .min(self.master_pcm_right_rx.slots());
+        if frames == 0 {
+            return 0;
+        }
+        if self
+            .master_pcm_left_rx
+            .pop_entire_slice(&mut left[..frames])
+            .is_err()
+            || self
+                .master_pcm_right_rx
+                .pop_entire_slice(&mut right[..frames])
+                .is_err()
+        {
+            return 0;
+        }
+        frames
+    }
+
+    /// Discard queued master PCM frames from both analysis rings with EQUAL
+    /// cumulative pops on L and R, so global frame alignment never skews when
+    /// the callback is preempted between its left and right half-pushes.
+    /// A momentary one-channel remainder is left in place for its partner half
+    /// to arrive; the bounded iteration cap keeps a stalled producer from
+    /// spinning the control caller forever. Never called from the audio callback.
+    pub fn clear_master_pcm(&mut self) {
+        const MASTER_PCM_CLEAR_CHUNK_FRAMES: usize = 4_096;
+        const MASTER_PCM_CLEAR_MAX_ITERS: usize = 64;
+        let mut scratch = vec![0.0f32; MASTER_PCM_CLEAR_CHUNK_FRAMES];
+        // Paired loop: cumulative L and R popped counts advance by equal frames
+        // on every iteration, so stereo global frame IDs can never skew.
+        for _ in 0..MASTER_PCM_CLEAR_MAX_ITERS {
+            let left_slots = self.master_pcm_left_rx.slots();
+            let right_slots = self.master_pcm_right_rx.slots();
+            let frames = left_slots
+                .min(right_slots)
+                .min(MASTER_PCM_CLEAR_CHUNK_FRAMES);
+            if frames > 0 {
+                if self
+                    .master_pcm_left_rx
+                    .pop_entire_slice(&mut scratch[..frames])
+                    .is_err()
+                {
+                    break;
+                }
+                if self
+                    .master_pcm_right_rx
+                    .pop_entire_slice(&mut scratch[..frames])
+                    .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+            if left_slots == 0 && right_slots == 0 {
+                break;
+            }
+        }
     }
 
     /// Take every engine event published since the last drain, output-side
@@ -2002,6 +2220,8 @@ fn engine_handle_fixture(
     liveness: audio_thread::RenderLiveness,
     output_stream_fault: Arc<AtomicU8>,
 ) -> Result<EngineHandle, EngineStartError> {
+    let (_master_pcm_left_tx, master_pcm_left_rx) = RingBuffer::new(MASTER_PCM_RING_CAPACITY);
+    let (_master_pcm_right_tx, master_pcm_right_rx) = RingBuffer::new(MASTER_PCM_RING_CAPACITY);
     Ok(EngineHandle {
         instance_id: reserve_engine_instance_id(&NEXT_ENGINE_INSTANCE)?,
         command_tx,
@@ -2033,6 +2253,8 @@ fn engine_handle_fixture(
         output_buffer_frames: audio_thread::new_output_buffer_frames_slot(),
         output_path_frames: audio_thread::new_output_path_frames_slot(),
         retrospective: crate::retrospective::retrospective_capture().0,
+        master_pcm_left_rx,
+        master_pcm_right_rx,
     })
 }
 
@@ -2093,6 +2315,15 @@ pub fn capture_lifecycle_fixture(
     capacity: usize,
     refuse_input: bool,
 ) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
+    capture_lifecycle_fixture_at_rate(capacity, refuse_input, 48_000.0)
+}
+
+#[cfg(feature = "command-capture-fixture")]
+pub fn capture_lifecycle_fixture_at_rate(
+    capacity: usize,
+    refuse_input: bool,
+    sample_rate: f32,
+) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
     let (command_tx, commands) = RingBuffer::new(capacity);
     let (retired_tx, retired_rx) = RingBuffer::new(scheduler::RETIREMENT_QUEUE_CAPACITY);
     let (retired_adoption_tx, retired_adoptions) = std::sync::mpsc::channel();
@@ -2104,7 +2335,7 @@ pub fn capture_lifecycle_fixture(
     let scheduler = scheduler::AudioScheduler::with_rt_diagnostics(
         commands,
         retired_tx,
-        48_000.0,
+        sample_rate,
         midi_tx,
         timeline_tx,
         progress_tx,
@@ -2118,6 +2349,7 @@ pub fn capture_lifecycle_fixture(
         retired_adoptions,
         refuse_input,
         capture_clock,
+        sample_rate,
     )?;
     let (_output_events, output_events) = engine_event_channel();
     let mut engine = engine_handle_fixture(
@@ -2134,13 +2366,22 @@ pub fn capture_lifecycle_fixture(
         audio_thread::new_render_liveness(),
         audio_thread::new_output_stream_fault_slot(),
     )?;
+    engine.sample_rate = sample_rate;
     engine.capture_clock = capture_clock;
     engine.audio_thread = parts.handle;
     engine.capture_period = parts.period;
     engine.capture_period_revoked = parts.revoked;
     engine.input_latency_frames = parts.latency;
     engine.retrospective = parts.retrospective;
-    Ok((engine, parts.driver))
+    let mut driver = parts.driver;
+    driver.engine_clock = Some(device::EngineClockObservation {
+        domain_id: 1,
+        domain_frame: 1000,
+        engine_frame: 12,
+        engine_epoch: engine.instance_id(),
+        valid: true,
+    });
+    Ok((engine, driver))
 }
 
 #[cfg(test)]
@@ -2186,6 +2427,121 @@ mod tests {
             exhausted.load(std::sync::atomic::Ordering::Relaxed),
             u64::MAX
         );
+    }
+
+    #[test]
+    fn read_master_pcm_pops_matched_planar_frames_and_never_skews_channels() {
+        let (mut handle, _, _) = engine_handle_for_command_capture(8).unwrap();
+        let (mut left_tx, left_rx) = RingBuffer::new(16);
+        let (mut right_tx, right_rx) = RingBuffer::new(16);
+        handle.master_pcm_left_rx = left_rx;
+        handle.master_pcm_right_rx = right_rx;
+
+        left_tx.push_entire_slice(&[0.25, 0.5, 0.75]).unwrap();
+        right_tx.push_entire_slice(&[-0.25, -0.5]).unwrap();
+
+        let mut left = [0.0f32; 4];
+        let mut right = [0.0f32; 4];
+        let frames = handle.read_master_pcm(&mut left, &mut right);
+        assert_eq!(frames, 2);
+        assert_eq!(&left[..2], &[0.25, 0.5]);
+        assert_eq!(&right[..2], &[-0.25, -0.5]);
+
+        // Left holds one unpaired sample; neither channel advances without the other.
+        assert_eq!(handle.read_master_pcm(&mut left, &mut right), 0);
+
+        right_tx.push_entire_slice(&[-0.75]).unwrap();
+        left_tx.push_entire_slice(&[1.0, 2.0]).unwrap();
+        right_tx.push_entire_slice(&[-1.0, -2.0]).unwrap();
+
+        // Output slice length (2) bounds a ring backlog of 3 frames on both channels.
+        let short_frames = handle.read_master_pcm(&mut left[..2], &mut right[..2]);
+        assert_eq!(short_frames, 2);
+        assert_eq!(left[..2], [0.75, 1.0]);
+        assert_eq!(right[..2], [-0.75, -1.0]);
+        assert_eq!(handle.master_pcm_left_rx.slots(), 1);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 1);
+    }
+
+    #[test]
+    fn clear_master_pcm_drains_asymmetric_and_multichunk_backlog_for_clean_alignment() {
+        let (mut handle, _, _) = engine_handle_for_command_capture(8).unwrap();
+        let (mut left_tx, left_rx) = RingBuffer::new(32_000);
+        let (mut right_tx, right_rx) = RingBuffer::new(32_000);
+        handle.master_pcm_left_rx = left_rx;
+        handle.master_pcm_right_rx = right_rx;
+
+        // Empty rings are a no-op.
+        handle.clear_master_pcm();
+        assert_eq!(handle.master_pcm_left_rx.slots(), 0);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 0);
+
+        // (a) Equal multichunk backlog (> one 4_096 chunk) drains both rings to 0.
+        let left_backlog = vec![0.5f32; 9_000];
+        let right_backlog = vec![-0.5f32; 9_000];
+        left_tx.push_entire_slice(&left_backlog).unwrap();
+        right_tx.push_entire_slice(&right_backlog).unwrap();
+
+        handle.clear_master_pcm();
+        assert_eq!(handle.master_pcm_left_rx.slots(), 0);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 0);
+
+        // (b) Producer preempted mid-chunk: 8_000 equal frames pushed, then only the
+        // left half of the next 512 frames before clear_master_pcm runs.
+        let mut next_value = 0.0f32;
+        for _ in 0..8_000 {
+            left_tx.push(next_value).unwrap();
+            right_tx.push(-next_value).unwrap();
+            next_value += 1.0;
+        }
+        for _ in 0..512 {
+            left_tx.push(next_value).unwrap();
+            next_value += 1.0;
+        }
+        assert_eq!(handle.master_pcm_left_rx.slots(), 8_512);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 8_000);
+
+        handle.clear_master_pcm();
+
+        // Equal pops advanced both consumers by 8_000: the 512 left-only frames of
+        // global IDs 8_000..8_511 remain in L, paired by R once its half lands.
+        assert_eq!(handle.master_pcm_left_rx.slots(), 512);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 0);
+
+        // Producer completes R's half of IDs 8_000..8_511 with matching values and
+        // then pushes the next 4_096 equal frames to both channels.
+        let mut late_right_value = 8_000.0f32;
+        for _ in 0..512 {
+            right_tx.push(-late_right_value).unwrap();
+            late_right_value += 1.0;
+        }
+        for _ in 0..4_096 {
+            left_tx.push(next_value).unwrap();
+            right_tx.push(-next_value).unwrap();
+            next_value += 1.0;
+        }
+
+        // Every returned pair must be the same global frame (L = v, R = -v with
+        // consecutive values differing by 1.0, so even a 1-frame skew fails).
+        let total_expected = 512 + 4_096;
+        let mut left_out = [0.0f32; 1_000];
+        let mut right_out = [0.0f32; 1_000];
+        let mut expected_value = 8_000.0f32;
+        let mut total_read = 0usize;
+        while total_read < total_expected {
+            let frames = handle.read_master_pcm(&mut left_out, &mut right_out);
+            assert!(frames > 0, "stalled PCM read after {total_read} frames");
+            for index in 0..frames {
+                assert_eq!(left_out[index], expected_value);
+                assert_eq!(right_out[index], -expected_value);
+                assert_eq!(left_out[index], -right_out[index]);
+                expected_value += 1.0;
+            }
+            total_read += frames;
+        }
+        assert_eq!(total_read, total_expected);
+        assert_eq!(expected_value, next_value);
+        assert_eq!(handle.read_master_pcm(&mut left_out, &mut right_out), 0);
     }
 
     /// The pre-built instance a detached-effect batch carries, built here on

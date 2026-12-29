@@ -46,6 +46,7 @@ describe('projectTrackAction', () => {
                 'armTrack',
                 'clearSolos',
                 'discardDuplicatedClip',
+                'discardDrawnClip',
                 'lockClip',
                 'muteClip',
                 'nudgeClip',
@@ -82,6 +83,11 @@ describe('projectTrackAction', () => {
                 'restoreTrackSoloStates',
                 'freezeTrack',
                 'unfreezeTrack',
+                'restoreFreezeState',
+                'addMidiFx',
+                'removeMidiFx',
+                'bypassMidiFx',
+                'updateMidiFxParam',
             ].sort()
         );
     });
@@ -123,6 +129,42 @@ describe('projectTrackAction', () => {
             { type: 'unfreezeTrack', payload: { trackId: 't' } },
         ]);
         expect(unfrozen.frozen).toBe(false);
+    });
+
+    it('projects a restoreFreezeState as the whole replacement freeze aggregate', () => {
+        const replacement: Extract<AppAction, { type: 'restoreFreezeState' }>['payload']['replacement'] = {
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-buffer-1',
+                sourceContentHash: 'hash-1',
+                compensationSeconds: 0.125,
+                renderSettings: {
+                    sampleRate: 48000,
+                    bitDepth: 32,
+                    channelCount: 2,
+                    tailLengthSeconds: 1.5,
+                    bakeVersion: 1,
+                },
+                renderedAt: 1700000000000,
+            },
+        };
+        const restored = project([
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 't',
+                    expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                    replacement,
+                },
+            },
+        ]);
+        expect(restored.frozen).toBe(true);
+        expect(restored.frozenBufferId).toBe('freeze-buffer-1');
+        expect(restored.freezeState).toEqual(replacement.freezeState);
+        expect(restored.freezeState.renderSettings).not.toBe(replacement.freezeState.renderSettings);
     });
 
     it('adds, adjusts and removes a send', () => {
@@ -180,6 +222,55 @@ describe('projectTrackAction', () => {
         ).toBeCloseTo(0.4);
         const untouched = project([{ type: 'selectTrack', payload: { trackId: 't' } }]);
         expect(untouched).toEqual(project([]));
+    });
+
+    it('adds, updates parameters, bypasses, restores, and removes midiFx on the matching track', () => {
+        const added = project([
+            { type: 'addMidiFx', payload: { trackId: 't', fxType: 'arp', name: 'Arpeggiator', fxId: 'fx-1' } },
+            { type: 'updateMidiFxParam', payload: { trackId: 't', fxId: 'fx-1', paramId: 'rate', value: 0.5 } },
+            { type: 'bypassMidiFx', payload: { trackId: 't', fxId: 'fx-1', bypassed: true } },
+        ]);
+        expect(added.midiFx).toEqual([
+            { id: 'fx-1', name: 'Arpeggiator', type: 'arp', bypassed: true, parameterValues: { rate: 0.5 } },
+        ]);
+
+        const deletedParam = structuredClone(added);
+        projectTrackAction(deletedParam, {
+            type: 'updateMidiFxParam',
+            payload: { trackId: 't', fxId: 'fx-1', paramId: 'rate', value: 0.5, deleteParameter: true },
+        });
+        expect(deletedParam.midiFx[0]?.parameterValues).toEqual({});
+
+        const removed = structuredClone(added);
+        projectTrackAction(removed, { type: 'removeMidiFx', payload: { trackId: 't', fxId: 'fx-1' } });
+        expect(removed.midiFx).toEqual([]);
+
+        const restored = structuredClone(removed);
+        projectTrackAction(restored, {
+            type: 'addMidiFx',
+            payload: {
+                trackId: 't',
+                fxType: 'arp',
+                restore: {
+                    fx: {
+                        id: 'fx-1',
+                        name: 'Arpeggiator',
+                        type: 'arp',
+                        bypassed: true,
+                        parameterValues: { rate: 0.5 },
+                    },
+                    atIndex: 0,
+                },
+            },
+        });
+        expect(restored.midiFx).toEqual(added.midiFx);
+
+        const foreign = structuredClone(added);
+        projectTrackAction(foreign, {
+            type: 'bypassMidiFx',
+            payload: { trackId: 'other-track', fxId: 'fx-1', bypassed: false },
+        });
+        expect(foreign.midiFx).toEqual(added.midiFx);
     });
 
     describe('removeClip', () => {

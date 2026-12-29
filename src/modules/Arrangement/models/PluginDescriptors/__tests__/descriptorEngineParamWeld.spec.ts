@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { readRustConstReferences, type RustConstReferences } from '#/infra/testing/__tests__/rustConstReferences';
 import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    projectBacteriaConstructionParameterIds,
+} from '#/utils/bacteriaParameterReplay';
+import {
     NATIVE_DSP_DEVICE_TYPES,
     resolveNativeDspDeviceType,
     type NativeDspDeviceType,
@@ -20,46 +24,33 @@ import { isDeviceParameterAutomatable, isInternalDeviceParameter } from '../../D
  * engine answers to every id the descriptor advertises.
  *
  * `BACTERIA_DESCRIPTOR` shipped `bandGain`. The engine's per-band gain arm is
- * `gain`, and every layer between them forwards a parameter name verbatim —
- * `updateDeviceParam` → `BacteriaNode.setParam` → the worklet port → Rust
- * `set_param`. So `bandGain` reached `BandChain::set_param`, fell through its
- * catch-all to thirteen sub-processors that each ignored it, and returned
- * successfully. The parameter was marked automatable, so the lane picker
- * offered "Band Gain", a user could draw a ±24 dB curve, nothing moved, and the
- * curve persisted into the project file. Worse than an inert knob: it consumes
- * an automation lane and survives save and reload.
+ * `gain`, and every layer between them forwards a parameter name verbatim, so
+ * `bandGain` reached `BandChain::set_param`, fell through its catch-all to
+ * thirteen sub-processors that each ignored it, and returned successfully. The
+ * parameter was marked automatable, so the lane picker offered "Band Gain", a
+ * user could draw a ±24 dB curve, nothing moved, and the curve persisted into
+ * the project file. Worse than an inert knob: it consumes an automation lane
+ * and survives save and reload.
  *
- * `nativeDspDeviceTypeWeld.spec.ts` welds device *types* to their factories.
- * This is the same weld one level down — parameter *ids* to `set_param` arms.
- *
- * Per ADR 0015 the population is enumerated, not listed. Both ends are read out
- * of the files production compiles: the descriptors from `BUILTIN_PLUGINS`, the
- * accepted names from the Rust `set_param` arms, and the camelCase→snake_case
- * translation from the worklet processor that performs it. All three are
- * maintained by work with no reason to think about this file, so a new orphan
- * appears here without anyone editing it.
+ * The population is enumerated, not listed: descriptors come from
+ * `BUILTIN_PLUGINS`, accepted names from the Rust `set_param` arms, and the
+ * camelCase→snake_case translation from the worklet processor that performs
+ * it. All three are maintained by work with no reason to think about this
+ * file, so a new orphan appears here without anyone editing it.
  *
  * ## Why the census is per *engine* and not per crate
  *
- * The first revision of this file resolved each device against one directory of
- * Rust sources, unioned. That is the right shape for a device whose
- * `set_param` reaches every sub-processor it owns — Gluten broadcasts a name to
- * its VCA, opto, FET and diode topologies at once, so an arm found anywhere
- * under `gluten/` really is an arm the device answers to.
- *
- * It is the wrong shape for a device that dispatches *exclusively*: one of
- * several alternatives is live, chosen at runtime, and only that one receives
- * the write. Dutch Oven is that device. `ProofChamberInstance::forward_to_engine`
- * (`crates/proof-chamber/src/lib.rs`) forwards to whichever `ReverbEngine`
- * variant is currently selected, and the seven variants have seven different
- * arm sets. Unioning them says "some algorithm handles this", which is not the
- * claim a user's knob makes.
- *
- * #1481 is what that costs. `early_late` was advertised, automatable, sent
- * correctly by the panel, and dropped by `ProofChamber::set_param`'s `_ => {}`
- * on the **plate** — the algorithm every project runs until something writes
- * the selector. The census passed it because `FdnReverb::set_param`
- * (`fdn.rs:299`) had the arm. A different engine vouched for it.
+ * Some devices broadcast one `set_param` name to every sub-processor they own,
+ * so an arm found anywhere under the device really is an arm the device
+ * answers to. That is the wrong shape for a device that dispatches
+ * *exclusively*: one of several alternatives is live, chosen at runtime, and
+ * only that one receives the write. Dutch Oven is that device.
+ * `ProofChamberInstance::forward_to_engine` forwards to whichever
+ * `ReverbEngine` variant is currently selected, and the variants have
+ * different arm sets. Unioning them says "some algorithm handles this", which
+ * is not the claim a user's knob makes. A unioned census passed `early_late`
+ * because one FDN arm answered it while the default plate engine dropped it,
+ * so a fresh project heard a dead knob on its default plate.
  *
  * So the population here is (device, engine, parameter), and the load-bearing
  * assertion is the one about the *default* engine: whatever a freshly
@@ -159,15 +150,13 @@ const ENGINE_SOURCES: Record<NativeDspDeviceType, DeviceEngines> = {
     bacteria: singleEngine('crates/daw-dsp/src/bacteria'),
     grinder: singleEngine('crates/daw-dsp/src/grinder'),
     proof: singleEngine('crates/daw-dsp/src/proof'),
-    // The ProofChamber reverb ships under its bakery name in device ids, and is
-    // the one device whose descriptor writes cross an exclusive dispatch.
-    // Shared keeps `lib.rs` (the `algorithm` and `vintage` arms every engine
-    // sees) and the stages the engines share — `early_reflections.rs` is used
-    // by the plate and the FDN both, `vintage.rs` runs after every algorithm.
+    // The Dutch Oven reverb uses its bakery name as its device id, and is the
+    // one device whose descriptor writes cross an exclusive dispatch.
+    // Shared keeps the dispatcher's own arms and the stages every engine sees.
     'dutch-oven': {
         sharedSources: [PROOF_CHAMBER],
         alternatives: [
-            { engineId: 'plate', variants: ['Plate'], sources: [`${PROOF_CHAMBER}/proof_chamber.rs`] },
+            { engineId: 'plate', variants: ['Plate'], sources: [`${PROOF_CHAMBER}/proof_chamber`] },
             { engineId: 'fdn', variants: ['Fdn8', 'Fdn16'], sources: [`${PROOF_CHAMBER}/fdn.rs`] },
             { engineId: 'spring', variants: ['Spring'], sources: [`${PROOF_CHAMBER}/spring.rs`] },
             { engineId: 'reverse', variants: ['Reverse'], sources: [`${PROOF_CHAMBER}/reverse.rs`] },
@@ -178,7 +167,6 @@ const ENGINE_SOURCES: Record<NativeDspDeviceType, DeviceEngines> = {
         selector: { paramId: 'algorithm', source: `${PROOF_CHAMBER}/lib.rs`, enumName: 'ReverbEngine' },
         outOfBand: [],
     },
-    // The Tuner, whose engine is the `scoring` crate.
     'native-scoring': singleEngine('crates/scoring/src'),
     knead: singleEngine('crates/daw-dsp/src/knead'),
     'transient-shaper': singleEngine('crates/daw-dsp/src/toaster/transient.rs'),
@@ -205,32 +193,29 @@ type NameTranslation =
 const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
     fermenter: { kind: 'camelToSnake', source: `${WORKLETS}/fermenterProcessor.ts`, functionName: 'camelToSnake' },
     // Pad-scoped writes go through `set_pad_param` and PAD_PARAM_MAP; the
-    // device-level `param` message automation reads `TOASTER_KIT_PARAM_NAMES`,
-    // which the worklet now imports from `models/` rather than keeping its own
-    // copy (#3124).
+    // device-level `param` message automation reads `TOASTER_KIT_PARAM_NAMES`.
     toaster: {
         kind: 'table',
         source: 'src/modules/AudioEngine/models/ToasterKitParamNames.ts',
         constName: 'TOASTER_KIT_PARAM_NAMES',
     },
-    levain: { kind: 'table', source: `${WORKLETS}/levainProcessor.ts`, constName: 'PARAM_MAP' },
+    levain: { kind: 'table', source: `${WORKLETS}/levainProcessorMessages.ts`, constName: 'PARAM_MAP' },
     'builtin-crumbs': { kind: 'identity' },
     // Grand Boule's two processors share one core, and the map lives there.
     'grand-boule': { kind: 'table', source: `${WORKLETS}/grandBouleEngineCore.ts`, constName: 'PARAM_MAP' },
-    // Gluten's two hosts share one table, and the model file is where it lives.
+    // Gluten's two hosts share one table.
     gluten: {
         kind: 'table',
         source: 'src/modules/AudioEngine/models/GlutenDspParamNames.ts',
         constName: 'GLUTEN_DSP_PARAM_NAMES',
     },
-    // Crust's two hosts share one table, and the model file is where it lives.
+    // Crust's two hosts share one table.
     crust: {
         kind: 'table',
         source: 'src/modules/AudioEngine/models/CrustDspParamNames.ts',
         constName: 'CRUST_DSP_PARAM_NAMES',
     },
-    // The worklet and the offline latency capture share these two tables, so
-    // the model files are where they live.
+    // The worklet and the offline latency capture share these two tables.
     bacteria: {
         kind: 'table',
         source: 'src/modules/AudioEngine/models/BacteriaDspParamNames.ts',
@@ -294,12 +279,11 @@ const PARAM_EXEMPTIONS: readonly ParamExemption[] = [
 /**
  * Orphans this census found that are **not** fixed, and are **not** legitimate.
  *
- * Deliberately a separate table from `PARAM_EXEMPTIONS`, on the same principle
- * as the `deps:validate` baseline: known debt is exact and reviewable, and it
- * is not the same statement as "this is fine". A row here says the parameter is
- * broken in the way `bandGain` was — advertised, automatable, and inert — and
- * that fixing it is more than a name change. It is asserted in both directions,
- * so the row cannot outlive the defect.
+ * Deliberately a separate table from `PARAM_EXEMPTIONS`: known debt is exact and
+ * reviewable, and it is not the same statement as "this is fine". A row here
+ * says the parameter is broken in the way `bandGain` was — advertised,
+ * automatable, and inert — and that fixing it is more than a name change. It is
+ * asserted in both directions, so the row cannot outlive the defect.
  *
  * Neither table can hold a **default-engine** gap. That assertion takes no
  * exemptions at all, because a parameter dead on the engine every project runs
@@ -341,22 +325,17 @@ const ENGINE_PARAM_ALIASES: readonly EngineAlias[] = [
 /**
  * Descriptor parameters a *non-default* engine drops on the floor.
  *
- * The table itself is `NATIVE_DSP_ENGINE_GAPS` in `#/utils/nativeDspEngineGaps`,
- * because it is no longer only a test fixture: `ProofChamberPanel` gates its
- * controls on the same rows, so that a gap closed in Rust re-enables the knob
- * with no panel edit and no second list to drift. The assertions that keep it
- * honest stay here — a listed parameter that gains an arm reds until the row is
- * deleted, and an unlisted gap reds immediately — so moving it changed where it
- * lives, not what it has to survive.
- *
- * Each row also carries a `kind` per parameter: `unbuilt` for a stage nobody has
- * written yet, `structural` for a category error no DSP will ever close. Only
- * the census's own reasons live in that file; the panel treatment lives in
- * `src/modules/ProofChamber/models/ProofChamberAlgorithmGating.ts`.
+ * The table itself is `NATIVE_DSP_ENGINE_GAPS`, because it is not only a test
+ * fixture: `ProofChamberPanel` gates its controls on the same rows, so a gap
+ * closed in Rust re-enables the knob with no panel edit and no second list to
+ * drift. The assertions that keep it honest stay here — a listed parameter that
+ * gains an arm reds until the row is deleted, and an unlisted gap reds
+ * immediately. Each row also carries a `kind` per parameter: `unbuilt` for a
+ * stage nobody has written yet, `structural` for a category error no DSP will
+ * ever close. Only the census's own reasons live there; panel treatment is
+ * separate.
  */
 const KNOWN_ENGINE_GAPS = NATIVE_DSP_ENGINE_GAPS;
-
-// ── Source reading ─────────────────────────────────────────────────────────
 
 /** Strip line and block comments so neither brace matching nor scanning sees prose. */
 function stripComments(source: string): string {
@@ -409,9 +388,7 @@ function readSource(relativePath: string): string {
     return stripComments(readFileSync(join(REPO_ROOT, relativePath), 'utf8'));
 }
 
-// ── Rust side: the names `set_param` matches on ────────────────────────────
-
-/** Absolute `.rs` files under `path`, which may itself be a file. */
+/** Absolute Rust source files under `path`, which may itself be a file. */
 function collectRustSources(path: string): string[] {
     if (statSync(path).isFile()) {
         return path.endsWith('.rs') ? [path] : [];
@@ -463,11 +440,11 @@ function readParamFunctionBodies(source: string): string[] {
 /**
  * Every wire name in match-arm position, including `"a" | "b" => …` chains.
  *
- * An arm element may be a string literal or an all-caps const the
- * shared-constants campaign substituted for one (`MIX =>`); the const resolves
- * through `readRustConstReferences`, and one that names no literal `&str` is
- * skipped rather than guessed at. Whitespace is collapsed first so an arm list
- * broken across lines reads the same as one written on a single line.
+ * An arm element may be a string literal or an all-caps const (`MIX =>`); the
+ * const resolves through `readRustConstReferences`, and one that names no
+ * literal `&str` is skipped rather than guessed at. Whitespace is collapsed
+ * first so an arm list broken across lines reads the same as one written on a
+ * single line.
  */
 function readMatchArmNames(body: string, references: RustConstReferences): string[] {
     const flattened = body.replaceAll(/\s+/g, ' ');
@@ -511,8 +488,7 @@ function readArmsFromFiles(files: readonly string[]): ReadonlySet<string> {
  *
  * A shared directory yields everything under it *minus* whatever an alternative
  * claims and minus the out-of-band sub-trees. That subtraction is the whole
- * point: `crates/proof-chamber/src` listed as shared must not hand `fdn.rs`'s
- * arms to the plate.
+ * point: a shared directory must not hand one alternative's arms to another.
  */
 function resolveEngineFiles(deviceType: NativeDspDeviceType): {
     shared: readonly string[];
@@ -542,13 +518,9 @@ function resolveEngineFiles(deviceType: NativeDspDeviceType): {
  * The wire value on the left of the arrow is what distinguishes the dispatch
  * from every other `match` over the same enum: `process` and `get_latency`
  * bind a variant on the *left* of `=>`, this one names one on the right. The
- * value arrives as a digit or — since the shared-constants campaign named the
- * wire ids — as the const holding one (`ALGORITHM_FDN8 =>`), resolved through
- * `readRustConstReferences`; a const that names no literal number is skipped
- * rather than guessed at. The pattern used to require a payload parenthesis
- * too, and the variants a wire value selects no longer carry one, because the
- * engines moved out of the enum so that selecting one stops allocating on the
- * render thread.
+ * value arrives as a digit or as the const holding one (`ALGORITHM_FDN8 =>`),
+ * resolved through `readRustConstReferences`; a const that names no literal
+ * number is skipped rather than guessed at.
  */
 function readSelectorWireValues(deviceType: NativeDspDeviceType): ReadonlyMap<number, string> {
     const config = ENGINE_SOURCES[deviceType];
@@ -579,8 +551,6 @@ function readSelectorWireValues(deviceType: NativeDspDeviceType): ReadonlyMap<nu
     return wire;
 }
 
-// ── TypeScript side: the translation each processor performs ───────────────
-
 function readTranslationTable(sourcePath: string, constName: string): ReadonlyMap<string, string> {
     const source = readSource(sourcePath);
     const declaration = source.indexOf(`const ${constName}`);
@@ -589,7 +559,7 @@ function readTranslationTable(sourcePath: string, constName: string): ReadonlyMa
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration));
     const entry = /([A-Za-z_]\w*)\s*:\s*'([\w-]+)'/g;
-    return new Map([...block.matchAll(entry)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(entry)).map((match) => [match[1]!, match[2]!]));
 }
 
 /**
@@ -605,7 +575,7 @@ function readCamelToSnakeOverrides(sourcePath: string, functionName: string): Re
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration)).replaceAll(/\s+/g, ' ');
     const override = /=== '(\w+)'\s*\)\s*\{\s*return '(\w+)'/g;
-    return new Map([...block.matchAll(override)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(override)).map((match) => [match[1]!, match[2]!]));
 }
 
 function buildTranslator(deviceType: NativeDspDeviceType): (paramId: string) => string {
@@ -631,8 +601,6 @@ function buildTranslator(deviceType: NativeDspDeviceType): (paramId: string) => 
     };
 }
 
-// ── Population ─────────────────────────────────────────────────────────────
-
 type NativeDescriptor = {
     readonly deviceType: NativeDspDeviceType;
     readonly paramIds: readonly string[];
@@ -655,7 +623,12 @@ const NATIVE_DESCRIPTORS: readonly NativeDescriptor[] = BUILTIN_PLUGINS.flatMap(
     return [
         {
             deviceType,
-            paramIds: [...descriptor.parameters.map((param) => param.id), ...internalParameterValues.keys()],
+            paramIds: [
+                ...descriptor.parameters.map((param) => param.id),
+                ...Array.from(internalParameterValues.keys()).filter(
+                    (key) => deviceType !== 'bacteria' || key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY
+                ),
+            ],
             legalSets,
             internalParameterValues,
         },
@@ -674,7 +647,7 @@ const ENGINE_PARAM_NAMES = new Map<NativeDspDeviceType, ReadonlyMap<string, Read
     NATIVE_DSP_DEVICE_TYPES.map((deviceType) => [
         deviceType,
         new Map(
-            [...ENGINE_FILES.get(deviceType)!.perEngine].map(([engineId, files]) => [
+            Array.from(ENGINE_FILES.get(deviceType)!.perEngine).map(([engineId, files]) => [
                 engineId,
                 readArmsFromFiles(files),
             ])
@@ -695,9 +668,8 @@ const TRANSLATORS = new Map<NativeDspDeviceType, (paramId: string) => string>(
  *
  * A device with no selector has exactly its default. Dutch Oven's convolution
  * and hybrid engines are built and render but no `algorithm` value constructs
- * them (`lib.rs:338-357`), so they are deliberately absent: a census that
- * demanded descriptor coverage from an engine nothing can reach would be
- * inventing work.
+ * them, so they are deliberately absent: a census that demanded descriptor
+ * coverage from an engine nothing can reach would be inventing work.
  */
 function selectableEngineIds(deviceType: NativeDspDeviceType): readonly string[] {
     const config = ENGINE_SOURCES[deviceType];
@@ -800,29 +772,43 @@ function isDeclaredGap(deviceType: NativeDspDeviceType, engineId: string, paramI
 }
 
 describe('descriptor parameter ids are welded to engine set_param arms', () => {
+    it('treats the Bacteria revision as a construction-only value, never an automatable scalar', () => {
+        const descriptor = NATIVE_DESCRIPTORS.find((entry) => entry.deviceType === 'bacteria');
+        expect(descriptor?.internalParameterValues.get(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(2);
+        expect(
+            isInternalDeviceParameter({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(true);
+        expect(
+            isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(false);
+        expect(SHARED_PARAM_NAMES.get('bacteria')?.has(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(false);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 2 })).toEqual([
+            'linearCrossoverRevision',
+        ]);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 3 })).toEqual([]);
+    });
+
     it('reads the Rust arms it claims to read', () => {
-        // An absence assertion needs a presence pin (ADR 0015 rule 4). If the
-        // repo-root walk or the arm regex went blind every device would report
-        // an empty set, but a subtler break — bodies truncated at the first
-        // `format!`, or arms only ever read from one file — would not show up in
-        // the orphan list at all. Pin arms from three different files, and the
-        // shape that must stay absent.
+        // An absence assertion needs a presence pin. If the repo-root walk or
+        // the arm regex went blind every device would report an empty set, but
+        // a subtler break — bodies truncated at the first `format!`, or arms
+        // only ever read from one file — would not show up in the orphan list
+        // at all. Pin arms from three different files, and the shape that must
+        // stay absent.
         const bacteria = SHARED_PARAM_NAMES.get('bacteria')!;
 
-        expect(bacteria.has('crossoverFreq1')).toBe(true); // engine.rs, BacteriaEngine
-        expect(bacteria.has('gain')).toBe(true); // engine.rs, BandChain
-        expect(bacteria.has('grainSize')).toBe(true); // granular.rs
+        expect(bacteria.has('crossoverFreq1')).toBe(true);
+        expect(bacteria.has('gain')).toBe(true);
+        expect(bacteria.has('grainSize')).toBe(true);
         expect(bacteria.has('bandGain')).toBe(false);
     });
 
     it('keeps one alternative’s arms out of the next one’s set', () => {
-        // The pin for the split itself. Before it, all five reverb engines read
-        // out of one directory and any arm satisfied all of them. `matrix` is
-        // the FDN's feedback-matrix selector and exists nowhere else; `dispersion`
-        // is the spring's; `reverse_time` is the reverse engine's. Each must be
-        // visible to exactly its own engine, and the shared set — `lib.rs` and
-        // the stages every algorithm runs — must hold the two globals and none
-        // of the three.
+        // The pin for the split itself. `matrix` is the FDN's feedback-matrix
+        // selector and exists nowhere else; `dispersion` is the spring's;
+        // `reverse_time` is the reverse engine's. Each must be visible to exactly
+        // its own engine, and the shared set — the dispatcher and the stages
+        // every algorithm runs — must hold the two globals and none of the three.
         const dutchOven = ENGINE_PARAM_NAMES.get('dutch-oven')!;
         const shared = SHARED_PARAM_NAMES.get('dutch-oven')!;
 
@@ -833,7 +819,7 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
         expect(dutchOven.get('reverse')!.has('reverse_time')).toBe(true);
         expect(dutchOven.get('fdn')!.has('reverse_time')).toBe(false);
 
-        expect(shared.has('algorithm')).toBe(true); // lib.rs, before the forward
+        expect(shared.has('algorithm')).toBe(true);
         expect(shared.has('vintage')).toBe(true);
         expect(shared.has('fdn_damping_version')).toBe(true);
         expect(shared.has('matrix')).toBe(false);
@@ -846,7 +832,7 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
         const source = readSource(`${PROOF_CHAMBER}/lib.rs`);
         const armStart = source.indexOf('"fdn_damping_version" =>');
         const arm = readBalancedBlock(source, source.indexOf('{', armStart));
-        const supportedVersions = [...arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g)]
+        const supportedVersions = Array.from(arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g))
             .filter((match) => match[1] === match[2])
             .map((match) => Number(match[1]));
 
@@ -859,13 +845,13 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
     it('does not let an out-of-band sub-tree vouch for a device-level id', () => {
         // Toaster's pad engines are reached through `set_pad_param`, never
         // through the descriptor's route. These three are arms no file outside
-        // `engines/` carries — the kick's transient click, the modal engine's
-        // exciter and the cymbal's shimmer — so if the exclusion stopped
-        // working they would appear in the device's arm set and a descriptor
-        // could advertise any of them and pass.
+        // the pad engines carries — the kick's transient click, the modal
+        // engine's exciter and the cymbal's shimmer — so if the exclusion
+        // stopped working they would appear in the device's arm set and a
+        // descriptor could advertise any of them and pass.
         const toaster = SHARED_PARAM_NAMES.get('toaster')!;
 
-        expect(toaster.has('master_gain')).toBe(true); // engine.rs, kit level
+        expect(toaster.has('master_gain')).toBe(true);
         expect(toaster.has('click_level')).toBe(false);
         expect(toaster.has('exciter_length')).toBe(false);
         expect(toaster.has('shimmer_rate')).toBe(false);
@@ -944,11 +930,12 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
     });
 
     it('every advertised parameter reaches the engine the device runs by default', () => {
-        // The assertion #1481 needed and did not have. `early_late` was welded
-        // by `fdn.rs` while `ProofChamber::set_param` dropped it, and the plate
-        // is what a freshly constructed Dutch Oven is — so every project heard a
-        // dead knob while the census stayed green. No exemption table stands in
-        // front of this one.
+        // The assertion that stops a dead knob on the default engine.
+        // `early_late` was welded by the FDN while `ProofChamber::set_param`
+        // dropped it, and the plate is what a freshly constructed Dutch Oven is
+        // — so a fresh project heard a dead knob on its default plate while the
+        // census stayed green.
+        // No exemption table stands in front of this one.
         const orphans: string[] = [];
         for (const { deviceType, paramIds } of NATIVE_DESCRIPTORS) {
             for (const paramId of paramIds) {
@@ -1054,9 +1041,9 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
     it('the wire value → engine map production reads is the dispatch Rust performs', () => {
         // `ProofChamberPanel` gates its controls on the gap table, and to pick
         // the row it needs to know which engine the selected algorithm runs.
-        // Production cannot read `lib.rs` — it ships to a browser — so it
-        // declares the mapping in `#/utils/nativeDspEngineGaps`. This is the
-        // weld for that declaration: the dispatch is scanned out of the Rust
+        // Production cannot read the Rust dispatch — it ships to a browser — so
+        // it declares the mapping in `DUTCH_OVEN_ENGINE_BY_WIRE_VALUE`. This is
+        // the weld for that declaration: the dispatch is scanned out of the Rust
         // exactly as the arms are, and the two must agree in both directions.
         // A new algorithm wired in Rust, or a renumbered one, reds here rather
         // than silently pointing the panel at the wrong engine's gap row.

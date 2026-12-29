@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, readFileSync } from 'node:fs';
 import { devNull } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readCustomLaneId } from './customLanePath.ts';
@@ -16,12 +16,9 @@ import {
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
     assertRequiredRepository,
-    assertTrustedExecutingBlob,
     authenticateOrchestratorSession,
     authenticatePublishingAuthor,
     isAuthorBotNodeId,
-    githubAuthorizationGitEnv,
-    originMainBlob,
     parseGraphqlResponse,
     parseJson,
     removalLockPid,
@@ -48,7 +45,6 @@ import {
     issueRelationshipFromBody,
     LEGACY_LANE_BRANCH_PREFIX,
     parseLaneBranch,
-    readGuardFailureReceipt,
     TITLE_PATTERN,
     TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GH_PATH_ENV,
@@ -56,7 +52,6 @@ import {
     TRUSTED_ORIGIN_COMMIT_ENV,
     TRUSTED_PRIMARY_ROOT_ENV,
     whatFromBody,
-    type GuardFailureReceipt,
     type IssueRelationship,
     type LaneChangeType,
     assertNoAdoptionGuardFailure,
@@ -73,6 +68,7 @@ import {
     adoptionPathExists,
     assertAdoptionParent,
 } from './prContract.ts';
+import { measure } from './prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     executePullRequestReadyTransition,
@@ -99,8 +95,9 @@ import {
     stackPublicationBase,
     writeLaneStack,
 } from './stackedLanes.ts';
-import { assertObservableTestInstructions, testInstructionsWithoutScreenshots } from './testInstructions.ts';
+import { assertValidTestInstructions } from './testInstructionValidation.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
+import { bindPublishLauncher } from './trustedLauncherBinding.ts';
 
 export { canonicalPath, containsPath };
 
@@ -140,7 +137,7 @@ export const PRODUCT_SCOPE_PREFIXES = ['src/modules/', 'src/components/', 'elect
  * The `--test` contract the usage line has no room to state, printed under it by `--help`. Usage
  * stays one line because refusals embed it verbatim; the rule rides beside it.
  */
-export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) it must give only user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
+export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) write user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
 
 /**
  * The same authoring-model rule `lane:open` enforces, mirrored here rather than imported: the
@@ -160,7 +157,7 @@ function normalizeAuthorModel(token: string): string {
     return normalized;
 }
 
-type TrustedPublishRuntime = {
+export type TrustedPublishRuntime = {
     primaryRoot: string;
     commonDir: string;
     gitPath: string;
@@ -674,6 +671,7 @@ export type PublishLanePort = {
     stackBase?: (lane: string, branch: string, head: string, main: string) => StackPublicationContext | undefined;
     pinStackParent?: (branch: string, number: number) => void;
     reportDiff?: (lane: string, base: string, head: string) => void;
+    reportOpeningSize?: (lane: string, base: string, head: string) => void;
     /** Read after the push: the pull request's live mergeability, never a pre-push guess. */
     readPullRequestMergeability: (number: number) => PullRequestMergeability;
     /** The paths a real trial merge of `base` and `head` conflicts on, in the lane's own repository. */
@@ -697,7 +695,6 @@ export type PublishLanePort = {
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
     log: (message: string) => void;
-    guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
 };
 
 export function parsePublishLaneArgs(args: string[]): {
@@ -1333,10 +1330,25 @@ function resolveAuthorizedLane(
     }
     const currentBaseSha = port.baseSha();
     const baseSha = authorization?.baseSha ?? currentBaseSha;
-    if (currentBaseSha !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, currentBaseSha, 'during authorization');
     return { worktrees, lane, headSha, baseSha };
+}
+
+function assertPublicationBase(
+    branch: string,
+    head: string,
+    expected: string,
+    observed: string,
+    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step'
+): void {
+    if (observed !== expected) {
+        const target = `${branch} at authorized head ${head}`;
+        const recovery =
+            phase === 'after the remote branch step'
+                ? 'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. Before rerunning, reconcile the remote source ref and exact PR state, head and base. Retain the evidence and stop on ambiguity or conflict.'
+                : 'No remote publication write was attempted. Verify the same owned lane and head, then rerun the original protected pnpm lane:publish command from the protected primary.';
+        fail(`GitHub main moved ${phase} for ${target}: expected ${expected}, observed ${observed}. ${recovery}`);
+    }
 }
 
 export function readyLanePullRequest(
@@ -1348,12 +1360,12 @@ export function readyLanePullRequest(
         fail('ready transition requires branch pull-request read and ready-mutation ports');
     }
     const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
+    // Validate any registered explicit-lane binding; its identifier no longer gates readiness.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     return executePullRequestReadyTransition({
         lane,
         headSha,
         baseSha,
-        laneName,
         port,
         dirtyFailureMessage: DIRTY_LANE_FAILURE,
         objectStoreRewritesMessage: objectStoreRewritesRefusal,
@@ -1383,15 +1395,8 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
-    const guardFailure = port.guardFailure(laneName);
-    if (guardFailure !== undefined) {
-        fail(
-            `refusing publish: lane ${lane.branch} has an unresolved guard-failure receipt ` +
-                `(${guardFailure.reason} at ${guardFailure.headSha.slice(0, 9)} during '${guardFailure.command} ${guardFailure.args.join(' ')}'): ` +
-                `prove it resolved under pnpm guard or run 'pnpm guard --recover' before publishing`
-        );
-    }
+    // Validate any registered explicit-lane binding; its identifier no longer gates publication.
+    void readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path);
     if (laneIssue !== undefined && !port.issueExists(laneIssue)) {
         fail(`issue #${laneIssue} does not exist in ${REQUIRED_REPOSITORY}`);
     }
@@ -1476,29 +1481,20 @@ export function publishLane(
     if (rewrites.graftsFile !== undefined || rewrites.replaceRefs > 0) {
         fail(objectStoreRewritesRefusal(lane.branch, rewrites));
     }
-    // Gated on the flag, never the resolved value: a body preserved verbatim from an existing pull
-    // request (--test omitted) is not re-judged, so in-flight pull requests keep their semantics,
-    // while every fresh create and explicit rewrite teaches an observable step when the change is
-    // product scope. The classification read follows the object-store verification, so no rewrite
-    // can split what it reads from what the push packs, and it still lands before any remote write,
-    // so a refusal leaves nothing pushed. A legacy lane is exempt outright, before the classifier
-    // ever sees `testInstructions`: `pullRequestWrite` already writes no body for it (see its
-    // legacy contract above), so there is no body this gate could be protecting, and a legacy
-    // `--test` is free text the operator chose for some unrelated purpose. Judging it anyway would
-    // refuse a push-only publish over text it discards, and would hand the classifier's regex work
-    // an unbounded value nothing has capped — this check must short-circuit on `lane.legacy` before
-    // reading `testInstructions` at all, not merely skip acting on the result.
+    // Validate structural `--test` constraints (byte limit and screenshot attachment URLs) before
+    // any remote write. A legacy lane writes no body, so it skips this check outright.
     if (!lane.legacy && testInstructions !== undefined) {
-        const writtenSteps = testInstructionsWithoutScreenshots(testInstructions);
-        const changedPaths = port.changedPaths(lane.path, comparisonHead, headSha);
-        if (isProductScopeChange(changedPaths)) {
-            assertObservableTestInstructions(writtenSteps);
-        }
+        assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
+    if (write !== undefined && write.existing === undefined) {
+        if (stack === undefined || stack.branch === REQUIRED_BASE_BRANCH) {
+            port.reportOpeningSize?.(lane.path, baseSha, headSha);
+        } else {
+            port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
+        }
     }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext();
     const mutationPort = adopted?.bind() ?? port;
     // The pin is permanent (a recorded parent pull request is never replaced), so it waits until
@@ -1507,9 +1503,7 @@ export function publishLane(
         port.pinStackParent?.(lane.branch, stack.parentNumber);
     }
     mutationPort.push(lane.path, lane.branch, headSha);
-    if (port.baseSha() !== baseSha) {
-        fail('origin/main changed after its permission-scoped token was minted');
-    }
+    assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'after the remote branch step');
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this
     // create-or-update, and the collision guard in resolution has already proven any same-named
@@ -1941,10 +1935,10 @@ function warnOnBranchTypeMismatch(
  * and none of those rules can fire. A legacy lane carrying only merges above `origin/main` therefore
  * still publishes, because pushing is the whole of what publishing it means.
  *
- * The product-scope how-to-test gate in `publishLane` is exempted the same way but not by this
- * function: `testInstructions` reaches that gate directly, never through the `write` this function
- * returns, so returning `undefined` here does not by itself protect it. That gate carries its own
- * `lane.legacy` check for exactly this reason.
+ * Structural `--test` validation in `publishLane` is exempted the same way but not by this
+ * function: `testInstructions` reaches that check directly, never through the `write` this function
+ * returns, so returning `undefined` here does not by itself protect it. That check carries its own
+ * `lane.legacy` guard for exactly this reason.
  */
 function pullRequestWrite(
     issue: number | undefined,
@@ -2393,6 +2387,21 @@ export function shellPort(
             }
             console.log(formatReviewDiffSummary(summarizeReviewDiff(lane, result.stdout)));
         },
+        reportOpeningSize: (lane, base, head) => {
+            try {
+                const result = measure(base, head, lane, executables.git);
+                const { files, added, deleted } = result.categories.production;
+                if (!result.productionLines.complete) {
+                    console.log('Production line evidence is incomplete; binary changes have unknown line counts.');
+                }
+                if (result.advisory.warn === true) {
+                    console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
+                    console.log('Consider splitting independent changes.');
+                }
+            } catch {
+                console.log('PR size advisory unavailable. Publication will continue.');
+            }
+        },
         // Merge-base range, like reportDiff above: a two-dot range would diff against main's moving
         // tip, so unrelated origin/main movement past the merge base would fabricate product scope
         // for a lane that never touched it. Classified from the lane root like reportDiff, so the
@@ -2510,7 +2519,6 @@ export function shellPort(
         log: (message) => {
             console.log(message);
         },
-        guardFailure: (laneName) => readGuardFailureReceipt(primaryRoot, laneName),
     };
 }
 
@@ -2686,24 +2694,9 @@ export function parsePublishWorktrees(value: string): PublishWorktree[] {
 }
 
 function trustedPublicationContext() {
-    const executingFile = fileURLToPath(import.meta.url);
     const cwd = process.cwd();
     const runtime = trustedPublishRuntime();
-    const authorizationEnv = githubAuthorizationGitEnv();
-    if (realpathSync(cwd) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:publish must be launched from the protected primary checkout');
-    }
-    const executingBlob = originMainBlob(
-        'scripts/publishLane.ts',
-        cwd,
-        authorizationEnv,
-        runtime.gitPath,
-        runtime.originCommit
-    );
-    if (executingBlob === undefined) {
-        fail('lane:publish source is unavailable at the trusted execution pin');
-    }
-    assertTrustedExecutingBlob('scripts/publishLane.ts', executingFile, executingBlob);
+    const authorizationEnv = bindPublishLauncher(runtime);
     const primaryRoot = resolvePrimaryRoot(
         (_command, commandArgs, directory) =>
             spawnCapture(runtime.gitPath, commandArgs, { cwd: directory, env: authorizationEnv }),
@@ -2856,8 +2849,19 @@ function adoptionReservationPort(
 ): Pick<AdoptionPort, 'reserve' | 'add'> {
     return {
         reserve: (record) => {
-            run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, `refs/heads/${record.pullRequest.branch}`]);
-            if (git(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']) !== record.pullRequest.head) {
+            const fetchedHead = withIsolatedReadGitTransport(
+                { capture: (args) => git(args), run: (args) => run(args) },
+                (transport) => {
+                    transport.run([
+                        'fetch',
+                        '--no-tags',
+                        GITHUB_HTTPS_REMOTE,
+                        `refs/heads/${record.pullRequest.branch}`,
+                    ]);
+                    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+                }
+            );
+            if (fetchedHead !== record.pullRequest.head) {
                 fail('adopted branch moved during fetch');
             }
             assertAdoptedPullRequest(observe(record.pullRequest.number), record.pullRequest, record.pullRequest.head);

@@ -151,7 +151,7 @@ export function readDenseElasticProject(companionIds: string[], historyHeads?: H
             notes: Object.values(notes).reduce((count, clipNotes) => count + clipNotes.length, 0),
             lastMidiTrack: lastMidiTrack?.name,
             // The named format materializes both neutral expression defaults on reopen.
-            lastMidiClipNotes: notes['dense-clip-31-7']?.map(({ pressure = 0, pitchBend = 0, ...note }) => ({
+            lastMidiClipNotes: notes['dense-clip-31-7'].map(({ pressure = 0, pitchBend = 0, ...note }) => ({
                 ...note,
                 pressure,
                 pitchBend,

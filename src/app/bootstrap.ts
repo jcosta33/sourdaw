@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    setDeviceParameter,
+    createMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -39,6 +39,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
     updateDevicePatch,
@@ -50,6 +51,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import {
+    captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     isValidAutomationTimeStateRestorePlan,
@@ -60,13 +62,13 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { configureCollaborationAssetOwner, configureSharedProjectOpener } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
     configureDurableAssetCommitProof,
     getAssetTransfer,
-    leaveSession,
+    leaveSessionForProjectSwitch,
 } from '#/modules/Collaboration/useCases';
 import { registerMidiTransforms } from '#/modules/Command/stores';
 import {
@@ -83,7 +85,7 @@ import {
     syncActionReplayMetadata,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
+import { createMappedDeviceParameterCoordinator, setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
     captureProjectRootIdentity,
     initBranchState,
@@ -118,6 +120,7 @@ import {
     initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
+    openSharedProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
@@ -136,8 +139,9 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
@@ -156,7 +160,9 @@ import { initCrumbsModePush } from './initCrumbsModePush';
 import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
+import { initYeastRackReachability } from './initYeastRackReachability';
 import { registerCommandPorts } from './registerCommandPorts';
+import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
@@ -209,6 +215,7 @@ function registerCorePorts(): void {
     configureDurableAssetCommitProof({
         getDisposition: getVersionedCommandBatchCommitDisposition,
     });
+    configureSharedProjectOpener({ openSharedProject });
 }
 
 function recoverInterruptedAgentWork(): void {
@@ -249,7 +256,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 
@@ -281,7 +293,7 @@ function configureProjectTimeAndIdentity(): void {
     });
     configureProjectOriginalMediaPort();
     setProjectIdentityTransitionDependencies({
-        leaveCollaborationSession: leaveSession,
+        leaveCollaborationSession: leaveSessionForProjectSwitch,
         resumeDurableAssetOwnerHandoffsAfterProjectLoad: async (authority) => {
             const isCurrentOwner = () =>
                 !authority.signal.aborted && authority.isCurrent() && getDurableProjectOwnerId() === authority.ownerId;
@@ -305,6 +317,8 @@ function configureProjectTimeAndIdentity(): void {
 }
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
         teardownYeastRuntime();
@@ -326,6 +340,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
+        stopWindowVisibility();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -386,6 +401,8 @@ function configureDeviceControlDependencies(): void {
         getCompensationDelay,
     });
 
+    registerCompoundModulationRestore();
+
     setModulationDependencies({
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {
@@ -404,10 +421,15 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+        captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+        captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+    });
+    const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter,
+        setDeviceParameter: mappedDeviceParameter,
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,
@@ -483,6 +505,7 @@ function startProjectObservers(): void {
     initStalenessDetection();
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
+    initYeastRackReachability();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.

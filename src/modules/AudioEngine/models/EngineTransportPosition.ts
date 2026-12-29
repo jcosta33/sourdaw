@@ -59,6 +59,8 @@ export type EngineTransportPosition = {
     /** The native default input served a block for the installed monitor graph. */
     inputMonitorReady?: boolean;
     clapAuxReturnReadiness?: Readonly<Partial<Record<string, ClapAuxReturnReadiness>>>;
+    /** The native snapshot explicitly supplied every return, including an empty table. */
+    clapAuxReturnReadinessComplete?: true;
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;
@@ -100,6 +102,19 @@ export type EngineTransportPosition = {
      * true one.
      */
     tunerTelemetry: Readonly<Record<string, NativeTunerReading>>;
+    /**
+     * What every native Fermenter body last rendered, keyed by the device id
+     * the project knows it by.
+     *
+     * Keyed by every Fermenter device the native graph holds, on whatever strip
+     * and whether or not this session is the carrier sounding it — the same
+     * law {@link EngineTransportPosition.tunerTelemetry} states. A reader that
+     * has not confirmed the device sits on this session's carried, audible
+     * strip has no business trusting the reading it finds under that id: the
+     * Web Audio twin is what the musician hears then, and its own meter is the
+     * true one.
+     */
+    fermenterTelemetry?: Readonly<Record<string, NativeFermenterReading>>;
 };
 
 /** One callback's exclusive-end presentation estimate, in native monotonic seconds. */
@@ -139,6 +154,21 @@ export type NativeTunerReading = Readonly<{
     midiNote: number;
 }>;
 
+/**
+ * One Fermenter body's meter and voice count, as the native payload carries it.
+ *
+ * `activeVoices` is the instrument's own count after the window rendered, not
+ * the worklet slot's encoded-zero convention. `scope` is the fixed 128-sample
+ * left-channel window; the renderer copies it into a fresh `Float32Array` for
+ * the panel.
+ */
+export type NativeFermenterReading = Readonly<{
+    activeVoices: number;
+    peakL: number;
+    peakR: number;
+    scope: readonly number[];
+}>;
+
 /** The shape a stopped engine reports, and the shape the browser build reports. */
 export const stoppedEngineTransportPosition: EngineTransportPosition = {
     captureClock: null,
@@ -155,6 +185,7 @@ export const stoppedEngineTransportPosition: EngineTransportPosition = {
     masterPeak: 0,
     stripPeaks: {},
     tunerTelemetry: {},
+    fermenterTelemetry: {},
 };
 
 export type {

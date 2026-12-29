@@ -4,6 +4,7 @@ import { type LucideIcon } from 'lucide-react';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type QuietActionRowProps = {
     icon: LucideIcon;
@@ -22,7 +23,8 @@ export const QuietActionRow = ({ icon: Icon, label, title, ariaLabel, onClick }:
         aria-label={ariaLabel}
         className={cn(
             'flex h-7 w-full items-center gap-2 rounded-[4px] py-0 pr-2 pl-1 text-left text-compact text-text-secondary hover:bg-[var(--color-browser-row-hover)] hover:text-foreground',
-            FOCUS_ROW_CLASS_NAME
+            FOCUS_ROW_CLASS_NAME,
+            FORCED_EDGE_CLASS_NAME
         )}
         onClick={onClick}
     >

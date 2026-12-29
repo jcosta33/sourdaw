@@ -50,6 +50,13 @@ type KneadClip = {
      * only a beat is meaningful without it.
      */
     startSeconds: number;
+    /**
+     * Song-time bounds of the clip in an offline render. Playback compares a
+     * beat because its transport publishes one; the offline clock only has
+     * integrated song seconds, so the publisher supplies the same range there.
+     */
+    startSongSeconds?: number;
+    endSongSeconds?: number;
     blobs: KneadClipBlob[];
     /**
      * Per-clip pitch-correction settings. `syncKneadState` already ships the
@@ -62,9 +69,9 @@ type KneadClip = {
 };
 
 /**
- * Fallbacks for a clip record that predates these fields, matching the seed in
- * `Knead/useCases/updateClipKneadState.ts` and the editor's own `?? 25` /
- * `?? true` so a reloaded project renders what its panel shows.
+ * Fallbacks for a clip record that predates these fields, matching the clip
+ * seed and the editor's own defaults so a reloaded project renders what its
+ * panel shows.
  */
 const DEFAULT_RETUNE_SPEED_MS = 25;
 const DEFAULT_FORMANT_PRESERVE = true;
@@ -72,15 +79,15 @@ const DEFAULT_FORMANT_PRESERVE = true;
 type KneadMsg =
     | { type: 'init'; transportSAB?: SharedArrayBuffer }
     | { type: 'update-state'; clips: Record<string, KneadClip> }
+    | { type: 'offline-clock'; offsetSeconds: number }
     | { type: 'param'; name: string; value: number }
     | { type: 'bypass'; bypassed: boolean }
     | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
-// Transport SAB layout — kept in lockstep with the writer in
-// repositories/webAudioEngine/createTransportClock.ts (TRANSPORT_F64 / TRANSPORT_SEQ_I32).
-// The eight f64 data fields are guarded by a seqlock counter in the Int32 view;
-// the reader retries while the counter is odd (write in progress) or changes
-// across the read, so it never consumes a snapshot torn across the field writes.
+// Transport SAB layout, kept in lockstep with the app-side writer: the eight
+// f64 data fields are guarded by a seqlock counter in the Int32 view; the
+// reader retries while the counter is odd (write in progress) or changes across
+// the read, so it never consumes a snapshot torn across the field writes.
 const TRANSPORT_BEAT_F64 = 0;
 const TRANSPORT_IS_PLAYING_F64 = 5;
 const TRANSPORT_POSITION_SECONDS_F64 = 8;
@@ -121,6 +128,8 @@ class KneadProcessor extends AudioWorkletProcessor {
     _transportSAB: SharedArrayBuffer | null = null;
     _transportView: Float64Array | null = null;
     _transportSeqView: Int32Array | null = null;
+    _offlineClock = false;
+    _offlineSongTimeOffsetSeconds = 0;
 
     _clips: Record<string, KneadClip> = {};
 
@@ -157,6 +166,9 @@ class KneadProcessor extends AudioWorkletProcessor {
                     wasmModule = null;
                 } else if (msg.type === 'update-state') {
                     this._clips = msg.clips;
+                } else if (msg.type === 'offline-clock') {
+                    this._offlineClock = true;
+                    this._offlineSongTimeOffsetSeconds = msg.offsetSeconds;
                 } else if (msg.type === 'param' && this._instance !== null && this._ready && !this._faulted) {
                     applyKneadParam(this._instance, msg.name, msg.value);
                 } else if (msg.type === 'bypass') {
@@ -204,27 +216,32 @@ class KneadProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
+        const blockStartFrame = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 
-        if (!this._ready || this._faulted || !input || !output || input.length === 0 || output.length === 0) {
+        if (!this._ready || this._faulted || !output || output.length === 0) {
             if (input && output) {
                 this._passthrough(input, output);
             }
             return true;
         }
 
-        const in0 = input[0];
-        if (!in0) {
+        const in0 = input?.[0];
+        const disconnected = !input || input.length === 0;
+        const frames = in0?.length ?? output[0]?.length;
+        if ((!in0 && !disconnected) || frames === undefined) {
             return true;
         }
-        const frames = in0.length;
 
         // Resolve current temporal position
         let currentShiftSemitones = 0;
         let currentRetuneSpeedMs = DEFAULT_RETUNE_SPEED_MS;
         let currentFormantPreserve = DEFAULT_FORMANT_PRESERVE;
+        let currentBeat = 0;
+        let songTimeSeconds = 0;
+        let isPlaying = false;
+        let selectBySongSeconds = false;
         if (this._transportView && this._transportSeqView) {
             const view = this._transportView;
             const seq = this._transportSeqView;
@@ -238,9 +255,6 @@ class KneadProcessor extends AudioWorkletProcessor {
             // beats; the song seconds beside it are what the blob windows are
             // measured in. Both come from the same snapshot, so they can never
             // describe different instants.
-            let currentBeat = 0;
-            let songTimeSeconds = 0;
-            let isPlaying = false;
             for (let attempt = 0; attempt <= TRANSPORT_SEQ_MAX_RETRIES; attempt++) {
                 const before = Atomics.load(seq, TRANSPORT_SEQ_I32);
                 currentBeat = view[TRANSPORT_BEAT_F64] ?? 0;
@@ -251,70 +265,90 @@ class KneadProcessor extends AudioWorkletProcessor {
                     break;
                 }
             }
+        } else if (this._offlineClock) {
+            // The offline chain has no transport snapshot to read. Its publisher
+            // supplies the song clock at this worklet's input, which is the same
+            // clock playback's transport reports for the scheduled material.
+            isPlaying = true;
+            selectBySongSeconds = true;
+            songTimeSeconds = blockStartFrame / sampleRate + this._offlineSongTimeOffsetSeconds;
+        }
 
-            if (isPlaying) {
-                let activeClip: KneadClip | null = null;
-                for (const clipId in this._clips) {
-                    const clip = this._clips[clipId];
-                    if (clip && currentBeat >= clip.startBeat && currentBeat <= clip.endBeat) {
+        if (isPlaying) {
+            let activeClip: KneadClip | null = null;
+            for (const clipId in this._clips) {
+                const clip = this._clips[clipId];
+                if (!clip) {
+                    continue;
+                }
+                if (selectBySongSeconds) {
+                    const startSongSeconds = clip.startSongSeconds;
+                    const endSongSeconds = clip.endSongSeconds;
+                    if (
+                        typeof startSongSeconds === 'number' &&
+                        typeof endSongSeconds === 'number' &&
+                        Number.isFinite(startSongSeconds) &&
+                        Number.isFinite(endSongSeconds) &&
+                        songTimeSeconds >= startSongSeconds &&
+                        songTimeSeconds <= endSongSeconds
+                    ) {
                         activeClip = clip;
+                        break;
+                    }
+                } else if (currentBeat >= clip.startBeat && currentBeat <= clip.endBeat) {
+                    activeClip = clip;
+                    break;
+                }
+            }
+
+            if (activeClip) {
+                // Clip-wide settings, resolved whether or not a blob is
+                // under the playhead: the retune glide has to keep its
+                // time constant while it unwinds off the end of a blob,
+                // which is exactly where the shift target has gone to 0.
+                const retuneSpeedMs = activeClip.retuneSpeedMs;
+                if (typeof retuneSpeedMs === 'number' && Number.isFinite(retuneSpeedMs)) {
+                    currentRetuneSpeedMs = retuneSpeedMs;
+                }
+                if (typeof activeClip.formantPreserve === 'boolean') {
+                    currentFormantPreserve = activeClip.formantPreserve;
+                }
+
+                // A subtraction, not a conversion: both endpoints were
+                // integrated through the tempo map by the main thread.
+                // Dividing the beat by the tempo in force is right only
+                // while the span holds no tempo change, and re-integrating
+                // the map here would put a second implementation of the
+                // scheduler's clock on the audio thread, free to drift from
+                // it. A record arriving without `startSeconds` yields NaN,
+                // which fails every blob comparison below and shifts
+                // nothing — the flat conversion is not a fallback, it is
+                // the defect.
+                const clipTimeSeconds = songTimeSeconds - activeClip.startSeconds;
+
+                // Explicit loop rather than Array.prototype.find: the arrow
+                // passed to find() is a fresh closure allocation per render
+                // quantum, which the RT audio thread must avoid.
+                let blob: KneadClipBlob | null = null;
+                const blobs = activeClip.blobs;
+                for (let index = 0; index < blobs.length; index++) {
+                    const candidate = blobs[index];
+                    if (candidate && clipTimeSeconds >= candidate.startTime && clipTimeSeconds <= candidate.endTime) {
+                        blob = candidate;
                         break;
                     }
                 }
 
-                if (activeClip) {
-                    // Clip-wide settings, resolved whether or not a blob is
-                    // under the playhead: the retune glide has to keep its
-                    // time constant while it unwinds off the end of a blob,
-                    // which is exactly where the shift target has gone to 0.
-                    const retuneSpeedMs = activeClip.retuneSpeedMs;
-                    if (typeof retuneSpeedMs === 'number' && Number.isFinite(retuneSpeedMs)) {
-                        currentRetuneSpeedMs = retuneSpeedMs;
-                    }
-                    if (typeof activeClip.formantPreserve === 'boolean') {
-                        currentFormantPreserve = activeClip.formantPreserve;
-                    }
-
-                    // A subtraction, not a conversion: both endpoints were
-                    // integrated through the tempo map by the main thread.
-                    // Dividing the beat by the tempo in force is right only
-                    // while the span holds no tempo change, and re-integrating
-                    // the map here would put a second implementation of the
-                    // scheduler's clock on the audio thread, free to drift from
-                    // it. A record arriving without `startSeconds` yields NaN,
-                    // which fails every blob comparison below and shifts
-                    // nothing — the flat conversion is not a fallback, it is
-                    // the defect.
-                    const clipTimeSeconds = songTimeSeconds - activeClip.startSeconds;
-
-                    // Explicit loop rather than Array.prototype.find: the arrow
-                    // passed to find() is a fresh closure allocation per render
-                    // quantum, which the RT audio thread must avoid.
-                    let blob: KneadClipBlob | null = null;
-                    const blobs = activeClip.blobs;
-                    for (let index = 0; index < blobs.length; index++) {
-                        const candidate = blobs[index];
-                        if (
-                            candidate &&
-                            clipTimeSeconds >= candidate.startTime &&
-                            clipTimeSeconds <= candidate.endTime
-                        ) {
-                            blob = candidate;
-                            break;
-                        }
-                    }
-
-                    if (blob) {
-                        // originalPitchCenterCents is absent from the persisted clip
-                        // blob schema (Arrangement/Project forks), so after a project
-                        // reload it rehydrates as undefined. A bare subtraction would
-                        // yield NaN and silently corrupt the shift; fall back to the
-                        // current center (zero shift) when the original is not finite.
-                        const originalCents = blob.originalPitchCenterCents;
-                        const baseCents = Number.isFinite(originalCents) ? originalCents : blob.pitchCenterCents;
-                        const centsDelta = blob.pitchCenterCents - baseCents;
-                        currentShiftSemitones = centsDelta / 100;
-                    }
+                if (blob) {
+                    // originalPitchCenterCents is absent from the persisted clip
+                    // blob schema (Arrangement/Project forks), so after a project
+                    // reload it rehydrates as undefined. A bare subtraction would
+                    // yield NaN and silently corrupt the shift; fall back to the
+                    // current center (zero shift) when the original is not finite.
+                    const originalCents = blob.originalPitchCenterCents;
+                    const baseCents = Number.isFinite(originalCents) ? originalCents : blob.pitchCenterCents;
+                    const centsDelta = blob.pitchCenterCents - baseCents;
+                    currentShiftSemitones = centsDelta / 100;
                 }
             }
         }
@@ -338,8 +372,15 @@ class KneadProcessor extends AudioWorkletProcessor {
             const inputLeftPtr = inst.get_input_left_ptr();
             const inputRightPtr = inst.get_input_right_ptr();
 
-            this._inLeftView.get(mem, inputLeftPtr, frames).set(in0);
-            this._inRightView.get(mem, inputRightPtr, frames).set(input[1] ?? in0);
+            const leftInput = this._inLeftView.get(mem, inputLeftPtr, frames);
+            const rightInput = this._inRightView.get(mem, inputRightPtr, frames);
+            if (in0) {
+                leftInput.set(in0);
+                rightInput.set(input?.[1] ?? in0);
+            } else {
+                leftInput.fill(0);
+                rightInput.fill(0);
+            }
 
             const resultPtr = inst.process(frames);
 
@@ -364,7 +405,13 @@ class KneadProcessor extends AudioWorkletProcessor {
             // dry path stays bit-exact. Any ramp still in flight falls through
             // to the crossfade below, which needs the wet buffers.
             if (this._bypassed && this._bypassRamp >= 1) {
-                this._passthrough(input, output);
+                if (input && input.length > 0) {
+                    this._passthrough(input, output);
+                } else {
+                    for (let channel = 0; channel < output.length; channel++) {
+                        output[channel]?.fill(0);
+                    }
+                }
                 return true;
             }
 
@@ -409,17 +456,19 @@ class KneadProcessor extends AudioWorkletProcessor {
                 const dryGain = Math.sin((this._bypassRamp * Math.PI) / 2);
                 const wetGain = Math.cos((this._bypassRamp * Math.PI) / 2);
                 if (out0) {
-                    out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (input[0]?.[frame] ?? 0) * dryGain;
+                    out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (in0?.[frame] ?? 0) * dryGain;
                 }
                 if (out1) {
-                    const dryRight = input[1]?.[frame] ?? input[0]?.[frame] ?? 0;
+                    const dryRight = input?.[1]?.[frame] ?? in0?.[frame] ?? 0;
                     out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
                 }
             }
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
-            this._passthrough(input, output);
+            if (input) {
+                this._passthrough(input, output);
+            }
         }
 
         return true;

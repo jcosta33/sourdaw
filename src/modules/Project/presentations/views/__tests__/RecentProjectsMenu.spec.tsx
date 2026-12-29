@@ -1,12 +1,15 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
+import { buildPortableSourdawFile } from '../../../useCases/projectPersistence/helpers/__tests__/buildPortableSourdawFile';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
 import { openProjectDirectoryFromPicker } from '../../../useCases/projectPersistence/openProjectDirectoryFromPicker';
 import { pendingProjectReplacements } from '../../../useCases/projectPersistence/pendingProjectReplacements';
@@ -18,6 +21,7 @@ import { RecentProjectsMenu } from '../RecentProjectsMenu';
 const mocks = vi.hoisted(() => ({
     projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
     recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
+    abandonImport: vi.fn(),
 }));
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
@@ -37,6 +41,11 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // The Don't Save dialog's answer; Cancel unless a case chooses otherwise.
 vi.mock('#/utils/Notification/confirmUser', () => ({
     confirmUser: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioContext: () => ({ createBuffer: vi.fn() }),
 }));
 
 vi.mock('../../../useCases/recentProjects/loadRecentProject', () => ({
@@ -70,7 +79,11 @@ vi.mock('../../../useCases/fileDialog', () => ({
 }));
 
 vi.mock('../../../useCases/projectPersistence/helpers/runProjectLoadTransaction', () => ({
-    runProjectLoadTransaction: vi.fn(() => ({ isCurrent: () => true, canActivate: () => true })),
+    runProjectLoadTransaction: vi.fn(() => ({
+        isCurrent: () => true,
+        canActivate: () => true,
+        abandon: mocks.abandonImport,
+    })),
 }));
 
 vi.mock('../../../useCases/projectPersistence/fileIO/applyImportedProjectData', () => ({
@@ -128,6 +141,7 @@ describe('RecentProjectsMenu', () => {
             { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
         ];
         vi.mocked(confirmUser).mockResolvedValue(false);
+        branchStore.set(branchListFixture());
     });
 
     it('should render without crashing', () => {
@@ -156,6 +170,13 @@ describe('RecentProjectsMenu', () => {
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
+
+    it('sizes the project menu to 236px so every entry fits', () => {
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+
+        expect(screen.getByRole('menu')).toHaveClass('w-[236px]');
     });
 
     it('keeps the project menu scrollable within the renderer height', () => {
@@ -319,6 +340,32 @@ describe('RecentProjectsMenu', () => {
             expect(newProject).toHaveBeenCalledWith(undefined, expect.objectContaining({ outgoingProject: 'discard' }))
         );
         expect(saveProject).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['New Project', () => fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }))],
+        ['a Recent entry', () => fireEvent.click(screen.getByText('Project One'))],
+    ])('keeps the project when the user cancels deleting its branches from %s', async (_route, choose) => {
+        mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(saveProject).mockResolvedValue(true);
+        const answer = Promise.withResolvers<boolean>();
+        vi.mocked(confirmUser).mockReturnValueOnce(answer.promise);
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+        choose();
+
+        await waitFor(() =>
+            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }))
+        );
+        await act(async () => {
+            answer.resolve(false);
+            await answer.promise;
+        });
+        expect(newProject).not.toHaveBeenCalled();
+        expect(loadRecentProject).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it("opens the recent project as a discard when the user chose Don't Save after a failed save", async () => {
@@ -590,23 +637,48 @@ describe('RecentProjectsMenu', () => {
             creation.resolve(false);
         });
 
-        it('does not hand over a file import whose read finishes after the choice', async () => {
+        it('does not hand over a file import whose bundle read finishes after the choice', async () => {
             vi.mocked(saveProject).mockResolvedValue(true);
             vi.mocked(applyImportedProjectData).mockResolvedValue(false);
-            const read = Promise.withResolvers<string>();
-            const file = new File([''], 'song.sourdaw');
-            vi.spyOn(file, 'text').mockReturnValue(read.promise);
+            const file = await buildPortableSourdawFile({
+                version: 2,
+                meta: {
+                    projectId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                    name: 'Imported',
+                    createdAt: 1,
+                    updatedAt: 1,
+                    keyRoot: 0,
+                    scaleName: 'Major',
+                    tuning: { name: '12-TET', frequencies: [] },
+                },
+                arrangement: { tracks: [] },
+            });
+            const read = Promise.withResolvers<void>();
+            let readingFirstSlice = false;
+            const originalSlice = file.slice.bind(file);
+            const sliceSpy = vi.spyOn(file, 'slice').mockImplementation((...args) => {
+                const blob = originalSlice(...args);
+                if (!readingFirstSlice) {
+                    readingFirstSlice = true;
+                    const originalArrayBuffer = blob.arrayBuffer.bind(blob);
+                    vi.spyOn(blob, 'arrayBuffer').mockImplementation(async () => {
+                        await read.promise;
+                        return originalArrayBuffer();
+                    });
+                }
+                return blob;
+            });
             vi.mocked(pickFiles).mockResolvedValue([file]);
 
             render(<RecentProjectsMenu />);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: /Import Project File/i }));
-            await waitFor(() => expect(file.text).toHaveBeenCalledOnce());
+            await waitFor(() => expect(sliceSpy).toHaveBeenCalledOnce());
 
             chooseOpenProject();
-            read.resolve(JSON.stringify({ version: 1, meta: { name: 'Imported' } }));
+            read.resolve();
 
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await waitFor(() => expect(mocks.abandonImport).toHaveBeenCalledOnce());
             expect(applyImportedProjectData).not.toHaveBeenCalled();
             expect(notifyUser).not.toHaveBeenCalled();
             expect(loadRecentProject).not.toHaveBeenCalled();

@@ -33,6 +33,7 @@ vi.mock('#/modules/PluginHost/stores', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     removeScanPath: vi.fn(),
     addPluginFolder: vi.fn(),
     removePluginFolder: vi.fn(),
@@ -43,13 +44,6 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
 vi.mock('#/utils/platformCapabilities', () => ({
     getPlatformCapabilities: vi.fn(() => ({ hasPluginScanning: true })),
     DISABLED_REASONS: { pluginScanning: 'Plugin scanning requires desktop app' },
-}));
-
-// Mock Tooltip components
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 const { useStore } = await import('#/infra/store/useStore');
@@ -84,6 +78,13 @@ describe('PluginScanSettings', () => {
     it('should render Plugin Paths header', () => {
         render(<PluginScanSettings />);
         expect(screen.getByText('Plugin Paths')).toBeInTheDocument();
+    });
+
+    it('renders the exact Steinberg VST trademark attribution line', () => {
+        render(<PluginScanSettings />);
+        expect(
+            screen.getByText('VST is a registered trademark of Steinberg Media Technologies GmbH.')
+        ).toBeInTheDocument();
     });
 
     it.each([true, false])(
@@ -189,11 +190,12 @@ describe('PluginScanSettings', () => {
         expect(screen.getByText('Failed to scan /invalid/path')).toBeInTheDocument();
     });
 
-    it('should show success badge when all plugins scanned', () => {
+    it('labels an incomplete scan as partial and offers an ordinary retry', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],
             scannedPlugins: [{ id: 'p1' }],
             isScanning: false,
+            scanComplete: false,
             errors: [],
             notices: [],
             lastScanTime: Date.now(),
@@ -201,45 +203,36 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('All plugins scanned successfully')).toBeInTheDocument();
-    });
-
-    it('should show desktop-only notice when plugin scanning not available', () => {
-        (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
-        render(<PluginScanSettings />);
-        expect(screen.getByText('Desktop app required')).toBeInTheDocument();
-    });
-
-    // ── branch coverage: handler guards and success-badge short-circuits ──────
-
-    it('does not show the success badge when plugins exist but errors are present', () => {
-        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
-            scanPaths: ['/path'],
-            scannedPlugins: [{ id: 'p1' }],
-            isScanning: false,
-            errors: ['scan error'],
-            notices: [],
-            lastScanTime: null,
-            quarantined: [],
-            grantedFolders: [],
-        });
-        render(<PluginScanSettings />);
+        expect(screen.getByText('Plugins Found (partial)')).toBeInTheDocument();
+        expect(
+            screen.getByText('The scan did not reach every plugin. Select Scan Now to try again.')
+        ).toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
         expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
     });
 
-    it('does not show the success badge while a scan is in progress', () => {
+    it('does not show a completion badge for a stored scan', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],
-            scannedPlugins: [{ id: 'p1' }],
-            isScanning: true,
+            isScanning: false,
             errors: [],
             notices: [],
             lastScanTime: null,
             quarantined: [],
             grantedFolders: [],
+            scannedPlugins: [{ id: 'p1' }],
+            scanComplete: true,
+            scanSucceeded: true,
         });
         render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
+    });
+
+    it('should show desktop-only notice when plugin scanning not available', () => {
+        (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
+        render(<PluginScanSettings />);
+        expect(screen.getByText('Plugin scanning requires desktop app')).toBeInTheDocument();
     });
 
     it('renders the empty state for scan paths without a paths list', () => {

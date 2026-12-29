@@ -1,86 +1,16 @@
+import {
+    convolveKaiserSinc,
+    createKaiserSincWeightsCache,
+    designKaiserSincFilter,
+    KAISER_SINC_BLOCK_FRAMES,
+    type KaiserSincWeightsAt,
+    resampledFrameCount,
+    sanitizePcmSample,
+} from '#/utils/kaiserSincResampler';
+
 import { type ExportAudioSource } from '../../models/ExportAudioSource';
 
 import { readExportPcmBlock } from './readExportPcmBlock';
-
-const MAX_BLOCK = 4096;
-const PASSBAND_FRACTION = 20000 / 22050;
-const ATTENUATION_DB = 105;
-// Kaiser's design formulas give the window shape and length for this attenuation. The stopband,
-// not the cutoff, sits at the lower rate's Nyquist so the transition band cannot alias or image.
-const KAISER_BETA = 0.1102 * (ATTENUATION_DB - 8.7);
-
-type FilterDesign = {
-    /** Taps on each side of the output position. */
-    half: number;
-    /** Sinc cutoff as a fraction of the input Nyquist. */
-    cutoff: number;
-    windowPeak: number;
-};
-
-type WeightsAt = (phase: number) => Float64Array;
-
-function finite(sample: number): number {
-    return Number.isFinite(sample) ? sample : 0;
-}
-function sinc(value: number): number {
-    return Math.abs(value) < 1e-12 ? 1 : Math.sin(Math.PI * value) / (Math.PI * value);
-}
-
-/** Zeroth-order modified Bessel function, by its power series. */
-function besselI0(value: number): number {
-    let sum = 1;
-    let term = 1;
-    let previous = 0;
-    for (let order = 1; sum !== previous; order++) {
-        term *= (value / (2 * order)) ** 2;
-        previous = sum;
-        sum += term;
-    }
-    return sum;
-}
-
-function designFilter(inputRate: number, outputRate: number): FilterDesign {
-    const nyquist = Math.min(inputRate, outputRate) / 2;
-    const passbandEdge = nyquist * PASSBAND_FRACTION;
-    const transition = (2 * Math.PI * (nyquist - passbandEdge)) / inputRate;
-    const tapCount = Math.ceil((ATTENUATION_DB - 7.95) / (2.285 * transition));
-    return {
-        half: Math.ceil(tapCount / 2),
-        cutoff: (passbandEdge + nyquist) / inputRate,
-        windowPeak: besselI0(KAISER_BETA),
-    };
-}
-
-/** One weight per tap, from `half - 1` frames before the output position's base to `half` after. */
-function createWeights(design: FilterDesign, phase: number): Float64Array {
-    const { half, cutoff, windowPeak } = design;
-    return Float64Array.from({ length: 2 * half }, (_, index) => {
-        const distance = index - half + 1 - phase;
-        const window = besselI0(KAISER_BETA * Math.sqrt(Math.max(0, 1 - (distance / half) ** 2)));
-        return (cutoff * sinc(cutoff * distance) * window) / windowPeak;
-    });
-}
-
-function createWeightsCache(design: FilterDesign): WeightsAt {
-    // Absolute-position rounding gives multiple binary fractions per rational phase. Keep
-    // those exact, retaining at most one bounded block's weights across channels and replays.
-    const cache = new Map<number, Float64Array>();
-    return (phase) => {
-        const cached = cache.get(phase);
-        if (cached) {
-            return cached;
-        }
-        const weights = createWeights(design, phase);
-        if (cache.size === MAX_BLOCK) {
-            const oldest = cache.keys().next().value;
-            if (oldest !== undefined) {
-                cache.delete(oldest);
-            }
-        }
-        cache.set(phase, weights);
-        return weights;
-    };
-}
 
 /** Sanitise one upstream page into the planes, averaging stereo where a single plane takes both. */
 function copyPage(planes: Float64Array[], page: readonly Float32Array[], offset: number): void {
@@ -89,7 +19,7 @@ function copyPage(planes: Float64Array[], page: readonly Float32Array[], offset:
         for (const [order, samples] of sources.entries()) {
             for (const [index, sample] of samples.entries()) {
                 const at = offset + index;
-                const share = finite(sample) / sources.length;
+                const share = sanitizePcmSample(sample) / sources.length;
                 plane[at] = order === 0 ? share : plane[at]! + share;
             }
         }
@@ -107,20 +37,12 @@ function readPlanes(input: {
     const planes = Array.from({ length: planeCount }, () => new Float64Array(size));
     const boundedFirst = Math.max(0, first);
     const boundedLast = Math.min(source.length, first + size);
-    for (let frame = boundedFirst; frame < boundedLast; frame += MAX_BLOCK) {
-        const length = Math.min(MAX_BLOCK, boundedLast - frame);
+    for (let frame = boundedFirst; frame < boundedLast; frame += KAISER_SINC_BLOCK_FRAMES) {
+        const length = Math.min(KAISER_SINC_BLOCK_FRAMES, boundedLast - frame);
         // The offset is taken from `first`, so it stays exact at indices near the safe-integer limit.
         copyPage(planes, readExportPcmBlock({ source, start: frame, length }), frame - first);
     }
     return planes;
-}
-
-function weightedSum(plane: Float64Array, offset: number, weights: Float64Array): number {
-    let sum = 0;
-    for (let tap = 0; tap < weights.length; tap++) {
-        sum += plane[offset + tap]! * weights[tap]!;
-    }
-    return sum;
 }
 
 function resampleBlock(input: {
@@ -131,7 +53,7 @@ function resampleBlock(input: {
     start: number;
     count: number;
     half: number;
-    weightsAt: WeightsAt;
+    weightsAt: KaiserSincWeightsAt;
 }): void {
     const { source, sampleRate, output, planeCount, start, count, half, weightsAt } = input;
     const positionOf = (frame: number) => (frame * source.sampleRate) / sampleRate;
@@ -148,7 +70,7 @@ function resampleBlock(input: {
         const base = Math.floor(position);
         const weights = weightsAt(position - base);
         for (const [channel, plane] of planes.entries()) {
-            output[channel]![frame] = weightedSum(plane, base - firstBase, weights);
+            output[channel]![frame] = convolveKaiserSinc(plane, base - firstBase, weights);
         }
     }
 }
@@ -185,7 +107,7 @@ function assertValidWindow(start: number, count: number, length: number): void {
         !Number.isSafeInteger(count) ||
         !Number.isSafeInteger(start + count) ||
         count < 0 ||
-        count > MAX_BLOCK ||
+        count > KAISER_SINC_BLOCK_FRAMES ||
         start < 0 ||
         start + count > length
     ) {
@@ -205,12 +127,12 @@ export function createDeliveryPcmSource(input: {
         return source;
     }
     assertSupportedConversion(source, sampleRate, channels);
-    const length = Math.round((source.length * sampleRate) / source.sampleRate);
+    const length = resampledFrameCount(source.length, source.sampleRate, sampleRate);
     if (!Number.isSafeInteger(length)) {
         throw new TypeError('Delivery PCM exceeds the frame limit.');
     }
-    const design = designFilter(source.sampleRate, sampleRate);
-    const weightsAt = createWeightsCache(design);
+    const design = designKaiserSincFilter(source.sampleRate, sampleRate);
+    const weightsAt = createKaiserSincWeightsCache(design);
     // Fewer planes than outputs means the outputs are identical, so each convolution runs once.
     const planeCount = Math.min(channels, source.numberOfChannels);
     return {

@@ -1,13 +1,13 @@
 import { realpathSync } from 'node:fs';
 
 import { canonicalPath, containsPath } from './prContract.ts';
-import { parseLsofCensus } from './resourceGuardStorage.ts';
 
 import type { ShellRunner } from './removeLane.ts';
 
 /**
- * On a busy host a single census is often inconclusive: a descriptor closes mid-listing or a process
- * is born after lsof enumerated. Each attempt is still a complete, independent proof.
+ * On a busy host a single census is often inconclusive: a sample can be unreadable, a young
+ * identity cannot be proven to predate the scan, or lsof can omit a live process. Each attempt
+ * is a complete, fresh proof; no observation carries across attempts.
  */
 export const CENSUS_ATTEMPTS = 4;
 
@@ -19,7 +19,19 @@ type SameUserProcesses = { pids: number[]; defunct: ReadonlySet<number> };
 
 type Shell = Pick<ShellRunner, 'capture'>;
 
+type CensusClock = { now: () => number; wait: (milliseconds: number) => void };
+
 const INCOMPLETE = 'open-file inspection was incomplete';
+const PROCESS_INSPECTION_INCOMPLETE = 'open-file process inspection was incomplete';
+const UNCOVERED_SUCCESSOR = 'open-file inspection has an uncovered successor process';
+const MAX_CREDIT_WAIT_MS = 1_000;
+
+const SYSTEM_CENSUS_CLOCK: CensusClock = {
+    now: () => Date.now(),
+    wait: (milliseconds) => {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+    },
+};
 
 function processIsGone(pid: number): boolean {
     try {
@@ -30,11 +42,106 @@ function processIsGone(pid: number): boolean {
     }
 }
 
+const LSOF_REFUSAL_MARKERS = [
+    'Permission denied',
+    'Operation not permitted',
+    'no info',
+    '(stat:',
+    '(readlink:',
+    "can't read",
+];
+
+const PATH_BEARING_TYPES = new Set(['REG', 'DIR', 'LINK']);
+
+function isRevokedNonCwd(fd: string, name: string | undefined): boolean {
+    if (fd === 'fcwd' || name === undefined) {
+        return false;
+    }
+    return name === '(revoked)' || name.endsWith(' (revoked)');
+}
+
+function hasRefusalDiagnostic(name: string | undefined): boolean {
+    if (name === undefined) {
+        return false;
+    }
+    return LSOF_REFUSAL_MARKERS.some((marker) => name.includes(marker));
+}
+
+function isValidLsofDescriptor(fields: string[]): boolean {
+    const fd = fields[0];
+    if (fd === undefined || !fd.startsWith('f') || fd === 'ferr') {
+        return false;
+    }
+    const seen = new Set<string>();
+    let type: string | undefined;
+    let name: string | undefined;
+    for (const field of fields) {
+        const prefix = field[0];
+        if ((prefix !== 'f' && prefix !== 't' && prefix !== 'n') || seen.has(prefix)) {
+            return false;
+        }
+        seen.add(prefix);
+        if (prefix === 't') {
+            type = field.slice(1);
+        } else if (prefix === 'n') {
+            name = field.slice(1);
+        }
+    }
+    if (hasRefusalDiagnostic(name)) {
+        return false;
+    }
+    if (isRevokedNonCwd(fd, name)) {
+        return true;
+    }
+    if (type === undefined || type === '') {
+        return false;
+    }
+    if (fd === 'fcwd' || PATH_BEARING_TYPES.has(type)) {
+        return name !== undefined && name.startsWith('/');
+    }
+    return true;
+}
+
+function parseLsofPids(output: string): Set<number> | undefined {
+    if (!output.endsWith('\0\n')) {
+        return undefined;
+    }
+    const pids = new Set<number>();
+    let currentPid: number | undefined;
+    let currentDescriptors = 0;
+    for (const record of output.slice(0, -2).split('\0\n')) {
+        const fields = record.split('\0');
+        const first = fields[0];
+        if (first === undefined) {
+            return undefined;
+        }
+        if (first.startsWith('p')) {
+            if (currentPid !== undefined && currentDescriptors === 0) {
+                return undefined;
+            }
+            if (fields.length !== 1 || !/^p[1-9]\d*$/.test(first)) {
+                return undefined;
+            }
+            const pid = Number(first.slice(1));
+            if (!Number.isSafeInteger(pid) || pids.has(pid)) {
+                return undefined;
+            }
+            currentPid = pid;
+            currentDescriptors = 0;
+            pids.add(pid);
+            continue;
+        }
+        if (currentPid === undefined || !isValidLsofDescriptor(fields)) {
+            return undefined;
+        }
+        currentDescriptors += 1;
+    }
+    return currentPid !== undefined && currentDescriptors > 0 ? pids : undefined;
+}
+
 function parseSameUserProcesses(output: string, uid: number, supervisorPid: number): SameUserProcesses | undefined {
     const users = new Map<number, { uid: number; defunct: boolean }>();
     for (const line of output.trim().split('\n')) {
-        // macOS ps emits `?` / `?+` for processes in transient fork/exit states;
-        // `stat.startsWith('Z')` is false, so they are treated as live (fail-closed).
         const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s*$/.exec(line);
         if (match === null) {
             return undefined;
@@ -71,7 +178,7 @@ function parseSameUserProcesses(output: string, uid: number, supervisorPid: numb
 function sameUserProcesses(shell: Shell, uid: number): SameUserProcesses {
     const parsed = parseSameUserProcesses(shell.capture('ps', ['-axo', 'pid=,uid=,stat=']), uid, process.pid);
     if (parsed === undefined) {
-        throw new Error('open-file process inspection was incomplete');
+        throw new Error(PROCESS_INSPECTION_INCOMPLETE);
     }
     return parsed;
 }
@@ -82,7 +189,6 @@ function referencesPath(output: string, target: string): boolean {
         .some((field) => field.startsWith('n') && containsPath(target, canonicalPath(field.slice(1), realpathSync)));
 }
 
-/** Splits processes a catalog omitted into those still running and those that have exited. */
 function uncataloged(
     pids: Iterable<number>,
     catalog: ReadonlySet<number>,
@@ -103,7 +209,6 @@ function uncataloged(
     return { live, gone };
 }
 
-/** Catalogs exactly the processes a broader census omitted; each must be observed or have exited. */
 function inspectDirectly(target: string, pids: number[], shell: Shell, omission: string): DirectInspection {
     if (pids.length === 0) {
         return { kind: 'observed', pids: new Set(), gone: [] };
@@ -115,8 +220,7 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
     if (referencesPath(output, target)) {
         return { kind: 'conclusive', active: true };
     }
-    // lsof prints nothing when every selected process exited before it read them.
-    const catalog = output === '' ? new Set<number>() : parseLsofCensus(output)?.pids;
+    const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
     if (catalog === undefined) {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
@@ -127,22 +231,228 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
     return { kind: 'observed', pids: catalog, gone };
 }
 
-function inspectOnce(target: string, uid: number, shell: Shell): Census {
+type ProcessIdentity = { birth: number; defunct: boolean };
+
+type IdentitySample = {
+    sameUser: Map<number, ProcessIdentity>;
+    allUsers: Map<number, ProcessIdentity>;
+};
+
+function identitySample(shell: Shell, uid: number): IdentitySample | undefined {
+    let inspectorPid: number | undefined;
+    const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], {
+        processClock: 'utc',
+        onInspectorPid: (pid) => {
+            inspectorPid = pid;
+        },
+    });
+    const sameUser = new Map<number, ProcessIdentity>();
+    const allUsers = new Map<number, ProcessIdentity>();
+    const seen = new Set<number>();
+    for (const line of output.trim().split('\n')) {
+        const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s+(.+?)\s*$/.exec(line);
+        if (match === null) {
+            return undefined;
+        }
+        const pid = Number(match[1]);
+        const user = Number(match[2]);
+        const stat = match[3];
+        const start = match[4];
+        if (
+            !Number.isSafeInteger(pid) ||
+            pid <= 0 ||
+            !Number.isSafeInteger(user) ||
+            stat === undefined ||
+            start === undefined
+        ) {
+            return undefined;
+        }
+        if (seen.has(pid)) {
+            return undefined;
+        }
+        seen.add(pid);
+        if (!/^[A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/.test(start)) {
+            return undefined;
+        }
+        const birth = Date.parse(`${start} UTC`);
+        if (!Number.isFinite(birth)) {
+            return undefined;
+        }
+        const canonical = new Date(birth)
+            .toUTCString()
+            .replace(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\S+) GMT$/, '$1 $3 $2 $5 $4');
+        if (canonical.replaceAll(/ +/g, ' ') !== start.replaceAll(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
+            return undefined;
+        }
+        const identity = { birth, defunct: stat.startsWith('Z') };
+        allUsers.set(pid, identity);
+        if (user === uid && pid !== inspectorPid) {
+            sameUser.set(pid, identity);
+        }
+    }
+    const self = sameUser.get(process.pid);
+    if (self === undefined || self.defunct) {
+        return undefined;
+    }
+    return { sameUser, allUsers };
+}
+
+function liveIdentities(identities: ReadonlyMap<number, ProcessIdentity>): Map<number, ProcessIdentity> {
+    const live = new Map<number, ProcessIdentity>();
+    for (const [pid, identity] of identities) {
+        if (!identity.defunct) {
+            live.set(pid, identity);
+        }
+    }
+    return live;
+}
+
+function creditableScanStart(cohort: ReadonlyMap<number, ProcessIdentity>, clock: CensusClock): number | undefined {
+    let latestBirth = -Infinity;
+    for (const identity of cohort.values()) {
+        latestBirth = Math.max(latestBirth, identity.birth);
+    }
+    const scanStart = Math.floor(clock.now() / 1000) * 1000;
+    if (latestBirth < scanStart) {
+        return scanStart;
+    }
+
+    // lstart is whole-second. A birth in the scan's second cannot be proven to predate it, so
+    // wait for the second after the latest cohort birth instead of chasing the clock with scans.
+    const target = latestBirth + 1000;
+    const delay = target - clock.now();
+    if (delay > MAX_CREDIT_WAIT_MS) {
+        return undefined;
+    }
+    if (delay > 0) {
+        clock.wait(delay);
+    }
+    const laterScanStart = Math.floor(clock.now() / 1000) * 1000;
+    return latestBirth < laterScanStart ? laterScanStart : undefined;
+}
+
+function missingSameUserIdentityIsLive(
+    pid: number,
+    identity: ProcessIdentity,
+    occupants: ReadonlyMap<number, ProcessIdentity>
+): boolean {
+    const occupant = occupants.get(pid);
+    if (occupant !== undefined) {
+        return !occupant.defunct && occupant.birth === identity.birth;
+    }
+    return !processIsGone(pid);
+}
+
+function inspectCohortDirectly(
+    target: string,
+    uid: number,
+    cohort: ReadonlyMap<number, ProcessIdentity>,
+    shell: Shell,
+    clock: CensusClock
+): Census {
+    const pids = Array.from(cohort.keys());
+    const scanStart = Math.floor(clock.now() / 1000) * 1000;
+    const output = shell.capture('lsof', ['-nP', '-a', '-p', pids.join(','), '-F0pftn'], {
+        preserveStdout: true,
+        unmatchedProcesses: 'allowed',
+    });
+    if (referencesPath(output, target)) {
+        return { kind: 'conclusive', active: true };
+    }
+    const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
+    if (catalog === undefined) {
+        return { kind: 'inconclusive', reason: INCOMPLETE };
+    }
+    const after = identitySample(shell, uid);
+    if (after === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
+    }
+    for (const [pid, identity] of cohort) {
+        const current = after.sameUser.get(pid);
+        if (current === undefined) {
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
+                continue;
+            }
+            return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+        }
+        if (current.defunct || current.birth !== identity.birth) {
+            continue;
+        }
+        if (!catalog.has(pid) || identity.birth >= scanStart) {
+            return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+        }
+    }
+    return { kind: 'conclusive', active: false };
+}
+
+function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: CensusClock): Census {
+    // The live cohort at D is the proof cut. A process that starts or acquires a descriptor
+    // after D is outside this snapshot; chasing post-D arrivals reintroduces the churn failure.
+    const sample = identitySample(shell, uid);
+    if (sample === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
+    }
+    const cohort = liveIdentities(sample.sameUser);
+    const scanStart = creditableScanStart(cohort, clock);
+    if (scanStart === undefined) {
+        return { kind: 'inconclusive', reason: UNCOVERED_SUCCESSOR };
+    }
+
+    const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], { preserveStdout: true });
+    if (referencesPath(output, target)) {
+        return { kind: 'conclusive', active: true };
+    }
+    const catalog = parseLsofPids(output);
+    if (catalog === undefined) {
+        return { kind: 'inconclusive', reason: INCOMPLETE };
+    }
+    const after = identitySample(shell, uid);
+    if (after === undefined) {
+        return { kind: 'inconclusive', reason: PROCESS_INSPECTION_INCOMPLETE };
+    }
+
+    const unresolved = new Map<number, ProcessIdentity>();
+    for (const [pid, identity] of cohort) {
+        const current = after.sameUser.get(pid);
+        if (current === undefined) {
+            if (!missingSameUserIdentityIsLive(pid, identity, after.allUsers)) {
+                continue;
+            }
+            unresolved.set(pid, identity);
+            continue;
+        }
+        if (current.defunct || current.birth !== identity.birth) {
+            continue;
+        }
+        if (catalog.has(pid) && identity.birth < scanStart) {
+            continue;
+        }
+        unresolved.set(pid, identity);
+    }
+    if (unresolved.size === 0) {
+        return { kind: 'conclusive', active: false };
+    }
+    return inspectCohortDirectly(target, uid, unresolved, shell, clock);
+}
+
+function inspectOnce(target: string, uid: number, shell: Shell, clock: CensusClock): Census {
+    if (process.platform === 'darwin') {
+        return inspectDarwinCohort(target, uid, shell, clock);
+    }
+
     const before = sameUserProcesses(shell, uid);
     const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], {
         preserveStdout: true,
     });
-    // Any observed reference vetoes deletion, even if an unrelated descriptor makes the full
-    // catalog inconclusive. Only the complete parser below can establish absence.
     if (referencesPath(output, target)) {
         return { kind: 'conclusive', active: true };
     }
-    const census = parseLsofCensus(output);
-    if (census === undefined) {
+    const pids = parseLsofPids(output);
+    if (pids === undefined) {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
     const after = sameUserProcesses(shell, uid);
-    const omitted = uncataloged([...before.pids, ...after.pids], census.pids, after.defunct);
+    const omitted = uncataloged([...before.pids, ...after.pids], pids, after.defunct);
     const direct = inspectDirectly(target, omitted.live, shell, 'open-file inspection omitted a live process');
     if (direct.kind !== 'observed') {
         return direct;
@@ -151,17 +461,10 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     if (missed.size === 0) {
         return { kind: 'conclusive', active: false };
     }
-    // A missed holder can fork and exit before the liveness check. Sample again after proving it
-    // gone, so its heir cannot inherit an absence claim from the earlier process catalog.
-    const observed = new Set([...census.pids, ...direct.pids, ...missed]);
+    const observed = new Set([...pids, ...direct.pids, ...missed]);
     const successorsSample = sameUserProcesses(shell, uid);
     const successors = uncataloged(successorsSample.pids, observed, successorsSample.defunct);
-    const heirs = inspectDirectly(
-        target,
-        successors.live,
-        shell,
-        'open-file inspection has an uncovered successor process'
-    );
+    const heirs = inspectDirectly(target, successors.live, shell, UNCOVERED_SUCCESSOR);
     if (heirs.kind !== 'observed') {
         return heirs;
     }
@@ -169,7 +472,7 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
 }
 
 /** A successful lsof catalog may omit a live process. Absence needs complete same-user coverage. */
-export function laneIsActive(path: string, shell: Shell): boolean {
+export function laneIsActive(path: string, shell: Shell, clock: CensusClock = SYSTEM_CENSUS_CLOCK): boolean {
     const uid = process.getuid?.();
     if (uid === undefined || process.geteuid?.() !== uid) {
         throw new Error('open-file inspection user is unknown');
@@ -177,7 +480,7 @@ export function laneIsActive(path: string, shell: Shell): boolean {
     const target = canonicalPath(path, realpathSync);
     let reason = '';
     for (let attempt = 0; attempt < CENSUS_ATTEMPTS; attempt++) {
-        const census = inspectOnce(target, uid, shell);
+        const census = inspectOnce(target, uid, shell, clock);
         if (census.kind === 'conclusive') {
             return census.active;
         }

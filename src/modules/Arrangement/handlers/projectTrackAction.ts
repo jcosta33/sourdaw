@@ -17,13 +17,18 @@ import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
+import { midiFxTrackProjectionByActionType } from './projectTrackMidiFxAction';
+
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 function keepTrack(): void {
     // An action that leaves no mark on the projected track.
 }
 
-function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
+function projectDiscardedClip(
+    action: ActionOf<'discardDuplicatedClip'> | ActionOf<'discardDrawnClip'>,
+    projected: Track
+): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
 }
 
@@ -212,6 +217,16 @@ function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): 
     projected.freezeState = { status: 'unfrozen' };
 }
 
+function projectRestoreFreezeState(action: ActionOf<'restoreFreezeState'>, projected: Track): void {
+    // The handler writes the whole replacement aggregate, so a later device guard
+    // in the same replay batch must see the restored frozen state, not the
+    // pre-batch one.
+    const replacement = action.payload.replacement;
+    projected.frozen = replacement.frozen;
+    projected.frozenBufferId = replacement.frozenBufferId;
+    projected.freezeState = structuredClone(replacement.freezeState);
+}
+
 // Every action type states how it changes the projected track: a new action does not compile until it does.
 export const trackProjectionByActionType: {
     readonly [Type in AppActionType]: (action: ActionOf<Type>, projected: Track) => void;
@@ -242,7 +257,7 @@ export const trackProjectionByActionType: {
     armTrack: projectArm,
     freezeTrack: projectFreeze,
     unfreezeTrack: projectUnfreeze,
-    restoreFreezeState: keepTrack,
+    restoreFreezeState: projectRestoreFreezeState,
     flattenTrack: keepTrack,
     bounceInPlace: keepTrack,
     reorderTrack: keepTrack,
@@ -281,7 +296,7 @@ export const trackProjectionByActionType: {
     restoreAudioClipSlip: keepTrack,
     slipClipContent: projectClipFields,
     drawClip: keepTrack,
-    discardDrawnClip: keepTrack,
+    discardDrawnClip: projectDiscardedClip,
     restoreDrawnClip: keepTrack,
     duplicateClipAt: keepTrack,
     moveClips: keepTrack,
@@ -362,6 +377,7 @@ export const trackProjectionByActionType: {
     removeShortMidiOverlaps: keepTrack,
     createDrumPreviewBranches: keepTrack,
     deleteDrumPreviewBranches: keepTrack,
+    pruneUnreachableYeastRacks: keepTrack,
     copyMidiArticulations: keepTrack,
     restoreMidiClipNotes: keepTrack,
     quantizeNoteLengths: keepTrack,
@@ -382,6 +398,7 @@ export const trackProjectionByActionType: {
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
     relinkClipAudioSources: keepTrack,
+    setClipDenoiseAudio: keepTrack,
     reverseClip: keepTrack,
     restoreReversedClip: keepTrack,
     glueClips: keepTrack,
@@ -450,6 +467,8 @@ export const trackProjectionByActionType: {
     restoreClipLoopLength: keepTrack,
     createGrooveTemplate: keepTrack,
     renameGrooveTemplate: keepTrack,
+    editMixerSnapshot: keepTrack,
+    applyMixerSnapshot: keepTrack,
     restoreGrooveTemplateName: keepTrack,
     deleteGrooveTemplate: keepTrack,
     restoreDeletedGrooveTemplate: keepTrack,
@@ -612,6 +631,7 @@ export const trackProjectionByActionType: {
     discardRecording: keepTrack,
     restoreRecording: keepTrack,
     appendOverdubControllers: keepTrack,
+    ...midiFxTrackProjectionByActionType,
     removeOverdubControllers: keepTrack,
 };
 

@@ -18,4 +18,5 @@ export {
 export type { ProjectLoadFailureState } from './projectLoadFailureStore';
 export { projectLoadFailureStore } from './projectLoadFailureStore';
 
+export { readOpenProjectAudioArrivesFromSession, setOpenProjectAudioArrivesFromSession } from './projectAudioArrival';
 export { projectTransitionEpoch } from './projectTransitionEpoch';

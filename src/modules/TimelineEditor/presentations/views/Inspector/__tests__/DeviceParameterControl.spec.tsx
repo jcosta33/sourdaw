@@ -652,7 +652,7 @@ describe('DeviceParameterControl', () => {
         const param = crustOversamplingParam();
         render(<DeviceParameterControl param={param} device={crustDevice} trackId="track-1" />);
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(
             (param.legalSet?.values ?? []).map((legal) => String(legal))
         );
@@ -719,7 +719,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['1', '2', '4']);
         // A stored 3 reads as the 2x the engine now runs for it, not as itself
         // and not as the 4x the old `_ => 4` arm gave it.
@@ -743,7 +743,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['0', '1', '2', '3', '6']);
         // Not '3' — the fallback is Plate, not the nearest neighbour below.
         expect(select).toHaveValue('0');
@@ -837,10 +837,22 @@ describe('DeviceParameterControl', () => {
         expect(screen.getByText('0.500')).toHaveClass('text-value');
     });
 
-    it('should call addAutomationLane when automation button is clicked without active lane', () => {
+    it('should dispatch addAutomationLane action when automation button is clicked without active lane', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('should batch a missing built-in base value when automating from the parameter header', () => {
@@ -919,7 +931,18 @@ describe('DeviceParameterControl', () => {
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
 
         expect(mockRemoveAutomationLane).not.toHaveBeenCalled();
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: expect.objectContaining({
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                }),
+            },
+            expect.anything()
+        );
     });
 
     it('creates Inspector menu automation with the stable id of a legacy-named built-in', async () => {

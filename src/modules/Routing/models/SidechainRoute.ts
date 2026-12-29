@@ -3,7 +3,7 @@
  *
  * Owned by the Routing module — does not cross module boundaries.
  * Other modules that need to talk about sidechains define their own local
- * shape and translate at the boundary (see `AGENTS.md` model isolation).
+ * shape and translate at the boundary.
  */
 
 export type SidechainRoute = {

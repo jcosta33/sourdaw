@@ -87,6 +87,40 @@ describe('applySoloLogic use case', () => {
         expect(mocks.setTrackGain).toHaveBeenNthCalledWith(2, 't1', 0.5);
     });
 
+    it('refreshes captured gain only for PFL strips whose stored mix was replaced', () => {
+        const matched = TrackDummy.create({ id: 'matched', gain: 0.25 });
+        const untouched = TrackDummy.create({ id: 'untouched', gain: 0.9 });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [matched, untouched], selectedTrackId: null });
+        mocks.calculateSoloLogic.mockReturnValueOnce({
+            actions: [],
+            savedGains: new Map([
+                ['matched', 0.8],
+                ['untouched', 0.6],
+            ]),
+            soloGatedTrackIds: new Set(),
+            sendAudition: emptySendAudition,
+        });
+        mocks.calculateSoloLogic.mockReturnValueOnce({
+            actions: [],
+            savedGains: new Map(),
+            soloGatedTrackIds: new Set(),
+            sendAudition: emptySendAudition,
+        });
+
+        applySoloLogic({ resetSavedGains: true });
+        applySoloLogic({ refreshSavedGainsFor: new Set(['matched']) });
+
+        expect(mocks.calculateSoloLogic).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                savedGains: new Map([
+                    ['matched', 0.25],
+                    ['untouched', 0.6],
+                ]),
+            })
+        );
+    });
+
     it('does not calculate or write when Arrangement state is unavailable', () => {
         mocks.getTrackStoreState.mockReturnValue(null);
 

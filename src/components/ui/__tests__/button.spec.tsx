@@ -89,6 +89,7 @@ describe('Button', () => {
         { size: 'default', lamp: 'daw-lamp' },
         { size: 'xs', lamp: 'daw-lamp' },
         { size: 'sm', lamp: 'daw-lamp' },
+        { size: 'bar', lamp: 'daw-lamp' },
         { size: 'icon', lamp: 'daw-lamp-over' },
         { size: 'icon-xs', lamp: 'aria-pressed:daw-lamp-line' },
         { size: 'icon-sm', lamp: 'aria-pressed:daw-lamp-line' },
@@ -109,6 +110,19 @@ describe('Button', () => {
 
         expect(screen.getByRole('button', { name: 'Stop' })).toHaveClass('size-6');
     });
+
+    it.each(['default', 'destructive', 'ghost'] as const)(
+        'draws a %s bar key 26px high with 12px words and 9px sides',
+        (variant) => {
+            render(
+                <Button type="button" variant={variant} size="bar" aria-pressed={false}>
+                    Follow
+                </Button>
+            );
+
+            expect(screen.getByRole('button', { name: 'Follow' })).toHaveClass('h-[26px]', 'text-dense', 'px-[9px]');
+        }
+    );
 
     // A dot would push the icon of a small key off centre, so these take the line, and only while on.
     it.each(
@@ -132,7 +146,7 @@ describe('Button', () => {
 
     // A toggle is `ghost` off and `default` on, so anything that differs in its box moves its neighbours.
     it.each(
-        (['default', 'xs', 'sm', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+        (['default', 'xs', 'sm', 'bar', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
             [undefined, 'px-2'].map((className) => ({ size, className }))
         )
     )('keeps a $size key with $className the same width when it is turned on', ({ size, className }) => {
@@ -287,6 +301,43 @@ describe('Button', () => {
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
             expect(button).not.toHaveClass('border');
             expect(button).not.toHaveClass('border-transparent');
+        }
+    });
+
+    it('lays a panel segment flat, with a quiet fill on the chosen one and half of it under the pointer', () => {
+        render(
+            <>
+                <Button type="button" variant="segment" size="panel-segment">
+                    Rest
+                </Button>
+                <Button type="button" variant="segment" size="panel-segment" aria-pressed>
+                    Pressed
+                </Button>
+                <Button type="button" variant="segment" size="panel-segment" role="radio" aria-checked="true">
+                    Checked
+                </Button>
+            </>
+        );
+
+        const rest = screen.getByRole('button', { name: 'Rest' });
+        expect(rest).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice', 'rounded-md');
+        expect(rest).not.toHaveClass('bg-choice-fill');
+        expect(rest).not.toHaveClass('daw-forced-on');
+        for (const button of [
+            screen.getByRole('button', { name: 'Pressed' }),
+            screen.getByRole('radio', { name: 'Checked' }),
+        ]) {
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice', 'rounded-md');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+        }
+        // Nothing is pressed in, at rest, chosen or held down.
+        // Named like a key surface, but `main.css` draws it only while the button is disabled.
+        const disabledLook = 'daw-key-quiet';
+        for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked)$/u)) {
+            const pressedIn = Array.from(button.classList).filter(
+                (name) => name !== disabledLook && /recess|daw-key|shadow-/u.test(name)
+            );
+            expect(pressedIn).toEqual([]);
         }
     });
 

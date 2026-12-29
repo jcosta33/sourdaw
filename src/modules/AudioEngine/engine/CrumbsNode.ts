@@ -2,13 +2,10 @@
  * CrumbsNode — AudioWorkletNode wrapper for the Crumbs sampler/slicer engine.
  *
  * Creates and manages the WASM-powered worklet, forwarding note, parameter and
- * sample messages over the MessagePort. Follows `LevainNode`, which is the
- * other sample-fed instrument in this family.
+ * sample messages over the MessagePort.
  *
- * Crumbs' native host loads samples off disk; a worklet has no file API at all,
- * so PCM is transferred in over the port instead (`addSample`). See
- * `crumbsProcessor.ts` for why that is the right shape for rendering rather
- * than a degraded one.
+ * A worklet has no file API, so PCM is transferred in over the port instead
+ * (`addSample`).
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
@@ -24,13 +21,12 @@ export type CrumbsNodeResult = {
     workletNode: AudioWorkletNode;
     /**
      * `(note, velocity, sampleFrame?, channel?)` — the melodic slot order the
-     * other pitched instruments publish, which is what both callers use:
-     * `bindMelodicNotes` in the offline factory table, and `scheduleMidiNotes`
-     * through `crumbsControls`. It is *not* Toaster's pad order
-     * (`pad, velocity, midiNote?, sampleFrame?`); writing that here silently
-     * fed `sampleFrame` into a slot Crumbs discards and the MPE channel into
-     * `sampleFrame`, so every scheduled note lost its placement. All four slots
-     * are `number`, so nothing but this signature holds the distinction.
+     * other pitched instruments publish: `bindMelodicNotes` and
+     * `scheduleMidiNotes` through `crumbsControls`. It is *not* Toaster's pad
+     * order (`pad, velocity, midiNote?, sampleFrame?`); writing that here fed
+     * the MPE channel into `sampleFrame` and every scheduled note lost its
+     * placement. All four slots are `number`, so nothing but this signature
+     * holds the distinction.
      */
     noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
     noteOff: (note: number, sampleFrame?: number) => void;
@@ -47,8 +43,8 @@ export type CrumbsNodeResult = {
 };
 
 export function isCrumbsDevice(deviceType: string): boolean {
-    // The catalog id carries the `builtin-` prefix (`CrumbsDescriptor`). It is
-    // matched exactly rather than by prefix, so the offline registry's
+    // The catalog id carries the `builtin-` prefix. It is matched exactly
+    // rather than by prefix, so the offline registry's
     // `builtin-` WebAudio arm keeps every other `builtin-*` id.
     return deviceType === 'builtin-crumbs';
 }
@@ -127,8 +123,8 @@ export async function createCrumbsNode(
 
     // `channel` is accepted and dropped: `CrumbsEngine` allocates and releases
     // voices by pitch and has no MPE member-channel concept, which is also why
-    // Crumbs sounds no expression in `LiveNoteControlsByDeviceType`. Taking the parameter
-    // keeps the melodic slot order intact for callers that pass it.
+    // Crumbs sounds no expression. Taking the parameter keeps the melodic slot
+    // order intact for callers that pass it.
     const noteOn = (note: number, velocity: number, sampleFrame?: number, _channel?: number): void => {
         if (!bypassed) {
             node.port.postMessage({ type: 'noteOn', note, velocity, sampleFrame });
@@ -187,7 +183,7 @@ export async function createCrumbsNode(
         try {
             node.disconnect();
         } catch {
-            // already disconnected
+            // Already disconnected.
         }
     };
 

@@ -1,8 +1,11 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
+import { X } from 'lucide-react';
+
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -22,7 +25,7 @@ import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
 import { EffectsTab } from './Sidebar/EffectsTab';
-import { InstrumentsTab } from './Sidebar/InstrumentsTab';
+import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
 import { OnlineSampleBrowser } from './Sidebar/OnlineSampleBrowser';
 import { ProjectTab } from './Sidebar/ProjectTab';
@@ -42,7 +45,32 @@ type UserSample = {
 
 type SidebarProps = {
     style?: CSSProperties;
+    /** Close the browser panel. Owned by Workspace; injected by the composition shell. */
+    onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
+    panelActions?: SidebarPanelActions;
+};
+
+type SidebarTabId = 'library' | 'instruments' | 'effects' | 'macros' | 'project';
+
+type SidebarNavEntry = {
+    route: SidebarRoute;
+    /** The opener row's data-route-id, which is also the pushed route id; null at a tab root. */
+    openedBy: string | null;
+};
+
+type SidebarRouteContentProps = {
+    activeTab: SidebarTabId;
+    currentRoute: SidebarRoute;
+    openedBy: string | null;
+    selectedTrackId: string | null;
+    searchQuery: string;
+    selectedTrack: InstrumentsTabProps['selectedTrack'];
+    favorites: Set<string>;
+    onToggleFavorite: (id: string) => void;
+    preview: InstrumentsTabProps['preview'];
+    filteredPlugins: ReturnType<typeof getPlatformPlugins>;
+    pushRoute: (route: SidebarRoute) => void;
     panelActions?: SidebarPanelActions;
 };
 
@@ -101,28 +129,78 @@ function libraryPanelFillsHeight({
     return libSubTab === 'folders' && rootCount === 0;
 }
 
-const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
-    const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
-        'instruments'
-    );
+const SidebarRouteContent = ({
+    activeTab,
+    currentRoute,
+    openedBy,
+    selectedTrackId,
+    searchQuery,
+    selectedTrack,
+    favorites,
+    onToggleFavorite,
+    preview,
+    filteredPlugins,
+    pushRoute,
+    panelActions,
+}: SidebarRouteContentProps): ReactElement => (
+    <>
+        {currentRoute.id.startsWith('instruments') ? (
+            <InstrumentsTab
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                selectedTrack={selectedTrack}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+            />
+        ) : null}
+
+        {currentRoute.id.startsWith('effects') ? (
+            <EffectsTab
+                plugins={filteredPlugins}
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+            />
+        ) : null}
+
+        {activeTab === 'macros' ? <MacrosPanel /> : null}
+        {activeTab === 'project' ? <ProjectTab /> : null}
+    </>
+);
+
+const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
+    const [activeTab, setActiveTab] = useState<SidebarTabId>('instruments');
     const [libSubTab, setLibSubTab] = useState<LibrarySubTab>('folders');
-    const [navStacks, setNavStacks] = useState<Record<string, SidebarRoute[]>>({
-        library: [{ id: 'library', title: 'Library' }],
-        instruments: [{ id: 'instruments', title: 'Instruments' }],
-        effects: [{ id: 'effects', title: 'Effects' }],
-        macros: [{ id: 'macros', title: 'Macros' }],
-        project: [{ id: 'project', title: 'Project' }],
+    const [navStacks, setNavStacks] = useState<Record<string, SidebarNavEntry[]>>({
+        library: [{ route: { id: 'library', title: 'Library' }, openedBy: null }],
+        instruments: [{ route: { id: 'instruments', title: 'Instruments' }, openedBy: null }],
+        effects: [{ route: { id: 'effects', title: 'Effects' }, openedBy: null }],
+        macros: [{ route: { id: 'macros', title: 'Macros' }, openedBy: null }],
+        project: [{ route: { id: 'project', title: 'Project' }, openedBy: null }],
     });
 
     const browserPanelId = `browser-panel-${activeTab}`;
     const currentStack = navStacks[activeTab] ?? [];
-    const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
+    const currentEntry = currentStack[currentStack.length - 1] as SidebarNavEntry;
+    const currentRoute = currentEntry.route;
+    const currentOpenedBy = currentEntry.openedBy;
 
     const pushRoute = (route: SidebarRoute) => {
-        setNavStacks((prev) => {
-            const stack = prev[activeTab] ?? [];
-            return { ...prev, [activeTab]: [...stack, route] };
-        });
+        setNavStacks((prev) => ({
+            ...prev,
+            [activeTab]: [...(prev[activeTab] ?? []), { route, openedBy: route.id }],
+        }));
     };
 
     const popRoute = () => {
@@ -136,6 +214,10 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     };
 
     const [searchQuery, setSearchQuery] = useState('');
+    // Instruments and Effects use the shared inset at rest; the other tabs and active
+    // searches cancel it to restore their prior content boxes.
+    const usesInsetLayout = (activeTab === 'instruments' || activeTab === 'effects') && searchQuery.trim() === '';
+    const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
     // On the Library Folders view the one field drives the library's own search, the store every
     // other writer (the agent's searchSamples action included) also uses.
     const libraryState = useStore(libraryStore, defaultLibraryState);
@@ -227,14 +309,20 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="flex h-full min-h-0 flex-col">
+                <div
+                    className="flex h-full min-h-0 flex-col px-1"
+                    data-testid="browser-folders-content"
+                >
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="flex min-h-0 flex-1 flex-col px-2">
+                <div
+                    className="flex min-h-0 flex-1 flex-col px-2"
+                    data-testid="browser-imported-content"
+                >
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -257,7 +345,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
             );
         }
         return (
-            <div className="px-2">
+            <div className="px-2" data-testid="browser-find-content">
                 <OnlineSampleBrowser preview={preview} />
             </div>
         );
@@ -287,50 +375,32 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         );
     };
 
-    const renderTabBody = (): ReactElement => (
-        <>
-            {currentRoute.id.startsWith('instruments') ? (
-                <InstrumentsTab
-                    selectedTrackId={selectedTrackId}
-                    searchQuery={searchQuery}
-                    selectedTrack={selectedTrack}
-                    favorites={favorites}
-                    onToggleFavorite={toggleFavorite}
-                    preview={preview}
-                    currentRoute={currentRoute}
-                    pushRoute={pushRoute}
-                    panelActions={panelActions}
-                />
-            ) : null}
-
-            {currentRoute.id.startsWith('effects') ? (
-                <EffectsTab
-                    plugins={filteredPlugins}
-                    selectedTrackId={selectedTrackId}
-                    searchQuery={searchQuery}
-                    currentRoute={currentRoute}
-                    pushRoute={pushRoute}
-                    panelActions={panelActions}
-                    favorites={favorites}
-                    onToggleFavorite={toggleFavorite}
-                    preview={preview}
-                />
-            ) : null}
-
-            {activeTab === 'macros' ? <MacrosPanel /> : null}
-            {activeTab === 'project' ? <ProjectTab /> : null}
-        </>
-    );
-
     const browserPanel = (
         <div
             role="tabpanel"
             id={browserPanelId}
             aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-            className={libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col' : 'h-full pr-1.5'}
+            className={
+                libraryFillsPanel
+                    ? 'flex min-h-0 flex-1 flex-col -mx-2.5 pl-1 pr-0.5'
+                    : nonFillTabPanelClassName
+            }
         >
             {renderLibraryTab()}
-            {renderTabBody()}
+            <SidebarRouteContent
+                activeTab={activeTab}
+                currentRoute={currentRoute}
+                openedBy={currentOpenedBy}
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                selectedTrack={selectedTrack}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                preview={preview}
+                filteredPlugins={filteredPlugins}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+            />
         </div>
     );
 
@@ -359,15 +429,20 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 tabClassName="my-0 px-[7px]"
                 equalWidth
             />
-            <DawSearchInput
-                value={fieldQuery}
-                onChange={handleSearchChange}
-                placeholder="Search"
-                aria-label="Search browser"
-                data-testid="browser-search"
-                containerClassName="h-[30px] shrink-0 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
-                inputClassName="px-0.5 text-[13px]"
-            />
+            <Row gap={1.5} className="shrink-0">
+                <DawSearchInput
+                    value={fieldQuery}
+                    onChange={handleSearchChange}
+                    placeholder="Search"
+                    aria-label="Search browser"
+                    data-testid="browser-search"
+                    containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
+                    inputClassName="px-0.5 text-[13px]"
+                />
+                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
+                    <X className="size-3.5" aria-hidden="true" />
+                </Button>
+            </Row>
             {currentStack.length > 1 ? (
                 <RailBackBar
                     title={currentRoute.title}
@@ -376,7 +451,13 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            {libraryFillsPanel ? browserPanel : <ScrollArea className="-mr-1.5 flex-1">{browserPanel}</ScrollArea>}
+            {libraryFillsPanel ? (
+                browserPanel
+            ) : (
+                <ScrollArea className={usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1'}>
+                    {browserPanel}
+                </ScrollArea>
+            )}
         </Stack>
     );
 };

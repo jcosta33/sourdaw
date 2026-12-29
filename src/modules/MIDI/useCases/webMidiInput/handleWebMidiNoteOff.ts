@@ -1,13 +1,16 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { isMidiTransformDevice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
 import { pendingYeastRelease } from '../../repositories/webMidi/pendingYeastRelease';
 import { type RealtimeMidiEvent } from '../../repositories/webMidi/realtimeMidiProcessorState';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 import { releaseActiveToasterNote } from '../../repositories/webMidi/releaseActiveToasterNote';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
@@ -28,6 +31,14 @@ import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 import { withRecordedNoteExpression } from './withRecordedNoteExpression';
 
 const { getRecordingMidiAdmission, retireRecordingMidiAdmission } = recordingMidiAdmissionPort;
+
+function isOpenedRecordingClip(clipId: string): boolean {
+    const { openedClipIds, committedClipIds, preparedCommitClipIds } = recordedControllerTakeState;
+    if (committedClipIds.has(clipId) || preparedCommitClipIds.has(clipId)) {
+        return false;
+    }
+    return activeRecordingRef.current.includes(clipId) || openedClipIds.has(clipId);
+}
 
 /** Whether a key still held went through this Yeast on this instrument track. */
 function isYeastRouteHeld(instrumentTrackId: string, yeastDeviceId: string): boolean {
@@ -373,8 +384,11 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const now = dispatchFrame / engine.context.sampleRate;
             const synthParams = deps.getSynthParamsForTrack(targetTrackId);
             const releaseTime = synthParams.release;
+            const envelopeHeld = noteData.monitoredSynthVoice?.retire(now) === true;
             if (noteData.osc._env) {
-                noteData.osc._env.gain.cancelScheduledValues(now);
+                if (!envelopeHeld) {
+                    noteData.osc._env.gain.cancelScheduledValues(now);
+                }
                 noteData.osc._env.gain.setTargetAtTime(0, now, releaseTime / 3);
             }
             try {
@@ -395,7 +409,13 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const recorded = createRecordedAdmittedMidiNote(admission, eventTime);
             retireRecordingMidiAdmission(admission.id);
             if (recorded) {
-                deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                const joinsOverdubPass =
+                    admission.overdubPlacement !== undefined && !isOpenedRecordingClip(admission.clipId);
+                if (joinsOverdubPass) {
+                    deps.bufferRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                } else {
+                    deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                }
             }
             return;
         }
@@ -456,11 +476,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         // The note keeps the channel it sounded on, so stored playback bends it
         // only by that channel's recorded wheel, as the live input did.
         const channelNote = { ...midiNote, channel: noteData.channel };
-        if (!hasRecordedNoteExpression(noteData)) {
-            deps.appendRecordedMidiNote({ clipId, note: channelNote });
-            return;
+        let recordedNote: MidiNote = channelNote;
+        if (hasRecordedNoteExpression(noteData)) {
+            recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
         }
-        const recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
-        deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        if (isOpenedRecordingClip(clipId)) {
+            deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        } else {
+            deps.bufferRecordedMidiNote({ clipId, note: recordedNote });
+        }
     };
 });

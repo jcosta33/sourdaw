@@ -24,10 +24,29 @@ describe('InstrumentCard', () => {
         }
     });
 
+    it('paints the literal hover radial gradient on its button', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        expect(screen.getByRole('button')).toHaveClass(
+            'hover:bg-[radial-gradient(ellipse_75%_150%_at_80%_50%,color-mix(in_oklab,var(--d)_var(--card-tint-hover),var(--color-card-floor-hover)),var(--color-card-floor-hover))]'
+        );
+    });
+
+    it('strokes and tints its rendered art from the device colour', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        const art = screen.getByRole('button').querySelector('svg');
+        expect(art).toHaveClass('stroke-(--d)', 'text-(--d)', 'forced-colors:hidden');
+        expect(art).toHaveAttribute('aria-hidden', 'true');
+    });
+
     it('colours the kind word by the device colour and sets the name in the primary text colour', () => {
         render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
         expect(screen.getByText('Orchestra').className.split(' ')).toContain(KIND_COLOUR_CLASS_NAME);
         expect(screen.getByText('Levain')).toHaveClass('text-text-primary');
+    });
+
+    it('sets the name in the 14px size token that carries medium weight', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        expect(screen.getByText('Levain')).toHaveClass('text-sm');
     });
 
     it('hides its art under forced colours', () => {

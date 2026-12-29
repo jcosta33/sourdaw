@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     x: number;
@@ -34,19 +35,29 @@ type MenuPositionInput = {
 };
 
 // Keeps the menu inside the viewport: it opens below the pointer unless there is not room, and then flips above it.
-const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
+export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
     const farEdgeInset = 8;
     const availableAbove = Math.max(0, y - farEdgeInset);
     const availableBelow = Math.max(0, window.innerHeight - y - farEdgeInset);
     const useBottomAnchor = anchorY === 'up' || (availableBelow < yClampOffset && availableAbove > availableBelow);
-    const verticalPosition = useBottomAnchor
-        ? Math.max(farEdgeInset, window.innerHeight - y)
-        : Math.max(farEdgeInset, y);
+    const left = Math.max(farEdgeInset, Math.min(x, window.innerWidth - xClampOffset));
+
+    if (useBottomAnchor) {
+        const bottom = Math.max(farEdgeInset, window.innerHeight - y);
+        return {
+            left,
+            maxHeight: `calc(100vh - ${String(bottom + farEdgeInset)}px)`,
+            overflowY: 'auto',
+            bottom,
+        };
+    }
+
+    const top = Math.max(farEdgeInset, y);
     return {
-        left: Math.min(x, window.innerWidth - xClampOffset),
-        maxHeight: `calc(100vh - ${String(verticalPosition + farEdgeInset)}px)`,
+        left,
+        maxHeight: `calc(100vh - ${String(top + farEdgeInset)}px)`,
         overflowY: 'auto',
-        ...(useBottomAnchor ? { bottom: verticalPosition } : { top: verticalPosition }),
+        top,
     };
 };
 
@@ -121,7 +132,9 @@ export const DawContextMenuSurface = ({
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
                 className={cn(
-                    'daw-floating-surface fixed z-50 rounded-lg py-1 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    // The focused surface draws its own keyboard ring; a focused entry still draws its own.
+                    'daw-floating-surface fixed z-50 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    MENU_PANEL_CLASS_NAME,
                     className
                 )}
                 style={{ ...positionStyle, ...style }}

@@ -40,6 +40,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -176,6 +177,9 @@ export { restoreAdjustmentLayerSnapshot } from './adjustmentLayer/restoreAdjustm
 export { getActiveLayersAtBeat } from './adjustmentLayer/getActiveLayersAtBeat';
 export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
+// Engine-only transient preview (never mutates trackStore).
+export { previewMidiFxParam } from './device/previewMidiFxParam';
+
 // Mutation writers stay private to the registered handlers so every public edit
 // passes through the atomic freeze-staleness and undo boundary.
 
@@ -186,10 +190,6 @@ export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
 export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
-export { addMidiFx } from './device/addMidiFx';
-export { removeMidiFx } from './device/removeMidiFx';
-export { bypassMidiFx } from './device/bypassMidiFx';
-export { updateMidiFxParam } from './device/updateMidiFxParam';
 export { bypassDevice } from './device/bypassDevice';
 export { compileReorderDevicesAction } from './device/compileReorderDevicesAction';
 export { compileSendLevelAction } from './device/sendManagement/compileSendLevelAction';
@@ -221,12 +221,7 @@ export { removeSection } from './marker/sectionOperations/removeSection';
 export { renameSection } from './marker/sectionOperations/renameSection';
 export { resolveMusicalRange } from './marker/sectionOperations/resolveMusicalRange';
 
-export { saveMixerSnapshot } from './mixerSnapshot/operations/saveMixerSnapshot';
-export { recallMixerSnapshot } from './mixerSnapshot/operations/recallMixerSnapshot';
-export { restoreMixerChannels } from './mixerSnapshot/operations/restoreMixerChannels';
 export { getMixerSnapshots } from './mixerSnapshot/operations/getMixerSnapshots';
-export { deleteMixerSnapshot } from './mixerSnapshot/operations/deleteMixerSnapshot';
-export { renameMixerSnapshot } from './mixerSnapshot/operations/renameMixerSnapshot';
 
 // ── Preset ────────────────────────────────────────────────────────────────────
 
@@ -240,6 +235,7 @@ export { saveUserPreset } from './preset/presetStorage/saveUserPreset';
 export { armTrack } from './recording/armTrack';
 export { commitRecording } from './recording/commitRecording';
 export { discardRecording } from './recording/discardRecording';
+export { placeRecordingClipStart } from './recording/placeRecordingClipStart';
 export { stageRecordingTake } from './recording/stageRecordingTake';
 export { observeRecordingPassEntry } from './recording/observeRecordingPassEntry';
 export { admitRecordingCaptureClock } from './recording/admitRecordingCaptureClock';
@@ -358,6 +354,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';
@@ -372,3 +369,10 @@ export { setDeviceStateFactories } from './device/deviceCreationState';
 
 export { updateKneadClipAudio } from './updateKneadClipAudio';
 export { updateKneadClipState } from './updateKneadClipState';
+export { findClipWriteRefusal } from './findClipWriteRefusal';
+
+export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
+
+export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';
+
+export { hydrateMixerSnapshots } from './mixerSnapshot/hydrateMixerSnapshots';

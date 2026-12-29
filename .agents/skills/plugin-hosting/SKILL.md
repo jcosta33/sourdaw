@@ -77,7 +77,6 @@ Only scanning is process-isolated (rule 3). A hosted instance processes inline o
 
 When changing scan policy, worker isolation, or plugin runtime ownership, read:
 
-- [docs/architecture/04-plugin-hosting-security.md](../../../docs/architecture/04-plugin-hosting-security.md) — hosting security policy, scan roots, and IPC boundary.
 - [crates/daw-plugin-host/AGENTS.md](../../../crates/daw-plugin-host/AGENTS.md) — scan policy, worker isolation, and audio-thread rules for the host crate.
 - [.agents/decisions/0003-engine-owned-plugin-runtime-owner.md](../../decisions/0003-engine-owned-plugin-runtime-owner.md) — engine-owned plugin runtime.
 - [.agents/decisions/0004-plugin-hosting-security-policy.md](../../decisions/0004-plugin-hosting-security-policy.md) — security policy decision.

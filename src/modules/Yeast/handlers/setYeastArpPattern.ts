@@ -16,6 +16,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isSetYeastArpPatternSessionEntry } from './yeastSessionEntryValidators';
 
 type ArpPatternAction = Extract<AppAction, { type: 'setYeastArpPattern' }>;
 
@@ -144,5 +145,6 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastArpPatternSessionEntry,
     undoable: true,
 });

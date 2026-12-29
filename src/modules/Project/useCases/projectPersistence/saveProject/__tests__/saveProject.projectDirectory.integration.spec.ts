@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
+import { createFloat32WavChannelStreamDecoder } from '#/infra/archive/float32WavCodec';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
@@ -18,8 +20,10 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { concatBundleChunks, readPortableBundleBytes } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { duplicateArrangement } from '../../../arrangement/duplicateArrangement';
+import { recentProjectsStorage } from '../../../recentProjects/helpers';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
@@ -440,6 +444,12 @@ function makeWave(samples: Float32Array, extraChannels: Float32Array[] = [], sam
     return file;
 }
 
+let nextFixtureCreatedAt = 1_700_001_000_000;
+
+function createFixtureTimestamp(): number {
+    return nextFixtureCreatedAt++;
+}
+
 async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0, 0.5, -0.5, 0]))]) {
     const [
         audio,
@@ -567,10 +577,11 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
     project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leave });
     crdt.resetCrdtProjectAuthority('Saved directory');
     helpers.resetModuleStoresToDefault();
+    const createdAt = createFixtureTimestamp();
     projectStores.projectStore.set({
         ...metadata.createFreshProjectMetadata({ name: 'Saved directory', loading: false, initialized: true }),
-        createdAt: 1_700_000_000_000,
-        updatedAt: 1_700_000_000_000,
+        createdAt,
+        updatedAt: createdAt,
         dirty: true,
     });
     for (const file of files) {
@@ -617,10 +628,11 @@ async function createOutgoingDirectoryProject(runtime: Awaited<ReturnType<typeof
     crdt.resetCrdtProjectAuthority('Outgoing');
     helpers.resetModuleStoresToDefault();
     command.clearUndoHistory();
+    const createdAt = createFixtureTimestamp();
     projectStores.projectStore.set({
         ...metadata.createFreshProjectMetadata({ name: 'Outgoing', loading: false, initialized: true }),
-        createdAt: 1_700_000_000_001,
-        updatedAt: 1_700_000_000_001,
+        createdAt,
+        updatedAt: createdAt,
         dirty: false,
     });
     await arrangement.importAudioFile(makeWave(new Float32Array([0.25, -0.25, 0.25, -0.25])), {
@@ -681,7 +693,7 @@ function readFolderFiles(directory: MemoryDirectory, prefix = ''): Record<string
 }
 
 describe('project directory save and cold Recent open', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         folder.root = new MemoryDirectory('selected-root');
         folder.bound.clear();
         folder.cached.clear();
@@ -768,7 +780,16 @@ describe('project directory save and cold Recent open', () => {
         });
         clearHandlerRegistry();
         localStorage.clear();
+        recentProjectsStorage.clear();
         sessionStorage.clear();
+        const { storageSupport } = await import('../../../../repositories/project/storageSupport');
+        for (const record of await storageSupport.listIndexedDbRecords()) {
+            if (typeof record.key !== 'string') {
+                throw new TypeError('Expected a string key in the project IndexedDB store');
+            }
+            await storageSupport.deleteIndexedDb(record.key);
+        }
+        storageSupport.setCachedJson(null);
         return () => {
             if (blobArrayBuffer) {
                 Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);
@@ -817,6 +838,20 @@ describe('project directory save and cold Recent open', () => {
             return [clip.audioBufferId];
         });
         expect(importedIds).toHaveLength(2);
+        const importedBuffers = importedIds.map((bufferId) => {
+            const buffer = runtime.audio.getCachedAudioBuffer({ bufferId });
+            if (!buffer) {
+                throw new Error('Expected the imported audio to be resident for Save');
+            }
+            return buffer;
+        });
+        // Every import enters the project at its 48 kHz context rate, including
+        // the 44.1 kHz source, which was converted once on ingest.
+        expect(importedBuffers.map((buffer) => buffer.sampleRate)).toEqual([48_000, 48_000]);
+        expect(importedBuffers[1]!.length).toBe(Math.round((sourceChannels[1]![0]!.length * 48_000) / sampleRates[1]!));
+        const savedSourceChannels = importedBuffers.map((buffer) =>
+            Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel))
+        );
         const stageSpies = importedIds.map((bufferId) => {
             const buffer = runtime.audio.getCachedAudioBuffer({ bufferId });
             if (!buffer) {
@@ -864,12 +899,12 @@ describe('project directory save and cold Recent open', () => {
         const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
         expect(saved.manifest.pcm).toHaveLength(3);
         expect(writes.size).toBe(3);
-        for (const [index, source] of sourceChannels.entries()) {
+        for (const [index, source] of savedSourceChannels.entries()) {
             const bufferId = importedIds[index]!;
             const length = source[0]!.length;
             const byteLength = length * Float32Array.BYTES_PER_ELEMENT;
             const entry = saved.manifest.pcm.find((entry) => entry.bufferId === bufferId);
-            expect(entry?.sampleRate).toBe(sampleRates[index]);
+            expect(entry?.sampleRate).toBe(48_000);
             expect(entry?.channels).toHaveLength(source.length);
             const expectedRanges = Array.from({ length: Math.ceil(byteLength / windowBytes) }, (_, index) => {
                 const start = index * windowBytes;
@@ -878,12 +913,7 @@ describe('project directory save and cold Recent open', () => {
             for (const [channel, sourceSamples] of source.entries()) {
                 const expected = new DataView(new ArrayBuffer(byteLength));
                 for (const [frame, sample] of sourceSamples.entries()) {
-                    const quantized = Math.round(sample * 0x7fff);
-                    expected.setFloat32(
-                        frame * Float32Array.BYTES_PER_ELEMENT,
-                        quantized === 0 ? 0 : quantized / 0x7fff,
-                        true
-                    );
+                    expected.setFloat32(frame * Float32Array.BYTES_PER_ELEMENT, sample, true);
                 }
                 const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', expected));
                 const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -908,6 +938,168 @@ describe('project directory save and cold Recent open', () => {
             }
         }
     }, 70_000);
+
+    it('keeps inactive arrangement PCM out of the cold Recent cache', async () => {
+        const mono = Float32Array.from({ length: 131_091 }, (_, frame) => (frame % 113) / 128);
+        const left = Float32Array.from({ length: 196_615 }, (_, frame) => (frame % 59) / 64);
+        const right = Float32Array.from({ length: 196_615 }, (_, frame) => ((frame % 71) - 35) / 64);
+        const runtime = await createSavedDirectoryProject([makeWave(mono), makeWave(left, [right], 44_100)]);
+        const clips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        expect(clips).toHaveLength(2);
+        const monoId = clips[0]?.audioBufferId;
+        const stereoId = clips[1]?.audioBufferId;
+        const originalId = runtime.projectStores.arrangementStore.value?.activeArrangementId;
+        if (!monoId || !stereoId || !originalId) {
+            throw new Error('Expected both audio identities and the original arrangement');
+        }
+        const stereoBuffer = runtime.audio.getCachedAudioBuffer({ bufferId: stereoId });
+        if (!stereoBuffer) {
+            throw new Error('Expected the imported stereo buffer to be resident');
+        }
+        // The 44.1 kHz stereo source was converted once on ingest; Save and the
+        // cold cache carry the converted 48 kHz buffer, not the source rate.
+        expect(stereoBuffer.sampleRate).toBe(48_000);
+        expect(stereoBuffer.length).toBe(Math.round((left.length * 48_000) / 44_100));
+        const stereoChannels = [stereoBuffer.getChannelData(0), stereoBuffer.getChannelData(1)];
+        duplicateArrangement(originalId, 'Active without stereo');
+        flushAutomergeStorageWrites();
+        const activeId = runtime.projectStores.arrangementStore.value?.activeArrangementId;
+        const activeClips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        const stereoClip = activeClips.find((clip) => clip.audioBufferId === stereoId);
+        if (!activeId || activeId === originalId || !stereoClip) {
+            throw new Error('Expected the duplicated active stereo clip');
+        }
+        await runtime.command.executeAppAction({
+            type: 'removeClip',
+            payload: { clipId: stereoClip.id, ripple: false },
+        });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks
+                .flatMap((track) => track.clips)
+                .map((clip) => clip.audioBufferId)
+        ).toEqual([monoId]);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(saved.manifest.pcm.map((entry) => entry.bufferId).sort()).toEqual([monoId, stereoId].sort());
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        await createOutgoingDirectoryProject(runtime);
+        const context = runtime.audio.readAudioEngine().context;
+        const createBuffer = vi.spyOn(context, 'createBuffer');
+        const pcm = await runtime.directory.getDirectoryHandle('pcm');
+        const ranges = new Map<string, [number, number][]>();
+        pcm.readRange = async (name, start, end) => {
+            const prior = ranges.get(name) ?? [];
+            prior.push([start, end]);
+            ranges.set(name, prior);
+        };
+        expect(await runtime.project.loadRecentProject(recentKey)).toBe('committed');
+        pcm.readRange = undefined;
+        const stereoEntry = saved.manifest.pcm.find((entry) => entry.bufferId === stereoId);
+        if (!stereoEntry) {
+            throw new Error('Expected saved stereo manifest entry');
+        }
+        for (const channel of stereoEntry.channels) {
+            const name = channel.path.slice('pcm/'.length);
+            const windows = Array.from({ length: Math.ceil(channel.byteLength / (256 * 1024)) }, (_, index) => {
+                const start = index * 256 * 1024;
+                return [start, Math.min(start + 256 * 1024, channel.byteLength)];
+            });
+            expect(ranges.get(name)).toEqual([...windows, ...windows]);
+            const savedBytes = pcm.files.get(name);
+            if (!savedBytes) {
+                throw new Error('Expected verified PCM channel bytes');
+            }
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(savedBytes)));
+            expect(`sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`).toBe(
+                channel.sha256
+            );
+        }
+        const allocations = createBuffer.mock.calls.map(([channels, length]) => ({ channels, length }));
+        expect({
+            monoAllocations: allocations.filter(({ channels, length }) => channels === 1 && length === mono.length)
+                .length,
+            stereoAllocations: allocations.filter(
+                ({ channels, length }) => channels === 2 && length === stereoBuffer.length
+            ).length,
+            monoResident: runtime.audio.getCachedAudioBuffer({ bufferId: monoId }) !== null,
+            stereoResident: runtime.audio.getCachedAudioBuffer({ bufferId: stereoId }) !== null,
+        }).toEqual({ monoAllocations: 1, stereoAllocations: 0, monoResident: true, stereoResident: false });
+        const sharedMono = runtime.audio.getCachedAudioBuffer({ bufferId: monoId });
+        expect(await runtime.project.saveProject()).toBe(true);
+        const archiveChunks: Uint8Array<ArrayBuffer>[] = [];
+        Object.defineProperty(window, 'showSaveFilePicker', {
+            configurable: true,
+            value: async () => ({
+                createWritable: async () => ({
+                    write: async (value: Uint8Array<ArrayBuffer>) => {
+                        archiveChunks.push(Uint8Array.from(value));
+                    },
+                    close: async () => undefined,
+                    abort: async () => undefined,
+                }),
+            }),
+        });
+        await runtime.project.exportProjectFile();
+        expect(archiveChunks.length).toBeGreaterThan(0);
+        const archive = await readPortableBundleBytes(concatBundleChunks(archiveChunks));
+        const archivedStereo = archive.manifest.assets.find((asset) => asset.bufferIds.includes(stereoId));
+        if (!archivedStereo) {
+            throw new Error('Expected stereo asset in exported project');
+        }
+        expect(archivedStereo.numberOfChannels).toBe(2);
+        const wav = await archive.zip.readEntryBytes(archivedStereo.path);
+        for (const [index, channel] of stereoEntry.channels.entries()) {
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
+            const decoder = createFloat32WavChannelStreamDecoder(index, async (bytes) => {
+                chunks.push(bytes);
+            });
+            await decoder.push(wav);
+            await decoder.finish();
+            const stored = pcm.files.get(channel.path.slice('pcm/'.length));
+            if (!stored) {
+                throw new Error('Expected folder PCM');
+            }
+            expect(concatBundleChunks(chunks)).toEqual(stored);
+        }
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: stereoId })).toBeNull();
+        const stereoAllocationsBeforeSwitch = createBuffer.mock.calls.filter(
+            ([channels, length]) => channels === 2 && length === stereoBuffer.length
+        ).length;
+        let folderReads = 0;
+        pcm.readRange = async () => {
+            folderReads++;
+        };
+        folder.permission = false;
+        const { switchArrangement } = await import('../../../arrangement/switchArrangement');
+        await switchArrangement(originalId);
+        expect(runtime.projectStores.arrangementStore.value?.activeArrangementId).toBe(originalId);
+        expect(folderReads).toBe(0);
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: monoId })).toBe(sharedMono);
+        const restored = runtime.audio.getCachedAudioBuffer({ bufferId: stereoId });
+        if (!restored) {
+            throw new Error('Expected stereo restored from durable cache');
+        }
+        expect(
+            createBuffer.mock.calls.filter(([channels, length]) => channels === 2 && length === stereoBuffer.length)
+        ).toHaveLength(stereoAllocationsBeforeSwitch + 1);
+        const boundary = (256 * 1024) / Float32Array.BYTES_PER_ELEMENT;
+        for (const [channel, source] of stereoChannels.entries()) {
+            const expected = Array.from(source.subarray(boundary - 1, boundary + 2));
+            expect(expected[0]).not.toBe(expected[1]);
+            expect(expected[1]).not.toBe(expected[2]);
+            const restoredSamples = restored.getChannelData(channel);
+            expect(Array.from(restoredSamples.subarray(boundary - 1, boundary + 2))).toEqual(expected);
+            const restoredBytes = Uint8Array.from(
+                new Uint8Array(restoredSamples.buffer, restoredSamples.byteOffset, restoredSamples.byteLength)
+            );
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', restoredBytes));
+            const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+            expect(hash).toBe(stereoEntry.channels[channel]?.sha256);
+        }
+        pcm.readRange = undefined;
+    }, 120_000);
 
     it('reads saved mono and stereo PCM sequentially in bounded windows on cold Recent open', async () => {
         const windowBytes = 256 * 1024;
@@ -939,7 +1131,9 @@ describe('project directory save and cold Recent open', () => {
             throw new Error('Expected a stereo clip identity');
         }
         const stereoBuffer = savedBuffers.get(stereoClip.audioBufferId)!;
-        expect(stereoBuffer.sampleRate).toBe(44_100);
+        // The 44.1 kHz source is converted to the project's 48 kHz rate on ingest.
+        expect(stereoBuffer.sampleRate).toBe(48_000);
+        expect(stereoBuffer.length).toBe(Math.round((stereoLeft.length * 48_000) / 44_100));
         const movedStartBeat = 8;
         await runtime.command.executeAppAction({
             type: 'moveClip',
@@ -1031,12 +1225,9 @@ describe('project directory save and cold Recent open', () => {
             (readSecondsAtBeat({ beat: locatedBeat }) - placedSeconds) * reopenedStereo.sampleRate
         );
         expect(firstAudibleFrame).toBe(selectedFrame);
-        for (const [channel, samples] of [stereoLeft, stereoRight].entries()) {
+        for (let channel = 0; channel < stereoBuffer.numberOfChannels; channel++) {
             const region = reopenedStereo.getChannelData(channel).subarray(firstAudibleFrame, firstAudibleFrame + 6);
-            const expected = Float32Array.from(
-                samples.subarray(selectedFrame, selectedFrame + 6),
-                (sample) => Math.round(sample * 0x7fff) / 0x7fff
-            );
+            const expected = stereoBuffer.getChannelData(channel).subarray(selectedFrame, selectedFrame + 6);
             expect(region).toEqual(expected);
         }
     }, 70_000);
@@ -2175,6 +2366,177 @@ describe('project directory save and cold Recent open', () => {
         const { audioBufferCache } = await import('#/modules/AudioEngine/stores');
         const exported = await audioBufferCache.exportBuffers([freezeId]);
         expect(exported[freezeId]?.freezeProjectId).toBe(runtime.projectStores.projectStore.value?.createdAt);
+    }, 70_000);
+
+    it('restores saved CLAP detector intent and its history when the plug-in is absent', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { createStereoPanner, createAnalyser, createChannelSplitter } = createMockAudioContext();
+        Object.assign(runtime.audio.readAudioEngine().context, {
+            createStereoPanner,
+            createAnalyser,
+            createChannelSplitter,
+        });
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class extends AudioWorkletNode {
+                constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+                    super(context, name, options);
+                    Object.assign(this.port, { close: vi.fn() });
+                }
+            }
+        );
+        const targetTrackId = 'detector-programme';
+        const targetDeviceId = 'detector-device';
+        const pluginId = 'harness-fx-clap';
+        const descriptorId = 'com.sourdaw.harness-fx.detector';
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: targetTrackId, kind: 'audio', name: 'Detector programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: targetDeviceId,
+                    type: 'external-plugin',
+                    name: 'HarnessFx',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: pluginId,
+                },
+            },
+        });
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const older = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(older.snapshot)).not.toHaveProperty('clapDetectorRoute');
+
+        const stock = {
+            id: 'stock-sidechain',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId: 'stock-programme',
+            targetDeviceId: 'stock-compressor',
+            targetParameterId: 'threshold',
+            gain: 1,
+        };
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: stock.targetTrackId, kind: 'audio', name: 'Stock programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: stock.targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: stock.targetDeviceId,
+                    type: 'builtin-sidechain-compressor',
+                    name: 'Stock compressor',
+                    bypassed: true,
+                    parameterValues: {},
+                },
+            },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: stock.id,
+                sourceTrackId: stock.sourceTrackId,
+                targetTrackId: stock.targetTrackId,
+                targetDeviceId: stock.targetDeviceId,
+            },
+        });
+        const route = {
+            id: 'detector-key',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId,
+            targetDeviceId,
+            clapDetector: { pluginId, descriptorId, sourceChannel: 'right' as const, portId: 47 },
+        };
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: route.id,
+                sourceTrackId: route.sourceTrackId,
+                targetTrackId,
+                targetDeviceId,
+                clapDetector: route.clapDetector,
+            },
+        });
+        const readRoute = () => {
+            const raw = runtime.crdt.getCrdtDoc<{ sidechainRoutes?: { clapDetectorRoute?: unknown } }>(
+                runtime.crdt.DOC_PREFIX_ROOT
+            );
+            if (!raw) {
+                throw new Error('Expected the actual raw project root');
+            }
+            return runtime.automerge.toJS(raw).sidechainRoutes?.clapDetectorRoute;
+        };
+        expect(readRoute()).toEqual(route);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        await runtime.command.redo();
+        expect(readRoute()).toEqual(route);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(saved.snapshot)).toMatchObject({ clapDetectorRoute: route, sidechainRoutes: [stock] });
+        runtime.command.stampSessionUndoWitness();
+        expect(sessionStorage.getItem('sourdaw-undo-session')).toBeTruthy();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot');
+        runtime.helpers.resetModuleStoresToDefault();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps, { deferSessionRestore: true });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+        expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
+        const { sidechainStore } = await import('#/modules/Routing/stores');
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+        await expect(
+            runtime.command.executeAppAction({
+                type: 'setTrackOutput',
+                payload: { trackId: targetTrackId, outputId: route.sourceTrackId },
+            })
+        ).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks.find(({ id }) => id === targetTrackId)?.outputId
+        ).not.toBe(route.sourceTrackId);
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value?.routes).toEqual([stock]);
+        await runtime.command.redo();
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+
+        const removal = {
+            routeId: route.id,
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            clapDetector: route.clapDetector,
+        };
+        await runtime.command.executeAppAction({
+            type: 'removeSidechainRoute',
+            payload: removal,
+        });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({
+            label: 'Remove CLAP detector route',
+            action: { type: 'removeSidechainRoute', payload: removal },
+            inverseAction: { type: 'addSidechainRoute', payload: removal },
+        });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toEqual(route);
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        await runtime.command.redo();
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
     }, 70_000);
 
     it('keeps real saved clip Undo and Redo executable after a directory boot reopen', async () => {

@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
+import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { Button } from '#/components/ui/button';
 import { DisabledFeatureWrapper } from '#/components/ui/disabled-feature-wrapper';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -142,7 +143,9 @@ const WaveformAiMenuActions = ({
                             notifyUser('Denoise unavailable — clip has no audio buffer', 'error');
                             return;
                         }
-                        void handleAiDenoiseClip(audioBufferId);
+                        void handleAiDenoiseClip(clipId).catch(() => {
+                            notifyUser('Audio denoise failed', 'error');
+                        });
                     })}
                 >
                     <span>AI Denoise</span>
@@ -210,10 +213,12 @@ export const WaveformContextMenu = ({
         onClose();
     };
     return (
-        <div
+        <DawContextMenuSurface
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[160px] rounded-lg py-1"
-            style={{ left: menu.x, top: menu.y }}
+            x={menu.x}
+            y={menu.y}
+            onClose={onClose}
+            className="min-w-[160px]"
             role="menu"
         >
             <WaveformClipMenuActions clipId={clipId} runMenuAction={runMenuAction} />
@@ -224,6 +229,6 @@ export const WaveformContextMenu = ({
                 runMenuAction={runMenuAction}
             />
             <WaveformWarpMenuAction clipId={clipId} warpEnabled={warpEnabled} runMenuAction={runMenuAction} />
-        </div>
+        </DawContextMenuSurface>
     );
 };

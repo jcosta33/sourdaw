@@ -1,29 +1,21 @@
 /**
- * Canonical TOML line-scanning for the parts of a Cargo workspace manifest
- * that actually reach a compiled wasm cdylib.
+ * Canonical TOML line-scanning for the parts of a Cargo workspace manifest that actually reach a
+ * compiled wasm cdylib.
  *
- * #3473: `hashCrateClosure` (`wasm-artifacts.ts`) used to hash the raw bytes
- * of the workspace-root `Cargo.toml`, so an edit anywhere in it — a new
- * `[workspace].members` entry, a comment, reflowed whitespace — moved every
- * wasm package's recorded hash for no byte change in any cdylib.
- * `workspaceManifestFingerprintInput` renders only the root manifest's
- * `[profile*]` tables, its `[workspace.package]` table, any `[patch*]` or
- * `[replace]` table (they redirect dependency sources), the `resolver` line
- * under `[workspace]` (it changes feature unification), and the
- * `[workspace.dependencies]` entries — flat or as a `[workspace.dependencies.
- * <name>]` sub-table — a crate's path-dependency closure actually resolves
- * (found via `workspaceDependencyNames` over each closure crate's own
- * `Cargo.toml`). `[workspace].members`, comments, `[workspace.lints*]`, and
- * `[workspace.metadata]` are not part of the rendering — they never affect
- * the compiled bytes.
+ * Hashing the raw workspace manifest moved every wasm package's crate closure hash for edits that
+ * change no compiled bytes, such as a new workspace member, a comment, or reflowed whitespace. The
+ * fingerprint renders only the workspace's profile tables, its workspace package table, any patch or
+ * replace table (they redirect dependency sources), the resolver line (it changes feature
+ * unification), and the workspace dependency entries — flat or as sub-tables — that a crate's
+ * path-dependency closure actually resolves. Workspace membership, comments, lint tables and
+ * metadata are not part of the rendering; they never affect the compiled bytes.
  *
- * No TOML dependency is installed for the repository, so this is a
- * deliberately narrow, line-oriented scanner over the manifest shapes it has
- * to cover — not a general TOML parser. It fails closed: a dependency-table
- * entry `workspaceDependencyNames` cannot classify throws rather than
- * silently shrinking the used-dependency set (a shrunk set drops a
- * `[workspace.dependencies]` entry the crate actually resolves out of the
- * fingerprint, exactly the class of bug this module exists to prevent).
+ * This is a deliberately narrow, line-oriented scanner over the manifest shapes it has to cover —
+ * not a general TOML parser. It fails closed: a dependency-table entry whose shape the classifier
+ * cannot name throws rather than
+ * silently shrinking the used-dependency set (a shrunk set drops a workspace dependency entry the
+ * crate actually resolves out of the fingerprint, exactly the class of bug this module exists to
+ * prevent).
  */
 
 type MultilineStringDelimiter = '"""' | "'''";
@@ -133,12 +125,10 @@ function unquoteTomlKey(value: string): string {
 export type TomlTableLine = { header: string; line: string };
 
 /**
- * Walk `text` into stripped, non-blank, comment-free content lines paired
- * with their current table header. An inline table or array whose `{}`/`[]`
- * nesting spans several source lines (e.g. `crates/daw-engine/Cargo.toml`'s
- * `windows = { workspace = true, features = [ ... ] }`) is accumulated into
- * one logical line — trimmed and space-joined — so a caller never sees a
- * fragment of a multi-line entry.
+ * Walk `text` into stripped, non-blank, comment-free content lines paired with their current table
+ * header. An inline table or array whose `{}`/`[]` nesting spans several source lines (for example a
+ * `windows = { workspace = true, features = [ ... ] }` entry) is accumulated into one logical line
+ * — trimmed and space-joined — so a caller never sees a fragment of a multi-line entry.
  */
 export function* tomlTableLines(text: string): Generator<TomlTableLine> {
     let currentHeader = '';
@@ -278,12 +268,10 @@ function isFingerprintedWorkspaceManifestLine(
 }
 
 /**
- * Canonical rendering of the root `Cargo.toml` inputs that reach a wasm
- * crate's compiled cdylib (see `isFingerprintedWorkspaceManifestLine` for the
- * exact scope). `[workspace].members`, comments, `[workspace.lints*]`,
- * `[workspace.metadata]`, and any workspace dependency the closure never
- * resolves are not part of the rendering, so editing them cannot move
- * `hashCrateClosure`'s output.
+ * Canonical rendering of the root workspace manifest inputs that reach a wasm crate's compiled
+ * cdylib (see `isFingerprintedWorkspaceManifestLine` for the exact scope). Workspace members,
+ * comments, lint tables, metadata, and any workspace dependency the closure never resolves are not
+ * part of the rendering, so editing them cannot move the crate closure hash.
  */
 export function workspaceManifestFingerprintInput(
     manifestText: string,
@@ -363,8 +351,8 @@ function classifyDependencyEntry(line: string): DependencyEntryClassification | 
  *
  * Fails closed: an entry directly under a `dependencies` table whose shape is
  * none of plain string version, inline table, or dotted key throws instead of
- * silently being skipped, so an unhandled spelling reddens `wasm:verify`
- * rather than shrinking the used-dependency set it feeds.
+ * silently being skipped, so an unhandled spelling reddens the WASM freshness
+ * selection rather than shrinking the used-dependency set it feeds.
  */
 export function workspaceDependencyNames(cargoTomlText: string): Set<string> {
     const names = new Set<string>();

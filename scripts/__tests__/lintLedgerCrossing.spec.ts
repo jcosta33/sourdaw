@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { gates, runCruise } from '../check-dependency-boundaries.mjs';
+import { LEDGER_READERS } from '../ledgerMeasurementWorkflowContract.ts';
 import {
     DEPENDENCY_BOUNDARY_BASELINE_FILES,
     REACHABILITY_CRUISE_EXCLUDE,
@@ -51,6 +53,19 @@ function sizeBaseline(...paths: string[]): string {
 function pluginSizeWarnings(files: string[], rule: unknown = 'warn'): string {
     return JSON.stringify({ rules: { eqeqeq: 'error' }, overrides: [{ files, rules: { 'max-lines': rule } }] });
 }
+
+describe('ledger reader classification', () => {
+    it('classifies the warning census helper and its spec as excluded because they open no ledger', () => {
+        expect(LEDGER_READERS['scripts/boundaries/dependency-warning-census.mjs']).toEqual({
+            kind: 'excluded',
+            reason: 'defines the census path and row parsing/text helpers but opens no ledger; the boundary step opens it',
+        });
+        expect(LEDGER_READERS['scripts/__tests__/dependency-warning-census.spec.ts']).toEqual({
+            kind: 'excluded',
+            reason: 'exercises pure classifier/gate functions over fixtures and opens no repository ledger',
+        });
+    });
+});
 
 describe('lint ledger crossing decision', () => {
     const cases: Array<{
@@ -594,6 +609,7 @@ describe('dependency-boundary baseline crossing', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ];
     const FROM = 'src/modules/Example/useCases/run/algorithm.ts';
     const WITH_ROW = JSON.stringify([boundaryRow(FROM, 'src/modules/Example/models/Style.ts')]);
@@ -733,8 +749,30 @@ describe('transitive reachability baseline crossing', () => {
     });
 
     it('spells the cruised scope the reachability gate uses', () => {
-        const gate = readFileSync(repositoryFile('scripts/check-dependency-boundaries.mjs'), 'utf8');
-        expect(gate).toContain(`const args = ['${REACHABILITY_CRUISE_ROOT.replace('/', '')}'];`);
+        const reachabilityGate = gates.reachability;
+        if (reachabilityGate === undefined) {
+            throw new Error('Expected gates.reachability to be defined');
+        }
+
+        let capturedArgs: readonly string[] | undefined;
+        runCruise(reachabilityGate, {
+            spawn: (_command, args) => {
+                capturedArgs = args;
+                return { status: 0, signal: null, stdout: '{"modules":[],"summary":{"violations":[]}}', stderr: '' };
+            },
+        });
+        if (capturedArgs === undefined) {
+            throw new Error('Expected runCruise to invoke spawn');
+        }
+
+        const configIndex = capturedArgs.indexOf('--config');
+        expect(configIndex).toBeGreaterThan(0);
+        expect(capturedArgs.slice(0, configIndex)).toEqual([REACHABILITY_CRUISE_ROOT.replace(/\/$/u, '')]);
+        expect(reachabilityGate.config).toBe('scripts/boundaries/dependency-cruiser.reachability.cjs');
+        expect(capturedArgs[configIndex + 1]).toBe(
+            repositoryFile('scripts/boundaries/dependency-cruiser.reachability.cjs')
+        );
+
         const config: { options: { exclude: { path: string }; tsConfig: { fileName: string } } } = createRequire(
             import.meta.url
         )(repositoryFile('scripts/boundaries/dependency-cruiser.reachability.cjs'));

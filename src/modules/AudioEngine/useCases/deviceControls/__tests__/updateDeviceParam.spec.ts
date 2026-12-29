@@ -24,10 +24,9 @@ vi.mock('../../livePlayback/sendNativeDeviceParameters', () => ({
 }));
 
 // The law itself (descriptor lookup, min/max, pass-through when nothing is
-// declared) is covered against real product descriptors in
-// `Arrangement/stores/__tests__/clampDeviceParamWrite.spec.ts`. What is under
-// test here is that this use case — the one door twenty call sites reach the
-// DSP through — actually routes its value through that law instead of past it.
+// declared) is covered against real product descriptors. What is under test
+// here is that this use case — the one door twenty call sites reach the DSP
+// through — actually routes its value through that law instead of past it.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const mod = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
@@ -265,6 +264,29 @@ describe('updateDeviceParameters', () => {
                 trackId: 't1',
                 deviceId: 'd1',
                 values: { style: 1, algorithm: 4, attack_auto: 1 },
+            },
+            expect.any(Function)
+        );
+    });
+
+    it('sends a carried Gluten compound restore as one ordered native batch', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'gluten' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        updateDeviceParameters('t1', 'd1', [
+            ['amount', 25],
+            ['threshold', -20],
+            ['ratio', 3],
+        ]);
+        expect(vi.mocked(audioEngine.updateDeviceParam).mock.calls).toEqual([
+            ['t1', 'd1', 'amount', 25],
+            ['t1', 'd1', 'threshold', -20],
+            ['t1', 'd1', 'ratio', 3],
+        ]);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { amount: 25, threshold: -20, ratio: 3 },
             },
             expect.any(Function)
         );

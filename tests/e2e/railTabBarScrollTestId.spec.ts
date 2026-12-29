@@ -46,9 +46,9 @@ async function getMainRail(page: Page): Promise<MainRail> {
 
 /**
  * Narrows the browser sidebar to its 180px minimum with its keyboard resize
- * handle (each arrow press moves it 10px from the 224px default). The library
- * sub-tabs share the sidebar width and never shrink below their labels, so
- * they only overflow at this narrow width.
+ * handle (each arrow press moves it 10px; five presses from the 222px default
+ * reach its 180px floor). The library sub-tabs share the sidebar width and
+ * never shrink below their labels, so they only overflow at this narrow width.
  */
 async function narrowBrowserSidebar(page: Page): Promise<void> {
     const handle = page.getByRole('separator', { name: 'Resize sidebar' });
@@ -62,7 +62,7 @@ async function narrowBrowserSidebar(page: Page): Promise<void> {
 /**
  * Gating note: the scroll buttons are always mounted but inert (opacity-0,
  * pointer-events-none, tabIndex -1) unless the tab strip overflows its
- * container. The sidebar starts at 224px and is resizable down to 180px. At the
+ * container. The sidebar starts at 222px and is resizable down to 180px. At the
  * default width the five main-rail tabs overflow and the right button is
  * active. The overflow assertion below is the honest gate: if the tabs ever
  * fit, it fails and says so instead of pretending the buttons were exercised.
@@ -77,7 +77,7 @@ test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
     test('scroll buttons are gated on overflow and scroll the main rail back and forth', async ({ page }) => {
         const { scroller, scrollLeftButton, scrollRightButton } = await getMainRail(page);
 
-        // The five tabs must overflow the 224px sidebar for the scroll affordance to exist.
+        // The five tabs must overflow the 222px sidebar for the scroll affordance to exist.
         const overflow = await scroller.evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(overflow).toBeGreaterThan(1);
 

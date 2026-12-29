@@ -6,9 +6,22 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+
 type AddSidechainRouteAction = Extract<AppAction, { type: 'addSidechainRoute' }>;
 type RouteResolution =
     { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
+
+function tracksAreProtected(action: AddSidechainRouteAction): boolean {
+    const tracks = getTrackStoreState()?.tracks;
+    return (
+        tracks?.some(
+            (track) =>
+                (track.id === action.payload.sourceTrackId || track.id === action.payload.targetTrackId) &&
+                (track.frozen === true || track.clips.some((clip) => clip.locked))
+        ) ?? false
+    );
+}
 
 type DeviceTargetResolution =
     | { status: 'resolved'; targetDeviceId: string; targetParameterId: string }
@@ -102,6 +115,13 @@ function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
     };
 }
 
+function validateRoute(action: AddSidechainRouteAction): boolean {
+    if (action.payload.clapDetector === undefined) {
+        return resolveRoute(action).status !== 'conflict';
+    }
+    return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
+}
+
 function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
     const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
     return (
@@ -123,9 +143,20 @@ function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
 export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
-    canReapplyAfterDivergence: hasCompleteSnapshot,
-    validate: (action) => resolveRoute(action).status !== 'conflict',
+    canReapplyAfterDivergence: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            return action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined;
+        }
+        return hasCompleteSnapshot(action);
+    },
+    validate: validateRoute,
     materializeCommandArguments: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            if (!validateRoute(action)) {
+                throw new Error('Sidechain route arguments conflict with current project state');
+            }
+            return;
+        }
         if (hasCompleteSnapshot(action)) {
             return;
         }
@@ -134,6 +165,10 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         }
     },
     execute: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            const route = resolveClapDetectorRoute(action);
+            return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
+        }
         const resolution = resolveRoute(action);
         if (resolution.status === 'absent') {
             return { status: 'no-write' };
@@ -144,6 +179,9 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         return addSidechainRouteSnapshot(resolution.route);
     },
     describe: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            return describeClapDetectorRoute(action);
+        }
         const resolution = resolveRoute(action);
         if (resolution.status !== 'resolved') {
             return {
@@ -166,7 +204,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             },
         };
     },
-    isNoop: (action) => resolveRoute(action).status === 'absent',
+    isNoop: (action) => action.payload.clapDetector === undefined && resolveRoute(action).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

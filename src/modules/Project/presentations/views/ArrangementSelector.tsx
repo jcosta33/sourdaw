@@ -3,7 +3,7 @@ import { type ReactElement, useState, useRef, useEffect } from 'react';
 import { ChevronDown, Plus, Copy, ListTree, Check, Edit2 } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -12,12 +12,20 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
 import { createArrangement } from '../../useCases/arrangement/createArrangement';
 import { duplicateArrangement } from '../../useCases/arrangement/duplicateArrangement';
 import { renameArrangement } from '../../useCases/arrangement/renameArrangement';
 import { switchArrangement } from '../../useCases/arrangement/switchArrangement';
+
+/** The current arrangement's name, cut short in a narrow header, with the whole name in its title. */
+const CurrentArrangementName = ({ name }: { name: string | undefined }): ReactElement => (
+    <span className="max-w-[120px] truncate text-foreground/70" title={name}>
+        {name ?? 'Arrangement'}
+    </span>
+);
 
 export const ArrangementSelector = (): ReactElement | null => {
     const [open, setOpen] = useState(false);
@@ -121,7 +129,7 @@ export const ArrangementSelector = (): ReactElement | null => {
     };
 
     return (
-        <div className="relative">
+        <div className="relative min-w-0" data-arrangement-selector>
             <Popover
                 open={open}
                 onOpenChange={(nextOpen) => {
@@ -141,13 +149,11 @@ export const ArrangementSelector = (): ReactElement | null => {
                                 variant="bare"
                                 size="bare"
                                 type="button"
-                                className="daw-readout-well flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
+                                className="daw-readout-well flex h-6 max-w-full min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
                                 aria-label="Arrangement selector"
                             >
                                 <ListTree className="size-3 text-muted-foreground/60" />
-                                <span className="max-w-[120px] truncate text-foreground/70">
-                                    {currentArrangement?.name ?? 'Arrangement'}
-                                </span>
+                                <CurrentArrangementName name={currentArrangement?.name} />
                                 <ChevronDown className="size-2.5 text-muted-foreground/40" />
                             </Button>
                         </PopoverTrigger>
@@ -159,7 +165,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                     sideOffset={4}
                     role="menu"
                     aria-label="Arrangement menu"
-                    className="daw-floating-surface w-56 py-1 select-none"
+                    className={cn('daw-floating-surface w-56 select-none', MENU_PANEL_CLASS_NAME)}
                     onOpenAutoFocus={(event) => {
                         event.preventDefault();
                         const openingRadioId = activeRadioId ?? navigableArrangements[0]?.id;
@@ -196,7 +202,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                         }
                     }}
                 >
-                    <DawMenuSectionLabel className="flex items-center justify-between px-3 py-1.5">
+                    <DawMenuSectionLabel className="flex items-center justify-between">
                         <span>Arrangements</span>
                     </DawMenuSectionLabel>
 
@@ -206,7 +212,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                             const isEditing = renderedEditingId === arr.id;
 
                             return (
-                                <div key={arr.id} className="group mx-1 flex items-center rounded-sm">
+                                <div key={arr.id} className="group flex items-center">
                                     {isEditing ? (
                                         <DawCompactInput
                                             ref={inputRef}
@@ -241,7 +247,8 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 aria-checked={isActive}
                                                 tabIndex={arr.id === radioTabStopId ? 0 : -1}
                                                 className={cn(
-                                                    'min-w-0 flex-1 cursor-pointer rounded-sm px-2 py-1',
+                                                    MENU_ENTRY_CLASS_NAME,
+                                                    'min-w-0 flex-1 cursor-pointer',
                                                     isActive
                                                         ? 'bg-lit/10 text-lit font-medium'
                                                         : 'hover:bg-accent/50 text-foreground transition-colors'
@@ -260,6 +267,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                     handleSwitch(arr.id, arr.name);
                                                 }}
                                             >
+                                                {isActive ? <Check className={MENU_MARGIN_SLOT_CLASS_NAME} /> : null}
                                                 <DawPickerRow
                                                     selection="pick-one"
                                                     heading={arr.name}
@@ -269,11 +277,6 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                         'flex-1 border-0 bg-transparent px-0 py-0',
                                                         isActive ? 'hover:bg-transparent' : ''
                                                     )}
-                                                    startSlot={
-                                                        <div className="w-4">
-                                                            {isActive ? <Check className="size-3" /> : null}
-                                                        </div>
-                                                    }
                                                     title={arr.name}
                                                 />
                                             </div>
@@ -307,22 +310,26 @@ export const ArrangementSelector = (): ReactElement | null => {
 
                     <DawMenuSeparator role="separator" />
 
-                    <Button ref={newArrangementRef} variant="row" type="button" role="menuitem" onClick={handleCreate}>
-                        <Plus className="size-3 text-muted-foreground shrink-0" />
-                        <span>New Arrangement</span>
-                    </Button>
+                    <DawMenuButton
+                        ref={newArrangementRef}
+                        type="button"
+                        role="menuitem"
+                        leadingContent={<Plus className="size-3 text-muted-foreground" />}
+                        onClick={handleCreate}
+                    >
+                        New Arrangement
+                    </DawMenuButton>
 
-                    <Button
+                    <DawMenuButton
                         ref={duplicateArrangementRef}
-                        variant="row"
                         type="button"
                         disabled={!currentArrangement}
                         role="menuitem"
+                        leadingContent={<Copy className="size-3 text-muted-foreground" />}
                         onClick={handleDuplicate}
                     >
-                        <Copy className="size-3 text-muted-foreground shrink-0" />
-                        <span>Duplicate Current</span>
-                    </Button>
+                        Duplicate Current
+                    </DawMenuButton>
                 </PopoverContent>
             </Popover>
         </div>

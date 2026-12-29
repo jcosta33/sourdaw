@@ -57,6 +57,7 @@ const tokensWithoutMerging = [
     '--card-tint',
     '--card-tint-hover',
     '--card-kind-share',
+    '--master-bar-quiet-alpha',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

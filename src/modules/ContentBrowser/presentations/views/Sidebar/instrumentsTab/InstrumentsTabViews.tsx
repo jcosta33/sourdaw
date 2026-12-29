@@ -10,6 +10,7 @@ import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { NavCard } from '../effectsTabHelpers';
+import { SearchPremiumInstrumentCards } from '../searchInstrumentCards';
 import { type SidebarRoute } from '../SidebarTypes';
 
 import {
@@ -44,11 +45,11 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
     const totalCount = allResults.length + premiumMatches.length;
 
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant="search">
             <SearchSummary count={totalCount} query={catalog.query} />
             {totalCount > 0 ? (
                 <>
-                    <PremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
+                    <SearchPremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
                     {allResults.map((preset) => (
                         <PresetItem
                             key={preset.id}
@@ -74,7 +75,7 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     const isUserCategory = slug === 'user';
 
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             {renderPresets.length > 0 ? (
                 renderPresets.map((preset) => (
                     <PresetItem
@@ -111,13 +112,15 @@ function GrainCategoryCard({
     pushRoute: (route: SidebarRoute) => void;
 }): ReactElement {
     const meta = getInstrumentCategoryMeta(category);
+    const route = buildInstrumentCategoryRoute(category);
     return (
         <NavCard
             icon={meta.icon}
             label={meta.label}
             description={meta.subtitle}
             count={count}
-            onClick={() => pushRoute(buildInstrumentCategoryRoute(category))}
+            routeId={route.id}
+            onClick={() => pushRoute(route)}
         />
     );
 }
@@ -129,6 +132,7 @@ function MyPresetsRow({ count, pushRoute }: { count: number; pushRoute: (route: 
             label="My Presets"
             description={`${count} saved`}
             count={count}
+            routeId="instruments-user"
             onClick={() => pushRoute({ id: 'instruments-user', title: 'My Presets' })}
         />
     );
@@ -139,7 +143,7 @@ export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): R
     const rootPremiumIds = getPremiumMatches('', catalog.crumbsSupported);
     const categoriesWithPresets = getCategoriesWithPresets(catalog.soundPresets);
     return (
-        <BrowserRouteBody>
+        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             <div className="flex flex-col gap-[7px]">
                 <RouteGroup
                     heading="Play Dough"

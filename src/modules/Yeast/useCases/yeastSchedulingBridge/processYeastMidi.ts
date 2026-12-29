@@ -17,7 +17,18 @@ type ProcessYeastMidiInput = {
     transport: TransportInfo;
     preserveInputTrackIds?: boolean;
     onlyWhileRackCurrent?: boolean;
+    browserPlayStartup?: {
+        isCurrent: () => boolean;
+        claimColdStart: () => boolean;
+        allowExtendedStartup: boolean;
+    };
 };
+
+function publishCurrentRuntimeStatus(input: Pick<ProcessYeastMidiInput, 'rackId' | 'browserPlayStartup'>): void {
+    if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
+        publishYeastRuntimeStatus(input.rackId);
+    }
+}
 
 export async function processYeastMidi(input: ProcessYeastMidiInput): Promise<MidiEvent[]> {
     const { onlyWhileRackCurrent, ...blockInput } = input;
@@ -47,10 +58,10 @@ export async function processYeastMidi(input: ProcessYeastMidiInput): Promise<Mi
             projection,
             onlyWhileProjectionCurrent: onlyWhileRackCurrent,
         });
-        publishYeastRuntimeStatus(input.rackId);
+        publishCurrentRuntimeStatus(input);
         output = processed ?? [...input.events];
     } catch {
-        publishYeastRuntimeStatus(input.rackId);
+        publishCurrentRuntimeStatus(input);
         output = [...input.events];
     }
 

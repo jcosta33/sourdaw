@@ -15,6 +15,7 @@ import { readTempoAtBeat, readTempoMapEditTargets } from '#/modules/Transport/st
 import {
     hasActiveRecording,
     isTransportIdle,
+    reconcileRuntimeStripsFromProject,
     stopActiveRecording,
     stopPlayback,
     waitUntilRecordingClosed,
@@ -29,6 +30,16 @@ type KernelPorts = {
 
 let productionPorts: KernelPorts | null = null;
 
+async function reconcileAfterBranchSwitch(): Promise<void> {
+    const result = await reconcileRuntimeStripsFromProject();
+    if (result.status === 'failed') {
+        const failedIds = result.failedTrackIds.length > 0 ? result.failedTrackIds.join(', ') : 'unknown';
+        throw new Error(
+            `Audio strip reconciliation failed after branch switch (${failedIds}): ${result.reason}. Repair the audio graph or switch branches again to retry.`
+        );
+    }
+}
+
 function buildProductionPorts(): KernelPorts {
     return {
         legacyInverseReplayAdmission: { getLegacyTrimInverseReplayFailure },
@@ -42,6 +53,7 @@ function buildProductionPorts(): KernelPorts {
             stop: stopPlayback,
             hasActiveRecording,
             stopRecording: stopActiveRecording,
+            reconcileAfterBranchSwitch,
         },
         commandProjectMutationAuthority: {
             revisionProvider: captureProjectRevision,

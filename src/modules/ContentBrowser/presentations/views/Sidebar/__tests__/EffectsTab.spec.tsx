@@ -531,6 +531,65 @@ describe('EffectsTab', () => {
         });
     });
 
+    describe('admitted catalog grouping', () => {
+        // The real built-in descriptors, so a new admitted id that matches no
+        // group fails here instead of landing in Other.
+        const admittedEffects = getPlatformPlugins().filter(
+            (plugin) => plugin.category !== 'instrument' && plugin.id !== 'yeast'
+        );
+
+        it('files every admitted built-in effect into a group, leaving no Other row', () => {
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={admittedEffects} />);
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            { routeId: 'effects-audiofx-dynamics', name: 'Transient Shaper' },
+            { routeId: 'effects-audiofx-utility', name: 'Knead' },
+        ])('lists $name under $routeId', ({ routeId, name }) => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={admittedEffects}
+                    currentRoute={{ id: routeId, title: routeId }}
+                />
+            );
+
+            expect(within(screen.getByTestId('browser-route-body')).getByText(name)).toBeInTheDocument();
+        });
+    });
+
+    describe('focus after Back', () => {
+        it('returns keyboard focus to the group row that opened the route', () => {
+            const pushRoute = vi.fn();
+            const eqPlugin = createPlugin({ id: 'builtin-eq', name: 'EQ', category: 'effect' });
+            const groupRoute = { id: 'effects-audiofx-eq-filter', title: 'EQ & Filter' };
+            const renderAt = (currentRoute: { id: string; title: string }) => (
+                <TooltipProvider>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[eqPlugin]}
+                        pushRoute={pushRoute}
+                        currentRoute={currentRoute}
+                    />
+                </TooltipProvider>
+            );
+            const { rerender } = render(renderAt({ id: 'effects', title: 'Effects' }));
+
+            const row = screen.getByRole('button', { name: 'EQ & Filter' });
+            row.focus();
+            fireEvent.click(row);
+            expect(pushRoute).toHaveBeenCalledWith(groupRoute);
+
+            rerender(renderAt(groupRoute));
+            rerender(renderAt({ id: 'effects', title: 'Effects' }));
+
+            expect(screen.getByRole('button', { name: 'EQ & Filter' })).toHaveFocus();
+        });
+    });
+
     describe('root layout', () => {
         const playDoughNames = ['Dutch Oven', 'Gluten', 'Grinder', 'Bacteria', 'Crust', 'Proof'];
         const grainRowNames = ['EQ & Filter', 'Dynamics', 'Time & Space', 'Saturation & Drive', 'Utility'];

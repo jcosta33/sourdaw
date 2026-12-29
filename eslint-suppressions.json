@@ -1,9 +1,4 @@
 {
-  "scripts/__tests__/resourceGuardStorage.spec.ts": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "scripts/__tests__/viteBuildFaustWorkletRegistration.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
       "count": 2
@@ -73,16 +68,6 @@
       "count": 1
     }
   },
-  "src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 2
-    }
-  },
-  "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 20
-    }
-  },
   "src/modules/AiRuntime/useCases/__tests__/planPromptActions.spec.ts": {
     "no-void": {
       "count": 1
@@ -90,12 +75,12 @@
   },
   "src/modules/AiRuntime/useCases/__tests__/promptInterpretationRouting.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 13
+      "count": 5
     }
   },
   "src/modules/AiRuntime/useCases/__tests__/stampProcessingOnlyParameterPolicy.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 4
+      "count": 3
     }
   },
   "src/modules/AiRuntime/useCases/executePromptActionGroup.ts": {
@@ -195,11 +180,6 @@
       "count": 1
     }
   },
-  "src/modules/Automation/presentations/views/ModulationMatrix.tsx": {
-    "no-void": {
-      "count": 4
-    }
-  },
   "src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -217,7 +197,7 @@
   },
   "src/modules/Bacteria/presentations/components/NodeGraphEditor.tsx": {
     "@eslint-react/no-array-index-key": {
-      "count": 2
+      "count": 1
     }
   },
   "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
@@ -314,16 +294,10 @@
     }
   },
   "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
     },
     "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
@@ -345,7 +319,7 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
+  "src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
@@ -371,11 +345,6 @@
   "src/modules/GrandBoule/presentations/components/StringVibrationView.tsx": {
     "react-hooks/refs": {
       "count": 1
-    }
-  },
-  "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
@@ -481,14 +450,6 @@
       "count": 1
     }
   },
-  "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -500,14 +461,6 @@
     }
   },
   "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/modules/Setlist/presentations/views/SetlistPanel.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 1
     },
@@ -593,11 +546,6 @@
   "src/modules/TimelineEditor/presentations/views/Inspector/layouts/LufsMeterLayout.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": {
-    "react-hooks/refs": {
-      "count": 26
     }
   },
   "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
@@ -692,14 +640,6 @@
   "src/modules/WorkspaceShell/presentations/views/Transport/UndoRedoButtons.tsx": {
     "no-void": {
       "count": 2
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {

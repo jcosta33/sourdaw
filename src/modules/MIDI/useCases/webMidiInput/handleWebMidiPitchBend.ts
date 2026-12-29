@@ -1,14 +1,16 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
+import { type ActiveNoteData } from '../../models/WebMidiTypes';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { setMemberExpression } from '../../repositories/webMidi/memberExpressionState';
 import { pendingMemberAdmission } from '../../repositories/webMidi/pendingMemberAdmission';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
+import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordChannelEvent } from './recordChannelEvent';
@@ -31,6 +33,19 @@ function readPitchBendRange(admitted: AdmittedPitchBend | undefined, channel: nu
         return admitted.bendRangeSemitones;
     }
     return resolveBendRangeSemitones({ channel, mpeEnabled });
+}
+
+function dispatchOscillatorBend(
+    noteData: ActiveNoteData,
+    bendCents: number,
+    baseDetune: number,
+    dispatchTime: number
+): void {
+    if (noteData.monitoredSynthVoice) {
+        noteData.monitoredSynthVoice.setPitchBend(bendCents, dispatchTime);
+    } else if (noteData.osc) {
+        noteData.osc.detune.setTargetAtTime(baseDetune + bendCents, dispatchTime, 0.003);
+    }
 }
 
 export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
@@ -91,23 +106,11 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
                 // performed against so recording can persist it and playback
                 // can sound the bend the player heard (audit MD-8).
                 noteData.pitchBendRangeSemitones = bendRangeSemitones;
+                noteData.channelPitchBend = undefined;
                 // Reach the instrument voice through the one expression surface
                 // the scheduled path also uses (audit MD-2).
-                applyNoteExpression({
-                    trackId: noteData.instrumentTrackId,
-                    note: noteData.note,
-                    channel: noteData.channel,
-                    expression: {
-                        pitchBend: noteData.pitchBend,
-                        pressure: noteData.pressure,
-                        slide: noteData.slide,
-                    },
-                    bendRangeSemitones,
-                    sampleFrame: dispatchFrame,
-                });
-                if (noteData.osc) {
-                    noteData.osc.detune.setTargetAtTime(baseDetune + bendCents, dispatchTime, 0.003);
-                }
+                applyHeldNoteExpression(noteData, dispatchFrame);
+                dispatchOscillatorBend(noteData, bendCents, baseDetune, dispatchTime);
                 return;
             }
 
@@ -134,23 +137,11 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
                 // A channel bend is not MPE per-note data, but it reaches the instrument
                 // through the same surface — applied at the arriving channel's own
                 // range rather than the MPE member range.
-                // It is deliberately *not* written back onto the note record:
+                // It is deliberately *not* written back onto `noteData.pitchBend`:
                 // only MPE member-channel bend is per-note data worth recording.
-                applyNoteExpression({
-                    trackId: noteData.instrumentTrackId,
-                    note: noteData.note,
-                    channel: noteData.channel,
-                    expression: {
-                        pitchBend: bendValue,
-                        pressure: noteData.pressure,
-                        slide: noteData.slide,
-                    },
-                    bendRangeSemitones,
-                    sampleFrame: dispatchFrame,
-                });
-                if (noteData.osc) {
-                    noteData.osc.detune.setTargetAtTime(baseDetune + bendCents, dispatchTime, 0.003);
-                }
+                noteData.channelPitchBend = { pitchBend: bendValue, bendRangeSemitones };
+                applyHeldNoteExpression(noteData, dispatchFrame);
+                dispatchOscillatorBend(noteData, bendCents, baseDetune, dispatchTime);
             }
         }
 );

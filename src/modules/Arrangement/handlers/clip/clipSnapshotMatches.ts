@@ -160,6 +160,8 @@ const CLIP_FIELD_COMPARATORS: ClipFieldComparators = {
     endBeat: (live, expected) => live.endBeat === expected.endBeat,
     type: (live, expected) => live.type === expected.type,
     audioBufferId: (live, expected) => live.audioBufferId === expected.audioBufferId,
+    originalAudioBufferId: (live, expected) => live.originalAudioBufferId === expected.originalAudioBufferId,
+    denoisedAudioBufferId: (live, expected) => live.denoisedAudioBufferId === expected.denoisedAudioBufferId,
     fileId: (live, expected) => live.fileId === expected.fileId,
     assetHash: (live, expected) => live.assetHash === expected.assetHash,
     audioOffsetBeats: (live, expected) => live.audioOffsetBeats === expected.audioOffsetBeats,

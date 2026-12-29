@@ -27,6 +27,22 @@ describe('macroReplayRouteByActionType', () => {
             'setAuditionOutput',
             { kind: 'refuse', reason: 'Audition output is a session listening choice.', precedence: 4 },
         ],
+        [
+            'editMixerSnapshot',
+            { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
+        ],
+        [
+            'applyMixerSnapshot',
+            { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
+        ],
+        [
+            'pruneUnreachableYeastRacks',
+            {
+                kind: 'refuse',
+                reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+                precedence: 6,
+            },
+        ],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -41,6 +57,9 @@ describe('macroReplayRouteByActionType', () => {
             'setToasterMasterGain',
             'editMidiNotes',
             'setAuditionOutput',
+            'editMixerSnapshot',
+            'applyMixerSnapshot',
+            'pruneUnreachableYeastRacks',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);

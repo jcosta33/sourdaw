@@ -351,6 +351,7 @@ export const ClipMidiAiVocalsSection = ({ panel, actions }: ClipMidiAiVocalsSect
                     variant="bare"
                     size="bare"
                     type="button"
+                    aria-pressed={panel.vocalMode === 'spoken'}
                     onClick={() => panel.setVocalMode('spoken')}
                     className={`flex-1 h-5 text-[9px] font-medium rounded transition-colors ${
                         panel.vocalMode === 'spoken'
@@ -365,6 +366,7 @@ export const ClipMidiAiVocalsSection = ({ panel, actions }: ClipMidiAiVocalsSect
                     size="bare"
                     type="button"
                     disabled
+                    aria-pressed={panel.vocalMode === 'sung'}
                     className="flex-1 h-5 text-[9px] font-medium rounded bg-surface-overlay/30 text-muted-foreground/40"
                     title="Singing synthesis requires an admitted vocoder"
                 >

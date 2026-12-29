@@ -49,6 +49,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     captureDurableDocumentWitness: vi.fn(),
     captureProjectRootIdentity: vi.fn(() => 'hostless-root'),
     captureProjectRevision: vi.fn(),
@@ -74,6 +75,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave: vi.fn().mockReturnValue(() => {}),
     subscribeToCrdtChanges: vi.fn(),

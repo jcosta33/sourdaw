@@ -1,6 +1,11 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { AUTHOR_BOT_NODE_ID, REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
+import { writeGuardFailureReceipt } from '../guardFailureReceipt.ts';
 import {
     assertMarkedPullRequestReady,
     branchPullRequestsArgs,
@@ -15,7 +20,7 @@ import {
     type ReadyTransitionPort,
 } from '../pullRequestReadiness.ts';
 
-import type { GuardFailureReceipt, LaneAdoption, LaneAdoptionIntent } from '../prContract.ts';
+import type { LaneAdoption, LaneAdoptionIntent } from '../prContract.ts';
 
 const HEAD_SHA = 'a'.repeat(40);
 const OTHER_SHA = 'b'.repeat(40);
@@ -94,7 +99,6 @@ function makePort(overrides: Partial<ReadyTransitionPort> = {}) {
     const logs: string[] = [];
     const mutated: Array<{ id: string; number: number }> = [];
     const port: ReadyTransitionPort = {
-        guardFailure: () => undefined,
         dirty: () => false,
         headSha: () => HEAD_SHA,
         baseSha: () => BASE_SHA,
@@ -117,7 +121,6 @@ function runTransition(port: ReadyTransitionPort) {
         lane: { path: '/repo/.agents/worktrees/fix-5491-ready', branch: BRANCH },
         headSha: HEAD_SHA,
         baseSha: BASE_SHA,
-        laneName: 'fix-5491-ready',
         port,
         dirtyFailureMessage: 'has uncommitted changes',
         objectStoreRewritesMessage: (branch, rewrites) =>
@@ -299,25 +302,45 @@ describe('executePullRequestReadyTransition', () => {
         expect(alreadyReady.logs.at(-2)).toContain('already ready for review');
     });
 
-    it('refuses missing ports, guard failure, dirty lane, rewrites, non-ahead, and remote mismatches', () => {
+    it('transitions a draft PR despite an unresolved historical guard-failure receipt', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-ready-guard-'));
+        try {
+            writeGuardFailureReceipt(root, {
+                version: 1,
+                lane: 'fix-5491-ready',
+                branch: BRANCH,
+                headSha: HEAD_SHA,
+                failedAt: '2026-12-25T00:00:00Z',
+                reason: 'memory',
+                command: 'pnpm',
+                args: ['test:run'],
+                profile: 'focused',
+                peakRssBytes: 100,
+                maxRssBytes: 50,
+                durationMs: 1000,
+            });
+            const draft = makePort();
+            expect(
+                executePullRequestReadyTransition({
+                    lane: { path: join(root, '.agents', 'worktrees', 'fix-5491-ready'), branch: BRANCH },
+                    headSha: HEAD_SHA,
+                    baseSha: BASE_SHA,
+                    port: draft.port,
+                    dirtyFailureMessage: 'has uncommitted changes',
+                    objectStoreRewritesMessage: () => 'rewrites',
+                })
+            ).toBe(42);
+            expect(draft.mutated).toEqual([{ id: PR_ID, number: 42 }]);
+            expect(existsSync(join(root, '.agents', 'guard-failures', 'fix-5491-ready.json'))).toBe(true);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('refuses missing ports, dirty lane, rewrites, non-ahead, and remote mismatches', () => {
         expect(() => runTransition(makePort({ readBranchPullRequests: undefined }).port)).toThrow(/requires branch/);
         expect(() => runTransition(makePort({ markPullRequestReady: undefined }).port)).toThrow(/requires branch/);
 
-        const receipt: GuardFailureReceipt = {
-            version: 1,
-            lane: 'fix-5491-ready',
-            branch: BRANCH,
-            headSha: HEAD_SHA,
-            failedAt: '2026-12-25T00:00:00Z',
-            reason: 'memory',
-            command: 'pnpm',
-            args: ['test:run'],
-            profile: 'focused',
-            peakRssBytes: 100,
-            maxRssBytes: 50,
-            durationMs: 1000,
-        };
-        expect(() => runTransition(makePort({ guardFailure: () => receipt }).port)).toThrow(/unresolved guard-failure/);
         expect(() => runTransition(makePort({ dirty: () => true }).port)).toThrow(/uncommitted changes/);
         expect(() =>
             runTransition(makePort({ objectStoreRewrites: () => ({ graftsFile: '/g', replaceRefs: 0 }) }).port)
@@ -445,7 +468,6 @@ describe('executePullRequestReadyTransition', () => {
                 lane: { path: '/repo/.agents/worktrees/legacy', branch: 'hotfix/legacy-branch' },
                 headSha: HEAD_SHA,
                 baseSha: BASE_SHA,
-                laneName: 'legacy',
                 port: legacyPort.port,
                 dirtyFailureMessage: 'has uncommitted changes',
                 objectStoreRewritesMessage: (branch, rewrites) =>

@@ -189,6 +189,12 @@ describe('ClipMidiAiSection', () => {
         expect(screen.getByRole('button', { name: 'Sung unavailable' })).toBeDisabled();
     });
 
+    it('announces which Vocals mode is chosen', () => {
+        render(<ClipMidiAiSection {...defaultProps} />);
+        expect(screen.getByRole('button', { name: 'Spoken' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Sung unavailable' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
     it('opens AI Model Manager when no DDSP instrument is ready', () => {
         render(<ClipMidiAiSection {...defaultProps} />);
 

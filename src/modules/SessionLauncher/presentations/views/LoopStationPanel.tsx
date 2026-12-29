@@ -26,7 +26,7 @@ import {
 import { getLaunchableTracks } from '../../useCases/getLaunchableTracks';
 import { clearSlot } from '../../useCases/loopStation/clearSlot';
 import { createSlot } from '../../useCases/loopStation/createSlot';
-import { setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLength';
+import { MAX_FIXED_LOOP_BARS, setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLength';
 import { stopAllSlots } from '../../useCases/loopStation/stopAllSlots';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
@@ -43,7 +43,7 @@ const emptyLoopState: LoopStationState = {
     armed: false,
     syncToTransport: true,
     recordQuantization: 'bar',
-    fixedLoopLength: 0,
+    fixedLoopLengthBars: 0,
 };
 
 const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red'> = {
@@ -75,7 +75,7 @@ const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
 const PENDING_RECORD_STATES = new Set<LoopSlotState>(['queuedRecord', 'queuedFinish', 'finishing']);
 const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish', 'overdubbing']);
 
-function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number) {
+function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number, trackName: string) {
     const { state, layers } = slot;
     const pending = PENDING_RECORD_STATES.has(state);
     const canFinish = FINISH_RECORD_STATES.has(state);
@@ -84,7 +84,7 @@ function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: num
     }
     return {
         pending,
-        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1}`,
+        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1} on ${trackName}`,
         filled: canFinish,
     };
 }
@@ -189,7 +189,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5 opacity-40 hover:opacity-100"
-                    aria-label={`Create loop slot row ${row + 1}`}
+                    aria-label={`Create loop slot row ${row + 1} on ${trackName}`}
                     onClick={() => createSlot(trackId, row, row)}
                 >
                     <Plus className="size-2.5" />
@@ -201,7 +201,7 @@ const LoopStationSlotCell = ({
     const variant = SLOT_STATE_VARIANT[slot.state];
     const stateLabel = SLOT_STATE_LABEL[slot.state];
     const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
-    const recordButton = describeRecordButton(slot, canStartCapture, row);
+    const recordButton = describeRecordButton(slot, canStartCapture, row, trackName);
     const feedback = draft?.slotId === slot.id ? draft.feedback : 100;
 
     return (
@@ -247,7 +247,7 @@ const LoopStationSlotCell = ({
                             className={cn(
                                 'size-2.5',
                                 recordButton.filled
-                                    ? 'fill-[var(--color-state-record)] text-[var(--color-state-record)]'
+                                    ? 'icon-dot fill-[var(--color-state-record)] text-[var(--color-state-record)]'
                                     : 'text-text-primary'
                             )}
                         />
@@ -257,7 +257,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Play slot ${row + 1}`}
+                    aria-label={`Play slot ${row + 1} on ${trackName}`}
                     disabled={slot.layers.length === 0}
                     onClick={() => triggerSlot(slot.id)}
                 >
@@ -274,7 +274,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Stop slot ${row + 1}`}
+                    aria-label={`Stop slot ${row + 1} on ${trackName}`}
                     onClick={() => stopSlot(slot.id)}
                 >
                     <Square className="size-2.5" />
@@ -283,7 +283,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Undo last layer on slot ${row + 1}`}
+                    aria-label={`Undo last layer on slot ${row + 1} for ${trackName}`}
                     disabled={isUndoDisabled(slot)}
                     onClick={() => {
                         void executeUserAppAction(
@@ -300,7 +300,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Redo last layer on slot ${row + 1}`}
+                    aria-label={`Redo last layer on slot ${row + 1} for ${trackName}`}
                     disabled={slot.overdubHistory !== 'redo'}
                     onClick={() => {
                         void executeUserAppAction(
@@ -317,7 +317,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Clear slot ${row + 1}`}
+                    aria-label={`Clear slot ${row + 1} on ${trackName}`}
                     onClick={() => clearSlot(slot.id)}
                 >
                     <Eraser className="size-2.5" />
@@ -342,18 +342,15 @@ export const LoopStationPanel = (): ReactElement => {
     const discretePlayheadPosition = transport.playheadPosition;
     const isHeaderTicking = loopState.syncToTransport && transport.isPlaying;
 
-    const fixedLoopLength = loopState.fixedLoopLength;
-    const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLength));
+    const fixedLoopLengthBars = loopState.fixedLoopLengthBars;
+    const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLengthBars));
 
     useEffect(() => {
-        setFixedInput(String(fixedLoopLength));
-    }, [fixedLoopLength]);
+        setFixedInput(String(fixedLoopLengthBars));
+    }, [fixedLoopLengthBars]);
 
-    const commitFixedLoopLength = (): void => {
-        const parsed = Number.parseFloat(fixedInput);
-        const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-        setFixedLoopLength(next);
-        setFixedInput(String(next));
+    const commitFixedLoopLength = (input: HTMLInputElement): void => {
+        setFixedInput(String(setFixedLoopLength(input.valueAsNumber)));
     };
 
     return (
@@ -392,24 +389,25 @@ export const LoopStationPanel = (): ReactElement => {
                             <span className="ml-1">Arm</span>
                         </Button>
                         <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
-                            <span>Length</span>
+                            <span>Length (bars)</span>
                             <Input
                                 type="number"
                                 min={0}
+                                max={MAX_FIXED_LOOP_BARS}
                                 step={1}
                                 value={fixedInput}
                                 onChange={(event) => setFixedInput(event.target.value)}
-                                onBlur={commitFixedLoopLength}
+                                onBlur={(event) => commitFixedLoopLength(event.currentTarget)}
                                 onKeyDown={(event) => {
                                     if (event.nativeEvent.isComposing) {
                                         return;
                                     }
                                     if (event.key === 'Enter') {
-                                        commitFixedLoopLength();
+                                        commitFixedLoopLength(event.currentTarget);
                                     }
                                 }}
                                 className="h-6 w-14 px-1 text-[10px]"
-                                aria-label="Fixed loop length in beats (0 = auto)"
+                                aria-label="Fixed loop length in bars (0 = manual)"
                             />
                         </Row>
                         <Button variant="ghost" size="xs" aria-label="Stop all loops" onClick={stopAllSlots}>

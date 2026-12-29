@@ -1,81 +1,58 @@
 /**
- * How far does a Yeast generator land from the beat it is supposed to be on?
+ * How far a Yeast generator lands from the beat it is supposed to be on.
  *
- * Phase 3 of the remediation programme states the defect as "Yeast generators
- * phase-lock to the first block they see", and Phase 2's fixture set has to
- * stay Yeast-free until it is fixed, because a null test over a Yeast fixture
- * reds for reasons unrelated to whatever is being tested. That is a claim about
- * a magnitude, and nobody had measured the magnitude. This does.
+ * The suspected defect is that generators phase-lock to the first block they
+ * see. This measures the magnitude of that drift; the verdict belongs to the
+ * design decision it feeds.
  *
- * The budget is the programme's, not this file's: **scheduled-event placement
- * error <= 1 sample against the tempo-map integral, and inter-track skew for
- * the same beat = 0 samples.**
+ * The budget is scheduled-event placement error <= 1 sample against the
+ * tempo-map integral, with inter-track skew for the same beat = 0 samples.
  *
- * Why there is no browser here
- * ----------------------------
- * Yeast has no audio-rate path and no wall clock. Every generator is a plain TS
- * class driven by `processMidi(input, output, transport)` with an explicit
- * `TransportInfo`, so the whole question is deterministic and a real browser
- * would only add noise. `scripts/measureTransportClock.ts` is the browser
- * instrument, for the questions that genuinely need one. Keeping them apart is
- * the point: it separates "the scheduler drifts" from "the machine was busy".
+ * Yeast has no audio-rate path and no wall clock. Every generator is a plain
+ * class driven with an explicit transport, so the question is deterministic and
+ * a real browser would only add noise; this separates scheduler drift from a
+ * busy machine.
  *
- * The generators are the product's own classes, imported, not paraphrased.
+ * The generators are the product's own classes, imported rather than
+ * paraphrased.
  *
- * The three probes
- * ----------------
- * ANCHOR — the same generator, the same musical content, two different first
- *   blocks. The programme's "two runs of the same project differ" claim in its
- *   testable form. Reports the divergence in emitted sample times between the
- *   runs, and each run's offset from the absolute grid.
+ * ANCHOR drives the same generator and content from two different first blocks,
+ * reporting divergence in emitted sample times and each run's offset from the
+ * absolute grid. TRUNCATION drives a lookahead window wide enough to reach the
+ * emit loop's bound and reports the phase debt left behind. ACCUMULATOR drives
+ * realistic beat-derived block lengths and reports the accumulated phase error.
  *
- * TRUNCATION — `EuclideanGenerator.ts:86` and its siblings bound the emit loop
- *   at `safety < 64` and leave `lastStepTime` behind when they hit it, so the
- *   generator does not merely skip output, it falls permanently out of phase.
- *   Drives a lookahead window wide enough to reach the bound and reports the
- *   phase debt.
- *
- * ACCUMULATOR — `CCGenerator.ts:94` advances `accumPhase` by a whole 64-sample
- *   increment per loop iteration regardless of how much of the block is left,
- *   so a block length that is not a multiple of 64 over-advances by up to 63
- *   samples' worth, cumulatively and unboundedly. Drives realistic
- *   beat-derived block lengths and reports the accumulated error.
- *
- * Exit code is always 0. This reports magnitudes; the verdict on whether they
- * are acceptable belongs to the design decision it feeds.
- *
- * Usage: `pnpm transport:yeast-drift`
+ * Exit code is always 0: this reports magnitudes, and the verdict on whether
+ * they are acceptable belongs to the design decision it feeds.
  */
 
 import { createServer } from 'vite';
 
 /**
  * The generator classes are loaded through the project's own Vite pipeline
- * rather than imported directly, because `src/` uses extensionless specifiers
- * and the `#/` alias that only Vite's resolver understands. Loading them any
- * other way would mean maintaining a second resolution story that can drift
- * from the one the app builds with — and the whole point of this harness is
- * that it measures the shipped classes, not a copy of them.
+ * rather than imported directly, because the app's sources use extensionless
+ * specifiers and an alias only Vite's resolver understands. Loading them any
+ * other way would mean a second resolution story that can drift from the app's,
+ * and this harness exists to measure the shipped classes, not a copy.
  *
- * These paths reach into `Yeast/workers/processors/`, which is a private folder
- * behind the module's contract barrels, and they are strings rather than
- * imports, so nothing type-checks them and nothing renames them for you. That
- * is deliberate and it is a real cost: **if a processor moves, this harness
- * throws at load rather than silently measuring nothing.** The alternative is
- * worse — the generators are not exported from any barrel, and measuring a
- * re-exported wrapper would measure the wrapper. `deps:validate` does not cover
- * `scripts/`, so this boundary crossing is invisible to it; it is recorded here
- * instead. If Yeast ever grows a barrel that exposes the processor classes,
- * switch to it.
+ * These paths reach into private module internals behind the module's contract
+ * barrels, and they are strings rather than imports, so nothing type-checks or
+ * renames them. That is deliberate and a real cost: if a processor moves, this
+ * harness throws at load rather than silently measuring nothing. The
+ * alternative is worse — the generators are not exported from any barrel, and
+ * measuring a re-exported wrapper would measure the wrapper. The dependency
+ * boundary check does not cover this tooling, so the crossing is invisible to
+ * it; it is recorded here instead. If Yeast ever grows a barrel that exposes the
+ * processor classes, switch to it.
  */
 type MidiEventKind = { type: string; value?: number; note?: number };
 type MidiEvent = { timeSamples: number; kind: MidiEventKind };
 /**
- * Mirrors the fields of `Yeast/models/MidiEvent.ts`'s `TransportInfo` that the
- * generators actually read. Spelled out rather than left as an index signature
- * so a field renamed in the product fails to typecheck here instead of silently
- * arriving as `undefined` and being defaulted — which would turn a real drift
- * into a clean-looking zero.
+ * Mirrors the product's `TransportInfo` fields that the generators actually
+ * read. Spelled out rather than left as an index signature so a field renamed
+ * in the product fails to typecheck here instead of silently arriving as
+ * `undefined` and being defaulted — which would turn a real drift into a
+ * clean-looking zero.
  */
 type TransportInfo = {
     sampleRate: number;
@@ -103,7 +80,7 @@ const viteServer = await createServer({
     appType: 'custom',
     logLevel: 'error',
     // Nothing here imports an app dependency, and the optimizer would otherwise
-    // go looking for a `node_modules` that a git worktree does not have.
+    // go looking for installed packages that a git worktree does not have.
     optimizeDeps: { noDiscovery: true },
 });
 
@@ -233,11 +210,10 @@ process.stdout.write(`    that is ${STEP_LEN_SAMPLES.toFixed(0)}x the 1-sample b
 
 process.stdout.write('\n--- PROBE 2: TRUNCATION — the safety<64 bound leaves phase behind ---\n');
 /**
- * The widest block a live Yeast generator actually sees: the transport's
- * 100 ms look-ahead (`startPlayheadScheduler.ts:40`) plus the groove
- * look-ahead, which `getYeastSchedulingLookahead.ts:5` caps at 4 beats. This
- * is a reachable configuration, not a contrived one — the point of measuring
- * rather than reasoning is that a contrived window would prove nothing.
+ * The widest block a live Yeast generator actually sees: the transport's 100 ms
+ * look-ahead plus the groove look-ahead, capped at 4 beats. This is a reachable
+ * configuration, not a contrived one — the point of measuring rather than
+ * reasoning is that a contrived window would prove nothing.
  */
 const LOOKAHEAD_BLOCK = 0.1 * SAMPLE_RATE + 4 * SAMPLES_PER_BEAT;
 const FAST_RATE_DENOM = 64;
@@ -279,7 +255,7 @@ process.stdout.write('accumPhase advances a whole 64-sample increment per iterat
 process.stdout.write('how much of the block remains. Block lengths here are beat-derived, so not\n');
 process.stdout.write('multiples of 64 — which is the realistic case, not a contrived one.\n');
 
-/** `setParam('shape', 3)` selects `sawUp` — see the shape table in CCGenerator.ts. */
+/** `setParam('shape', 3)` selects `sawUp`. */
 const SHAPE_SAW_UP = 3;
 /** A straight 1/4 — `rateToBeats` gives 1 beat, so the LFO period is one beat. */
 const CC_RATE_DENOM = 4;
@@ -328,8 +304,8 @@ for (const blockLength of [4_800, 6_000, 1_777, 100]) {
         process.stdout.write('      no phase wrap observed in this configuration\n');
         continue;
     }
-    // Wrap N should land at N * period. The generator emits correct block times
-    // and a wrong phase, so an over-advanced phase makes the wrap arrive early.
+    // Wrap N should land at N * period. The generator emits correct block times;
+    // an over-advanced phase would make the wrap arrive early.
     const lastIndex = wraps.length;
     const observedLast = wraps[lastIndex - 1] ?? 0;
     const idealLast = lastIndex * CC_PERIOD_SAMPLES;

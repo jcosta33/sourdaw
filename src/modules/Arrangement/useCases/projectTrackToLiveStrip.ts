@@ -1,4 +1,5 @@
 import {
+    engineParameterAdmissionRegistry,
     getSidechainTargetCapability,
     hostsPadOutputs,
     initializeTrackStripFromSnapshot,
@@ -97,7 +98,8 @@ function replayDeviceToLiveStrip({
         });
         onExternalPluginActivation?.(activation, device.externalInstanceId);
     }
-    for (const [parameterId, value] of orderDeviceParametersForReplay(device.type, device.parameterValues)) {
+    const parameterValues = engineParameterAdmissionRegistry.resolve(device);
+    for (const [parameterId, value] of orderDeviceParametersForReplay(device.type, parameterValues)) {
         if (typeof value === 'number') {
             updateDeviceParam(trackId, device.id, parameterId, value);
         }

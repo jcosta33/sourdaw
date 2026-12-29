@@ -185,7 +185,7 @@ const timeEdits: ReadonlyArray<{ name: string; run: () => Promise<void> }> = [
     {
         name: 'selected-range deletion',
         run: async () => {
-            deleteTimeRange(8, 16, ['track-1']);
+            await deleteTimeRange(8, 16, ['track-1']);
         },
     },
 ];

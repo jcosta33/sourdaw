@@ -80,13 +80,21 @@ function isLoopAnchorTransitionValid(
     next: ClipLoopStateSnapshot,
     previous: ClipLoopStateSnapshot
 ): boolean {
-    return (
-        next.present &&
-        next.enabled === enabled &&
-        !Object.hasOwn(next, 'loopOriginBeat') &&
-        previous.enabled !== enabled &&
-        Object.hasOwn(previous, 'loopOriginBeat')
-    );
+    if (
+        !next.present ||
+        next.enabled !== enabled ||
+        previous.enabled === enabled ||
+        !Object.hasOwn(previous, 'loopOriginBeat')
+    ) {
+        return false;
+    }
+    if (!Object.hasOwn(next, 'loopOriginBeat')) {
+        return true;
+    }
+    if (enabled) {
+        return typeof next.loopOriginBeat === 'number' && Number.isFinite(next.loopOriginBeat);
+    }
+    return next.loopOriginBeat === previous.loopOriginBeat;
 }
 
 export function isSetClipLoopSessionEntry(entry: HandlerSessionActionEntry): boolean {

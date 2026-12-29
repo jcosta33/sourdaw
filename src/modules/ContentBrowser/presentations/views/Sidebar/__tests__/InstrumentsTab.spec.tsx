@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { InstrumentsTab } from '../InstrumentsTab';
@@ -229,6 +230,54 @@ describe('InstrumentsTab', () => {
             />
         );
         expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(FOCUS_ROW_CLASS_NAME);
+    });
+
+    it('keeps a visible edge in forced colours on the quiet action rows', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(
+            FORCED_EDGE_CLASS_NAME
+        );
+    });
+
+    it('returns keyboard focus to the My Presets row that opened the route', () => {
+        const pushRoute = vi.fn();
+        const myPresetsRoute = { id: 'instruments-user', title: 'My Presets' };
+        const renderAt = (currentRoute: { id: string; title: string }) => (
+            <TooltipProvider>
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                />
+            </TooltipProvider>
+        );
+        const { rerender } = render(renderAt(mockRoute));
+
+        const row = screen.getByRole('button', { name: /^My Presets/ });
+        row.focus();
+        fireEvent.click(row);
+        expect(pushRoute).toHaveBeenCalledWith(myPresetsRoute);
+
+        rerender(renderAt(myPresetsRoute));
+        rerender(renderAt(mockRoute));
+
+        expect(screen.getByRole('button', { name: /^My Presets/ })).toHaveFocus();
     });
 
     it('should render with useCase bindings', () => {
@@ -878,5 +927,73 @@ describe('InstrumentsTab', () => {
                 expect(container.querySelectorAll('[class*="animate-in"]')).toHaveLength(0);
             }
         );
+    });
+
+    describe('active-search route spacing', () => {
+        const preset = (id: string, name: string, category: string, source: 'factory' | 'user'): FactoryPresetMock => ({
+            id,
+            name,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            tags: [],
+            author: source,
+            isFactory: source === 'factory',
+        });
+
+        const renderAt = (routeId: string, searchQuery: string) =>
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery={searchQuery}
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: routeId, title: routeId }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+        it('pads the filtered category view on a category route during an active search', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue([
+                preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
+                preset('synth-cold-saw', 'Cold Saw', 'synth', 'factory'),
+            ]);
+
+            renderAt('instruments-synth', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Warm Saw')).toBeInTheDocument();
+            expect(within(body).queryByText('Cold Saw')).not.toBeInTheDocument();
+            expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
+
+        it('pads the filtered My Presets view during an active search', () => {
+            arrangementMocks.getUserPresets.mockReturnValue([
+                preset('user-warm-keys', 'Warm Keys', 'keys', 'user'),
+                preset('user-cold-keys', 'Cold Keys', 'keys', 'user'),
+            ]);
+
+            renderAt('instruments-user', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Warm Keys')).toBeInTheDocument();
+            expect(within(body).queryByText('Cold Keys')).not.toBeInTheDocument();
+            expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
+
+        it('pads the root fallback view while its search is active', () => {
+            renderAt('instrumentsLegacy', '  warm  ');
+
+            const body = screen.getByTestId('browser-route-body');
+            expect(within(body).getByText('Play Dough')).toBeInTheDocument();
+            expect(within(body).queryByText('No instruments found.')).not.toBeInTheDocument();
+            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+        });
     });
 });

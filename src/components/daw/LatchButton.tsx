@@ -6,7 +6,7 @@ type LatchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     active?: boolean;
     /** What the latch means, which picks the colour of its light. `primary` is the brass transport Play. */
     variant?: 'lit' | 'solo' | 'mute' | 'record' | 'play' | 'primary';
-    /** The `transport` sizes are drawn for the keys of the transport bar, which does not use them yet. */
+    /** The `transport` sizes are drawn for the keys of the transport bar. */
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm' | 'transport' | 'transport-play' | 'transport-toggle';
     ref?: Ref<HTMLButtonElement>;
 };
@@ -108,7 +108,7 @@ export function LatchButton({
                 'group/latch relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
-                'disabled:opacity-50 disabled:pointer-events-none',
+                'disabled:pointer-events-none disabled:text-label-unavailable disabled:unavailable-lamp forced-colors:disabled:text-[GrayText] forced-colors:disabled:[&_*]:text-[GrayText]',
 
                 // Hardware layout size
                 sizeStyles[size],
@@ -119,7 +119,16 @@ export function LatchButton({
             )}
             {...props}
         >
-            <span className={cn('flex items-center gap-1.5', labelClassName)}>{children}</span>
+            <span
+                className={cn(
+                    'flex items-center gap-1.5',
+                    labelClassName,
+                    'group-disabled/latch:text-label-unavailable',
+                    'forced-colors:group-disabled/latch:text-[GrayText]'
+                )}
+            >
+                {children}
+            </span>
         </button>
     );
 }

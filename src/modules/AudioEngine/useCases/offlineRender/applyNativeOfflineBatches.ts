@@ -1,15 +1,16 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { type createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
 
-import { checkCancel } from './checkCancel';
+import { checkCancel, type CheckCancelOptions } from './checkCancel';
 
 export async function applyNativeOfflineBatches(
     backend: ReturnType<typeof createNativeOfflineGraphBackend>,
     batches: readonly { commands: readonly AudioGraphCommand[]; attempt: string }[],
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    cancelOptions?: CheckCancelOptions
 ): Promise<Readonly<{ outcome: 'declined'; reason: string }> | null> {
     for (const { commands, attempt } of batches) {
-        checkCancel(abortSignal);
+        checkCancel(abortSignal, cancelOptions);
         if (commands.length === 0) {
             continue;
         }

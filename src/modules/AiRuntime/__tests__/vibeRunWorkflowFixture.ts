@@ -22,10 +22,7 @@ import { agentResourceLimitsStore } from '../stores/agentResourceLimitsStore';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
 import { chatStore } from '../stores/chatStore';
 import { pendingActionConfirmationStore } from '../stores/pendingActionConfirmationStore';
-import {
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from '../useCases/__tests__/highLevelIntentWorkflowFixture';
+import {} from '../useCases/__tests__/highLevelIntentWorkflowFixture';
 import { landProjectEdit } from '../useCases/__tests__/landProjectEdit';
 import {
     configureMetricGoalProject,
@@ -63,22 +60,6 @@ export type VibeRunRenderMocks = {
     renderOfflineInput: Mock;
 };
 
-export const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 const compileBrief: ScriptedPlanningTurn = () => [
     {
         id: 'brief-compile',
@@ -112,7 +93,7 @@ export const proposeBrief: ScriptedPlanningTurn = () => [
     },
 ];
 
-export const BRIEF_ROUTE = [briefIntake, compileBrief, proposeBrief];
+export const BRIEF_ROUTE = [compileBrief, proposeBrief];
 
 export function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRequest[] {
     const requests: ProviderRequest[] = [];

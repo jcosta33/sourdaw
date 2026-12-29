@@ -2,7 +2,7 @@ import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * A Web MIDI input the take's live route listens on. Stubbed before the MIDI
+ * A Web MIDI input the take's live route listens on. Stubbed before the owning
  * module loads, because its supported-platform check reads `navigator` once at
  * import.
  */
@@ -375,6 +375,70 @@ describe('recorded controller take commit', () => {
             }
         );
 
+        it.each(['failure', 'cancellation'] as const)(
+            're-prepares the same commit actions after a %s and includes a row buffered before the retry',
+            async (mode) => {
+                trackStore.set({
+                    ...trackStore.value!,
+                    tracks: [
+                        ...trackStore.value!.tracks,
+                        TrackDummy.create({ id: 'second-midi', kind: 'midi', armed: true, clips: [] }),
+                    ],
+                });
+                const firstId = await startLiveTake();
+                sendLive(4.5, 0xb0, 1, 55);
+                const secondId = trackStore.value!.tracks.find((track) => track.id === 'second-midi')!.clips[0]!.id;
+                setMidiInputTrack('second-midi');
+                sendLive(5, 0xb0, 1, 66);
+                flushAutomergeStorageWrites();
+                const actions = trackStore
+                    .value!.tracks.flatMap((track) => track.clips)
+                    .map((clip) => ({
+                        type: 'commitRecording' as const,
+                        payload: { clip: { ...structuredClone(clip), endBeat: 8 } },
+                    }));
+                const handlers = getArrangementHandlers();
+                const original = handlers.commitRecording;
+                if (original.previewExecution !== 'unsupported-external') {
+                    throw new Error('Recording retry fixture requires its actual external handler contract');
+                }
+                let writes = 0;
+                clearHandlerRegistry();
+                registerHandlerMap({
+                    ...handlers,
+                    commitRecording: {
+                        ...original,
+                        execute: (action, context) => {
+                            if (writes === 1 && mode === 'failure') {
+                                throw new Error('controlled second recording child failure');
+                            }
+                            const result = original.execute(action, context);
+                            writes += 1;
+                            return result;
+                        },
+                    },
+                });
+                const result = await executeAppActionBatch(actions, {
+                    groupId: 'controlled-recording-abort',
+                    shouldExecute: () => mode !== 'cancellation' || writes === 0,
+                });
+                expect(result.status).toBe(mode === 'cancellation' ? 'cancelled' : 'failed');
+
+                clearHandlerRegistry();
+                registerHandlerMap(handlers);
+                registerHandlerMap(getWebMidiInputHandlers());
+                setMidiInputTrack(TRACK_ID);
+                sendLive(4.75, 0xb0, 1, 77);
+                flushAutomergeStorageWrites();
+
+                const retry = await executeAppActionBatch(actions, { groupId: 'controlled-recording-retry' });
+
+                expect(retry.status).toBe('committed');
+                expect(midiStore.value?.ccByClipId[firstId]?.map((row) => row.value)).toEqual([55, 77]);
+                expect(midiStore.value?.ccByClipId[secondId]?.map((row) => row.value)).toEqual([66]);
+            }
+        );
+
         it.each([false, true])(
             'settles rows arriving after the prepared plan when the later falling edge precedes publication with ambiguous=%s',
             async (ambiguous) => {
@@ -645,11 +709,9 @@ describe('recorded controller take commit', () => {
             expect(midiStore.value?.ccByClipId[discardedClipId]).toBeUndefined();
         });
 
-        // Playback and export read a MIDI clip's controllers without a note list
-        // (`controllerTakePlayback.integration.spec.ts` in Transport and
-        // `controllerTakeExport.integration.spec.ts` in AudioEngine drive them), so
-        // the commit never writes a placeholder list: a peer recording the clip's
-        // first note concurrently would race it for the same key.
+        // Playback and export read a MIDI clip's controllers without a note list,
+        // so the commit never writes a placeholder list: a peer recording the
+        // clip's first note concurrently would race it for the same key.
         describe('a take of controllers and no notes', () => {
             it('commits the controllers without creating a note list, and undo and redo carry exactly the rows', async () => {
                 const clipId = await startLiveTake();

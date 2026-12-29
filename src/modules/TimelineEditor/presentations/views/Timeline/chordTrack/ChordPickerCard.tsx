@@ -12,6 +12,7 @@ type ChordPickerCardProps = {
     openerRef: RefObject<HTMLElement | null>;
     /** A choice is being written. */
     pending: boolean;
+    useFlats: boolean;
     onPick: (root: number, quality: ChordQuality) => void;
     onClose: () => void;
 };
@@ -63,6 +64,7 @@ export const ChordPickerCard = ({
     cardRef,
     openerRef,
     pending,
+    useFlats,
     onPick,
     onClose,
 }: ChordPickerCardProps): ReactElement => {
@@ -126,7 +128,7 @@ export const ChordPickerCard = ({
             onBlur={handleBlur}
             {...PICKER_ATTRIBUTE}
         >
-            <ChordPickerPopover className="static mt-0" onPick={handlePick} />
+            <ChordPickerPopover className="static mt-0" useFlats={useFlats} onPick={handlePick} />
         </div>,
         document.body
     );

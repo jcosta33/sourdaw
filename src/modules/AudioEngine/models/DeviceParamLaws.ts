@@ -1,12 +1,12 @@
 /**
  * Device-parameter laws shared between a built-in device's static applier and
- * the offline automation binding map (`services/deviceResolution.ts`).
+ * the offline automation binding map.
  *
  * The binding map must apply the same per-parameter conversion the static
- * applier applies, or enabling automation changes the render law (issue
- * #3738). Both sides import these constants rather than restating them, so a
- * change to one cannot silently leave the other behind. This file may not
- * import from `repositories/` — it exists to be importable from both sides.
+ * applier applies, or enabling automation changes the render law. Both sides
+ * import these constants rather than restating them, so a change to one cannot
+ * silently leave the other behind. This module may not import from repositories
+ * — it exists to be importable from both sides.
  */
 
 /**

@@ -47,9 +47,11 @@ const engineWrites: { trackId: string; deviceId: string; paramId: string; value:
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -211,10 +213,14 @@ function glutenBus(parameterValues: Record<string, number>): Track {
     };
 }
 
-function storedThreshold(): number | undefined {
+function storedParam(paramId: string): number | undefined {
     return trackStore.value?.tracks
         .find((track) => track.id === TRACK_ID)
-        ?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues.threshold;
+        ?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues[paramId];
+}
+
+function storedThreshold(): number | undefined {
+    return storedParam('threshold');
 }
 
 function undoDepth(): number {
@@ -302,6 +308,34 @@ describe('Gluten parameter changes are undoable', () => {
         expect(undoDepth()).toBe(before);
     });
 
+    it.each([false, true])(
+        'restores the saved threshold on release with queued return preview: %s',
+        async (queueReturnPreview) => {
+            const saved = storedThreshold();
+            const before = undoDepth();
+            expect(saved).toBe(-24);
+
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -30, true);
+            await flushRafBatch();
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+            ]);
+
+            if (queueReturnPreview) {
+                setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24, true);
+            }
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24);
+            await flushRafBatch();
+
+            expect(storedThreshold()).toBe(saved);
+            expect(undoDepth()).toBe(before);
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -24 },
+            ]);
+        }
+    );
+
     it('gives two parameters two entries, so undo unwinds them one at a time', async () => {
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
         await vi.waitFor(() => {
@@ -341,5 +375,63 @@ describe('Gluten parameter changes are undoable', () => {
         await undo();
 
         expect(storedThreshold()).toBe(-24);
+    });
+
+    it('moves Color with VCA type and saves both in one undo step', async () => {
+        const before = undoDepth();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'vcaType', 2);
+        await vi.waitFor(() => {
+            expect(storedParam('vcaType')).toBe(2);
+        });
+
+        expect(storedParam('vcaCharacter')).toBe(0.008);
+        expect(glutenStore.value?.[DEVICE_ID]?.patch.vcaType).toBe(2);
+        expect(glutenStore.value?.[DEVICE_ID]?.patch.vcaCharacter).toBe(0.008);
+        expect(undoDepth()).toBe(before + 1);
+        expect(engineWrites.slice(-2).map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['vcaType', 2],
+            ['vcaCharacter', 0.008],
+        ]);
+
+        await undo();
+
+        expect(storedParam('vcaType')).toBeUndefined();
+        expect(storedParam('vcaCharacter')).toBeUndefined();
+    });
+
+    it('previews Color with VCA type while dragging and restores the saved Color on release', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ vcaType: 2, vcaCharacter: 0.015 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const before = undoDepth();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'vcaType', 0, true);
+        await flushRafBatch();
+
+        expect(glutenStore.value?.[DEVICE_ID]?.patch.vcaCharacter).toBe(0);
+        expect(storedParam('vcaType')).toBe(2);
+        expect(storedParam('vcaCharacter')).toBe(0.015);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['vcaType', 0],
+            ['vcaCharacter', 0],
+        ]);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'vcaType', 2);
+        await flushRafBatch();
+
+        expect(glutenStore.value?.[DEVICE_ID]?.patch.vcaType).toBe(2);
+        expect(glutenStore.value?.[DEVICE_ID]?.patch.vcaCharacter).toBe(0.015);
+        expect(storedParam('vcaType')).toBe(2);
+        expect(storedParam('vcaCharacter')).toBe(0.015);
+        expect(undoDepth()).toBe(before);
+        expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([
+            ['vcaType', 0],
+            ['vcaCharacter', 0],
+            ['vcaType', 2],
+            ['vcaCharacter', 0.015],
+        ]);
     });
 });
