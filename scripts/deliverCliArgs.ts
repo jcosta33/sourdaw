@@ -30,5 +30,5 @@ export function parseCliArgs(args: string[]): DeliverCliArgs {
     if (args.length === 1) {
         return { number, help: false };
     }
-    fail('unknown delivery option; use pnpm deliver --help');
+    return fail('unknown delivery option; use pnpm deliver --help');
 }
