@@ -1181,7 +1181,7 @@ describe('interrupted review bundle preparation', () => {
         { stage: 'non-directory', previous: false },
     ])('preserves absent canonical and $stage staging with previous=$previous', ({ stage, previous }) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
-        const port = recoveryPort(root, (pid) => pid === 99997);
+        const port = recoveryPort(root, (pid) => stage === 'active' && pid === 99997);
         try {
             const destination = prepareReview(42, port);
             writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
