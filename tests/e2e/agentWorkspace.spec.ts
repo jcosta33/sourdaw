@@ -276,6 +276,14 @@ test.describe('Prompt Bar provider route reporting', () => {
         );
 
         const workspace = await openAgentWorkspace(page);
+        const runOption = workspace
+            .getByRole('listbox', { name: 'Agent runs' })
+            .getByRole('option')
+            .filter({ hasText: question });
+        await runOption.click();
+        await expect(runOption).toHaveAttribute('aria-selected', 'true');
+        await expect(workspace.getByRole('region', { name: 'Run summary' })).toContainText(question);
+
         const route = workspace.getByRole('region', { name: 'Provider route' });
         await expect(
             route.getByText(`cloud / openai-compatible / ${provider.model} (remote)`, { exact: true })
@@ -312,6 +320,14 @@ test.describe('Prompt Bar provider route reporting', () => {
         await expect(page.getByTestId('prompt-input')).toBeEnabled();
 
         const workspace = await openAgentWorkspace(page);
+        const runOption = workspace
+            .getByRole('listbox', { name: 'Agent runs' })
+            .getByRole('option')
+            .filter({ hasText: question });
+        await runOption.click();
+        await expect(runOption).toHaveAttribute('aria-selected', 'true');
+        await expect(workspace.getByRole('region', { name: 'Run summary' })).toContainText(question);
+
         const route = workspace.getByRole('region', { name: 'Provider route' });
         await expect(route.getByText('auto (unknown)', { exact: true })).toBeVisible();
         await expect(route.getByText('none / none / none (unknown)', { exact: true })).toBeVisible();
