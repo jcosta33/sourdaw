@@ -3445,12 +3445,10 @@ describe('pull-request delivery', () => {
             }
         };
         let staleMergedRecovery = false;
-        let receiptReadCount = 0;
         let staleMergedRecoveryReadCount = 0;
         const originalDeliveryReceipts = port.deliveryReceipts;
         port.deliveryReceipts = (number) => {
             calls.push(`receipts:${number}`);
-            receiptReadCount += 1;
             if (staleMergedRecovery) {
                 staleMergedRecoveryReadCount += 1;
             }

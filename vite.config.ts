@@ -21,6 +21,7 @@ import { sourdawE2eUncachedResponsesPlugin } from './scripts/e2eUncachedResponse
 import { encodedSamplePaths } from './scripts/encodedSamplePaths.ts';
 import { packagedDecoderAssets } from './scripts/packagedDecoderAssets.ts';
 import { createPrUnitCoverageSequencer, PR_UNIT_COVERAGE_SHARD_ENV } from './scripts/prUnitCoverageSequencer.ts';
+import { sourdawImmutableHmrClientPlugin } from './scripts/sourdawImmutableHmrClientPlugin.ts';
 import { unitCoverageExclude, unitCoverageInclude } from './scripts/unitCoveragePaths.ts';
 
 const prUnitCoverageSequencer =
@@ -217,6 +218,7 @@ export default defineConfig({
         encodedSamplePaths(),
         sourdawE2ePersistenceEntryPlugin(),
         sourdawAutomergeStreamingEntryPlugin(),
+        sourdawImmutableHmrClientPlugin(),
     ],
     test: {
         environment: 'jsdom',

@@ -355,7 +355,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
             expectCaptureUnpopulated(sentinelPanel, corner);
         }
 
-        const morphPad = devicePanel.querySelector('.cursor-crosshair') as HTMLElement | null;
+        const morphPad = devicePanel.querySelector<HTMLElement>('.cursor-crosshair');
         expect(morphPad).not.toBeNull();
         morphPad!.getBoundingClientRect = () => ({
             left: 0,

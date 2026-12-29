@@ -24,6 +24,7 @@ import {
     replaysRecordedHistory,
     withRackDevice,
 } from './rackState';
+import { isSetYeastProcessorParamSessionEntry } from './yeastSessionEntryValidators';
 
 type ParamAction = Extract<AppAction, { type: 'setYeastProcessorParam' }>;
 
@@ -401,5 +402,6 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastProcessorParamSessionEntry,
     undoable: true,
 });

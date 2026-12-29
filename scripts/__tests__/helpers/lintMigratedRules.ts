@@ -218,7 +218,8 @@ export function runProductionLint(code: string, filename: string, fix = false) {
             cwd: root,
             encoding: 'utf8',
             timeout: 120_000,
-            env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+            // pnpm 12 ignores npm_config_ for pnpm-specific settings such as verifyDepsBeforeRun.
+            env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
         });
         if (result.error) {
             throw new Error(`Lint runner did not complete: ${result.error.message}`);

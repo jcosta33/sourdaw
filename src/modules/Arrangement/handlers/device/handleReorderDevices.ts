@@ -17,6 +17,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { runtimeGraphTopology } from '../../useCases/runtimeGraphTopology';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { isReorderDevicesSessionEntry } from './isReorderDevicesSessionEntry';
+
 type ReorderDevicesAction = Extract<AppAction, { type: 'reorderDevices' }>;
 
 function getUniqueCurrentTrack(trackId: string): Track | null {
@@ -168,6 +170,7 @@ export const handleReorderDevices = createHandler<'reorderDevices'>({
     canReportConflict: true,
     canReapplyAfterDivergence: hasStructuralReorderGuard,
     validate: (action, context) => resolveReorder(action, context) !== null,
+    validateSessionEntry: isReorderDevicesSessionEntry,
     execute: (action, context) => {
         const resolution = resolveReorder(action);
         if (!resolution) {

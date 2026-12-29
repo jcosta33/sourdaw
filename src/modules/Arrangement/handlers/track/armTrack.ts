@@ -7,6 +7,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { armTrack } from '../../useCases/recording/armTrack';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { isArmTrackSessionEntry } from './isArmTrackSessionEntry';
+
 type ArmTrackAction = Extract<AppAction, { type: 'armTrack' }>;
 
 function findArmTrackRefusal(action: ArmTrackAction, context: HandlerValidationContext): string | null {
@@ -123,6 +125,7 @@ export const handleArmTrack = createHandler<'armTrack'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedArmed !== undefined,
     validate: (action, context) => findArmTrackRefusal(action, context) === null,
     validationRefusalReason: findArmTrackRefusal,
+    validateSessionEntry: isArmTrackSessionEntry,
     execute: (action) => {
         if (action.payload.expectedArmed !== undefined) {
             const liveTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
