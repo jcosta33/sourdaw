@@ -43,11 +43,17 @@ import {
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
+import { GlutenCurve } from '../../components/GlutenCurve';
 import { GlutenPanel } from '../GlutenPanel';
 
 const TRACK = 'gluten-track';
 const DEVICE = 'gluten-device';
 const notifications: NotifyPayload[] = [];
+
+vi.mock('../../components/GlutenCurve', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../../components/GlutenCurve')>();
+    return { ...original, GlutenCurve: vi.fn(original.GlutenCurve) };
+});
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -155,6 +161,43 @@ describe('Gluten sparse parameter undo', () => {
         const final = Number(stage.getAttribute('aria-valuenow'));
         fireEvent.pointerUp(stage, { pointerId: 1 });
         await waitFor(() => expect(rawParameters().blendAmount).toBe(final));
+    });
+
+    it('keeps a held Amount preview and its linked curve when Undo removes Stage 2', async () => {
+        render(<GlutenPanel deviceId={DEVICE} />);
+        const amount = screen.getByRole('slider', { name: 'Amount' });
+        const threshold = screen.getByRole('slider', { name: 'Threshold' });
+        const ratio = screen.getByRole('slider', { name: 'Ratio' });
+        const stage = screen.getByRole('slider', { name: 'Stage 2' });
+
+        Object.defineProperties(amount, {
+            setPointerCapture: { configurable: true, value: vi.fn() },
+            releasePointerCapture: { configurable: true, value: vi.fn() },
+        });
+        expect(amount).toHaveAttribute('aria-valuenow', '50');
+        fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 55 });
+        fireEvent.pointerUp(amount, { pointerId: 1 });
+        await waitFor(() => expect(rawParameters().amount).toBe(80));
+        fireEvent.keyDown(stage, { key: 'End' });
+        await waitFor(() => expect(rawParameters().blendAmount).toBe(1));
+
+        fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 130 });
+        await waitFor(() => expect(amount).toHaveAttribute('aria-valuenow', '60'));
+        expect(threshold).toHaveAttribute('aria-valuenow', '-26');
+        expect(ratio).toHaveAttribute('aria-valuenow', '5.6');
+        expect(vi.mocked(GlutenCurve).mock.lastCall?.[0]).toMatchObject({ threshold: -26, ratio: 5.6 });
+
+        await act(() => undo());
+        expect(rawParameters()).not.toHaveProperty('blendAmount');
+        expect(rawParameters().amount).toBe(80);
+        expect(amount).toHaveAttribute('aria-valuenow', '60');
+        expect(threshold).toHaveAttribute('aria-valuenow', '-26');
+        expect(ratio).toHaveAttribute('aria-valuenow', '5.6');
+        expect(vi.mocked(GlutenCurve).mock.lastCall?.[0]).toMatchObject({ threshold: -26, ratio: 5.6 });
+
+        fireEvent.pointerUp(amount, { pointerId: 1 });
     });
 
     it('rehydrates a refused saved value on the next successful edit', async () => {
