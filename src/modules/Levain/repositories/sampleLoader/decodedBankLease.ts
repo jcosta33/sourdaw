@@ -14,7 +14,7 @@ import {
 
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { createDecodedBankAdmission } from './decodedBankAdmission';
-import type { SampleManifest } from './sampleManifest';
+import type { ManifestLegatoTransition, SampleManifest } from './sampleManifest';
 
 const { allocateBankPublicationKey, createAbortError, throwIfAborted, normalizeError, encodePath } =
     decodedBankResourceSupport;
@@ -26,6 +26,8 @@ type DecodedBankZonePlan = {
     numArticulations: number;
     numMics: number;
     micPositions: (MicPositionType | null)[];
+    /** Positions that retain at least one playable note-on zone. */
+    playableMicIds: ReadonlySet<number>;
 };
 
 function notifyListener(
@@ -78,10 +80,30 @@ function planDecodedBankZones(manifest: SampleManifest, lod: LoadDecodedBankInpu
     const micPositions = manifest.micPositions
         .slice(0, numMics)
         .map((position, index) => (playableMicIds.has(index) ? position : null));
-    return { zones, numArticulations, numMics, micPositions };
+    return { zones, numArticulations, numMics, micPositions, playableMicIds };
 }
 
-function collectDecodedBankFiles(zones: readonly DecodedBankZone[], manifest: SampleManifest): string[] {
+/**
+ * The transitions this load can actually play. A recording tagged for a
+ * microphone the load excluded (LOD or no retained note-on zone) is neither
+ * decoded nor shipped; a shared recording stays available to every loaded
+ * position, and a position without any transition keeps its sustain.
+ */
+function selectDecodedBankTransitions(
+    manifest: SampleManifest,
+    plan: DecodedBankZonePlan
+): readonly ManifestLegatoTransition[] {
+    return Object.freeze(
+        manifest.legatoTransitions.filter(
+            (transition) => transition.micId === undefined || plan.playableMicIds.has(transition.micId)
+        )
+    );
+}
+
+function collectDecodedBankFiles(
+    zones: readonly DecodedBankZone[],
+    transitions: readonly ManifestLegatoTransition[]
+): string[] {
     const files: string[] = [];
     const seenFiles = new Set<string>();
     for (const { zone } of zones) {
@@ -90,7 +112,7 @@ function collectDecodedBankFiles(zones: readonly DecodedBankZone[], manifest: Sa
             files.push(zone.file);
         }
     }
-    for (const transition of manifest.legatoTransitions) {
+    for (const transition of transitions) {
         if (!seenFiles.has(transition.file)) {
             seenFiles.add(transition.file);
             files.push(transition.file);
@@ -118,8 +140,10 @@ async function decodeBank(
         throw createAbortError();
     }
 
-    const { zones, numArticulations, numMics, micPositions } = planDecodedBankZones(manifest, input.lod);
-    const files = collectDecodedBankFiles(zones, manifest);
+    const plan = planDecodedBankZones(manifest, input.lod);
+    const { zones, numArticulations, numMics, micPositions } = plan;
+    const legatoTransitions = selectDecodedBankTransitions(manifest, plan);
+    const files = collectDecodedBankFiles(zones, legatoTransitions);
     const samples = entry.samples;
     if (files.length === 0) {
         notifyProgress(admission, entry, 1);
@@ -165,7 +189,7 @@ async function decodeBank(
         files: Object.freeze(files),
         samples,
         zones: Object.freeze(zones),
-        legatoTransitions: manifest.legatoTransitions,
+        legatoTransitions,
         numArticulations,
         numMics,
         micPositions: Object.freeze(micPositions),

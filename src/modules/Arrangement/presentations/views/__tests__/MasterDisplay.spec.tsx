@@ -14,6 +14,7 @@ import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentat
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { setDesktopWindowHidden } from '#/utils/DOM/windowVisibility';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { normalizeTrack, type Track } from '../../../models/Track';
@@ -194,6 +195,7 @@ beforeEach(() => {
         },
     });
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden });
+    setDesktopWindowHidden(false);
     window.matchMedia = mediaFor as unknown as typeof window.matchMedia;
     globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
 });
@@ -203,6 +205,7 @@ afterEach(() => {
     globalThis.ResizeObserver = originalResizeObserver;
     Reflect.deleteProperty(HTMLElement.prototype, 'offsetLeft');
     Reflect.deleteProperty(document, 'hidden');
+    setDesktopWindowHidden(false);
     Reflect.deleteProperty(window, 'devicePixelRatio');
     document.documentElement.removeAttribute('style');
     resetResolvedTokenCache();
@@ -747,6 +750,58 @@ describe('the master spectrum', () => {
         expect(drawings()).toBe(before);
         expect(getMasterPeakLevel).not.toHaveBeenCalled();
         expect(readBins).not.toHaveBeenCalled();
+    });
+
+    it('draws nothing and reads nothing while the desktop window is hidden, and resumes on show', () => {
+        render(header(62));
+        setDesktopWindowHidden(true);
+        sound();
+        const before = drawings();
+
+        frames(5);
+        expect(drawings()).toBe(before);
+        expect(getMasterPeakLevel).not.toHaveBeenCalled();
+        expect(readBins).not.toHaveBeenCalled();
+
+        setDesktopWindowHidden(false);
+        frames(1);
+        expect(getMasterPeakLevel).toHaveBeenCalled();
+        expect(readBins).toHaveBeenCalled();
+    });
+
+    it('paints nothing when mounted while the desktop window is already hidden, then paints after it is shown', () => {
+        setDesktopWindowHidden(true);
+        sound();
+        render(header(62));
+        expect(painted).toEqual([]);
+        expect(getMasterPeakLevel).not.toHaveBeenCalled();
+        expect(readBins).not.toHaveBeenCalled();
+
+        frames(1);
+        expect(painted).toEqual([]);
+        expect(readBins).not.toHaveBeenCalled();
+
+        setDesktopWindowHidden(false);
+        frames(1);
+        expect(readBins).toHaveBeenCalled();
+        expect(bars().length).toBeGreaterThan(0);
+    });
+
+    it('defers a shape redraw requested while the desktop window is hidden and paints after it is shown', () => {
+        render(header(62));
+        setDesktopWindowHidden(true);
+        painted.length = 0;
+
+        act(() => {
+            for (const callback of resizes) {
+                callback();
+            }
+        });
+        expect(painted).toEqual([]);
+
+        setDesktopWindowHidden(false);
+        frames(1);
+        expect(painted.length).toBeGreaterThan(0);
     });
 
     it.each([

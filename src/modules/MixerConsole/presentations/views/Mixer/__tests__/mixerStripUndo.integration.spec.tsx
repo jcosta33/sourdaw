@@ -277,6 +277,7 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
@@ -294,6 +295,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         captureCachedAudioBuffersForExport: vi.fn(() => Promise.resolve({})),
+        openCachedAudioBufferExport: vi.fn(),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');

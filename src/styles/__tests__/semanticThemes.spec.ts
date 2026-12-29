@@ -30,6 +30,13 @@ const automationSource = readFileSync(
 );
 const bacteriaSources = [
     'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelSections.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelBandSections.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelBandModuleSections.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaPanelStageSections.tsx',
+    'src/modules/Bacteria/presentations/hooks/useBacteriaPanel.ts',
     'src/modules/Bacteria/presentations/components/ModulationDock.tsx',
     'src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx',
     'src/modules/Bacteria/presentations/components/CrossoverDisplay.tsx',

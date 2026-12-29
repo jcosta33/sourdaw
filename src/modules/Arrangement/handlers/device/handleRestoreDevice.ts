@@ -14,23 +14,29 @@ import {
 type RestoreDeviceAction = Extract<AppAction, { type: 'restoreDevice' }>;
 
 function restoreDeviceGuardMatches(action: RestoreDeviceAction, context?: HandlerValidationContext): boolean {
-    const currentTrack = context
-        ? getPlannedTrackState(context, action.payload.trackId)
-        : getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    const currentDeviceIds = currentTrack?.devices.map((device) => device.id);
+    let currentTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    if (context) {
+        currentTrack = getPlannedTrackState(context, action.payload.trackId) ?? undefined;
+    }
+    if (!currentTrack) {
+        return false;
+    }
+    if (action.payload.expectedFrozen !== undefined && currentTrack.frozen !== action.payload.expectedFrozen) {
+        return false;
+    }
+    const currentDeviceIds = currentTrack.devices.map((device) => device.id);
     const siblingDeviceIds = new Set(
         (action.payload.batchRestoreDevices ?? [])
             .filter((candidate) => candidate.trackId === action.payload.trackId)
             .map((candidate) => candidate.deviceId)
     );
     if (!action.payload.expectedDeviceIds) {
-        return currentTrack !== undefined;
+        return true;
     }
     const expectedCurrentDeviceIds = action.payload.expectedDeviceIds.filter(
-        (deviceId) => !siblingDeviceIds.has(deviceId) || currentDeviceIds?.includes(deviceId)
+        (deviceId) => !siblingDeviceIds.has(deviceId) || currentDeviceIds.includes(deviceId)
     );
     return (
-        currentDeviceIds !== undefined &&
         currentDeviceIds.length === expectedCurrentDeviceIds.length &&
         expectedCurrentDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId)
     );
@@ -47,6 +53,7 @@ function captureRestoreValidation(action: RestoreDeviceAction, context?: Handler
 }
 
 export const handleRestoreDevice = createHandler<'restoreDevice'>({
+    canReportConflict: true,
     rebindDeviceOwner: (action, owner) => {
         const { payload } = action;
         if (

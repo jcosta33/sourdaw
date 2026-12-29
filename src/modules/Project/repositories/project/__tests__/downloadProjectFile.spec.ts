@@ -58,9 +58,9 @@ describe('downloadProjectFile', () => {
         const writeBundle = makeWriteBundle();
         const shouldWrite = vi.fn(() => false);
 
-        await expect(downloadProjectFile({ projectName: 'Test Project', shouldWrite, writeBundle })).resolves.toBe(
-            'rejected-stale'
-        );
+        await expect(downloadProjectFile({ projectName: 'Test Project', shouldWrite, writeBundle })).resolves.toEqual({
+            status: 'rejected-stale',
+        });
 
         expect(shouldWrite).toHaveBeenCalledOnce();
         expect(isDesktopRuntime).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe('downloadProjectFile', () => {
 
         expect(desktopSaveDialog).toHaveBeenCalled();
         expect(saveProjectToFile).toHaveBeenCalledWith('/path/to/save.sourdaw', writeBundle, shouldWrite);
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'save.sourdaw' });
     });
 
     it('rejects a desktop write when authority changes during the save dialog', async () => {
@@ -99,7 +99,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         dialog.resolve('/path/to/stale.sourdaw');
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(saveProjectToFile).not.toHaveBeenCalled();
     });
 
@@ -113,7 +113,7 @@ describe('downloadProjectFile', () => {
                 shouldWrite: () => true,
                 writeBundle: makeWriteBundle(),
             })
-        ).resolves.toBe('cancelled');
+        ).resolves.toEqual({ status: 'cancelled' });
 
         expect(saveProjectToFile).not.toHaveBeenCalled();
     });
@@ -122,6 +122,7 @@ describe('downloadProjectFile', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
         const mockWritable = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
         const showSaveFilePicker = vi.fn().mockResolvedValue({
+            name: 'picked.sourdaw',
             createWritable: vi.fn().mockResolvedValue(mockWritable),
         });
         vi.stubGlobal('showSaveFilePicker', showSaveFilePicker);
@@ -136,7 +137,7 @@ describe('downloadProjectFile', () => {
         expect(showSaveFilePicker).toHaveBeenCalled();
         expect(mockWritable.write).toHaveBeenCalledWith(chunk);
         expect(mockWritable.close).toHaveBeenCalled();
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'picked.sourdaw' });
     });
 
     it('does not fall back to anchor download when writable.write fails', async () => {
@@ -184,7 +185,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         picker.resolve({ createWritable });
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(createWritable).not.toHaveBeenCalled();
     });
 
@@ -213,7 +214,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         writeResult.resolve();
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(writable.abort).toHaveBeenCalledTimes(1);
         expect(writable.close).not.toHaveBeenCalled();
     });
@@ -230,7 +231,7 @@ describe('downloadProjectFile', () => {
                 shouldWrite: () => true,
                 writeBundle: makeWriteBundle(),
             })
-        ).resolves.toBe('cancelled');
+        ).resolves.toEqual({ status: 'cancelled' });
 
         expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
@@ -251,7 +252,7 @@ describe('downloadProjectFile', () => {
 
         expect(mockAnchor.click).toHaveBeenCalled();
         expect(mockAnchor.download).toBe('Test_Project.sourdaw');
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'Test_Project.sourdaw' });
 
         vi.runAllTimers();
         expect(document.body.removeChild).toHaveBeenCalled();
@@ -279,7 +280,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         createWritable.resolve(writable);
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(writable.write).not.toHaveBeenCalled();
         expect(writable.close).not.toHaveBeenCalled();
     });
@@ -299,7 +300,7 @@ describe('downloadProjectFile', () => {
             writeBundle: makeWriteBundle(),
         });
 
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'Test_Project.sourdaw' });
         expect(mockAnchor.click).toHaveBeenCalledOnce();
     });
 
@@ -320,7 +321,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         picker.reject(new TypeError('picker crashed'));
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
 
@@ -345,7 +346,7 @@ describe('downloadProjectFile', () => {
                 shouldWrite: () => shouldWrite,
                 writeBundle: makeWriteBundle(),
             })
-        ).resolves.toBe('rejected-stale');
+        ).resolves.toEqual({ status: 'rejected-stale' });
 
         expect(writable.abort).toHaveBeenCalledOnce();
         expect(writable.close).not.toHaveBeenCalled();

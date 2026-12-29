@@ -72,6 +72,14 @@ describe('tempo source preparation while a recording owns unpublished PCM', () =
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         transportStore.set({ ...defaultTransportState, tempo: 120, playheadPosition: 10 });
+        // The playhead-only store seed stays runtime state; seed the durable
+        // transport base the tempo edit publishes over.
+        mutateCrdtDoc<{ transport: { tempo: number } }>({
+            id: 'root',
+            changeFn: (project) => {
+                project.transport = { tempo: 120 };
+            },
+        });
         tempoMapStore.set({ changes: [] });
         takeLaneStore.set({ lanes: [] });
         trackStore.set({

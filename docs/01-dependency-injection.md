@@ -35,7 +35,7 @@ Rules, dependency map shapes (classes, nested injectables, plain functions), and
 
 `src/infra/di/Container.ts` is a sync registry for **singleton** values keyed by **class** or other `DependencyKey`s. Call **`Container.register(token, value)`** once at app startup — never inside a use case, store, or component. There is no `getInstance()`; import `Container` and use `register`, `get`, `set`, `clear` as defined in that module.
 
-App wiring starts from **`src/app/registerDependencies.ts`** (imported first from **`src/app/bootstrap.ts`**). `inject()` resolves class tokens from the container when they appear in a dependency map; plain functions and module exports (repos, `eventBus`, nested injectables) are wired per §4.11.
+App singleton construction lives in **`src/app/registerDependencies.ts`**, which exports the shared `eventBus` and `logger`. **`src/app/bootstrap.ts`** imports those instances and wires them into module-owned dependency ports before runtime subscribers start. `inject()` resolves class tokens from the container when they appear in a dependency map; plain functions and module exports (repos, `eventBus`, nested injectables) are wired per §4.11.
 
 ### Tokens
 
