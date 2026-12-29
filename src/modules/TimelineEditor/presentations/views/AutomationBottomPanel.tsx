@@ -23,7 +23,7 @@ import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { type EditingTool } from '../../models/EditingTool';
 import { type Track } from '../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../helpers/addBuiltinAutomationLane';
-import { getAutomatableParams, LANE_HEIGHT } from '../helpers/automationViewHelpers';
+import { getAutomationParameterOptions, LANE_HEIGHT } from '../helpers/automationViewHelpers';
 import { removeAutomationLaneWithUndo } from '../helpers/removeAutomationLaneWithUndo';
 
 import { ARRANGE_FRAME_PADDING } from './arrangementLayout';
@@ -139,7 +139,7 @@ export const AutomationBottomPanel = (): ReactElement => {
         autoScrollEnabled: true,
     });
     const ws = useStore<AutomationPanelWorkspaceState>(workspaceStore, defaultWorkspaceState);
-    // `getAutomatableParams` resolves an external plugin's targets out of this
+    // The picker resolves an external plugin's targets out of this
     // store, and a refresh fills it asynchronously. Subscribing is what redraws
     // the add-lane list when a snapshot lands; without it the list stays at
     // whatever was published before this render and only corrects itself on an
@@ -170,12 +170,7 @@ export const AutomationBottomPanel = (): ReactElement => {
         ? autoState.lanes.filter((length) => length.trackId === selectedTrackId && !length.clipId)
         : [];
 
-    const availableParams = selectedTrack
-        ? getAutomatableParams(
-              selectedTrack.id,
-              selectedTrack.devices.map((data) => ({ type: data.type, name: data.name }))
-          )
-        : [];
+    const availableParams = selectedTrack ? getAutomationParameterOptions(selectedTrack.id, selectedTrack.devices) : [];
 
     // Filter out params that already have lanes
     const unusedParams = availableParams.filter(

@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
     removeAutomationLane: vi.fn(),
     restoreAutomationLanes: vi.fn(),
     pushUndoEntry: vi.fn(),
-    getAutomatableParams: vi.fn(() => [
+    getAutomationParameterOptions: vi.fn(() => [
         { id: 'volume', name: 'Volume' },
         { id: 'pan', name: 'Pan' },
     ]),
@@ -158,7 +158,7 @@ vi.mock('../AutomationView/AutomationControls', async (importOriginal) => {
 });
 
 vi.mock('../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: mocks.getAutomatableParams,
+    getAutomationParameterOptions: mocks.getAutomationParameterOptions,
     LANE_HEIGHT: 120,
 }));
 
@@ -249,7 +249,7 @@ describe('AutomationBottomPanel', () => {
                 disconnect(): void {}
             }
         );
-        mocks.getAutomatableParams.mockReturnValue([
+        mocks.getAutomationParameterOptions.mockReturnValue([
             { id: 'volume', name: 'Volume' },
             { id: 'pan', name: 'Pan' },
         ]);
@@ -534,7 +534,7 @@ describe('AutomationBottomPanel', () => {
     });
 
     it('batches a missing built-in device base value with addAutomationLane', () => {
-        mocks.getAutomatableParams.mockReturnValue([
+        mocks.getAutomationParameterOptions.mockReturnValue([
             { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid' },
         ]);
         mocks.trackStore.value = {
