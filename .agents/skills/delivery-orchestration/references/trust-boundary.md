@@ -66,6 +66,27 @@ module resolved outside the snapshot is the `yaml` package, which `deliver` load
 primary checkout's `node_modules`. That package is not verified. Executables resolve only from
 absolute `PATH` entries; an empty or relative entry is skipped.
 
+## Recovering prerequisites
+
+If the launcher reports `protected primary launcher does not match its pinned origin/main snapshot`,
+have the designated protected-primary operator compare the launcher with live GitHub `main`.
+Only that operator coordinates a safe fast-forward after checking that tracked, staged and
+untracked paths do not conflict. Preserve adoption custody and unrelated primary data. If the
+launcher already matches the live pin, no synchronization is needed. An author lane can trail
+`main` without merging it just to run protected commands.
+
+`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` occurs before Node starts. After resolving any launcher
+mismatch, inspect the pinned `packageManager` and the tracked manifest and lockfile state.
+If dependency metadata is genuinely stale, the designated protected-primary operator uses the
+manifest-pinned pnpm for `pnpm install --frozen-lockfile` only under the existing supply-chain
+approval and host permissions.
+Preserve a refusal and its evidence. Do not bypass approval or use an offline workaround.
+Current metadata needs no install.
+
+Confirm the launcher pin, manifest and lockfile state, and package readiness through the
+ordinary native command's integrity checks when resuming. Stop if custody or prerequisites
+changed unexpectedly. CI owns verification of the change.
+
 ## Lane tools without a credential
 
 `lane:open` and `lane:identity` hold no GitHub credential and run outside the launcher. Each refuses

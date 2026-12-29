@@ -38,7 +38,7 @@ registerSupportingServicePorts();
 
 /**
  * A re-preview of a vibe batch card measures the refreshed batch and recomposes the card from that
- * measurement. The hosted provider is scripted at the wire, as in `vibeBatchValueChoice.spec.ts`.
+ * measurement. The hosted provider is scripted at the wire.
  */
 const runtimeMocks = vi.hoisted(() => ({ backend: { value: 'cloud' } }));
 const planning = vi.hoisted(() => ({
@@ -84,7 +84,7 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => {
     };
 });
 
-// A committed batch builds a live strip and its EQ filters on this context, as the skip spec stubs it.
+// A committed batch builds a live strip and its EQ filters on this context.
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;
     const createAudioParam = (value: number) => ({

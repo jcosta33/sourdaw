@@ -1,11 +1,6 @@
 import { isLosslessMixerSnapshotState, isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
-import {
-    isChordTrackState,
-    isFrozenMidiTakeSource,
-    isGrooveTemplateState,
-    isValidMidiNoteExpression,
-} from '#/modules/MIDI/stores';
-import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
+import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpression } from '#/modules/MIDI/stores';
+import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
@@ -19,6 +14,7 @@ import {
     type ProjectArrangementSnapshot,
     type ProjectAutomation,
     type ProjectClip,
+    type ProjectClapDetectorRoute,
     type ProjectChordTrackState,
     type ProjectExportedAudioBuffer,
     type ProjectGrooveState,
@@ -36,6 +32,8 @@ import {
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
+
+import { isCanonicalChordTrackState } from './isCanonicalChordTrackState';
 
 export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
     Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
@@ -70,6 +68,7 @@ export type HydratableProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
@@ -935,26 +934,19 @@ function isAudioBuffers(
     );
 }
 
-function isCanonicalChordTrackState(value: unknown): boolean {
-    if (!isChordTrackState(value)) {
-        return false;
-    }
-
-    let previousBeat = Number.NEGATIVE_INFINITY;
-    for (const event of value.events) {
-        if (event.beat < previousBeat) {
-            return false;
-        }
-        previousBeat = event.beat;
-    }
-    return true;
-}
-
-function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown, version: number): boolean {
+function hasValidProjectRouting(
+    sidechainRoutes: unknown,
+    clapDetectorRoute: unknown,
+    clapAuxReturn: unknown,
+    version: number
+): boolean {
     if (
         sidechainRoutes !== undefined &&
         (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
     ) {
+        return false;
+    }
+    if (clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(clapDetectorRoute)) {
         return false;
     }
     if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
@@ -1011,7 +1003,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapAuxReturn, value.version)) {
+    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapDetectorRoute, value.clapAuxReturn, value.version)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {

@@ -9,7 +9,8 @@ describe('contextMenuStyles', () => {
     });
 
     it('should expose separator and shortcut classes', () => {
-        expect(menuSepClass).toContain('border-t');
+        expect(menuSepClass).toContain('h-px');
+        expect(menuSepClass).toContain('bg-border-soft');
         expect(menuShortcutClass).toContain('text-muted-foreground');
     });
 });

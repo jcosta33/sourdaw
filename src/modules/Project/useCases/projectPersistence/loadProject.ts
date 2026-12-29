@@ -23,6 +23,7 @@ import {
     projectDirectoryBinding,
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
+import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
@@ -30,7 +31,11 @@ import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
-import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
+import {
+    type IncomingProjectSourceResult,
+    loadIncomingProjectSource,
+    type PreparedDirectoryAudio,
+} from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import {
@@ -56,6 +61,8 @@ type LoadProjectInput = {
     outgoingProject?: OutgoingProjectDisposition;
     shouldProceed?: () => boolean;
     shouldContinue?: () => boolean;
+    /** The user canceled a question late in the switch; the open project is intact. */
+    onUserDeclined?: () => void;
 };
 
 type PreparedBuffers =
@@ -101,7 +108,8 @@ async function hydrateLoadedProject({
     onLoadingSet,
 }: HydrateLoadedProjectInput): Promise<boolean> {
     try {
-        if (directory) {
+        // A shared project's cache was cleared before its audio was read from storage.
+        if (directory && !directory.audioArrivesFromSession) {
             await clearRuntimeCachedAudioBuffers({
                 retainedIds: new Set([
                     ...Object.keys(directory.decodedAudioBuffers),
@@ -135,6 +143,7 @@ async function hydrateLoadedProject({
             // state against the cache so the absence becomes a counted, inspectable
             // record instead of silent playback. Runs after `publish()` and
             // `projectCrdtToStores` so both sides of the comparison are current.
+            setOpenProjectAudioArrivesFromSession(directory?.audioArrivesFromSession === true);
             verifyAudioBufferReferences();
 
             // `getDurableProjectOwnerId()` is not usable here: it demands
@@ -155,6 +164,21 @@ async function hydrateLoadedProject({
             preparedBuffers.cancel();
         }
     }
+}
+
+/**
+ * For a shared project the runtime cache is cleared before the read, not after it: the read
+ * skips a buffer already resident, and a later clear rejects what it prepared from a known source.
+ */
+async function prepareStoredProjectAudio(
+    directory: PreparedProjectDirectoryRead | undefined,
+    bufferIds: string[],
+    shouldContinue: () => boolean
+) {
+    if (directory?.audioArrivesFromSession) {
+        await clearRuntimeCachedAudioBuffers({ retainedIds: bufferIds });
+    }
+    return prepareCachedAudioBuffersFromIdb({ audioContext: getAudioContext(), bufferIds, shouldContinue });
 }
 
 async function persistDirectorySnapshot(
@@ -215,6 +239,15 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
+function notifyIncomingSourceDeclined(
+    status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
+    onUserDeclined: LoadProjectInput['onUserDeclined']
+): void {
+    if (status === 'declined') {
+        onUserDeclined?.();
+    }
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -222,6 +255,7 @@ export async function loadProject({
     outgoingProject,
     shouldProceed,
     shouldContinue = () => true,
+    onUserDeclined,
 }: LoadProjectInput = {}): Promise<boolean> {
     const canContinue = () => shouldContinue() && shouldProceed?.() !== false;
     await whenProjectIdentityTransitionDependenciesConfigured();
@@ -265,7 +299,8 @@ export async function loadProject({
         isTransactionCurrent,
         transaction,
     });
-    if (sourceOutcome.status === 'aborted') {
+    if (sourceOutcome.status !== 'ready') {
+        notifyIncomingSourceDeclined(sourceOutcome.status, onUserDeclined);
         return false;
     }
 
@@ -305,11 +340,7 @@ export async function loadProject({
         const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
         const preparedBuffers =
             preparedDirectoryAudio ??
-            (await prepareCachedAudioBuffersFromIdb({
-                audioContext: getAudioContext(),
-                bufferIds: referencedBufferIds,
-                shouldContinue: isTransactionCurrent,
-            }));
+            (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));
         if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();

@@ -167,6 +167,7 @@ const retiredClipIdsByActionType: {
     removeShortMidiOverlaps: retiresNoClip,
     createDrumPreviewBranches: retiresNoClip,
     deleteDrumPreviewBranches: retiresNoClip,
+    pruneUnreachableYeastRacks: retiresNoClip,
     copyMidiArticulations: retiresNoClip,
     restoreMidiClipNotes: retiresNoClip,
     quantizeNoteLengths: retiresNoClip,
@@ -420,6 +421,10 @@ const retiredClipIdsByActionType: {
     discardRecording: retiresNoClip,
     restoreRecording: retiresNoClip,
     appendOverdubControllers: retiresNoClip,
+    addMidiFx: retiresNoClip,
+    removeMidiFx: retiresNoClip,
+    bypassMidiFx: retiresNoClip,
+    updateMidiFxParam: retiresNoClip,
     removeOverdubControllers: retiresNoClip,
 };
 

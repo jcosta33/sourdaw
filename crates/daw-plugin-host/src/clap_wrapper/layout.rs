@@ -35,14 +35,12 @@ use std::sync::atomic::Ordering;
 
 /// Maximum audio buffer size this host supports (must match the max_frames_count passed to activate).
 ///
-/// Lockstep restatement of `daw_engine::audio_thread::MAX_CALLBACK_FRAMES`:
-/// no crate edge exists from this crate to the engine, so the value is
-/// restated here per the lockstep rule, and `sourdaw-native`'s
-/// `host/native_bridge.rs` welds the pair with a compile-time equality assert.
-/// A figure below the engine's callback ceiling would not fail loudly: both
-/// process paths — `process_audio_internal` here and the VST3 wrapper —
-/// clamp `num_samples` to `MAX_BUFFER`, so a larger callback would be
-/// silently truncated to this many frames per block.
+/// Restates the engine's `MAX_CALLBACK_FRAMES`: this crate cannot depend on
+/// the engine, so the value lives here too, and a compile-time equality
+/// assert keeps the pair equal. A figure below the engine's callback ceiling
+/// would not fail loudly: both process paths — `process_audio_internal` here
+/// and the VST3 wrapper — clamp `num_samples` to `MAX_BUFFER`, so a larger
+/// callback would be silently truncated to this many frames per block.
 pub const MAX_BUFFER: usize = 4096;
 
 /// The fewest frames this host promises a `process` call will carry, stated
@@ -56,9 +54,10 @@ pub const MIN_PROCESS_FRAMES: u32 = 1;
 
 /// The most audio ports, per direction, the runtime will wire for one plugin.
 ///
-/// The same bound and reason as the scanner's: `count` is a plugin-supplied
-/// `u32` and an untrusted allocation bound here, because each declared port
-/// costs a buffer table row. Real plugins declare a handful.
+/// `count` is a plugin-supplied `u32`, and its value needs an untrusted
+/// allocation bound because each declared port costs a buffer table row.
+/// The scanner admits the same port count, so a scanned plugin can be wired here.
+/// Real plugins declare a handful.
 pub(super) const MAX_RUNTIME_AUDIO_PORTS: u32 = 64;
 
 /// The most audio channels, per direction, a runtime layout will allocate for.
@@ -67,8 +66,6 @@ pub(super) const MAX_RUNTIME_AUDIO_PORTS: u32 = 64;
 /// memory bound: a plugin declaring an absurd channel count on a legal number
 /// of ports is describing something no host can feed.
 pub(super) const MAX_RUNTIME_AUDIO_CHANNELS: u32 = 256;
-
-// ── Declared audio bus layout ───────────────────────────────────────────
 
 /// One direction's scratch audio, the channel pointers into it, and the buffer
 /// descriptors the plugin is handed.
@@ -113,8 +110,7 @@ pub(super) struct AudioBusLayout {
     /// only: the table stays valid exactly as long as this storage does.
     ///
     /// Held for the arrays' lifetime and never read as a value — the buffer
-    /// tables below point into what these fields keep alive — for the same
-    /// reason `Vst3Module` holds its platform module and host context.
+    /// tables below point into what these fields keep alive.
     #[allow(dead_code)]
     pub(super) input_channel_ptrs: Vec<*mut f32>,
     #[allow(dead_code)]
@@ -302,9 +298,8 @@ pub(super) fn describe_audio_ports(
 /// carries no terminator within its own bounds.
 ///
 /// `CStr::from_ptr` on one of these arrays trusts the plugin to have placed a
-/// NUL somewhere; a name that fills the array reads past it. The scanner has
-/// always failed closed on exactly this; the runtime host owes it the same
-/// refusal rather than an unbounded read.
+/// NUL somewhere; a name that fills the array reads past it, so the runtime
+/// host refuses it rather than performing an unbounded read.
 pub(super) fn bounded_clap_name(value: &[std::os::raw::c_char]) -> Option<String> {
     let length = value.iter().position(|character| *character == 0)?;
     let bytes = value[..length]
@@ -440,6 +435,10 @@ impl ClapWrapper {
 }
 
 impl ClapWrapper {
+    pub(crate) fn descriptor_id(&self) -> Option<&str> {
+        self.descriptor_id.as_deref()
+    }
+
     /// Resolve an independent mono input on the currently activated layout.
     /// This is a control-side lookup. The callback receives only its address.
     pub(crate) fn resolve_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {

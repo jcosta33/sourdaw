@@ -33,8 +33,8 @@ describe('soundPresetLibrary', () => {
             .sort();
         expect(duplicatedIds).toEqual([]);
 
-        // Presence pin (ADR 0015): a dedupe that dropped the drum kits outright
-        // would also be a defect, so each kit must appear exactly once.
+        // Presence pin: a dedupe that dropped the drum kits outright would also
+        // be a defect, so each kit must appear exactly once.
         const drumKitIds = [
             'factory-drumkit-808',
             'factory-drumkit-analog',

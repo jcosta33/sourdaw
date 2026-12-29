@@ -1,13 +1,9 @@
-/**
- * Use case: resolve built-in synthesizer parameters from device descriptors.
- */
-
 import { isBuiltinSynthDevice } from '#/modules/AudioEngine/useCases';
 
 import { type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
 
-// Consumer-local shape (docs/architecture/03-typescript-module.md
-// §Model isolation across modules). Only fields used here.
+// Consumer-local shape: kept out of Arrangement's model, with only the fields
+// used here.
 type Device = { type: string; parameterValues: Record<string, number> };
 
 const defaultSynthParams: BuiltinSynthParams = {

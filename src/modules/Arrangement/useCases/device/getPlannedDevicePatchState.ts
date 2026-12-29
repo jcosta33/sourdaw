@@ -256,6 +256,7 @@ export const plannedDeviceWriteStepByActionType: {
     removeShortMidiOverlaps: commandStep,
     createDrumPreviewBranches: commandStep,
     deleteDrumPreviewBranches: commandStep,
+    pruneUnreachableYeastRacks: commandStep,
     copyMidiArticulations: commandStep,
     restoreMidiClipNotes: commandStep,
     quantizeNoteLengths: commandStep,
@@ -509,6 +510,10 @@ export const plannedDeviceWriteStepByActionType: {
     discardRecording: commandStep,
     restoreRecording: commandStep,
     appendOverdubControllers: commandStep,
+    addMidiFx: commandStep,
+    removeMidiFx: commandStep,
+    bypassMidiFx: commandStep,
+    updateMidiFxParam: commandStep,
     removeOverdubControllers: commandStep,
 };
 

@@ -286,7 +286,8 @@ export function chamberDecayEqGate({ algorithm, freeze, decay }: ChamberDecayEqG
         return structural;
     }
 
-    if (freeze) {
+    const freezeGate = chamberControlGate({ algorithm, paramKey: 'freeze', controlLabel: 'Freeze' });
+    if (freeze && !freezeGate.isInert) {
         return {
             isInert: true,
             kind: 'structural',
