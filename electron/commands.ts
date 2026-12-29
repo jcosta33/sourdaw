@@ -158,7 +158,7 @@ export const EXPOSED_COMMANDS = [
  * carries the live graph: playback start applies the session's topology
  * through the native live-graph session, and that first batch is also what
  * boots the native engine. It is the one exposed command that can *start* an
- * audio stream, which is why plugin admission closes it with the plugin
+ * audio stream, which is why plugin shutdown closes it with the plugin
  * runtime surface at quit.
  *
  * The Levain bank commands (`begin_levain_bank`, `register_levain_sample`,

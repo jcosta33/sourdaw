@@ -20,7 +20,7 @@
         "types": ["node"],
         "module": "nodenext",
         "moduleResolution": "nodenext",
-        // No alias: the specs cross-check the shell's command table against
+        // No alias: the specs cross-check the shell's declared command set against
         // the renderer's `SOURDAW_COMMAND_ARGUMENTS` through an explicit
         // relative import, and shell runtime code must not touch the renderer at
         // all — tests pin that boundary.

@@ -3,7 +3,7 @@
  *
  * A CLAP entry point is third-party native code that the host has to execute in
  * order to learn anything about it, and some of it aborts, hangs or corrupts
- * the process that loaded it. The Rust scan policy already answers that with a
+ * the process that loaded it. Native plugin scanning already answers that with a
  * bounded child process per plugin, and none of that changes here.
  *
  * The *supervisor* runs in a `utilityProcess`, so a scan that takes the

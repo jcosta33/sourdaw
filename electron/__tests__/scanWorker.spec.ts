@@ -63,7 +63,7 @@ const rustConstant = (name: string): string | undefined =>
 
 describe('the launch contract with the Rust policy', () => {
     it('uses the env var name the policy reads', () => {
-        // Renaming one side alone leaves the policy unable to find its launch
+        // Renaming one side alone leaves native scanning unable to find its launch
         // command at all, so it falls back to re-executing the application
         // binary — the exact re-entry the helper exists to avoid.
         expect(rustConstant('SCAN_WORKER_COMMAND_ENV')).toBe(SCAN_WORKER_COMMAND_ENV);
@@ -72,7 +72,7 @@ describe('the launch contract with the Rust policy', () => {
     it('declares the fields the policy deserializes', () => {
         // `program`, `args` and `env` are the `ScanWorkerCommand` struct's serde
         // field names; a mismatch is a parse error at scan time, per plugin.
-        // The parse reads the exact string the policy receives.
+        // The parse reads the exact string native scanning receives.
         const declared: unknown = JSON.parse(
             scanWorkerLaunchEnvironment('/resources/sourdaw-plugin-scan-helper')[SCAN_WORKER_COMMAND_ENV]
         );
@@ -190,7 +190,7 @@ describe('the supervisor request', () => {
 
     it('refuses anything else rather than scanning a guess', () => {
         // The worker answers a malformed request; it never obeys one. A message
-        // that is not a scan request reaching the policy would hand it paths
+        // that is not a scan request reaching native scanning would hand it paths
         // that are not paths.
         for (const message of [undefined, null, 'scan', { paths: '/CLAP' }, { paths: ['/a', 7] }, { roots: [] }]) {
             expect(asScanWorkerRequest(message)).toBeUndefined();

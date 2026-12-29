@@ -49,7 +49,7 @@ export type ScanWorkerCommand = {
 /**
  * The command that launches the native scan helper as a leaf worker.
  *
- * No arguments and no environment beyond what the Rust policy itself appends:
+ * No arguments and no environment beyond what native scanning itself appends:
  * the native scan helper is a plain executable, not a runtime that needs telling
  * how to behave. There is deliberately no `ELECTRON_RUN_AS_NODE` or any other
  * Electron-shaped entry here — the whole point of a dedicated helper is that no

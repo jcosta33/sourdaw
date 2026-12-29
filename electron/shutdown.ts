@@ -225,7 +225,7 @@ const runAfterQuiesceWithinDeadline = async (
             // deadline instead of stranding the process behind failed repair.
         } catch {
             // The shell's force-destroy fallback failed. The native cascade is
-            // still safer than leaving plugin admission open.
+            // still safer than leaving plugin commands reachable.
         }
         // A late editor teardown must never begin native shutdown after the
         // deadline has already force-quit the process.
