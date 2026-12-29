@@ -1,3 +1,5 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -51,6 +53,7 @@ import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
 import { type IntentResult } from '../../models/IntentResult';
+import { MeasuredPreviewAudition } from '../../presentations/views/MeasuredPreviewAudition';
 import { agentRunStore } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -1056,10 +1059,11 @@ describe('what a measured comparison can still play', () => {
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     });
     afterEach(() => {
+        cleanup();
         vi.unstubAllGlobals();
     });
 
-    it('projects a genuinely admitted section and the full or retained excerpt without changing its bounds', async () => {
+    it('renders a genuinely admitted section, its excerpt and the fallback when context or selection disagrees', async () => {
         markerStore.set({
             markers: [],
             sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
@@ -1073,13 +1077,53 @@ describe('what a measured comparison can still play', () => {
             excerptSeconds: null,
         });
 
-        keepAsExcerpt(input, 1);
+        const approval = getAgentApprovalView({ confirmationId: input.confirmationId });
+        if (approval === null) {
+            throw new Error('Missing genuine admitted approval.');
+        }
+        const selectedIntentGroupIds = approval.intentGroups.map((group) => group.id);
+        expect(selectedIntentGroupIds.length).toBeGreaterThan(0);
+        const props = { confirmationId: input.confirmationId, selectedIntentGroupIds, surface: 'chat' as const };
+        const view = render(createElement(MeasuredPreviewAudition, props));
+        const complete = 'Plays the complete Chorus (beats 4–8)';
+        expect(screen.getByText(complete)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+
+        await act(async () => {
+            keepAsExcerpt(input, 1);
+        });
 
         expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
             available: true,
             measuredRange,
             excerptSeconds: 1,
         });
+        const excerpt = 'Plays an excerpt of Chorus (beats 4–8). The baseline excerpt lasts about 1 second.';
+        expect(screen.queryByText(complete)).toBeNull();
+        expect(screen.getByText(excerpt)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+
+        await act(async () => {
+            rewriteAuditionRange(input, { startBeat: 4, endBeat: 8, sectionId: 'conflicting-section' }, false);
+        });
+
+        const fallback = 'Plays the loudest 1 seconds of the measured part';
+        expect(screen.queryByText(excerpt)).toBeNull();
+        expect(screen.getByText(fallback)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeEnabled();
+
+        view.rerender(createElement(MeasuredPreviewAudition, { ...props, selectedIntentGroupIds: [] }));
+
+        expect(screen.queryByText(complete)).toBeNull();
+        expect(screen.queryByText(excerpt)).toBeNull();
+        expect(screen.queryByText(fallback)).toBeNull();
+        expect(
+            screen.getByText('Re-preview the selected actions to obtain their exact measured audio.')
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
     });
 
     it('projects exact unnamed beats without inventing a section', async () => {
