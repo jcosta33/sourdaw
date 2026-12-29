@@ -273,6 +273,12 @@ function validateSelection(
             `outcome not-applicable requires affectedCount null or 0, received ${String(affectedCount)}`
         );
     }
+    if (outcome === 'full' && affectedCount !== null) {
+        throw new AffectedUnitExecutionError(
+            'plan-affected-count-invalid',
+            `outcome full requires affectedCount null, received ${String(affectedCount)}`
+        );
+    }
 }
 
 function validatePlanCounts(

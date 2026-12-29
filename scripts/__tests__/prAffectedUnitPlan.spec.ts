@@ -1557,6 +1557,12 @@ describe('affected unit plan classification', () => {
 });
 
 describe('affected unit budget bounds', () => {
+    it('pins the approved selection bounds', () => {
+        expect(MAX_SELECTED_UNIT_SPECS).toBe(400);
+        expect(MAX_SELECTED_UNIT_ESTIMATED_MS).toBe(600_000);
+        expect(BASE_UNIT_SPEC_COST_MS).toBe(1_800);
+    });
+
     it('sorts and deduplicates an in-budget affected set', () => {
         const result = boundAffectedUnitSelection([SPEC_B, SPEC_A, SPEC_B]);
         expect(result).toEqual({ selectedSpecs: [SPEC_A, SPEC_B], affectedCount: 2, reasons: [] });
@@ -1618,6 +1624,9 @@ describe('affected unit plan content', () => {
             'not-applicable requires affectedCount null or 0, received 1'
         );
 
+        expect(() => makePlanContent('full', [], [SPEC_A], IDENTITY, 3, ENGINES, 2)).toThrow(
+            'full requires affectedCount null, received 2'
+        );
         const full = makePlanContent('full', [], [SPEC_A], IDENTITY, 3, ENGINES);
         expect(full.selectedSpecs).toEqual([]);
         expect(full.affectedCount).toBeNull();

@@ -539,6 +539,13 @@ describe('affected unit execution', () => {
                 },
             },
             {
+                name: 'full non-null affectedCount',
+                code: 'plan-affected-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'full'), affectedCount: 2 });
+                },
+            },
+            {
                 name: 'error non-integer affectedCount',
                 code: 'plan-invalid',
                 write: (root, head) => {
@@ -550,6 +557,13 @@ describe('affected unit execution', () => {
                 code: 'plan-count-mismatch',
                 write: (root, head) => {
                     writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), skippedCount: 3 });
+                },
+            },
+            {
+                name: 'numeric totalUnitSpecs with null skippedCount',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), skippedCount: null });
                 },
             },
             {
@@ -577,6 +591,17 @@ describe('affected unit execution', () => {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         totalUnitSpecs: null,
                         skippedCount: null,
+                    });
+                },
+            },
+            {
+                name: 'full with null totalUnitSpecs and numeric skippedCount',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'full'),
+                        totalUnitSpecs: null,
+                        skippedCount: 5,
                     });
                 },
             },
@@ -1058,6 +1083,24 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('`budget-estimated-cost`');
         expect(result.summary).toContain('`budget-subset-empty`');
         expect(result.summary).toContain('not a passing affected-unit result');
+    });
+
+    it('accepts pre-graph full, not-applicable and error plans without a plan rejection', async () => {
+        const { root, head } = temporaryGitRoot();
+        const identity = identityFor(head);
+
+        for (const outcome of ['full', 'not-applicable', 'error'] as const) {
+            writePlan(root, sealAffectedUnitPlan(makePlanContent(outcome, [], [], identity, null, ENGINES)));
+            const { runner, calls } = createRunner();
+
+            const result = await executeAffectedUnitPlan(root, environmentFor(identity), runner, echoSelectedSpecs);
+
+            expect(result.exitCode, outcome).toBe(1);
+            expect(result.status, outcome).toBe(outcome);
+            expect(calls, outcome).toHaveLength(0);
+            expect(result.summary, outcome).not.toContain('plan rejected (fail closed)');
+            expect(result.annotations.join('\n'), outcome).not.toContain('Plan rejected');
+        }
     });
 
     it('propagates a non-zero selected-test status and keeps the failure visible', async () => {
