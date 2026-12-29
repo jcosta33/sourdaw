@@ -30,6 +30,11 @@ describe('InstrumentCard', () => {
         expect(screen.getByText('Levain')).toHaveClass('text-text-primary');
     });
 
+    it('sets the name in the 14px size token that carries medium weight', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        expect(screen.getByText('Levain')).toHaveClass('text-sm');
+    });
+
     it('hides its art under forced colours', () => {
         render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
         const art = screen.getByRole('button').querySelector('svg');
