@@ -4,11 +4,10 @@
  *
  * `NativeGraphTransport` exists so the *same* backend body — and therefore the
  * same serializer — can be driven over two carriers: the desktop bridge in
- * production (this file), and the built addon in-process in the null test
- * (`liveOfflineNullTest.spec.ts`). The seam carries already-serialized wire
- * payloads only; everything with a law in it (buffer stripping, PCM encoding,
- * result derivation) lives on the backend side of the seam, so swapping the
- * carrier cannot change what crosses.
+ * production, and the built addon in-process in the null test. The seam carries
+ * already-serialized wire payloads only; everything with a law in it (buffer
+ * stripping, PCM encoding, result derivation) lives on the backend side of the
+ * seam, so swapping the carrier cannot change what crosses.
  */
 
 import { desktopInvoke, invokeForBinaryResponse } from '#/utils/desktopBridge';
@@ -20,7 +19,7 @@ import { type NativeGraphWireBatch, type NativeGraphWireCommand } from './serial
 
 type TimelineGraphWireBatch = NativeGraphWireBatch & Readonly<{ timelineLease?: string }>;
 
-// The bank vocabulary is a model rather than this file's own, because the
+// The bank vocabulary is a model rather than defined here, because the
 // registration that stages a bank and the runtime sink that leases one read it
 // too. Re-exported here so the seam still names the whole of what crosses it.
 export type {
@@ -30,11 +29,11 @@ export type {
 } from '../../models/NativeSampleBank';
 
 /**
- * Names one backend's mapping session on the native side (`MappingSessionKeyPayload`
- * in `crates/sourdaw-native/src/commands/graph.rs`): the kept probe registry
- * that lets `prior` stay empty across one render's applies. `revision` is how
- * many commands the caller has had accepted — the history the kept registry
- * must represent for a resume to be sound.
+ * Names one backend's mapping session on the native side
+ * (`MappingSessionKeyPayload`): the kept probe registry that lets `prior` stay
+ * empty across one render's applies. `revision` is how many commands the caller
+ * has had accepted — the history the kept registry must represent for a resume
+ * to be sound.
  */
 export type MapGraphSessionKey = Readonly<{
     sessionId: string;
@@ -141,7 +140,7 @@ export type MapGraphBatchInput = Readonly<{
     batch: TimelineGraphWireBatch;
     sampleRate: number;
     /**
-     * Resumable prior (#2225): with a key, the native side keeps the mapped
+     * Resumable prior: with a key, the native side keeps the mapped
      * registry under `sessionId` so the next apply's `prior` stays empty. A
      * session the native side no longer holds is a transport error opening
      * with the seam's session-fault prefix; the caller re-establishes by
@@ -203,7 +202,7 @@ export type NativeGraphTransport = Readonly<{
      * lazily starts on the first batch. Never called by the offline backend —
      * a bounce must not open an audio device — and reached in production only
      * through `createNativeLiveGraphBackend`, whose session the transport
-     * gestures drive (#3066).
+     * gestures drive.
      */
     applyGraphCommands: (input: ApplyGraphCommandsInput) => Promise<unknown>;
     /**

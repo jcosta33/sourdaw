@@ -28,6 +28,7 @@ export type AutomergeSyncSanitationDeps = {
  */
 export class AutomergeSyncSanitation {
     private quarantinedChannels = new Set<string>();
+    private refusedPeers = new Set<PeerId>();
     private sanitationFailures = new Map<string, number>();
     private deps: AutomergeSyncSanitationDeps;
 
@@ -39,6 +40,15 @@ export class AutomergeSyncSanitation {
         return this.quarantinedChannels.has(automergeSyncRules.channelKey(peerId, docId));
     }
 
+    /** Close every channel for a peer whose project cannot be related to this one. */
+    refusePeer(peerId: PeerId): void {
+        this.refusedPeers.add(peerId);
+    }
+
+    isChannelClosed(peerId: PeerId, docId: string): boolean {
+        return this.refusedPeers.has(peerId) || this.isQuarantined(peerId, docId);
+    }
+
     /** A delivery that sanitizes ends the streak. */
     clearFailures(peerId: PeerId, docId: string): void {
         this.sanitationFailures.delete(automergeSyncRules.channelKey(peerId, docId));
@@ -46,6 +56,7 @@ export class AutomergeSyncSanitation {
 
     clear(): void {
         this.quarantinedChannels.clear();
+        this.refusedPeers.clear();
         this.sanitationFailures.clear();
     }
 
@@ -55,6 +66,8 @@ export class AutomergeSyncSanitation {
      * Rejoining is the way out of a quarantine, so the channel has to reopen
      * when the peer actually leaves — but only then, which is why this is a
      * separate entry point from `removePeer`.
+     * A refusal for an unrelated project is not lifted: rejoining cannot
+     * relate the two projects.
      */
     forgetPeer(peerId: PeerId): void {
         let lifted_any = false;

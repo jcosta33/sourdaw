@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 
 import { EyeOff } from 'lucide-react';
 
-/** Marks a hidden track's row, which `main.css` dims while the session shows hidden tracks. */
+/** Marks a hidden track's row, which is dimmed while the session shows hidden tracks. */
 export function getHiddenTrackRowClass(hidden: boolean): string {
     return hidden ? 'track-row-hidden' : '';
 }

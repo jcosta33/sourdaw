@@ -56,10 +56,10 @@ describe('branch switch moves project identity', () => {
     it('moves when a branch switch replaces the root document', async () => {
         await forkProjectBranch('feature');
 
-        // The outgoing snapshot write (saveActiveBranchSnapshot.ts:24) also calls
-        // replaceDoc, on the branch's own backing doc, before switchBranch.ts:76
-        // runs — so the epoch has to be read around the root call itself, not
-        // taken as a single before/after snapshot around the whole switch.
+        // The outgoing snapshot write also calls replaceDoc, on the branch's own
+        // backing doc, before the switch runs — so the epoch has to be read
+        // around the root call itself, not taken as a single before/after
+        // snapshot around the whole switch.
         const original = automergeRepository.replaceDoc.bind(automergeRepository);
         const epochMoves: Array<{ id: string; before: number; after: number }> = [];
         vi.spyOn(automergeRepository, 'replaceDoc').mockImplementation((id, doc, tx) => {

@@ -24,10 +24,9 @@ vi.mock('../../livePlayback/sendNativeDeviceParameters', () => ({
 }));
 
 // The law itself (descriptor lookup, min/max, pass-through when nothing is
-// declared) is covered against real product descriptors in
-// `Arrangement/stores/__tests__/clampDeviceParamWrite.spec.ts`. What is under
-// test here is that this use case — the one door twenty call sites reach the
-// DSP through — actually routes its value through that law instead of past it.
+// declared) is covered against real product descriptors. What is under test
+// here is that this use case — the one door twenty call sites reach the DSP
+// through — actually routes its value through that law instead of past it.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const mod = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {

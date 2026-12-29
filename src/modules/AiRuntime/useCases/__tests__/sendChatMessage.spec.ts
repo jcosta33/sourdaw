@@ -709,7 +709,7 @@ describe('sendChatMessage retained-provider selection', () => {
         mocks.captureProjectRevision.mockReturnValue('revision-fixture');
         mocks.settlePendingProjectWritesAndCaptureRevision.mockReturnValue('revision-fixture');
         // Revisions here are labels with no document behind them, so the save-insensitive question is
-        // answered as equality with the live label; answerAfterSave.spec.ts asks it over a real save.
+        // answered as equality with the live label.
         mocks.projectRevisionMatchesLiveIgnoringSaveWrites.mockImplementation(
             (expectedRevision) => expectedRevision === mocks.captureProjectRevision()
         );

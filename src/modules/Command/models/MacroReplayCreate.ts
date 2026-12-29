@@ -328,6 +328,7 @@ export const macroReplayCreateByActionType: {
     removeShortMidiOverlaps: notAGeneratedCreate,
     createDrumPreviewBranches: notAGeneratedCreate,
     deleteDrumPreviewBranches: notAGeneratedCreate,
+    pruneUnreachableYeastRacks: notAGeneratedCreate,
     copyMidiArticulations: notAGeneratedCreate,
     restoreMidiClipNotes: notAGeneratedCreate,
     quantizeNoteLengths: notAGeneratedCreate,
@@ -581,5 +582,9 @@ export const macroReplayCreateByActionType: {
     discardRecording: notAGeneratedCreate,
     restoreRecording: notAGeneratedCreate,
     appendOverdubControllers: notAGeneratedCreate,
+    addMidiFx: notAGeneratedCreate,
+    removeMidiFx: notAGeneratedCreate,
+    bypassMidiFx: notAGeneratedCreate,
+    updateMidiFxParam: notAGeneratedCreate,
     removeOverdubControllers: notAGeneratedCreate,
 };

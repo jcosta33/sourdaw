@@ -239,6 +239,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/reviewGeneralPublication.ts',
     'scripts/reviewApprovalFormat.ts',
     'scripts/reviewBundleLocator.ts',
+    'scripts/reviewBundleRecovery.ts',
     'scripts/reviewCommentDiffPreflight.ts',
     'scripts/reviewDiffSummary.ts',
     'scripts/reviewDocumentParser.ts',

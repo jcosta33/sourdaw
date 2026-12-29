@@ -247,10 +247,6 @@ describe('pluginBridge repository', () => {
         });
     });
 
-    // getPluginState / setPluginState no longer travel over `desktopInvoke` — they
-    // use the binary IPC path, whose wire shape (raw body, instance header, byte
-    // fidelity) is covered in `pluginStateBinaryIpc.spec.ts`.
-
     describe('onPluginLatencyChanged', () => {
         it('does not subscribe outside the desktop app and returns a usable unlisten', async () => {
             vi.mocked(isDesktopRuntime).mockReturnValue(false);
@@ -301,7 +297,6 @@ describe('pluginBridge repository', () => {
 
             expect(handler).not.toHaveBeenCalled();
 
-            // A well-formed change after the bad ones still lands.
             emit?.({ payload: { instance_id: 'inst-1', latency_ms: 0 } });
             expect(handler).toHaveBeenCalledWith({ instance_id: 'inst-1', latency_ms: 0 });
         });

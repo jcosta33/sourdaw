@@ -153,6 +153,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     removeShortMidiOverlaps: 'content',
     createDrumPreviewBranches: 'content',
     deleteDrumPreviewBranches: 'content',
+    pruneUnreachableYeastRacks: 'content',
     copyMidiArticulations: 'content',
     restoreMidiClipNotes: 'content',
     quantizeNoteLengths: 'content',
@@ -406,5 +407,9 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     discardRecording: 'content',
     restoreRecording: 'content',
     appendOverdubControllers: 'content',
+    addMidiFx: 'content',
+    removeMidiFx: 'content',
+    bypassMidiFx: 'content',
+    updateMidiFxParam: 'content',
     removeOverdubControllers: 'content',
 };

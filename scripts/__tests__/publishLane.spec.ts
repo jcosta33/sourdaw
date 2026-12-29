@@ -31,7 +31,7 @@ import {
     type GhSession,
 } from '../githubAppIdentity.ts';
 import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } from '../openLane.ts';
-import { composePublishBody, type GuardFailureReceipt } from '../prContract.ts';
+import { composePublishBody, readGuardFailureReceipt, type GuardFailureReceipt } from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
     addPullRequestProjectsArgs,
@@ -814,7 +814,7 @@ describe('lane publish', () => {
     // and four lanes; POSIX sh shims avoid spawning a Node ESM process on each git/gh call, and the
     // outer budget is composed from the per-call child timeout plus fixture setup headroom.
     it(
-        'enforces exact issue-lane publishing boundaries through the protected primary launcher',
+        'guard receipt diagnostics: publishes through the protected launcher with exact lane boundaries',
         () => {
             const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-routing-'));
             const primary = join(fixtureRoot, 'primary');
@@ -826,6 +826,7 @@ describe('lane publish', () => {
             const hostileLane = join(fixtureRoot, 'hostile-lane');
             const bin = join(fixtureRoot, 'bin');
             const pushLog = join(fixtureRoot, 'push.json');
+            const labelLog = join(fixtureRoot, 'labels.log');
             const mintLog = join(fixtureRoot, 'mint.json');
             const eventLog = join(fixtureRoot, 'events.log');
             const pullRequestLog = join(fixtureRoot, 'pull-requests.json');
@@ -834,6 +835,7 @@ describe('lane publish', () => {
             const snapshotLogs = () => ({
                 mint: readLog(mintLog),
                 events: readLog(eventLog),
+                label: readLog(labelLog),
                 push: readLog(pushLog),
                 pullRequest: readLog(pullRequestLog),
             });
@@ -877,6 +879,24 @@ describe('lane publish', () => {
                     'agent/12/authorized',
                     '.github/workflows/fixture.yml'
                 );
+                const receipt: GuardFailureReceipt = {
+                    version: 1,
+                    lane: 'authorized-lane',
+                    branch: 'agent/12/authorized',
+                    headSha: authorizedHead,
+                    failedAt: '2026-12-28T00:00:00.000Z',
+                    reason: 'monitor',
+                    command: 'pnpm',
+                    args: ['test:run'],
+                    profile: 'focused',
+                    peakRssBytes: 100,
+                    maxRssBytes: 200,
+                    durationMs: 1000,
+                };
+                writeGuardFailureReceipt(primary, receipt);
+                const receiptPath = join(primary, '.agents/guard-failures/authorized-lane.json');
+                const receiptBytes = readFileSync(receiptPath);
+                expect(readGuardFailureReceipt(primary, 'authorized-lane')).toEqual(receipt);
                 // The lane records its authoring model at open; publish reads it back to label the PR.
                 fixtureGit(primary, ['config', 'branch.agent/12/authorized.sourdaw-author-model', 'glm-5.3']);
                 fixtureGit(primary, ['worktree', 'add', '-b', 'agent/12/foreign', foreignIssueLane]);
@@ -999,6 +1019,7 @@ describe('lane publish', () => {
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "list" ]; then',
                         '    printf \'[{"name":"glm-5.3","description":"Authored by glm-5.3"}]\\n\'',
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "create" ]; then',
+                        '    echo label-create >> "$TEST_LABEL_LOG"',
                         '    exit 0',
                         'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "list" ]; then',
                         "    printf '[]\\n'",
@@ -1024,6 +1045,7 @@ describe('lane publish', () => {
                     PATH: `${bin}:${process.env.PATH ?? ''}`,
                     GIT_DIR: join(hostilePrimary, '.git'),
                     GIT_WORK_TREE: hostileLane,
+                    TEST_LABEL_LOG: labelLog,
                     TEST_PUSH_LOG: pushLog,
                     TEST_MINT_LOG: mintLog,
                     TEST_EVENT_LOG: eventLog,
@@ -1069,6 +1091,8 @@ describe('lane publish', () => {
                     launcherEnv
                 );
 
+                expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+                expect(logLines(labelLog)).toEqual(['label-create']);
                 const createdPullRequest = JSON.parse(logLines(pullRequestLog)[0]!) as string[];
                 expect(createdPullRequest.slice(0, 2)).toEqual(['pr', 'create']);
                 expect(createdPullRequest[createdPullRequest.indexOf('--title') + 1]).toBe(explicitTitle);
@@ -1138,11 +1162,19 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(
+                    new RegExp(
+                        `before the branch push.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*No remote publication write.*` +
+                            'protected pnpm lane:publish'
+                    )
+                );
                 const afterPrePushRace = snapshotLogs();
+                expect(afterPrePushRace.label).toBe(beforePrePushRace.label);
                 expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
                 expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
 
+                const labelsBeforePostPushRace = readLog(labelLog);
                 const pushesBeforePostPushRace = logLines(pushLog).length;
                 const pullRequestsBeforePostPushRace = readLog(pullRequestLog);
                 expect(() =>
@@ -1155,7 +1187,15 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(
+                    new RegExp(
+                        `after the remote branch step.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*pushed or confirmed the exact head.*stopped before label or pull request writes.*` +
+                            'Before rerunning, reconcile the remote source ref and exact PR state, head and base.*' +
+                            'stop on ambiguity'
+                    )
+                );
+                expect(readLog(labelLog)).toBe(labelsBeforePostPushRace);
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
                 expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
 
@@ -1165,6 +1205,7 @@ describe('lane publish', () => {
                 ).toThrow(/--lane must name the exact author worktree root/);
                 expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeNestedPath));
                 expect(fetchCount(snapshotLogs()) - fetchCount(beforeNestedPath)).toBe(1);
+                expect(readFileSync(receiptPath)).toEqual(receiptBytes);
             } finally {
                 rmSync(fixtureRoot, { recursive: true, force: true });
             }
@@ -6757,7 +6798,7 @@ describe('draft-to-ready transition (--ready)', () => {
         }
     });
 
-    it('runs end-to-end through the trusted launcher and replays idempotently without pushing', () => {
+    it('guard receipt diagnostics: marks ready through the protected launcher and replays without pushing', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-ready-launcher-'));
         const primary = join(fixtureRoot, 'primary');
         const authorizedLane = join(fixtureRoot, 'authorized-lane');
@@ -6802,6 +6843,24 @@ describe('draft-to-ready transition (--ready)', () => {
             publishLauncherOrigin((args) => fixtureGit(primary, args), launcherFixtureOrigin(primary));
             const fixtureBase = fixtureGit(primary, ['rev-parse', 'HEAD']);
             const authorizedHead = addLockedLane(primary, authorizedLane, 'fix/12/ready-lane', 'ready.txt');
+            const receipt: GuardFailureReceipt = {
+                version: 1,
+                lane: 'authorized-lane',
+                branch: 'fix/12/ready-lane',
+                headSha: authorizedHead,
+                failedAt: '2026-12-28T00:00:00.000Z',
+                reason: 'monitor',
+                command: 'pnpm',
+                args: ['test:run'],
+                profile: 'focused',
+                peakRssBytes: 100,
+                maxRssBytes: 200,
+                durationMs: 1000,
+            };
+            writeGuardFailureReceipt(primary, receipt);
+            const receiptPath = join(primary, '.agents/guard-failures/authorized-lane.json');
+            const receiptBytes = readFileSync(receiptPath);
+            expect(readGuardFailureReceipt(primary, 'authorized-lane')).toEqual(receipt);
             const { privateKey } = generateKeyPairSync('rsa', {
                 modulusLength: 2048,
                 privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
@@ -6877,6 +6936,7 @@ describe('draft-to-ready transition (--ready)', () => {
             const first = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
             expect(first).toContain('pull request #91 marked ready for review');
             expect(first.trim().split('\n').at(-1)).toBe('91');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
             expect(existsSync(pushLog)).toBe(false);
             expect(existsSync(prWriteLog)).toBe(false);
             expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
@@ -6884,6 +6944,7 @@ describe('draft-to-ready transition (--ready)', () => {
             const replay = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
             expect(replay).toContain('pull request #91 is already ready for review');
             expect(replay.trim().split('\n').at(-1)).toBe('91');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
             expect(existsSync(pushLog)).toBe(false);
             expect(existsSync(prWriteLog)).toBe(false);
             expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);

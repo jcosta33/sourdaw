@@ -94,6 +94,7 @@ vi.mock('../../useCases/getMeasuredPreviewAuditionView', async () => {
             proposalLufs: pair.preview.lufs,
             matchedLufs: pair.matchLufs,
             excerptSeconds: null,
+            measuredRange: null,
         };
     }
     return {

@@ -25,17 +25,15 @@ function stripComments(source: string): string {
 /**
  * Follows one Rust file's const references to the values their modules author.
  *
- * Authored by the shared-constants campaign's census repairs
- * (`declaredRangeVsKnobTravel` / `descriptorEngineParamWeld`), which replaced
- * literal `set_param` arms and clamp bounds with named consts; it lives here so
- * every module's specs can read the crate without a cross-module deep import.
+ * It lives here so every module's tests can read the crate without a
+ * cross-module deep import.
  *
  * A const arrives through `use crate::params::{…}`, a path-qualified
  * `use crate::params::DECAY`, `use super::DEFAULT_THRESHOLD_DB`, or as a
  * module-local declaration. The local name is bound to the module the `use`
  * path names, and the module's own `(pub)? const NAME: TYPE = VALUE;` is read
- * **as text** — never through an import, because nothing in `crates/` is
- * importable from a browser spec.
+ * **as text** — never through an import, because Rust sources are not
+ * importable from a browser test.
  *
  * Resolves only a const whose value is a numeric literal or a double-quoted
  * string literal. Everything else — a computed value, a tuple const, a `pub
@@ -46,7 +44,7 @@ function stripComments(source: string): string {
 export function readRustConstReferences(file: string): RustConstReferences {
     const source = stripComments(readFileSync(file, 'utf8'));
 
-    /** The crate's `src/` directory: `crate::` paths root here. */
+    /** The crate's source root: `crate::` paths root here. */
     let crateRoot = dirname(file);
     while (basename(crateRoot) !== 'src' && dirname(crateRoot) !== crateRoot) {
         crateRoot = dirname(crateRoot);
@@ -56,9 +54,9 @@ export function readRustConstReferences(file: string): RustConstReferences {
     }
 
     /**
-     * The file's own module path in crate terms (`gluten/vca.rs` →
-     * `['gluten', 'vca']`, `gluten/mod.rs` → `['gluten']`, a crate-root
-     * `lib.rs` → `[]`): `super::` walks up this list, `self::` extends it.
+     * The file's own module path in crate terms, with the leaf file reduced to
+     * its module name and a `mod` file contributing only its directory:
+     * `super::` walks up this list, `self::` extends it.
      */
     const fileSegment = relative(crateRoot, file);
     const pathSegments = fileSegment
@@ -208,6 +206,6 @@ export function readRustConstReferences(file: string): RustConstReferences {
 
 /**
  * Module-file const declarations are shared by every scanned file that imports
- * them (`params.rs` is read by half the crate), so they are parsed once.
+ * them, so they are parsed once.
  */
 const rustConstDeclarations = new Map<string, ReadonlyMap<string, RustConstDeclaration | null>>();

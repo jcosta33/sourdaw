@@ -279,6 +279,7 @@ const projectTakeLaneOwnersByActionType: {
     removeShortMidiOverlaps: keepOwners,
     createDrumPreviewBranches: keepOwners,
     deleteDrumPreviewBranches: keepOwners,
+    pruneUnreachableYeastRacks: keepOwners,
     copyMidiArticulations: keepOwners,
     restoreMidiClipNotes: keepOwners,
     quantizeNoteLengths: keepOwners,
@@ -532,6 +533,10 @@ const projectTakeLaneOwnersByActionType: {
     discardRecording: keepOwners,
     restoreRecording: keepOwners,
     appendOverdubControllers: keepOwners,
+    addMidiFx: keepOwners,
+    removeMidiFx: keepOwners,
+    bypassMidiFx: keepOwners,
+    updateMidiFxParam: keepOwners,
     removeOverdubControllers: keepOwners,
 };
 

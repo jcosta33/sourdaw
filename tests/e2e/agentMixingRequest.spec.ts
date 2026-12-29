@@ -15,8 +15,8 @@ const PROMPT = 'Match Drums loudness to Bass over Chorus';
  * return the audio frame of that pass's seam. A scheduled pass is one buffer source per clip, which
  * no main-thread stall interrupts. Only the seam needs the main-thread scheduler again: when a
  * stall outlasts its look-ahead there, the next pass starts at the first late tick and the
- * programme is silent until then (the late policy in startPlayheadScheduler.ts). An action taken
- * here keeps a programme window read just after it inside audio that is already scheduled.
+ * programme is silent until then under the scheduler's late policy. An action taken here keeps a
+ * programme window read just after it inside audio that is already scheduled.
  */
 async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
     return page.evaluate(async () => {
