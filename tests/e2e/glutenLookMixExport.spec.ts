@@ -332,7 +332,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     const liveWet = await captureLive(page, trackId, deviceId);
     const wet = await exportWav(page, testInfo.outputPath('wet.wav'));
 
-    const delayFrames = Math.round(liveDry.rate * 0.01);
+    expect(liveDry.rate).toBe(SAMPLE_RATE);
+    const delayFrames = 480;
     expect(liveMixed.rate).toBe(liveDry.rate);
     expect(liveWet.rate).toBe(liveDry.rate);
     let liveEnergy = 0;
