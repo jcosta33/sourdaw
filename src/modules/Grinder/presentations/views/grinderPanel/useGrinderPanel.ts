@@ -52,13 +52,18 @@ export function useGrinderPanel(deviceId: string) {
         setSelection({ deviceId, section: next });
     }
 
-    useEffect(() => {
-        hydrateGrinderPatchFromProject(deviceId);
-    }, [deviceId, projectParameterSnapshot, neuralLibraryHydrated]);
-
     function replacePatch(next: GrinderPatch): void {
         loadGrinderPatchWithAudio(deviceId, next);
     }
+
+    // The restore effect ran in a child deck in the original panel, so it
+    // commits before the parent's hydration effect. Keep that order now that
+    // both effects live here.
+    const neuralLibrary = useGrinderNeuralLibrary(patch, replacePatch);
+
+    useEffect(() => {
+        hydrateGrinderPatchFromProject(deviceId);
+    }, [deviceId, projectParameterSnapshot, neuralLibraryHydrated]);
 
     function changeSearch(value: string): void {
         setQuery(value);
@@ -66,8 +71,6 @@ export function useGrinderPanel(deviceId: string) {
             selectSection('browse');
         }
     }
-
-    const neuralLibrary = useGrinderNeuralLibrary(patch, replacePatch);
 
     return {
         state,
