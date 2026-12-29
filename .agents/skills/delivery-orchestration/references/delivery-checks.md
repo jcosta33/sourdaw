@@ -167,7 +167,7 @@ Snapshot-backed CI admission is advisory: successful, failed, pending, absent, c
 or unavailable rollup evidence does not itself block delivery. GitHub still enforces the live
 ruleset's required `Gate`; `deliver` refuses `BLOCKED` before any remote write, including receipts or
 merge attempts. Independently of admission mode, `deliver` proves which `Gate` it relies on
-(`validateGateProvenance` in `scripts/deliverPullRequest.ts`): no commit status may be named
+(`validateGateProvenance` in `scripts/delivery/gate-validation.ts`): no commit status may be named
 `Gate`, every `Gate` check run must be the GitHub Actions job of a `health-gates.yml`
 `pull_request` run on the exact head, the newest must be the successful `Gate` job of the newest
 run, and no non-draft attempt on the head may have failed. A later green rerun never retires such

@@ -141,6 +141,23 @@ const githubAppModuleFiles = [
     'scripts/github-app/child-processes.ts',
     'scripts/github-app/trusted-source.ts',
 ];
+const deliverPullRequestModuleFiles = [
+    'scripts/delivery/contracts.ts',
+    'scripts/delivery/delivery-cli.ts',
+    'scripts/delivery/delivery-coordinator.ts',
+    'scripts/delivery/delivery-flow.ts',
+    'scripts/delivery/delivery-receipt-authority.ts',
+    'scripts/delivery/delivery-receipt-recovery.ts',
+    'scripts/delivery/delivery-receipt-state.ts',
+    'scripts/delivery/delivery-receipt-store.ts',
+    'scripts/delivery/delivery-validation.ts',
+    'scripts/delivery/gate-matrix.ts',
+    'scripts/delivery/gate-provenance.ts',
+    'scripts/delivery/gate-required-checks.ts',
+    'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/pull-request-inspection.ts',
+    'scripts/delivery/shell-port.ts',
+];
 const supersedePrModuleFiles = [
     'scripts/supersede-pr/contracts.ts',
     'scripts/supersede-pr/validators.ts',
@@ -1249,7 +1266,7 @@ describe('package scripts and gitignore', () => {
         expect(identityPermissions).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
         const publish = readFileSync(join(import.meta.dirname, '../publish-lane/ports.ts'), 'utf8');
         expect(publish).toMatch(/'--base',\s+base \?\? REQUIRED_BASE_BRANCH,/);
-        const deliver = readFileSync(join(import.meta.dirname, '../deliverPullRequest.ts'), 'utf8');
+        const deliver = readFileSync(join(import.meta.dirname, '../delivery/delivery-validation.ts'), 'utf8');
         expect(deliver).toMatch(/baseRefName !== REQUIRED_BASE_BRANCH/);
     });
 
@@ -1270,6 +1287,7 @@ describe('package scripts and gitignore', () => {
             'reviewPublicationRemoteInspection.ts',
             'reviewPublicationBinding.ts',
             'deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestMutationLock.ts',
             'removeLane.ts',
             ...laneRemovalModuleFiles.map((path) => path.slice('scripts/'.length)),
@@ -1310,6 +1328,7 @@ describe('package scripts and gitignore', () => {
         expect(paths).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles,
             'scripts/deliveryReviewAuthorization.ts',
             'scripts/deliverCliArgs.ts',
             'scripts/uniqueKeyJson.ts',
@@ -1534,6 +1553,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/deliverPullRequest.ts',
+                    ...deliverPullRequestModuleFiles,
                     'scripts/deliveryReviewAuthorization.ts',
                     'scripts/deliverCliArgs.ts',
                     'scripts/uniqueKeyJson.ts',

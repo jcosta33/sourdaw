@@ -8,7 +8,7 @@ import { deliveryAuthorization } from './reviewDossierViews.ts';
 import { nativeAuthorizedEvidenceDigest, parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 
-import type { DeliveryAuthorizationBinding } from './deliverPullRequest.ts';
+import type { DeliveryAuthorizationBinding } from './delivery/contracts.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);

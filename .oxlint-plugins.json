@@ -321,7 +321,6 @@
                 "scripts/checkLgplRuntimeProvenance.ts",
                 "scripts/checkProjectLicense.ts",
                 "scripts/checkVitestCollectionScope.ts",
-                "scripts/deliverPullRequest.ts",
                 "scripts/dependencyLicenseReport.ts",
                 "scripts/download-levain-samples-direct.ts",
                 "scripts/measureBrowserAiModelStorage.ts",

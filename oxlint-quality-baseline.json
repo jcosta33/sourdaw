@@ -568,20 +568,6 @@
             "count": 4
         }
     },
-    "scripts/deliverPullRequest.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 25
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "scripts/deliveryRemoteInspection.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1

@@ -456,7 +456,6 @@
                 "scripts/claimTrackerIssue.ts",
                 "scripts/cleanupLanes.ts",
                 "scripts/confirmReviewRepairs.ts",
-                "scripts/deliverPullRequest.ts",
                 "scripts/dependencyLicenseReport.ts",
                 "scripts/desktopLatencyDiagnostics.ts",
                 "scripts/desktopLatencyPreferencesRecovery.ts",
