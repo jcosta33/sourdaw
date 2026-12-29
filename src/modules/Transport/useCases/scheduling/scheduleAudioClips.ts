@@ -7,8 +7,8 @@ import { type TransportState } from '../../models/TransportState';
 import { retireSupersededMidiMedia } from '../playheadScheduler/retireSupersededMidiMedia';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
-import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { createAudioPartEmitter, type AudioBufferLookup } from './createAudioPartEmitter';
+import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { type PlannedAudioPartInfo, planAudioWindow } from './planAudioWindow';
 import { scheduledAudioPartKeys } from './scheduledAudioPartKeys';
 

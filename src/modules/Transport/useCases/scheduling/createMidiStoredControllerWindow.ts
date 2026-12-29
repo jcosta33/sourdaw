@@ -13,9 +13,9 @@ import {
 import { type MidiWindowClock } from './createMidiWindowClock';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
-import { restoreStoredControllers } from './restoreStoredControllers';
-import { resolveStoredControllerClips } from './resolveStoredControllerClips';
 import { type SchedulerTrack, type StoredControllerTarget } from './resolveMidiTrackPlayback';
+import { resolveStoredControllerClips } from './resolveStoredControllerClips';
+import { restoreStoredControllers } from './restoreStoredControllers';
 import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 

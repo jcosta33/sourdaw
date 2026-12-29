@@ -13,9 +13,7 @@ import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
-import {
-    type OfflineBeatAtSecondsFromAnchor,
-} from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { type OfflineBeatAtSecondsFromAnchor } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { resolveDrumKit } from '../../services/deviceResolution';
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';

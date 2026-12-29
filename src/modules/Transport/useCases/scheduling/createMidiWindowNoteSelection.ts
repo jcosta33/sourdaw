@@ -1,8 +1,9 @@
-import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
 import { projectFrozenMidiTakeWindow } from '#/modules/MIDI/stores';
+import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
 import { isBeatInClipLoopWindow } from '#/utils/clipLoopOrigin';
 
 import { lowerBoundMidiNoteStart } from '../../services/midiNoteBounds';
+
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import {
     type ClipPlanData,
@@ -24,6 +25,12 @@ type SelectMidiNotesForSchedulerWindowInput = {
     midiOffsetBeats: number;
     fromBeat: number;
     toBeat: number;
+};
+
+type AdmittedOnOwnedBeatInput = {
+    input: MidiWindowTrackPlannerInput;
+    notesAreAbsolute: boolean;
+    isTrackScopedYeastNote: boolean;
 };
 
 function noteOrder(orderByNote: ReadonlyMap<ScheduledMidiNote, number>, note: ScheduledMidiNote): number {
@@ -87,11 +94,11 @@ function passesClipLoopAdmission(data: ClipPlanData, note: PlannerNote): boolean
 // lands, the same post-admission treatment swing gets. Every other path's
 // selector only pre-selects groove-slack candidates; the projected-start test is
 // their real ownership and keeps the exact window semantics.
-function isAdmittedOnOwnedBeat(
-    input: MidiWindowTrackPlannerInput,
-    notesAreAbsolute: boolean,
-    isTrackScopedYeastNote: boolean
-): boolean {
+function isAdmittedOnOwnedBeat({
+    input,
+    notesAreAbsolute,
+    isTrackScopedYeastNote,
+}: AdmittedOnOwnedBeatInput): boolean {
     return input.hasYeastTransform && notesAreAbsolute && !isTrackScopedYeastNote;
 }
 

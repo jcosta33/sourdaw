@@ -3,8 +3,8 @@ import { loopPassSourceInstanceId } from '#/utils/loopPassNoteSegments';
 import { samplesToBeat, type TempoChange } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
 
-import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
 import { type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
 
 type LiveNoteOnKind = Extract<LiveMidiProcessorEvent['kind'], { type: 'noteOn' }>;
 type LiveNoteOffKind = Extract<LiveMidiProcessorEvent['kind'], { type: 'noteOff' }>;
@@ -221,11 +221,7 @@ function takePendingNoteIndex(pending: PendingLiveYeastNote): number {
     return noteIndex;
 }
 
-function handleNoteOff(
-    state: LiveYeastAssemblyState,
-    event: LiveMidiProcessorEvent,
-    kind: LiveNoteOffKind
-): void {
+function handleNoteOff(state: LiveYeastAssemblyState, event: LiveMidiProcessorEvent, kind: LiveNoteOffKind): void {
     const { noteKey, targetNotes } = resolveEventTarget(state, event, kind);
     let noteTarget = targetNotes;
     let noteIndex: number;

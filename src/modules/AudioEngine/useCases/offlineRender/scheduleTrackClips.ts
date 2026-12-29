@@ -199,6 +199,19 @@ function resolveOfflineAutomationLanes(input: ScheduleTrackClipsInput): OfflineA
     return allAutomationLanes.filter((lane) => !drivesTrackMixer(lane, input.track.id));
 }
 
+function resolveOfflineModulatorPlans(input: ScheduleTrackClipsInput, track: Track) {
+    // The modulator rack's mappings resolved once against the project's tracks; this pass carries only the ones
+    // aimed at this track. Live evaluates the same rack per tick (`applyModulationToEngine`) on top of the
+    // automation below — the scheduler composes them per block in that same order. The rack rides
+    // `includeAutomation` alone: live's `applyModulationToEngine` has no automationMode gate (mode `off` stops
+    // the track's lanes, never the mappings aimed at it), so a track automated out still has its mappings
+    // evaluated here.
+    return buildOfflineModulatorPlans({
+        tracks: input.allTracks ?? [track],
+        modulators: input.captured?.modulators ?? input.modulators,
+    }).filter((plan) => plan.targetTrackId === track.id);
+}
+
 async function prepareOfflineTrackChain(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
@@ -277,18 +290,8 @@ function prepareOfflineTrackAutomation(
     const trackReadsAutomation = track.automationMode !== 'off';
     let modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans> = [];
     if (input.includeAutomation ?? true) {
-        modulatorPlans = buildOfflineModulatorPlans({
-            tracks: input.allTracks ?? [track],
-            modulators: input.captured?.modulators ?? input.modulators,
-        }).filter((plan) => plan.targetTrackId === track.id);
-        // The modulator rack's mappings resolved once against the project's tracks; this pass carries only the ones
-        // aimed at this track. Live evaluates the same rack per tick (`applyModulationToEngine`) on top of the
-        // automation below — the scheduler composes them per block in that same order. The rack rides
-        // `includeAutomation` alone: live's `applyModulationToEngine` has no automationMode gate (mode `off` stops
-        // the track's lanes, never the mappings aimed at it), so a track automated out still has its mappings
-        // evaluated here.
-        const automationLanes = resolveOfflineAutomationLanes(input);
-        let scheduledLanes = automationLanes;
+        modulatorPlans = resolveOfflineModulatorPlans(input, track);
+        let scheduledLanes = resolveOfflineAutomationLanes(input);
         // The mode gate stops the track's own lanes; passing none is how the scheduler skips them while the
         // modulator plans — grouped independently of the lanes below — still schedule.
         if (!trackReadsAutomation) {
@@ -481,7 +484,9 @@ async function runTrackMidiPipeline(
         durationSeconds: input.durationSeconds,
         delayedRegionEndSeconds: clock.delayedRegionEndSeconds,
     });
-    const checkAbort = () => checkCallerAbort(input.abortSignal);
+    function checkAbort(): void {
+        checkCallerAbort(input.abortSignal);
+    }
     const scheduler = createOfflineTrackMidiScheduler({
         clock,
         target,
@@ -574,11 +579,11 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
     });
 
     if (target.isToaster && input.allTracks) {
-        const children = input.allTracks.filter((time) => time.parentId === input.track.id);
-        children.forEach((childTrack, index) => {
-            if (((input.honorMuted !== false) && childTrack.muted) || childTrack.disabled) {
-                return;
-            }
+        const children = input.allTracks
+            .filter((time) => time.parentId === input.track.id)
+            .map((childTrack, index) => ({ childTrack, index }))
+            .filter(({ childTrack }) => !(childTrack.disabled || (input.honorMuted !== false && childTrack.muted)));
+        for (const { childTrack, index } of children) {
             const childClips = resolveTrackClipsWithComping(
                 childTrack.id,
                 childTrack.clips,
@@ -586,7 +591,7 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
                 clock.tempoTimeline
             );
             clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
-        });
+        }
     }
     await runTrackMidiPipeline(input, clock, target, clipsToProcess);
 }

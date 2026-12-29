@@ -4,20 +4,21 @@ import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '../../models/TransportState';
 import { type TempoChange } from '../../stores/tempoMapStore';
 
-import { type MidiWindowClock } from './createMidiWindowClock';
 import { type MidiNoteExpressionWindow } from './createMidiNoteExpressionWindow';
 import { type MidiStoredControllerWindow } from './createMidiStoredControllerWindow';
+import { type MidiWindowClock } from './createMidiWindowClock';
 import { type createSynthAutomationWindow } from './createSynthAutomationWindow';
-import { createMidiWindowTrackPlanner } from './planMidiWindowTrackEvents';
+import { emitMidiWindowEvent } from './emitMidiWindowEvent';
+import { type LiveYeastNote } from './liveYeastNoteContract';
 import {
     type MidiWindowClip,
     type MidiWindowTrackPlanner,
     type PlannedMidiCandidate,
     type PlannedMidiIteration,
 } from './midiWindowTrackPlanTypes';
+import { createMidiWindowTrackPlanner } from './planMidiWindowTrackEvents';
 import { type PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
-import { type LiveYeastNote } from './liveYeastNoteContract';
 import {
     createMidiTrackPlayback,
     type MidiNoteRoute,
@@ -28,10 +29,9 @@ import {
 } from './resolveMidiTrackPlayback';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
-import { type SchedulerCancellation } from './schedulerCancellation';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
+import { type SchedulerCancellation } from './schedulerCancellation';
 import { type trackMidiFxWindow } from './trackMidiFxPassCache';
-import { emitMidiWindowEvent } from './emitMidiWindowEvent';
 
 export type MidiTrackWindowContext = {
     midiState: MidiStoreState;

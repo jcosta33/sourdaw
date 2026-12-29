@@ -13,10 +13,10 @@ import { applyMixerAutomationLane } from './applyMixerAutomationLane';
 import { automationState } from './automationState';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
+import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
+import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { retireMissingCompoundAutomation } from './retireMissingCompoundAutomation';
 import { retireZeroSpanDuplicate } from './retireZeroSpanDuplicate';
-import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
-import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
 
 import type { AutomationTick } from './beginAutomationTick';
 
@@ -311,8 +311,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
         // so it reads `compensatedBeatFor`: the beat whose audio is entering
         // the device chain right now, one PDC delay behind the playhead.
         const sendBusId = getSendAutomationBusId(lane.parameterId);
-        const readsCompensatedClock =
-            lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
+        const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
 
         // #4928: this lane's curve covers no span and an enabled sibling on the
         // same parameter carries material — the export merge gives the span to

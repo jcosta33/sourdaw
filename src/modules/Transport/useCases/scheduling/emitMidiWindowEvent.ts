@@ -6,8 +6,8 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 
-import { type createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { type MidiNoteExpressionWindow } from './createMidiNoteExpressionWindow';
+import { type createSynthAutomationWindow } from './createSynthAutomationWindow';
 import {
     type PlannedBuiltinNote,
     type PlannedDrumKitDefNote,

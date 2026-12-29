@@ -1,17 +1,16 @@
+import { type trackStore } from '#/modules/Arrangement/stores';
 import { applyNoteExpression, getDefaultBendRangeSemitones, getCurrentTime } from '#/modules/AudioEngine/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectChannelBend } from '#/modules/MIDI/useCases';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 
-import { type trackStore } from '#/modules/Arrangement/stores';
-
-import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { type MidiWindowClock } from './createMidiWindowClock';
 import { type HeldNote } from './heldNoteExpressionState';
 import { holdNoteExpression as holdHeldNoteExpression } from './holdNoteExpression';
 import { keepHeldNoteExpressionOnReceiver as keepOnReceiver } from './keepHeldNoteExpressionOnReceiver';
 import { relocateHeldNoteExpression } from './relocateHeldNoteExpression';
 import { resolveChannelBendClips } from './resolveChannelBendClips';
+import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
 
 export type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];

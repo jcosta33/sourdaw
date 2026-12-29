@@ -111,6 +111,23 @@ function createMidiWindowServices(input: CreateMidiWindowServicesInput): {
     return { expressions, storedControllers, synthAutomation };
 }
 
+function midiWindowFloorsToWindowStart(input: CreateMidiWindowContextInput): boolean {
+    // The frozen path's window floor (#4784) binds on the same emissions the
+    // audio-clip twin's does — a wrap handover or a landing, where the window
+    // opens at a boundary the playhead stands at or behind — never on a
+    // steady-state window, whose first beat sits a look-ahead ahead of the
+    // playhead and would hold a late join silent. A frozen track first becoming
+    // schedulable mid-handover floors too: the playhead sits below loopStart
+    // while a seam is pending or just recorded.
+    return (
+        input.fromBeat <= input.accumulatedPosition ||
+        (input.transport.isLooping === true && input.fromBeat === input.transport.loopStart) ||
+        (input.transport.isLooping === true &&
+            input.accumulatedPosition < input.transport.loopStart &&
+            (schedulerSession.pendingSeam !== null || schedulerSession.lastLoopSeamAudioTime !== null))
+    );
+}
+
 function createMidiWindowContext(input: CreateMidiWindowContextInput): MidiTrackWindowContext | null {
     const tracks = trackStore.value?.tracks;
     const midiState = midiStore.value;
@@ -119,19 +136,7 @@ function createMidiWindowContext(input: CreateMidiWindowContextInput): MidiTrack
     }
     const voice = builtinSynthVoice.read('scheduleMidiNotes');
 
-    // The frozen path's window floor (#4784) binds on the same emissions the
-    // audio-clip twin's does — a wrap handover or a landing, where the window
-    // opens at a boundary the playhead stands at or behind — never on a
-    // steady-state window, whose first beat sits a look-ahead ahead of the
-    // playhead and would hold a late join silent. A frozen track first becoming
-    // schedulable mid-handover floors too: the playhead sits below loopStart
-    // while a seam is pending or just recorded.
-    const floorsToWindowStart =
-        input.fromBeat <= input.accumulatedPosition ||
-        (input.transport.isLooping === true && input.fromBeat === input.transport.loopStart) ||
-        (input.transport.isLooping === true &&
-            input.accumulatedPosition < input.transport.loopStart &&
-            (schedulerSession.pendingSeam !== null || schedulerSession.lastLoopSeamAudioTime !== null));
+    const floorsToWindowStart = midiWindowFloorsToWindowStart(input);
     const changes = tempoMapStore.value?.changes ?? [];
     const automationLanes = automationStore.value?.lanes ?? [];
     // #4924 — a segment re-anchored behind its owning window is stale when its
@@ -211,6 +216,24 @@ function createMidiWindowContext(input: CreateMidiWindowContextInput): MidiTrack
     };
 }
 
+function acceptsPreparedInitialWindow(
+    preparedInitialWindow: PreparedInitialMidiWindow | undefined,
+    fromBeat: number,
+    toBeat: number,
+    isCurrent: () => boolean
+): boolean {
+    if (preparedInitialWindow && !isCurrent()) {
+        return false;
+    }
+    if (
+        preparedInitialWindow &&
+        (preparedInitialWindow.fromBeat !== fromBeat || preparedInitialWindow.toBeat !== toBeat)
+    ) {
+        throw new Error('Prepared MIDI window does not match the initial emission');
+    }
+    return true;
+}
+
 /**
  * Emit every MIDI event whose start beat falls in the half-open window
  * `[fromBeat, toBeat)`.
@@ -252,14 +275,8 @@ export async function scheduleMidiNotes(
     function isCurrent(): boolean {
         return (cancellation?.isCurrent() ?? true) && (preparedInitialWindow?.isCurrent() ?? true);
     }
-    if (preparedInitialWindow && !isCurrent()) {
+    if (!acceptsPreparedInitialWindow(preparedInitialWindow, fromBeat, toBeat, isCurrent)) {
         return;
-    }
-    if (
-        preparedInitialWindow &&
-        (preparedInitialWindow.fromBeat !== fromBeat || preparedInitialWindow.toBeat !== toBeat)
-    ) {
-        throw new Error('Prepared MIDI window does not match the initial emission');
     }
     // A relocation is not a continuation: the changes a note's own curves parked belong to the pass it
     // leaves, and must not bend the notes the next pass starts at their pitch. A relocation that silences

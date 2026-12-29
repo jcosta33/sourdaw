@@ -123,11 +123,7 @@ function releasePassGains(context: AudioPassContext): void {
     }
 }
 
-function reachesLoopEndAtTrack(
-    state: CreateAudioPartEmitterInput,
-    trackPlan: AudioTrackPlan,
-    beat: number
-): boolean {
+function reachesLoopEndAtTrack(state: CreateAudioPartEmitterInput, trackPlan: AudioTrackPlan, beat: number): boolean {
     const { transport } = state;
     return transport.isLooping === true && trackPlan.loopGateFromBeat < transport.loopEnd && beat >= transport.loopEnd;
 }
@@ -195,11 +191,7 @@ function openAudioPass(input: EmitAudioPassInput & { claim: AudioPassClaim }): A
     const needsMicroFadeOut = isLastIter && info.part.fadeOutBeats === 0;
     let outputNode: AudioNode = strip.gainNode;
     const fadeGain = acquireGainNode(state.ctx);
-    const envelopeSeries = getGainEnvelopeSeries(
-        info.part.id,
-        iterOffsetBeats,
-        iterOffsetBeats + iterDurationBeats
-    );
+    const envelopeSeries = getGainEnvelopeSeries(info.part.id, iterOffsetBeats, iterOffsetBeats + iterDurationBeats);
     let envGainNode: GainNode | null = null;
     if (envelopeSeries) {
         envGainNode = acquireGainNode(state.ctx);

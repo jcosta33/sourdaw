@@ -55,7 +55,7 @@ function buildClipLoopPlan(
     scheduledIterationRange: ScheduledIterationRange;
     sourceOccurrenceOffset: number;
 } {
-    const { clip, frozenSource, clipMidiOffset } = data;
+    const { clip, frozenSource } = data;
     const clipVisualLength = clip.endBeat - clip.startBeat;
     const loopProjection = projectClipLoopExpansion({
         clipDurationBeats: clipVisualLength,
@@ -171,11 +171,11 @@ function planCandidateUnit(
     if (!iterationState.notesAreAbsolute && !noteSelection.passesClipLoopAdmission(data, note)) {
         return null;
     }
-    const admittedOnOwnedBeat = noteSelection.isAdmittedOnOwnedBeat(
+    const admittedOnOwnedBeat = noteSelection.isAdmittedOnOwnedBeat({
         input,
-        iterationState.notesAreAbsolute,
-        isTrackScopedYeastNote
-    );
+        notesAreAbsolute: iterationState.notesAreAbsolute,
+        isTrackScopedYeastNote,
+    });
     if (admittedOnOwnedBeat && (note.startBeat < input.fromBeat || note.startBeat >= input.toBeat)) {
         return null;
     }

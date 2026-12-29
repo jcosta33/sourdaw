@@ -8,9 +8,9 @@ import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
 import { retireSupersededMidiMedia } from '../playheadScheduler/retireSupersededMidiMedia';
 
 import { rejoinEmissionFromBeat } from './rejoinEmissionFromBeat';
-import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { type PartProgramme, type ResolvedAudioPart } from './scheduledAudioPartIdentity';
 import { scheduledAudioPartKeys } from './scheduledAudioPartKeys';
+import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 
 const {
     compensationAt,
@@ -362,10 +362,7 @@ function createPlanState(input: PlanAudioWindowInput, tracks: readonly Track[]):
     };
 }
 
-function readPlannedAudioPart(
-    state: PlanAudioWindowState,
-    part: ResolvedAudioPart
-): PlannedAudioPartInfo | null {
+function readPlannedAudioPart(state: PlanAudioWindowState, part: ResolvedAudioPart): PlannedAudioPartInfo | null {
     const cached = state.partInfosByPart.get(part);
     if (cached) {
         return cached;

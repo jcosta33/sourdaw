@@ -3,11 +3,7 @@ import { normalizeNoteExpression } from '../../engine/noteExpression';
 import { type PedalMove } from './heldPedalLifts';
 import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineTrackNoteTargets } from './resolveOfflineTrackNoteTargets';
-import {
-    type PendingControlWorkletEvent,
-    type PendingNoteWorkletEvent,
-    type PendingWorkletEvent,
-} from './types';
+import { type PendingControlWorkletEvent, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
 
 export type OfflineScheduledMpe = {
     pressure?: number;
@@ -106,12 +102,7 @@ function flushWorkletControls({
         });
     }
     if (delayedRegionEndSeconds < durationSeconds) {
-        const lifted = liftPedalsHeldAt(
-            pendingControls,
-            droppedControlMoves,
-            delayedRegionEndSeconds,
-            dispatchControl
-        );
+        const lifted = liftPedalsHeldAt(pendingControls, droppedControlMoves, delayedRegionEndSeconds, dispatchControl);
         pendingControls.push(...lifted);
     }
     for (const controlEvent of pendingControls) {

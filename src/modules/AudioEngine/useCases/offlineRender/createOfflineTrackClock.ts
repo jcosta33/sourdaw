@@ -54,11 +54,7 @@ export type OfflineTrackClock = {
         toasterPadIndex: number,
         swingAt: OfflineToasterSwingOffsetBeats
     ) => number;
-    readonly secondsAtBeat: (
-        beat: number,
-        toasterPadIndex: number,
-        swingAt: OfflineToasterSwingOffsetBeats
-    ) => number;
+    readonly secondsAtBeat: (beat: number, toasterPadIndex: number, swingAt: OfflineToasterSwingOffsetBeats) => number;
     readonly frameAtSeconds: (seconds: number) => number;
     readonly frameOnTimelineAtBeat: (beat: number) => number;
 };

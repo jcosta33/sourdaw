@@ -17,8 +17,8 @@ import {
 import { beatToSamples, getTempoAtBeat, type TempoChange } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
 
-import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
 import { type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
 
 export type LiveYeastRackPlanInput = {
     iterations: readonly LiveYeastIteration[];
@@ -181,11 +181,7 @@ function recordLiveSegmentInstance(
  * opens on the clip end no longer schedules the clip, so a release there would otherwise reach no live block,
  * while the bounce hands it to the rack; an inner loop seam stays half-open.
  */
-function ownsLiveRelease(
-    endBeat: number,
-    block: LiveYeastBlock,
-    clipEndBeat: number | undefined
-): boolean {
+function ownsLiveRelease(endBeat: number, block: LiveYeastBlock, clipEndBeat: number | undefined): boolean {
     if (clipEndBeat !== undefined && Math.abs(endBeat - clipEndBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
         return clipEndBeat > block.fromBeat && clipEndBeat <= block.toBeat;
     }
@@ -416,19 +412,12 @@ function planSourceNote({
         clipEndBeat: iteration.clipEndBeat,
     };
     for (const rackSegment of rackSegments) {
-        recordLiveSegmentInstance(
-            rackSegment,
-            state.headCutBeatsByInstance,
-            state.sequencerGroovedInstances
-        );
+        recordLiveSegmentInstance(rackSegment, state.headCutBeatsByInstance, state.sequencerGroovedInstances);
         pushLiveSegmentEvents(inputEvents, rackSegment, eventContext);
     }
 }
 
-function planBlockFor(
-    state: RackPlanningState,
-    block: LiveYeastBlock
-): LiveMidiProcessorEvent[] {
+function planBlockFor(state: RackPlanningState, block: LiveYeastBlock): LiveMidiProcessorEvent[] {
     const inputEvents: LiveMidiProcessorEvent[] = [];
     for (const iteration of state.iterations) {
         for (const sourceNote of iteration.sourceNotes) {

@@ -35,6 +35,8 @@ type RuntimeDeviceParameterWriteInput = {
     targetOwner: { trackId: string; deviceId: string };
 };
 
+type AutomatedValueWriteFacts = Pick<RuntimeDeviceParameterWriteInput, 'carried' | 'released' | 'moved'>;
+
 type DeliveredDeviceParameter = {
     delivered: number;
     moved: boolean;
@@ -58,7 +60,7 @@ type WriteDeliveredDeviceParameterInput = {
     moved: boolean;
 };
 
-function shouldWriteAutomatedValue(carried: boolean, released: boolean, moved: boolean): boolean {
+function shouldWriteAutomatedValue({ carried, released, moved }: AutomatedValueWriteFacts): boolean {
     if (carried) {
         return released;
     }
@@ -72,7 +74,7 @@ function applyRuntimeDeviceParameterWrite(input: RuntimeDeviceParameterWriteInpu
     // the same translation its panel applies. Runtime automation bypasses UI
     // state and persistence so the user's manual base and CRDT history remain
     // unchanged.
-    const shouldWrite = shouldWriteAutomatedValue(carried, released, moved);
+    const shouldWrite = shouldWriteAutomatedValue({ carried, released, moved });
     if (shouldWrite) {
         recordAppliedAutomationWrite(deviceId, paramId);
         runtimeWriter.write({ deviceId, paramId, value: delivered });
@@ -225,7 +227,7 @@ function writeDeliveredDeviceParameter(input: WriteDeliveredDeviceParameterInput
         });
         return;
     }
-    if (shouldWriteAutomatedValue(carried, released, moved)) {
+    if (shouldWriteAutomatedValue({ carried, released, moved })) {
         recordAppliedAutomationWrite(device.id, paramId);
         updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, delivered);
     } else if (carried && moved) {

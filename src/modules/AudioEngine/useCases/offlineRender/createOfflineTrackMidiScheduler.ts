@@ -16,14 +16,14 @@ import { type OfflineYeastMidiProcessor } from '../../repositories/offlineSchedu
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 
+import { YIELD_EVERY_N_NOTES } from './constants';
 import { type OfflineTrackClock } from './createOfflineTrackClock';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import {
     type OfflineScheduledMpe,
     type OfflineTrackWorkletPublisher,
     type OfflineWorkletMidiEvent,
 } from './createTrackWorkletPublisher';
-import { YIELD_EVERY_N_NOTES } from './constants';
-import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { planOfflineTrackMidiPasses } from './planOfflineTrackMidiPasses';
 import { type OfflineTrackNoteTargetRoute, type OfflineTrackNoteTargets } from './resolveOfflineTrackNoteTargets';

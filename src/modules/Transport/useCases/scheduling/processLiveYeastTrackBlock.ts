@@ -5,11 +5,7 @@ import { type TransportState } from '../../models/TransportState';
 import { assembleLiveYeastNotes } from './assembleLiveYeastNotes';
 import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
-import {
-    createLiveYeastRackPlanner,
-    type LiveYeastBlock,
-    type LiveYeastRackPlanner,
-} from './planLiveYeastRackEvents';
+import { createLiveYeastRackPlanner, type LiveYeastBlock, type LiveYeastRackPlanner } from './planLiveYeastRackEvents';
 
 export type { LiveYeastIteration, LiveYeastNote } from './liveYeastNoteContract';
 

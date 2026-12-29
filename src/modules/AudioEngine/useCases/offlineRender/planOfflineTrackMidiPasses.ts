@@ -189,12 +189,7 @@ function resolveOfflineTrackClipLoopState(state: OfflineTrackMidiPassState): Off
     });
     let frozenRepeats: ReturnType<typeof frozenMidiTakeRepeats> = [];
     if (state.frozenSource) {
-        frozenRepeats = frozenMidiTakeRepeats(
-            state.frozenSource,
-            state.clip,
-            state.clip.startBeat,
-            state.clip.endBeat
-        );
+        frozenRepeats = frozenMidiTakeRepeats(state.frozenSource, state.clip, state.clip.startBeat, state.clip.endBeat);
     }
     const firstIteration = frozenRepeats[0]?.absoluteOccurrenceIndex ?? 0;
     let lastIteration = loopPassGrid.passCount;
@@ -216,8 +211,7 @@ function* planOfflineTrackMidiPassIterations(
 ): Generator<ScheduledMidiNote[]> {
     for (let iter = state.firstIteration; iter < state.firstIteration + state.passCount; iter++) {
         // A frozen take counts its occurrences on its own grid, as live does.
-        const absoluteOccurrenceIndex =
-            state.sourceOccurrenceOffset + state.loopPassGrid.passesAheadOfAnchor + iter;
+        const absoluteOccurrenceIndex = state.sourceOccurrenceOffset + state.loopPassGrid.passesAheadOfAnchor + iter;
         const frozenRepeat = state.frozenRepeats[iter - state.firstIteration];
         if (state.frozenSource && !frozenRepeat) {
             throw new Error('Invalid frozen MIDI take repeat');
