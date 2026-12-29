@@ -129,7 +129,13 @@ function makeFakeCompressor(attack: number, release: number) {
     };
 }
 
-type StartedSource = { buffer: AudioBuffer | null; when: number; offset: number; duration: number };
+type StartedSource = {
+    buffer: AudioBuffer | null;
+    when: number;
+    offset: number;
+    duration: number;
+    playbackRate: number;
+};
 
 const createdContextFrames: number[] = [];
 const startedSources: StartedSource[] = [];
@@ -152,13 +158,14 @@ class RecordingOfflineAudioContext {
     }
 
     createBufferSource() {
+        const playbackRate = makeParam(1);
         const source: { buffer: AudioBuffer | null } & Record<string, unknown> = {
             buffer: null,
-            playbackRate: makeParam(1),
+            playbackRate,
             connect: vi.fn(),
             disconnect: vi.fn(),
             start: (when: number, offset = 0, duration = Infinity) => {
-                startedSources.push({ buffer: source.buffer, when, offset, duration });
+                startedSources.push({ buffer: source.buffer, when, offset, duration, playbackRate: playbackRate.value });
             },
         };
         return source;
@@ -362,6 +369,20 @@ function soundingSpan(buffer: Pick<AudioBuffer, 'getChannelData'>): { first: num
     return { first, last: samples.findLastIndex((sample) => sample === CLIP_LEVEL) };
 }
 
+function sourceToneDb(buffer: AudioBuffer, frequency: number): number {
+    const first = Math.round(buffer.sampleRate * 0.1);
+    const last = Math.round(buffer.sampleRate * 0.9);
+    const samples = buffer.getChannelData(0);
+    let sine = 0;
+    let cosine = 0;
+    for (let frame = first; frame < last; frame++) {
+        const phase = (2 * Math.PI * frequency * frame) / buffer.sampleRate;
+        sine += samples[frame]! * Math.sin(phase);
+        cosine += samples[frame]! * Math.cos(phase);
+    }
+    return 20 * Math.log10((2 * Math.hypot(sine, cosine)) / (last - first));
+}
+
 const exportOptions = { durationBeats: REGION_SECONDS, sampleRate: SAMPLE_RATE, tailSeconds: 0 };
 
 const previousParameterLaw = {
@@ -437,6 +458,7 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         const middle = scheduled.getChannelData(0).subarray(4_410, 39_690);
         const rms = Math.sqrt(middle.reduce((sum, value) => sum + value * value, 0) / middle.length);
         expect(20 * Math.log10(rms / Math.SQRT1_2)).toBeLessThan(-90);
+        expect(sourceToneDb(scheduled, 21_100)).toBeLessThan(-90);
         expect(mocks.buffers.get('pcm')).toBe(pcm);
     });
 
@@ -444,7 +466,7 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         { sampleRate: 48_000, bandLimitUnityAudioClips: false },
         { sampleRate: 48_000, bandLimitUnityAudioClips: true },
         { sampleRate: 44_100, bandLimitUnityAudioClips: false },
-    ])('keeps source PCM identity for the unchanged render plan %j', async (plan) => {
+    ])('keeps captured source PCM content for the unchanged render plan %j', async (plan) => {
         const pcm = mocks.buffers.get('pcm')!;
         const track = makeClipTrack([]);
         mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
@@ -458,8 +480,66 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         expect(rendered.length).toBe(plan.sampleRate);
         expect(createdContextFrames).toEqual([plan.sampleRate]);
         expect(startedSources).toHaveLength(1);
-        expect(startedSources[0]).toMatchObject({ buffer: pcm, when: 0, offset: 0, duration: 1 });
-        expect(startedSources[0]!.buffer).toBe(pcm);
+        expect(startedSources[0]).toMatchObject({ when: 0, offset: 0, duration: 1, playbackRate: 1 });
+        const scheduled = startedSources[0]!.buffer!;
+        expect(scheduled.sampleRate).toBe(pcm.sampleRate);
+        expect(scheduled.length).toBe(pcm.length);
+        expect(scheduled.numberOfChannels).toBe(pcm.numberOfChannels);
+        expect(scheduled.getChannelData(0)).toEqual(pcm.getChannelData(0));
+        expect(mocks.buffers.get('pcm')).toBe(pcm);
+    });
+
+    it('preserves a 1 kHz pilot in the source PCM prepared for a 44.1 kHz mixdown', async () => {
+        const pcm = new AudioBuffer({ length: 48_000, numberOfChannels: 1, sampleRate: 48_000 });
+        const samples = pcm.getChannelData(0);
+        for (let frame = 0; frame < pcm.length; frame++) {
+            samples[frame] = Math.sin((2 * Math.PI * 1_000 * frame) / pcm.sampleRate);
+        }
+        mocks.buffers.set('pcm', pcm);
+        const track = makeClipTrack([]);
+        mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, t: Track) =>
+            Promise.resolve(makeStrip(t.id))
+        );
+        const options = { ...exportOptions, sampleRate: 44_100, bandLimitUnityAudioClips: true };
+
+        await renderOffline(options);
+
+        expect(startedSources).toHaveLength(1);
+        const scheduled = startedSources[0]!.buffer!;
+        const amplitudeDb = sourceToneDb(scheduled, 1_000);
+        expect(amplitudeDb).toBeGreaterThan(-0.02);
+        expect(amplitudeDb).toBeLessThan(0.02);
+        expect(mocks.buffers.get('pcm')).toBe(pcm);
+    });
+
+    it('keeps 48 kHz source content at half speed for an in-band 11.5 kHz playback', async () => {
+        const pcm = new AudioBuffer({ length: 48_000, numberOfChannels: 1, sampleRate: 48_000 });
+        const samples = pcm.getChannelData(0);
+        for (let frame = 0; frame < pcm.length; frame++) {
+            samples[frame] = Math.sin((2 * Math.PI * 23_000 * frame) / pcm.sampleRate);
+        }
+        mocks.buffers.set('pcm', pcm);
+        const track = makeClipTrack([]);
+        track.clips[0]!.stretchMode = 'repitch';
+        track.clips[0]!.stretchRatio = 0.5;
+        mocks.resolveRenderContext.mockReturnValue(makeContext([track]));
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, t: Track) =>
+            Promise.resolve(makeStrip(t.id))
+        );
+        const options = { ...exportOptions, sampleRate: 44_100, bandLimitUnityAudioClips: true };
+
+        const rendered = await renderOffline(options);
+
+        expect(rendered.length).toBe(44_100);
+        expect(startedSources).toHaveLength(1);
+        expect(startedSources[0]).toMatchObject({ when: 0, offset: 0, duration: 0.5, playbackRate: 0.5 });
+        const scheduled = startedSources[0]!.buffer!;
+        expect(scheduled.sampleRate).toBe(48_000);
+        expect(scheduled.length).toBe(48_000);
+        expect(scheduled.getChannelData(0)).toEqual(samples);
+        expect(sourceToneDb(scheduled, 23_000)).toBeGreaterThan(-0.02);
+        expect(mocks.buffers.get('pcm')).toBe(pcm);
     });
 
     it('adds 100 ms warmup frames, primes attack/release on main and twin, shifts clips, and crops the head', async () => {
