@@ -1249,6 +1249,7 @@ impl SourdawNative {
         prints_compensation_head: Option<bool>,
     ) -> Result<Buffer> {
         let windows = self.window_host();
+        let ui: Arc<dyn crate::host::ui_thread::UiThread> = windows;
         Ok(Buffer::from(reason(
             commands::graph::render_graph_offline(
                 batch,
@@ -1256,10 +1257,49 @@ impl SourdawNative {
                 sample_rate,
                 render_id,
                 prints_compensation_head,
-                windows.as_ref(),
+                ui,
                 &self.singletons.app_state,
             )
             .await,
+        )?))
+    }
+
+    /// Begin a sectioned native offline render: one renderer, scheduler and
+    /// offline-plugin-instance set retained for the whole programme. Pull each
+    /// bounded section with `next_graph_offline_section`; `cancel_graph_offline`
+    /// cancels or releases it. Returns `{ "frames": n }`.
+    #[napi]
+    pub async fn begin_graph_offline(
+        &self,
+        batch: Value,
+        frames: u32,
+        sample_rate: f64,
+        render_id: String,
+        prints_compensation_head: Option<bool>,
+    ) -> Result<Value> {
+        let windows = self.window_host();
+        let ui: Arc<dyn crate::host::ui_thread::UiThread> = windows;
+        reason(
+            commands::graph::begin_graph_offline(
+                batch,
+                frames,
+                sample_rate,
+                render_id,
+                prints_compensation_head,
+                ui,
+                &self.singletons.app_state,
+            )
+            .await,
+        )
+    }
+
+    /// Pull the next bounded section of the sectioned render under `render_id`,
+    /// as interleaved stereo f32 little-endian bytes.
+    #[napi]
+    pub async fn next_graph_offline_section(&self, render_id: String) -> Result<Buffer> {
+        Ok(Buffer::from(reason(
+            commands::graph::next_graph_offline_section(render_id, &self.singletons.app_state)
+                .await,
         )?))
     }
 

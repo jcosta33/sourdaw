@@ -169,9 +169,10 @@ primary. Those controls stay on the page while **Stage 2** sits at 0% and go gre
 vanishing, so nothing moves under your hand as you turn the knob up.
 
 **VCA** — **Color** (0 to 0.02, default 0.003) adds nonlinearity to the gain element. **VCA type**
-selects Ideal, THAT 2181, or DBX 202, and starts on THAT 2181. **Feedback / Feed forward** switches
-the detector's position: Feedback is softer and more forgiving, Feed forward is tighter and more
-accurate.
+selects Ideal, THAT 2181, or DBX 202, and starts on THAT 2181. Changing the type sets **Color** to
+0, 0.003 or 0.008 for those positions; turn Color afterwards to override it. **Feedback / Feed
+forward** switches the detector's position: Feedback is softer and more forgiving, Feed forward is
+tighter and more accurate.
 
 **Opto** — **Compress / Limit** leans harder on the modelled cell.
 

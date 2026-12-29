@@ -289,13 +289,19 @@ export function isSetYeastProcessorBypassSessionEntry(entry: HandlerSessionActio
     return matchesBypassLegs(action.payload, inverseAction.payload, redoAction.payload);
 }
 
+function matchesParamLegTarget(forward: ParamAction['payload'], leg: ParamAction['payload']): boolean {
+    return (
+        matchesForwardDevice(forward, leg) && leg.processorId === forward.processorId && leg.paramId === forward.paramId
+    );
+}
+
 function matchesParamRedo(forward: ParamAction['payload'], redo: ParamAction['payload']): boolean {
     return (
-        matchesForwardDevice(forward, redo) &&
-        redo.processorId === forward.processorId &&
-        redo.paramId === forward.paramId &&
+        matchesParamLegTarget(forward, redo) &&
         redo.value === forward.value &&
-        redo.expectedValue !== undefined
+        redo.expectedValue !== undefined &&
+        redo.expectedValuePresent === undefined &&
+        redo.deleteParameter === undefined
     );
 }
 
@@ -313,15 +319,17 @@ function matchesParamInverse(
         inverse.processorId === forward.processorId &&
         inverse.paramId === forward.paramId &&
         inverse.expectedValue === forward.value &&
-        inverse.value === previousValue
+        inverse.value === previousValue &&
+        inverse.expectedValuePresent === undefined &&
+        inverse.deleteParameter === undefined
     );
 }
 
-export function isSetYeastProcessorParamSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
-    if (action.type !== 'setYeastProcessorParam') {
-        return false;
-    }
+function isLegacySetParamEntry(
+    action: ParamAction,
+    inverseAction: AppAction | null,
+    redoAction: AppAction | undefined
+): boolean {
     if (redoAction === undefined) {
         return inverseAction === null;
     }
@@ -330,8 +338,11 @@ export function isSetYeastProcessorParamSessionEntry(entry: HandlerSessionAction
     }
     const forward = action.payload;
     const redo = redoAction.payload;
+    if (!matchesParamRedo(forward, redo)) {
+        return false;
+    }
     const previousValue = redo.expectedValue;
-    if (previousValue === undefined || !matchesParamRedo(forward, redo)) {
+    if (previousValue === undefined) {
         return false;
     }
     if (inverseAction === null) {
@@ -341,4 +352,122 @@ export function isSetYeastProcessorParamSessionEntry(entry: HandlerSessionAction
         return false;
     }
     return matchesParamInverse(forward, inverseAction.payload, redo);
+}
+
+function matchesGuardedParamRedo(forward: ParamAction['payload'], redo: ParamAction['payload']): boolean {
+    const wasPresent = redo.expectedValuePresent;
+    if (typeof wasPresent !== 'boolean' || !matchesParamLegTarget(forward, redo) || redo.value !== forward.value) {
+        return false;
+    }
+    if (wasPresent !== (redo.expectedValue !== undefined)) {
+        return false;
+    }
+    if (forward.deleteParameter === true) {
+        return redo.deleteParameter === true;
+    }
+    return redo.deleteParameter === undefined;
+}
+
+function matchesGuardedAbsentInverse(
+    forward: ParamAction['payload'],
+    inverseAction: AppAction | null,
+    redo: ParamAction['payload']
+): boolean {
+    if (forward.deleteParameter === true) {
+        return inverseAction === null;
+    }
+    if (inverseAction?.type !== 'setYeastProcessorParam') {
+        return false;
+    }
+    const inverse = inverseAction.payload;
+    return (
+        inverse.deviceId === redo.deviceId &&
+        inverse.processorId === forward.processorId &&
+        inverse.paramId === forward.paramId &&
+        inverse.value === forward.value &&
+        inverse.expectedValue === forward.value &&
+        inverse.expectedValuePresent === true &&
+        inverse.deleteParameter === true
+    );
+}
+
+function matchesGuardedDeleteInverse(
+    forward: ParamAction['payload'],
+    inverseAction: AppAction | null,
+    redo: ParamAction['payload']
+): boolean {
+    const previousValue = redo.expectedValue;
+    if (previousValue === undefined || inverseAction?.type !== 'setYeastProcessorParam') {
+        return false;
+    }
+    const inverse = inverseAction.payload;
+    return (
+        inverse.deviceId === redo.deviceId &&
+        inverse.processorId === forward.processorId &&
+        inverse.paramId === forward.paramId &&
+        inverse.value === previousValue &&
+        inverse.expectedValue === undefined &&
+        inverse.expectedValuePresent === false &&
+        inverse.deleteParameter === undefined
+    );
+}
+
+function matchesGuardedOverwriteInverse(
+    forward: ParamAction['payload'],
+    inverseAction: AppAction | null,
+    redo: ParamAction['payload']
+): boolean {
+    const previousValue = redo.expectedValue;
+    if (previousValue === undefined) {
+        return false;
+    }
+    if (previousValue === forward.value) {
+        return inverseAction === null;
+    }
+    if (inverseAction?.type !== 'setYeastProcessorParam') {
+        return false;
+    }
+    const inverse = inverseAction.payload;
+    return (
+        inverse.deviceId === redo.deviceId &&
+        inverse.processorId === forward.processorId &&
+        inverse.paramId === forward.paramId &&
+        inverse.value === previousValue &&
+        inverse.expectedValue === forward.value &&
+        inverse.expectedValuePresent === true &&
+        inverse.deleteParameter === undefined
+    );
+}
+
+function isGuardedSetParamEntry(
+    action: ParamAction,
+    inverseAction: AppAction | null,
+    redoAction: AppAction | undefined
+): boolean {
+    if (redoAction?.type !== 'setYeastProcessorParam') {
+        return false;
+    }
+    const forward = action.payload;
+    const redo = redoAction.payload;
+    if (!matchesGuardedParamRedo(forward, redo)) {
+        return false;
+    }
+    if (redo.expectedValuePresent !== true) {
+        return matchesGuardedAbsentInverse(forward, inverseAction, redo);
+    }
+    if (forward.deleteParameter === true) {
+        return matchesGuardedDeleteInverse(forward, inverseAction, redo);
+    }
+    return matchesGuardedOverwriteInverse(forward, inverseAction, redo);
+}
+
+export function isSetYeastProcessorParamSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    const { action, inverseAction, redoAction } = entry;
+    if (action.type !== 'setYeastProcessorParam') {
+        return false;
+    }
+    if (action.payload.expectedValuePresent !== undefined) {
+        return isGuardedSetParamEntry(action, inverseAction, redoAction);
+    }
+    return isLegacySetParamEntry(action, inverseAction, redoAction);
 }

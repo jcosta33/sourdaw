@@ -67,6 +67,8 @@ pub struct LevainLegatoTransition {
     pub(super) transition_type: String,
     pub(super) dynamic: String,
     pub(super) crossfade_out_ms: f32,
+    #[serde(default)]
+    pub(super) mic_id: Option<u8>,
 }
 
 /// What a commit carries: the zone map to build and the dimensions to build it

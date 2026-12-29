@@ -11,8 +11,11 @@ export type AllocatedMainFirstWidths = {
 /** CSS pixels. A 16px-inset host click at 200% UI scale needs a visible canvas. */
 export const MIN_TIMELINE_COLUMN_WIDTH = 80;
 
-/** Matches `DragResizeHandle` `w-[5px]`. */
-export const SHELL_RESIZE_HANDLE_WIDTH = 5;
+/** Matches the shell's resize handles (`w-[6px]`), which are the gaps between its plates. */
+export const SHELL_RESIZE_HANDLE_WIDTH = 6;
+
+/** Matches the shell's `p-[6px]`: the margin between the window's edge and the plates, on each side. */
+export const SHELL_WINDOW_PADDING = 6;
 
 /** Matches TimelineEditor `ResizeHandle` `w-1` (4px). */
 export const ARRANGE_RESIZE_HANDLE_WIDTH = 4;

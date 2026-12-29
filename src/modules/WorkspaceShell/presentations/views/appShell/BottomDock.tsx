@@ -21,6 +21,7 @@ import { AutomationBottomPanel, ClipView } from '#/modules/TimelineEditor/presen
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { onShowBottomDockEditor } from '../../../useCases/panels/bottomDock/onShowBottomDockEditor';
 import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
 import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
 import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMixer';
@@ -30,6 +31,8 @@ import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { useDockPressOrigin } from '../../hooks/useDockPressOrigin';
 import { AgentWorkspace } from '../AgentWorkspace';
 import { VirtualKeyboard } from '../VirtualKeyboard';
+
+import { SHELL_ROW_HANDLE_CLASS_NAME } from './shellResizeHandle';
 
 import type { WorkspaceState } from '../../../models/WorkspaceState';
 import type { useBottomDockResize } from '../../hooks/useBottomDockResize';
@@ -204,6 +207,17 @@ export const useBottomDockTabs = ({
         });
     }, [mixerOpen, selectedClipId]);
 
+    // An explicit editor request (clip double-click) reopens the Editor even
+    // when the selected clip did not change, so a closed dock responds to it.
+    useEffect(() => {
+        return onShowBottomDockEditor(() => {
+            setBottomTabState({ value: 'editor', selectedClipId });
+            if (!mixerOpen) {
+                openMixer();
+            }
+        });
+    }, [mixerOpen, selectedClipId]);
+
     const visibleBottomTabs = BOTTOM_TABS.filter((tab) =>
         isBottomTabVisible(tab.id, { isAudioClipSelected, takesTabAvailable })
     );
@@ -258,7 +272,12 @@ export const BottomDock = ({
     const { activeBottomTab, visibleBottomTabs, setBottomTab, requestedAgentRun } = bottomTabs;
     return (
         <>
-            <DragResizeHandle ref={separatorRef} side="top" {...bottomDock.separatorProps} />
+            <DragResizeHandle
+                ref={separatorRef}
+                side="top"
+                className={SHELL_ROW_HANDLE_CLASS_NAME}
+                {...bottomDock.separatorProps}
+            />
             <DawPanelSurface
                 ref={surfaceRef}
                 tone="dock"
@@ -316,6 +335,7 @@ export const VirtualKeyboardDock = ({
             <DragResizeHandle
                 ref={separatorRef}
                 side="top"
+                className={SHELL_ROW_HANDLE_CLASS_NAME}
                 aria-label="Resize virtual keyboard"
                 onResize={(d) => {
                     const next = clamp(

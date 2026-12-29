@@ -384,8 +384,11 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const now = dispatchFrame / engine.context.sampleRate;
             const synthParams = deps.getSynthParamsForTrack(targetTrackId);
             const releaseTime = synthParams.release;
+            const envelopeHeld = noteData.monitoredSynthVoice?.retire(now) === true;
             if (noteData.osc._env) {
-                noteData.osc._env.gain.cancelScheduledValues(now);
+                if (!envelopeHeld) {
+                    noteData.osc._env.gain.cancelScheduledValues(now);
+                }
                 noteData.osc._env.gain.setTargetAtTime(0, now, releaseTime / 3);
             }
             try {

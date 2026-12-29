@@ -901,7 +901,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 5-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and validation keep the default success() condition and
+      # are skipped if it fails.
       - name: Checkout
+        id: boundaries-checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.boundaries-checkout.outcome == 'failure'
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
@@ -1797,10 +1814,11 @@ jobs:
 
       # A fetch can stall before any transfer speed is observed (for example
       # while connecting), so the low-speed limit never aborts it. This step
-      # runs one bounded attempt; the retry below re-runs the same script as a
-      # fresh step and connection with its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # runs one fetch bounded below its 4-minute cap and clears stale git lock
+      # files left by an earlier ended attempt before fetching. The retry below
+      # re-runs the same script as a fresh step and connection with its own
+      # bound. A failed retry is blocking; every later pr-secrets step keeps the
+      # default success() condition, so no scan runs against incomplete history.
       - name: Fetch immutable base SHA
         id: fetch-immutable-base
         working-directory: scan-target
@@ -1808,6 +1826,10 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1815,7 +1837,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1828,16 +1856,21 @@ jobs:
             exit 1
           fi
 
-      # The retry re-runs the fetch script in a fresh step and connection,
-      # giving the second attempt its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # The retry re-runs the bounded fetch script in a fresh step and
+      # connection, giving the second attempt its own 4-minute cap and clearing
+      # stale lock files from the failed attempt before it fetches. A failed
+      # retry is blocking; every later pr-secrets step keeps the default
+      # success() condition, so no scan runs against incomplete history.
       - name: Retry stalled immutable base fetch
         if: steps.fetch-immutable-base.outcome == 'failure'
         working-directory: scan-target
         timeout-minutes: 4
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1845,7 +1878,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2

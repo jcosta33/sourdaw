@@ -600,3 +600,227 @@ describe('setYeastProcessorParam validateSessionEntry (#9526)', () => {
         expect(verdicts(handleSetYeastProcessorParam.validateSessionEntry, entries)).toEqual([false, false]);
     });
 });
+
+describe('setYeastProcessorParam guarded scalar session entries (#9526)', () => {
+    function guardedAction(overrides: Partial<ParamAction['payload']> = {}): ParamAction {
+        return {
+            type: 'setYeastProcessorParam',
+            payload: {
+                processorId: 'arp-1',
+                paramId: 'gate',
+                value: 1.2,
+                expectedValuePresent: true,
+                expectedValue: 0.8,
+                deviceId: DEVICE_ID,
+                ...overrides,
+            },
+        };
+    }
+
+    function guardedEntry(action: ParamAction): HandlerSessionActionEntry {
+        return toEntry(action, handleSetYeastProcessorParam.describe(action));
+    }
+
+    function guardedLegs(action: ParamAction): {
+        inverse: ParamAction;
+        redo: ParamAction;
+    } {
+        const described = handleSetYeastProcessorParam.describe(action);
+        if (
+            described.inverseAction?.type !== 'setYeastProcessorParam' ||
+            described.redoAction?.type !== 'setYeastProcessorParam'
+        ) {
+            throw new Error('Expected guarded inverse and redo legs');
+        }
+        return { inverse: described.inverseAction, redo: described.redoAction };
+    }
+
+    it('accepts describe round trips for set-on-absent, overwrite, delete and null-inverse branches', () => {
+        const actions = [
+            guardedAction({ paramId: 'swing', value: 0.4, expectedValue: undefined, expectedValuePresent: false }),
+            guardedAction({ value: 1.2 }),
+            guardedAction({ value: 0.8 }),
+            guardedAction({ value: 0, deleteParameter: true }),
+            guardedAction({ value: 0.8, deleteParameter: true }),
+            guardedAction({
+                paramId: 'swing',
+                value: 0.4,
+                expectedValue: undefined,
+                deleteParameter: true,
+                expectedValuePresent: false,
+            }),
+            guardedAction({ paramId: 'swing', value: 0.4, deviceId: undefined, expectedValuePresent: false }),
+        ];
+        const entries = actions.map(guardedEntry);
+        expect(verdicts(handleSetYeastProcessorParam.validateSessionEntry, entries)).toEqual([
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+        ]);
+    });
+
+    it('describes presence-restoring inverse on set-on-absent and expectedValue-free inverse on delete', () => {
+        const absentAction = guardedAction({
+            paramId: 'swing',
+            value: 0.4,
+            expectedValue: undefined,
+            expectedValuePresent: false,
+        });
+        const absentLegs = guardedLegs(absentAction);
+        expect(absentLegs.inverse.payload).toEqual({
+            processorId: 'arp-1',
+            paramId: 'swing',
+            value: 0.4,
+            expectedValue: 0.4,
+            expectedValuePresent: true,
+            deleteParameter: true,
+            deviceId: DEVICE_ID,
+        });
+        expect(absentLegs.redo.payload).toEqual({
+            processorId: 'arp-1',
+            paramId: 'swing',
+            value: 0.4,
+            expectedValuePresent: false,
+            deviceId: DEVICE_ID,
+        });
+
+        const deleteAction = guardedAction({ value: 0.8, deleteParameter: true });
+        const deleteLegs = guardedLegs(deleteAction);
+        expect(deleteLegs.inverse.payload).toEqual({
+            processorId: 'arp-1',
+            paramId: 'gate',
+            value: 0.8,
+            expectedValuePresent: false,
+            deviceId: DEVICE_ID,
+        });
+        expect(deleteLegs.redo.payload.deleteParameter).toBe(true);
+    });
+
+    it('rejects forged, cross-device and cross-target legs on guarded set-on-absent entries', () => {
+        const action = guardedAction({
+            paramId: 'swing',
+            value: 0.4,
+            expectedValue: undefined,
+            expectedValuePresent: false,
+        });
+        const { inverse, redo } = guardedLegs(action);
+        const noDeleteFlag: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...inverse.payload, deleteParameter: undefined },
+        };
+        const wrongPresence: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...inverse.payload, expectedValuePresent: false },
+        };
+        const wrongDevice: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...inverse.payload, deviceId: 'other-rack' },
+        };
+        const wrongParam: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...inverse.payload, paramId: 'gate' },
+        };
+        const redoWithoutPresenceFlag: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...redo.payload, expectedValuePresent: undefined },
+        };
+        const entries = [
+            makeEntry(action, noDeleteFlag, redo),
+            makeEntry(action, wrongPresence, redo),
+            makeEntry(action, wrongDevice, redo),
+            makeEntry(action, wrongParam, redo),
+            makeEntry(action, null, redo),
+            makeEntry(action, inverse, redoWithoutPresenceFlag),
+        ];
+        expect(verdicts(handleSetYeastProcessorParam.validateSessionEntry, entries)).toEqual([
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ]);
+    });
+
+    it('rejects forged, cross-device and null-inverse forgeries on guarded delete and no-op entries', () => {
+        const deleteAction = guardedAction({ value: 0.8, deleteParameter: true });
+        const deleteLegs = guardedLegs(deleteAction);
+        const invWithExpected: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...deleteLegs.inverse.payload, expectedValue: 0.8 },
+        };
+        const invWrongPresence: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...deleteLegs.inverse.payload, expectedValuePresent: true },
+        };
+        const invWrongDevice: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: { ...deleteLegs.inverse.payload, deviceId: 'other-rack' },
+        };
+        const deleteForgeryAction = guardedAction({ value: 0, deleteParameter: true });
+        const deleteForgeryLegs = guardedLegs(deleteForgeryAction);
+
+        const noopAction = guardedAction({ value: 0.8 });
+        const noopEntry = guardedEntry(noopAction);
+        if (noopEntry.redoAction?.type !== 'setYeastProcessorParam') {
+            throw new Error('Expected guarded noop redo');
+        }
+        const forgedNoopInverse: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: {
+                processorId: 'arp-1',
+                paramId: 'gate',
+                value: 0.8,
+                expectedValue: 0.8,
+                expectedValuePresent: true,
+                deviceId: DEVICE_ID,
+            },
+        };
+
+        const absentDelete = guardedAction({
+            paramId: 'swing',
+            value: 0.4,
+            deleteParameter: true,
+            expectedValue: undefined,
+            expectedValuePresent: false,
+        });
+        const forgedAbsentDeleteInverse: ParamAction = {
+            type: 'setYeastProcessorParam',
+            payload: {
+                processorId: 'arp-1',
+                paramId: 'swing',
+                value: 0.8,
+                expectedValue: 0.4,
+                expectedValuePresent: true,
+                deviceId: DEVICE_ID,
+            },
+        };
+
+        const entries = [
+            makeEntry(deleteAction, invWithExpected, deleteLegs.redo),
+            makeEntry(deleteAction, invWrongPresence, deleteLegs.redo),
+            makeEntry(deleteAction, invWrongDevice, deleteLegs.redo),
+            makeEntry(deleteAction, null, deleteLegs.redo),
+            makeEntry(deleteForgeryAction, null, deleteForgeryLegs.redo),
+            makeEntry(noopAction, forgedNoopInverse, noopEntry.redoAction),
+            makeEntry(
+                absentDelete,
+                forgedAbsentDeleteInverse,
+                handleSetYeastProcessorParam.describe(absentDelete).redoAction
+            ),
+        ];
+        expect(verdicts(handleSetYeastProcessorParam.validateSessionEntry, entries)).toEqual([
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ]);
+    });
+});
