@@ -27,10 +27,15 @@ import {
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
+    recordActionHistoryEntries,
+    recordActionHistoryEntry,
+    settlePendingProjectWritesAndCaptureRevision,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
@@ -886,6 +891,69 @@ describe('mix prompt workflow', () => {
             expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
         }
     );
+
+    it('refuses a protected gain without changing project history and commits the same gain on an unprotected track', async () => {
+        setActionHistoryMetadataPort({
+            ...noActionHistoryMetadataPort,
+            record: recordActionHistoryEntry,
+            recordBatch: recordActionHistoryEntries,
+        });
+        const truth = () => {
+            const revision = settlePendingProjectWritesAndCaptureRevision();
+            const root = getCrdtDoc('root');
+            if (!root) {
+                throw new Error('Expected the authoritative project document.');
+            }
+            return {
+                revision,
+                document: JSON.stringify(root),
+                history: JSON.stringify(actionHistoryStore.value),
+                undo: JSON.stringify(undoStore.value),
+            };
+        };
+        const before = truth();
+        const protectedBefore = structuredClone(getTrack('track-drum-bus'));
+        const otherBefore = structuredClone(getTrack('track-room-mic'));
+        const diagnostic = 'Proposal changes protected "Drum Bus" (track-drum-bus), which must remain unchanged';
+        setProviderPlan([{ name: 'setTrackGain', arguments: { trackId: 'track-drum-bus', gain: 0.5 } }]);
+        const originalProvider = runtimeMocks.generateWebLlmCompletion.getMockImplementation();
+        if (!originalProvider) {
+            throw new Error('Expected the scripted provider.');
+        }
+        const correctionRequests: string[] = [];
+        runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage, ...rest) => {
+            if (userMessage.includes('validation_failures:') && userMessage.includes('Proposal changes protected')) {
+                correctionRequests.push(userMessage);
+                return Promise.resolve(JSON.stringify([{
+                    name: 'command_batch_decline',
+                    arguments: { kind: 'unsupported', reason: 'The Drum Bus is protected.', questions: [] },
+                }]));
+            }
+            return originalProvider(systemPrompt, userMessage, ...rest);
+        });
+
+        await sendChatMessage('Set Drum Bus gain to 50%, preserving protected channels.');
+
+        expect(correctionRequests).toHaveLength(1);
+        const correction = getProviderSection(correctionRequests[0] ?? '', 'validation_failures');
+        expect(correction.correction).toMatchObject({ kind: 'constraint', reason: diagnostic });
+        expect(chatStore.value?.messages.every((message) => !message.pendingActionConfirmationId)).toBe(true);
+        expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
+        expect(getTrack('track-room-mic')).toEqual(otherBefore);
+        expect(truth()).toEqual(before);
+
+        setProviderPlan([{ name: 'setTrackGain', arguments: { trackId: 'track-room-mic', gain: 0.5 } }]);
+        await sendChatMessage('Set Room Mic gain to 50%, leaving the Drum Bus unchanged.');
+
+        expect(getTrack('track-room-mic').gain).toBe(0.5);
+        expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
+        const after = truth();
+        expect(after.document).not.toBe(before.document);
+        expect(after.revision).not.toBe(before.revision);
+        expect(after.history).not.toBe(before.history);
+        expect(actionHistoryStore.value?.entries.at(-1)).toMatchObject({ actionKind: 'setTrackGain' });
+        expect(undoStore.value?.past.length).toBeGreaterThan(0);
+    });
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([
