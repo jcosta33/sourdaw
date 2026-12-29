@@ -83,9 +83,9 @@ registerDeviceEnginePorts();
 const runtimeMocks = vi.hoisted(() => ({ generateWebLlmCompletion: vi.fn() }));
 
 /**
- * Muting a live track writes its channel strip, which builds a stereo panner. `src/setupTests.ts`
- * stubs an AudioContext with only the nodes the engine constructor needs, so the panner is added
- * here, as the other command-committing AI workflow suites do.
+ * Muting a live track writes its channel strip, which builds a stereo panner. The global
+ * `AudioContext` stub has only the nodes the engine constructor needs, so the panner is
+ * added here.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;

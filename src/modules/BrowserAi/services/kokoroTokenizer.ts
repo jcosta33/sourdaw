@@ -1,16 +1,12 @@
 /**
  * Service: Kokoro TTS tokenizer.
  *
- * Converts English text to Kokoro v1.0 ONNX model input_ids.
+ * Converts English text to Kokoro v1.0 ONNX model `inputIds`: ARPAbet phonemes
+ * map to Kokoro IPA token IDs, words are separated by a space token, leading
+ * and trailing silence is dropped, and the sequence is wrapped with pad tokens
+ * at both ends. The token vocabulary follows Kokoro v1.0.
  *
- * Pipeline:
- *  1. Use the existing ARPAbet phonemizer (shared with DiffSinger) to get phoneme sequences.
- *  2. Map each ARPAbet phoneme → one or more Kokoro IPA token IDs via ARPABET_TO_KOKORO_IDS.
- *  3. Insert space token (16) between words; skip leading/trailing silence tokens.
- *  4. Wrap with pad tokens (0) at both ends — matches the Kokoro v1.0 input spec.
- *
- * Token vocabulary from onnx-community/Kokoro-82M-v1.0-ONNX tokenizer.json.
- * Spec §12. All exports are API-stable.
+ * All exports are API-stable.
  */
 
 import { logger } from '#/infra/logger/appLogger';
@@ -57,7 +53,6 @@ export const KOKORO_VOCAB: Record<string, number> = {
     x: 66,
     y: 67,
     z: 68,
-    // IPA vowels
     ɑ: 69,
     ɐ: 70,
     ɒ: 71,
@@ -74,7 +69,6 @@ export const KOKORO_VOCAB: Record<string, number> = {
     ʊ: 135,
     ʌ: 138,
     œ: 120,
-    // IPA consonants
     β: 75,
     ɕ: 77,
     ç: 78,
@@ -107,13 +101,11 @@ export const KOKORO_VOCAB: Record<string, number> = {
     ʎ: 143,
     ʒ: 147,
     ʔ: 148,
-    // Suprasegmentals
     ˈ: 156,
     ˌ: 157,
     ː: 158,
     ʰ: 162,
     ʲ: 164,
-    // Affricates
     ʣ: 18,
     ʥ: 19,
     ʦ: 20,
@@ -175,7 +167,7 @@ type KokoroInputIds = {
     inputIds: BigInt64Array;
     /**
      * Number of phoneme tokens BEFORE padding.
-     * Used to index the voice embedding file: style = voices[tokenCount] * shape [1,256].
+     * Used to index the voice embedding: style = voices[tokenCount] * shape [1,256].
      */
     tokenCount: number;
     /**

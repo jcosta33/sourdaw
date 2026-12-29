@@ -186,8 +186,8 @@ vi.mock('../../repositories/webLlm/isWebLlmLoaded', () => ({
     isWebLlmLoaded: () => true,
 }));
 
-// An exhaustive factory has to cover every name this spec's module graph reads from the barrel, not
-// only the ones the spec drives. The mentor lesson generator binds `analyzeCurrentMix` while
+// An exhaustive factory has to cover every name this test's module graph imports, not
+// only the ones the test drives. The mentor lesson generator binds `analyzeCurrentMix` while
 // its module evaluates, so omitting it fails the whole file at import rather than at a call. The
 // tool catalog reads the measurement metric ids while it evaluates, for the same reason.
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
@@ -575,7 +575,7 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
                     },
                 },
             ],
-            // #4729: a provider that omits usage entirely. A hosted run may not spend its
+            // A provider that omits usage entirely. A hosted run may not spend its
             // remoteTokens budget on unreported estimates before the loop's own turn limit ends it.
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -674,11 +674,10 @@ describe('stem import and starting mix workflow', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
@@ -1913,9 +1912,8 @@ describe('stem import and starting mix workflow', () => {
         expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
     });
 
-    // replaceCrdtDoc moves the identity epoch the way the branch routes do, pinned in
-    // branchSwitchProjectIdentity.integration.spec.ts; this case observes the epoch gate at
-    // inspectAgentProjectDivergence.ts:103.
+    // replaceCrdtDoc moves the identity epoch the way the branch routes do; this case
+    // observes the epoch gate at the divergence inspection.
     it('still hard-invalidates when the document identity moves under a pending proposal', async () => {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
         const confirmation = getPendingActionConfirmation(confirmationId());
