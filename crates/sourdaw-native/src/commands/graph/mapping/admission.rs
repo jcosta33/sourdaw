@@ -169,21 +169,21 @@ pub(in crate::commands::graph) fn map_batch(
     registry.validate_detector_arrival()?;
 
     if !created_strips.is_empty() {
-        let any_solo =
-            registry.vcas.values().any(|v| v.soloed) || registry.strips.values().any(|s| s.soloed);
+        let any_solo = registry.any_soloed();
         for created in created_strips {
-            let Some(strip) = registry.strips.get(&created.strip_id) else {
+            let Some(strip) = registry.strip(&created.strip_id) else {
                 continue;
             };
-            let vca = strip.vca_id.as_ref().and_then(|id| registry.vcas.get(id));
-            let settled_mute_closed = created.initial_muted || vca.is_some_and(|v| v.muted);
-            let effectively_soloed = strip.soloed || vca.is_some_and(|v| v.soloed);
+            let vca = strip.vca_id().and_then(|id| registry.vca(id));
+            let settled_mute_closed = created.initial_muted || vca.is_some_and(|v| v.muted());
+            let effectively_soloed = strip.soloed() || vca.is_some_and(|v| v.soloed());
             let settled_solo_closed = if created.initial_solo_gated {
                 true
-            } else if strip.solo_safe || !any_solo {
+            } else if strip.solo_safe() || !any_solo {
                 false
             } else {
-                !effectively_soloed && !registry.strip_routed_to_effectively_soloed(strip.output)
+                !effectively_soloed
+                    && !registry.strip_routed_to_effectively_soloed(strip.output())
             };
             match ops.get_mut(created.op_index) {
                 Some(GraphCommand::AddTrack(track)) => {
@@ -197,14 +197,12 @@ pub(in crate::commands::graph) fn map_batch(
         }
     }
 
-    registry.automation_pending = budgets.automation;
-    registry.device_param_pending = budgets.device_params;
     // The fence horizon advances with the ledger it numbers. `registry` is
     // the caller's working clone: a batch that maps but is never sent (a
     // refused push, an offline mapping) discards the clone and the count
     // with it, so a committed registry's count is exactly the fences the
     // engine has been handed.
-    registry.batches_sent += 1;
+    registry.commit_queue_budgets(budgets);
 
     // The reports are a final pass over the post-batch registry: what each
     // touched strip's chain really holds after everything applied, never an

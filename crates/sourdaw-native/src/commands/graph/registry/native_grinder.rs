@@ -36,15 +36,70 @@ pub struct GrinderModelReceipt {
 
 #[derive(Clone, Debug)]
 pub(in crate::commands::graph) struct NativeGrinderEntry {
-    pub(in crate::commands::graph) effect: usize,
-    pub(in crate::commands::graph) authority: Arc<AtomicU64>,
-    pub(in crate::commands::graph) request: u64,
-    pub(in crate::commands::graph) lease: Option<Weak<NativeNamLease>>,
-    pub(in crate::commands::graph) applied: Option<Arc<AtomicBool>>,
-    pub(in crate::commands::graph) receipt: GrinderModelReceipt,
+    pub(in crate::commands::graph::registry) effect: usize,
+    pub(in crate::commands::graph::registry) authority: Arc<AtomicU64>,
+    pub(in crate::commands::graph::registry) request: u64,
+    pub(in crate::commands::graph::registry) lease: Option<Weak<NativeNamLease>>,
+    pub(in crate::commands::graph::registry) applied: Option<Arc<AtomicBool>>,
+    pub(in crate::commands::graph::registry) receipt: GrinderModelReceipt,
+}
+
+impl NativeGrinderEntry {
+    pub(in crate::commands::graph) fn new(
+        effect: usize,
+        authority: Arc<AtomicU64>,
+        request: u64,
+        lease: Option<Weak<NativeNamLease>>,
+        applied: Option<Arc<AtomicBool>>,
+        receipt: GrinderModelReceipt,
+    ) -> Self {
+        Self {
+            effect,
+            authority,
+            request,
+            lease,
+            applied,
+            receipt,
+        }
+    }
 }
 
 impl GraphRegistry {
+    pub(in crate::commands::graph) fn insert_grinder_model(
+        &mut self,
+        device_id: String,
+        entry: NativeGrinderEntry,
+    ) {
+        self.grinder_models.insert(device_id, entry);
+    }
+
+    pub(in crate::commands::graph) fn grinder_model_count(&self) -> usize {
+        self.grinder_models.len()
+    }
+
+    pub(in crate::commands::graph) fn prune_grinder_models(&mut self) {
+        self.grinder_models.retain(|id, entry| {
+            self.devices
+                .get(id)
+                .is_some_and(|device| device.native_effect_id == entry.effect)
+        });
+    }
+
+    pub(in crate::commands::graph) fn retire_replaced_grinder_models(
+        &self,
+        replacement: &GraphRegistry,
+    ) {
+        for (id, old) in &self.grinder_models {
+            if !replacement
+                .grinder_models
+                .get(id)
+                .is_some_and(|new| Arc::ptr_eq(&new.authority, &old.authority))
+            {
+                old.authority.store(0, Ordering::Release);
+            }
+        }
+    }
+
     pub(crate) fn native_grinder_readback(&self, engine_id: u64) -> Vec<GrinderModelReceipt> {
         self.grinder_models
             .iter()

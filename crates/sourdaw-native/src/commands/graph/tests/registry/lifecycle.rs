@@ -58,7 +58,7 @@ fn releasing_an_engine_plugin_unlinks_its_chain_entry_from_its_strip() {
         ]),
     )
     .expect("both strips bind their attached instance");
-    let bus_native_id = registry.strips["verb"].native_id;
+    let bus_native_id = registry.strip("verb").unwrap().native_id();
 
     let track_release = registry.release_engine_plugin(1_007);
     assert!(
@@ -77,11 +77,11 @@ fn releasing_an_engine_plugin_unlinks_its_chain_entry_from_its_strip() {
         "the release must name the strip its chain entry left"
     );
     assert!(
-        !registry.devices.contains_key("d-plugin"),
+        !registry.has_device("d-plugin"),
         "the registry no longer holds a device for the released instance"
     );
     assert_eq!(
-        registry.strips["lead"].device_ids,
+        registry.strip("lead").unwrap().device_ids().to_vec(),
         Vec::<String>::new(),
         "the strip's chain no longer lists the released device"
     );
@@ -95,7 +95,7 @@ fn releasing_an_engine_plugin_unlinks_its_chain_entry_from_its_strip() {
         "a bus chain entry is released through the bus op, on its own strip"
     );
     assert_eq!(
-        registry.strips["verb"].device_ids,
+        registry.strip("verb").unwrap().device_ids().to_vec(),
         Vec::<String>::new(),
         "the bus chain no longer lists the released device"
     );
@@ -138,25 +138,24 @@ fn an_engine_restart_clears_the_ledger_and_keeps_the_allocators() {
     registry.record_fenced_batch();
     registry.record_fenced_batch();
     registry.runtime_revision = 7;
-    registry.next_node_id = 9;
-    registry.next_effect_id = FIRST_GRAPH_EFFECT_ID + 2;
-    assert_eq!(registry.batches_sent, 3);
-    assert_eq!(registry.strips.len(), 2);
+    registry.set_allocator_state(9, FIRST_GRAPH_EFFECT_ID + 2);
+    assert_eq!(registry.batches_sent(), 3);
+    assert_eq!(registry.strip_count(), 2);
     assert!(
-        !registry.automation_pending.is_empty(),
+        !registry.automation_pending().is_empty(),
         "the setup must leave a stamp charged, or the clear below proves nothing"
     );
 
     registry.reset_for_engine_restart();
 
-    assert!(registry.strips.is_empty());
-    assert!(registry.devices.is_empty());
-    assert_eq!(registry.track_count, 0);
-    assert_eq!(registry.bus_count, 0);
-    assert!(registry.automation_pending.is_empty());
-    assert!(registry.device_param_pending.is_empty());
+    assert_eq!(registry.strip_count(), 0);
+    assert_eq!(registry.device_count(), 0);
+    assert_eq!(registry.track_count(), 0);
+    assert_eq!(registry.bus_count(), 0);
+    assert!(registry.automation_pending().is_empty());
+    assert!(registry.device_param_pending().is_empty());
     assert_eq!(
-        registry.batches_sent, 0,
+        registry.batches_sent(), 0,
         "the replacing engine drains its own fences from zero"
     );
     assert_eq!(
@@ -200,7 +199,7 @@ fn vca_registry_refusals_teardown_and_atomic_rollback() {
         &mut levain,
     )
     .expect("map VCA batch");
-    assert_eq!(registry.vcas.len(), 1);
+    assert_eq!(registry.vca_count(), 1);
     // VCAs must never appear in track_strip_ids.
     assert_eq!(registry.track_strip_ids().len(), 1);
 
@@ -226,7 +225,7 @@ fn vca_registry_refusals_teardown_and_atomic_rollback() {
     )
     .expect_err("unknown VCA must refuse whole batch");
     assert!(err.to_string().contains("unknown vca 'vca-missing'"));
-    assert!(!registry.vcas.contains_key("vca-2"));
+    assert!(!registry.has_vca("vca-2"));
 
     // Negative VCA multiplier refused.
     let neg_batch = parse_batch(json!({
@@ -248,10 +247,10 @@ fn vca_registry_refusals_teardown_and_atomic_rollback() {
     .expect_err("negative VCA multiplier must be refused");
     assert!(err.to_string().contains("nonnegative f32 gain"));
 
-    // Teardown via take_topology_down emits RemoveVca and clears registry.vcas.
+    // Teardown via take_topology_down emits RemoveVca and clears the registry's VCAs.
     let teardown_ops = registry.take_topology_down();
     assert!(teardown_ops
         .iter()
         .any(|op| matches!(op, GraphCommand::RemoveVca(_))));
-    assert!(registry.vcas.is_empty());
+    assert_eq!(registry.vca_count(), 0);
 }

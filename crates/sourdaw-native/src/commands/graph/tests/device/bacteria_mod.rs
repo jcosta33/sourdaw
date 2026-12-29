@@ -3,7 +3,6 @@ use crate::commands::graph::registry::*;
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
 use serde_json::json;
 use serde_json::Value;
-use std::sync::Arc;
 use crate::commands::graph::tests::support::{batch, map_unbound_batch, sample_pool};
 
 
@@ -17,31 +16,20 @@ fn registry_with_mapped_bacteria(
     effect_id: usize,
 ) -> GraphRegistry {
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.to_string(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.to_string()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.to_string()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.to_string(),
-        DeviceEntry {
-            native_effect_id: effect_id,
-            strip_id: track_id.to_string(),
-            origin: DeviceOrigin::Builtin(BuiltinEffectType::Bacteria),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            effect_id,
+            track_id.to_string(),
+            DeviceOrigin::Builtin(BuiltinEffectType::Bacteria),
+            None,
+            None,
+        ),
     );
     registry
 }
@@ -170,31 +158,20 @@ fn set_device_mod_assignments_on_the_wrong_strip_refuses() {
 #[test]
 fn set_device_mod_assignments_on_a_non_bacteria_builtin_refuses() {
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         "t1".to_string(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec!["d-glu".to_string()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec!["d-glu".to_string()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         "d-glu".to_string(),
-        DeviceEntry {
-            native_effect_id: 3,
-            strip_id: "t1".to_string(),
-            origin: DeviceOrigin::Builtin(BuiltinEffectType::Gluten),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            3,
+            "t1".to_string(),
+            DeviceOrigin::Builtin(BuiltinEffectType::Gluten),
+            None,
+            None,
+        ),
     );
 
     let refusal = map_unbound_batch(

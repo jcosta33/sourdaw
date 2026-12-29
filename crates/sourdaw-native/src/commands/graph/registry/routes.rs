@@ -7,19 +7,114 @@ use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
 pub(in crate::commands::graph) struct AdmittedDetectorRoute {
-    pub(in crate::commands::graph) source_strip_id: String,
-    pub(in crate::commands::graph) target: DetectorTarget,
+    pub(in crate::commands::graph::registry) source_strip_id: String,
+    pub(in crate::commands::graph::registry) target: DetectorTarget,
+}
+
+impl AdmittedDetectorRoute {
+    pub(in crate::commands::graph) fn new(source_strip_id: String, target: DetectorTarget) -> Self {
+        Self {
+            source_strip_id,
+            target,
+        }
+    }
+
+    pub(in crate::commands::graph) const fn target(&self) -> &DetectorTarget {
+        &self.target
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::commands::graph) struct AdmittedClapAuxReturn {
-    pub(in crate::commands::graph) route: ClapAuxReturnRoute,
-    pub(in crate::commands::graph) connected_batch: u64,
+    pub(in crate::commands::graph::registry) route: ClapAuxReturnRoute,
+    pub(in crate::commands::graph::registry) connected_batch: u64,
+}
+
+impl AdmittedClapAuxReturn {
+    pub(in crate::commands::graph) const fn new(
+        route: ClapAuxReturnRoute,
+        connected_batch: u64,
+    ) -> Self {
+        Self {
+            route,
+            connected_batch,
+        }
+    }
+
+    pub(in crate::commands::graph) const fn route(&self) -> ClapAuxReturnRoute {
+        self.route
+    }
+
+    pub(in crate::commands::graph) const fn connected_batch(&self) -> u64 {
+        self.connected_batch
+    }
 }
 
 pub(in crate::commands::graph) type AdmittedClapAuxReturns = [Option<AdmittedClapAuxReturn>; 2];
 
 impl GraphRegistry {
+    pub(in crate::commands::graph) fn detector_route(&self) -> Option<&AdmittedDetectorRoute> {
+        self.detector_route.as_ref()
+    }
+
+    pub(in crate::commands::graph) fn assign_detector_route(
+        &mut self,
+        route: AdmittedDetectorRoute,
+    ) {
+        self.detector_route = Some(route);
+    }
+
+    pub(in crate::commands::graph) fn clear_detector_route(&mut self) {
+        self.detector_route = None;
+    }
+
+    pub(in crate::commands::graph) fn clap_aux_returns(&self) -> AdmittedClapAuxReturns {
+        self.clap_aux_returns
+    }
+
+    pub(in crate::commands::graph) fn replace_clap_aux_returns(
+        &mut self,
+        routes: AdmittedClapAuxReturns,
+    ) {
+        self.clap_aux_returns = routes;
+    }
+
+    pub(in crate::commands::graph) fn set_strip_output(
+        &mut self,
+        strip_id: &str,
+        output: StripOutput,
+    ) -> bool {
+        let Some(strip) = self.strips.get_mut(strip_id) else {
+            return false;
+        };
+        strip.output = output;
+        true
+    }
+
+    pub(in crate::commands::graph) fn push_strip_send(
+        &mut self,
+        strip_id: &str,
+        bus_id: String,
+    ) -> bool {
+        let Some(strip) = self.strips.get_mut(strip_id) else {
+            return false;
+        };
+        strip.send_bus_ids.push(bus_id);
+        true
+    }
+
+    pub(in crate::commands::graph) fn remove_strip_send(
+        &mut self,
+        strip_id: &str,
+        bus_id: &str,
+    ) -> bool {
+        let Some(strip) = self.strips.get_mut(strip_id) else {
+            return false;
+        };
+        strip.send_bus_ids.retain(|id| id != bus_id);
+        true
+    }
+
     /// Whether routing `from` at `target` closes a cycle, walking outputs,
     /// sends and the detector edge. The engine refuses cycles too,
     /// but its refusal is a counted drop on the audio thread; the contract

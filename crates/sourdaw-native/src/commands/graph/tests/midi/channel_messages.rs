@@ -550,11 +550,10 @@ fn only_send_midi_channel_maps_a_non_note_message_onto_a_live_note_command() {
 fn send_midi_channel_refuses_a_crumbs_slot_as_not_a_hosted_plugin_by_name() {
     let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
     let mut registry = registry_with_hosted_device("t1", "d-crumbs");
-    registry
-        .devices
-        .get_mut("d-crumbs")
-        .expect("the fixture registers the device")
-        .origin = DeviceOrigin::Crumbs;
+    assert!(
+        registry.set_device_origin("d-crumbs", DeviceOrigin::Crumbs),
+        "the fixture registers the device"
+    );
 
     let refusal = map_wire_batch(
         &send_midi_channel_batch("t1", "d-crumbs", 0, message),

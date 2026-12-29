@@ -1,3 +1,4 @@
+use super::state::GraphRegistry;
 use daw_engine::scheduler::{BuiltinEffectType, FermenterTelemetry, ScoringTelemetry};
 use std::sync::Arc;
 
@@ -42,9 +43,9 @@ impl DeviceOrigin {
 
 #[derive(Clone, Debug)]
 pub(in crate::commands::graph) struct DeviceEntry {
-    pub(in crate::commands::graph) native_effect_id: usize,
-    pub(in crate::commands::graph) strip_id: String,
-    pub(in crate::commands::graph) origin: DeviceOrigin,
+    pub(in crate::commands::graph::registry) native_effect_id: usize,
+    pub(in crate::commands::graph::registry) strip_id: String,
+    pub(in crate::commands::graph::registry) origin: DeviceOrigin,
     /// The reading handle of the scoring body this device is, and `None` for
     /// every other device.
     ///
@@ -54,17 +55,45 @@ pub(in crate::commands::graph) struct DeviceEntry {
     /// The handle is cloned off the core at registration, because the command
     /// that registers the body moves it onto the ring and that is the last
     /// moment this thread holds it.
-    pub(in crate::commands::graph) scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    pub(in crate::commands::graph::registry) scoring_telemetry: Option<Arc<ScoringTelemetry>>,
     /// The meter and voice-count handle of the Fermenter body this device is,
     /// and `None` for every other device.
     ///
     /// Carried for the same reason as [`Self::scoring_telemetry`]: the body is
     /// moved onto the command ring at registration, so the registry keeps the
     /// handle it can read while the audio thread writes it.
-    pub(in crate::commands::graph) fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
+    pub(in crate::commands::graph::registry) fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 impl DeviceEntry {
+    pub(in crate::commands::graph) fn new(
+        native_effect_id: usize,
+        strip_id: String,
+        origin: DeviceOrigin,
+        scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+        fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
+    ) -> Self {
+        Self {
+            native_effect_id,
+            strip_id,
+            origin,
+            scoring_telemetry,
+            fermenter_telemetry,
+        }
+    }
+
+    pub(in crate::commands::graph) const fn native_effect_id(&self) -> usize {
+        self.native_effect_id
+    }
+
+    pub(in crate::commands::graph) fn strip_id(&self) -> &str {
+        &self.strip_id
+    }
+
+    pub(in crate::commands::graph) const fn origin(&self) -> DeviceOrigin {
+        self.origin
+    }
+
     pub(in crate::commands::graph) fn builtin(&self) -> Option<BuiltinEffectType> {
         self.origin.builtin()
     }
@@ -97,5 +126,75 @@ impl DeviceEntry {
             None => true,
             Some(builtin) => builtin.sounds_notes(),
         }
+    }
+}
+
+impl GraphRegistry {
+    pub(in crate::commands::graph) fn device(&self, device_id: &str) -> Option<&DeviceEntry> {
+        self.devices.get(device_id)
+    }
+
+    pub(in crate::commands::graph) fn has_device(&self, device_id: &str) -> bool {
+        self.devices.contains_key(device_id)
+    }
+
+    pub(in crate::commands::graph) fn device_count(&self) -> usize {
+        self.devices.len()
+    }
+
+    pub(in crate::commands::graph) fn insert_device(
+        &mut self,
+        device_id: String,
+        entry: DeviceEntry,
+    ) {
+        self.devices.insert(device_id, entry);
+    }
+
+    pub(in crate::commands::graph) fn insert_strip_device(
+        &mut self,
+        strip_id: &str,
+        index: usize,
+        device_id: &str,
+    ) -> bool {
+        let Some(strip) = self.strips.get_mut(strip_id) else {
+            return false;
+        };
+        strip.device_ids.insert(index, device_id.to_string());
+        true
+    }
+
+    pub(in crate::commands::graph) fn remove_device(&mut self, device_id: &str) {
+        self.devices.remove(device_id);
+    }
+
+    pub(in crate::commands::graph) fn remove_strip_device(
+        &mut self,
+        strip_id: &str,
+        device_id: &str,
+    ) -> bool {
+        let Some(strip) = self.strips.get_mut(strip_id) else {
+            return false;
+        };
+        strip.device_ids.retain(|id| id != device_id);
+        true
+    }
+
+    pub(in crate::commands::graph) fn hosted_effect_in_chain(&self, effect_id: usize) -> bool {
+        self.devices.values().any(|placed| {
+            placed.origin == DeviceOrigin::Hosted && placed.native_effect_id == effect_id
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn set_device_origin(
+        &mut self,
+        device_id: &str,
+        origin: DeviceOrigin,
+    ) -> bool {
+        let Some(device) = self.devices.get_mut(device_id) else {
+            return false;
+        };
+        device.origin = origin;
+        true
     }
 }

@@ -29,23 +29,22 @@ pub(in crate::commands::graph) fn connect_detector(
     hosted: &HostedInstances,
     ops: &mut Vec<GraphCommand>,
 ) -> Result<(), GraphRefusal> {
-    if registry.detector_route.is_some() {
+    if registry.detector_route().is_some() {
         return Err(GraphRefusal::DetectorDuplicate);
     }
     let source = registry
-        .strips
-        .get(source_strip_id)
+        .strip(source_strip_id)
         .ok_or(GraphRefusal::DetectorEndpoint)?;
     let device = registry
-        .devices
-        .get(&target.device_id)
+        .device(&target.device_id)
         .ok_or(GraphRefusal::DetectorEndpoint)?;
-    if device.origin != DeviceOrigin::Hosted || device.native_effect_id != target.engine_plugin_id {
+    if device.origin() != DeviceOrigin::Hosted
+        || device.native_effect_id() != target.engine_plugin_id
+    {
         return Err(GraphRefusal::DetectorStale);
     }
     let destination = registry
-        .strips
-        .get(&device.strip_id)
+        .strip(device.strip_id())
         .ok_or(GraphRefusal::DetectorEndpoint)?;
     let destination_route = destination.route_target();
     if registry.would_cycle(source, destination_route) {
@@ -59,12 +58,12 @@ pub(in crate::commands::graph) fn connect_detector(
     }
     let port = hosted.map_detector(&target)?;
     let source_route = source.route_target();
-    registry.detector_route = Some(AdmittedDetectorRoute {
-        source_strip_id: source_strip_id.to_owned(),
-        target: target.clone(),
-    });
+    registry.assign_detector_route(AdmittedDetectorRoute::new(
+        source_strip_id.to_owned(),
+        target.clone(),
+    ));
     if let Err(reason) = registry.validate_detector_arrival() {
-        registry.detector_route = None;
+        registry.clear_detector_route();
         return Err(reason);
     }
     ops.push(GraphCommand::SetDetectorRoute(Some(DetectorRoute {
@@ -86,13 +85,12 @@ pub(in crate::commands::graph) fn disconnect_detector(
     ops: &mut Vec<GraphCommand>,
 ) -> Result<(), GraphRefusal> {
     if !registry
-        .detector_route
-        .as_ref()
-        .is_some_and(|route| route.target == target)
+        .detector_route()
+        .is_some_and(|route| route.target() == &target)
     {
         return Err(GraphRefusal::DetectorStale);
     }
-    registry.detector_route = None;
+    registry.clear_detector_route();
     ops.push(GraphCommand::SetDetectorRoute(None));
     Ok(())
 }

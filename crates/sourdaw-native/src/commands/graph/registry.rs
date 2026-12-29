@@ -1,7 +1,9 @@
 //! Authoritative control-side graph state.
 
+pub(super) mod clips;
 pub(super) mod devices;
 pub(super) mod lifecycle;
+pub(super) mod mixer;
 pub(super) mod native_grinder;
 pub(super) mod readback;
 pub(super) mod reports;

@@ -141,10 +141,18 @@ pub(in crate::commands::graph) struct QueueBudgets {
 
 impl QueueBudgets {
     pub(in crate::commands::graph) fn seeded_from(registry: &GraphRegistry) -> Self {
+        registry.seed_queue_budgets()
+    }
+
+    pub(in crate::commands::graph) fn seeded_from_ledgers(
+        automation: &HashMap<AutomationTarget, Vec<PendingStamp>>,
+        device_params: &HashMap<usize, Vec<DeviceParamStamp>>,
+        batches_sent: u64,
+    ) -> Self {
         Self {
-            automation: registry.automation_pending.clone(),
-            device_params: registry.device_param_pending.clone(),
-            charging_batch: registry.batches_sent + 1,
+            automation: automation.clone(),
+            device_params: device_params.clone(),
+            charging_batch: batches_sent + 1,
             immediate_device_parameters: 0,
         }
     }

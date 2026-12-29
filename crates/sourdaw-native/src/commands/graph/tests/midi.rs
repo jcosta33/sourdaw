@@ -9,7 +9,6 @@ use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANG
 use daw_engine::scheduler::GraphCommand;
 use serde_json::json;
 use serde_json::Value;
-use std::sync::Arc;
 use crate::commands::graph::tests::support::{MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, registry_with_hosted_device, sample_pool, schedule_midi_batch, strip_state};
 
 
@@ -337,21 +336,9 @@ fn schedule_midi_refuses_more_notes_than_the_store_holds() {
 #[test]
 fn schedule_midi_refuses_a_device_on_another_strip() {
     let mut registry = registry_with_hosted_device("t1", "d1");
-    registry.strips.insert(
+    registry.insert_strip(
         "t2".to_string(),
-        StripEntry {
-            native_id: 2,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: Vec::new(),
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(2, StripKind::Track, 1.0, false, false, None, true),
     );
     let samples = TimelineSamplePool::default();
     let batch = schedule_midi_batch("t2", "d1", json!([note_at(0.0, 60, 0)]));

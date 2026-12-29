@@ -1,7 +1,5 @@
 use super::super::device::{insert_device_op, map_device, MapEnv};
-use super::super::registry::{
-    touch, DeviceEntry, GraphRegistry, StripEntry, StripKind, StripOutput,
-};
+use super::super::registry::{touch, DeviceEntry, GraphRegistry, StripEntry, StripKind};
 use super::super::wire::{DevicePayload, StripStatePayload};
 use super::units::{fader_gain, finite, immediate_write, pan_position, push_automation};
 use super::MappingContext;
@@ -11,7 +9,6 @@ use daw_engine::timeline::{
     AutomationTarget, ChainEntry, InitialStripGates, TimelineBus, TimelineTrack, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
-use std::sync::Arc;
 
 pub(in crate::commands::graph) fn create_track_strip(
     ctx: MappingContext<'_>,
@@ -32,25 +29,27 @@ pub(in crate::commands::graph) fn create_track_strip(
         touched,
         ..
     } = ctx;
-    if registry.strips.contains_key(track_id) {
+    if registry.has_strip(track_id) {
         return Err(GraphRefusal::StripExists {
             command: "create-track-strip",
             strip_id: track_id.clone(),
         });
     }
-    if registry.track_count == MAX_TIMELINE_TRACKS {
+    if registry.track_count() == MAX_TIMELINE_TRACKS {
         return Err(GraphRefusal::TrackCapacity);
     }
-    let vca_entry =
-        match &state.vca_id {
-            Some(vca_id) => Some(registry.vcas.get(vca_id).cloned().ok_or_else(|| {
-                GraphRefusal::UnknownVca {
+    let vca_native_id = match &state.vca_id {
+        Some(vca_id) => Some(
+            registry
+                .vca(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
                     command: "create-track-strip",
                     vca_id: vca_id.clone(),
-                }
-            })?),
-            None => None,
-        };
+                })?
+                .native_id(),
+        ),
+        None => None,
+    };
     let vca = finite(state.vca_multiplier, "vcaMultiplier")? as f32;
     if vca < 0.0 {
         return Err(GraphRefusal::NegativeVcaMultiplier {
@@ -71,11 +70,8 @@ pub(in crate::commands::graph) fn create_track_strip(
             },
         ),
     ));
-    if let Some(vca_entry) = &vca_entry {
-        ops.push(GraphCommand::SetTrackVca(
-            native_id,
-            Some(vca_entry.native_id),
-        ));
+    if let Some(vca_native_id) = vca_native_id {
+        ops.push(GraphCommand::SetTrackVca(native_id, Some(vca_native_id)));
     }
     if state.soloed {
         ops.push(GraphCommand::SetTrackSolo(native_id, true));
@@ -125,15 +121,15 @@ pub(in crate::commands::graph) fn create_track_strip(
             },
             chain_index,
         ));
-        registry.devices.insert(
+        registry.insert_device(
             device.id.clone(),
-            DeviceEntry {
-                native_effect_id: mapped.effect_id,
-                strip_id: track_id.clone(),
-                origin: mapped.origin,
-                scoring_telemetry: mapped.scoring_telemetry,
-                fermenter_telemetry: mapped.fermenter_telemetry,
-            },
+            DeviceEntry::new(
+                mapped.effect_id,
+                track_id.clone(),
+                mapped.origin,
+                mapped.scoring_telemetry,
+                mapped.fermenter_telemetry,
+            ),
         );
         built_device_ids.push(device.id.clone());
         chain_index += 1;
@@ -145,23 +141,19 @@ pub(in crate::commands::graph) fn create_track_strip(
         });
     }
 
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.clone(),
-        StripEntry {
+        StripEntry::new(
             native_id,
-            kind: StripKind::Track,
-            vca_multiplier: vca,
-            soloed: state.soloed,
-            solo_safe: state.solo_safe,
-            vca_id: state.vca_id.clone(),
-            contributes_audio: *contributes_audio,
-            device_ids: built_device_ids,
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+            StripKind::Track,
+            vca,
+            state.soloed,
+            state.solo_safe,
+            state.vca_id.clone(),
+            *contributes_audio,
+        )
+        .with_device_ids(built_device_ids),
     );
-    registry.track_count += 1;
     touch(touched, track_id);
     Ok(())
 }
@@ -185,25 +177,27 @@ pub(in crate::commands::graph) fn create_bus_strip(
         touched,
         ..
     } = ctx;
-    if registry.strips.contains_key(bus_id) {
+    if registry.has_strip(bus_id) {
         return Err(GraphRefusal::StripExists {
             command: "create-bus-strip",
             strip_id: bus_id.clone(),
         });
     }
-    if registry.bus_count == MAX_TIMELINE_BUSES {
+    if registry.bus_count() == MAX_TIMELINE_BUSES {
         return Err(GraphRefusal::BusCapacity);
     }
-    let vca_entry =
-        match &state.vca_id {
-            Some(vca_id) => Some(registry.vcas.get(vca_id).cloned().ok_or_else(|| {
-                GraphRefusal::UnknownVca {
+    let vca_native_id = match &state.vca_id {
+        Some(vca_id) => Some(
+            registry
+                .vca(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
                     command: "create-bus-strip",
                     vca_id: vca_id.clone(),
-                }
-            })?),
-            None => None,
-        };
+                })?
+                .native_id(),
+        ),
+        None => None,
+    };
     let vca = finite(state.vca_multiplier, "vcaMultiplier")? as f32;
     if vca < 0.0 {
         return Err(GraphRefusal::NegativeVcaMultiplier {
@@ -222,11 +216,8 @@ pub(in crate::commands::graph) fn create_bus_strip(
             solo_gated: state.solo_gated,
         },
     )));
-    if let Some(vca_entry) = &vca_entry {
-        ops.push(GraphCommand::SetBusVca(
-            native_id,
-            Some(vca_entry.native_id),
-        ));
+    if let Some(vca_native_id) = vca_native_id {
+        ops.push(GraphCommand::SetBusVca(native_id, Some(vca_native_id)));
     }
     if state.soloed {
         ops.push(GraphCommand::SetBusSolo(native_id, true));
@@ -276,15 +267,15 @@ pub(in crate::commands::graph) fn create_bus_strip(
             },
             chain_index,
         ));
-        registry.devices.insert(
+        registry.insert_device(
             device.id.clone(),
-            DeviceEntry {
-                native_effect_id: mapped.effect_id,
-                strip_id: bus_id.clone(),
-                origin: mapped.origin,
-                scoring_telemetry: mapped.scoring_telemetry,
-                fermenter_telemetry: mapped.fermenter_telemetry,
-            },
+            DeviceEntry::new(
+                mapped.effect_id,
+                bus_id.clone(),
+                mapped.origin,
+                mapped.scoring_telemetry,
+                mapped.fermenter_telemetry,
+            ),
         );
         built_device_ids.push(device.id.clone());
         chain_index += 1;
@@ -296,23 +287,19 @@ pub(in crate::commands::graph) fn create_bus_strip(
         });
     }
 
-    registry.strips.insert(
+    registry.insert_strip(
         bus_id.clone(),
-        StripEntry {
+        StripEntry::new(
             native_id,
-            kind: StripKind::Bus,
-            vca_multiplier: vca,
-            soloed: state.soloed,
-            solo_safe: state.solo_safe,
-            vca_id: state.vca_id.clone(),
-            contributes_audio: *contributes_audio,
-            device_ids: built_device_ids,
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+            StripKind::Bus,
+            vca,
+            state.soloed,
+            state.solo_safe,
+            state.vca_id.clone(),
+            *contributes_audio,
+        )
+        .with_device_ids(built_device_ids),
     );
-    registry.bus_count += 1;
     touch(touched, bus_id);
     Ok(())
 }
@@ -323,22 +310,17 @@ pub(in crate::commands::graph) fn set_track_input_monitoring(
     track_id: &String,
     enabled: &bool,
 ) -> Result<(), GraphRefusal> {
-    if !enabled && !registry.strips.contains_key(track_id) {
+    if !enabled && !registry.has_strip(track_id) {
         return Ok(());
     }
     let strip = registry
-        .strips
-        .get(track_id)
-        .filter(|strip| strip.kind == StripKind::Track && (!enabled || strip.contributes_audio))
+        .strip(track_id)
+        .filter(|strip| strip.kind() == StripKind::Track && (!enabled || strip.contributes_audio()))
         .ok_or_else(|| GraphRefusal::InputMonitorNeedsCarriedTrack {
             track_id: track_id.clone(),
         })?;
-    let id = strip.native_id;
-    if *enabled {
-        registry.input_monitor_tracks.insert(id);
-    } else {
-        registry.input_monitor_tracks.remove(&id);
-    }
+    let id = strip.native_id();
+    registry.set_input_monitor(id, *enabled);
     ops.push(GraphCommand::SetTrackInputMonitoring(id, *enabled));
     Ok(())
 }
@@ -349,13 +331,13 @@ pub(in crate::commands::graph) fn release_track_input_carrier(
     track_id: &String,
 ) -> Result<(), GraphRefusal> {
     if let Some(strip) = registry
-        .strips
-        .get_mut(track_id)
-        .filter(|strip| strip.kind == StripKind::Track)
+        .strip(track_id)
+        .filter(|strip| strip.kind() == StripKind::Track)
     {
-        registry.input_monitor_tracks.remove(&strip.native_id);
-        ops.push(GraphCommand::ReleaseTrackInputCarrier(strip.native_id));
-        strip.contributes_audio = false;
+        let native_id = strip.native_id();
+        registry.set_input_monitor(native_id, false);
+        ops.push(GraphCommand::ReleaseTrackInputCarrier(native_id));
+        registry.set_track_contributes_audio(track_id, false);
     }
     Ok(())
 }

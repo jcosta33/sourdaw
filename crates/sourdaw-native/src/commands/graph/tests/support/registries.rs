@@ -17,31 +17,20 @@ pub(in crate::commands::graph::tests) fn registry_with_builtin_device(
     builtin: BuiltinEffectType,
 ) -> GraphRegistry {
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.to_string(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.to_string()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.to_string()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.to_string(),
-        DeviceEntry {
-            native_effect_id: IMMEDIATE_PARAM_EFFECT_ID,
-            strip_id: track_id.to_string(),
-            origin: DeviceOrigin::Builtin(builtin),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            IMMEDIATE_PARAM_EFFECT_ID,
+            track_id.to_string(),
+            DeviceOrigin::Builtin(builtin),
+            None,
+            None,
+        ),
     );
     registry
 }
@@ -50,31 +39,20 @@ pub(in crate::commands::graph::tests) fn registry_with_builtin_device(
 /// A registry holding one track strip carrying one hosted device.
 pub(in crate::commands::graph::tests) fn registry_with_hosted_device(track_id: &str, device_id: &str) -> GraphRegistry {
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.to_string(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.to_string()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.to_string()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.to_string(),
-        DeviceEntry {
-            native_effect_id: MIDI_DEVICE_EFFECT_ID,
-            strip_id: track_id.to_string(),
-            origin: DeviceOrigin::Hosted,
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            MIDI_DEVICE_EFFECT_ID,
+            track_id.to_string(),
+            DeviceOrigin::Hosted,
+            None,
+            None,
+        ),
     );
     registry
 }

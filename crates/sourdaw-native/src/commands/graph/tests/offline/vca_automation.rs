@@ -62,13 +62,13 @@ fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
         &mut levain,
     )
     .expect("map vca-fader automation batch");
-    let vca_a_id = registry.vcas["vca-a"].native_id;
-    let vca_b_id = registry.vcas["vca-b"].native_id;
+    let vca_a_id = registry.vca("vca-a").unwrap().native_id();
+    let vca_b_id = registry.vca("vca-b").unwrap().native_id();
     assert!(registry
-        .automation_pending
+        .automation_pending()
         .contains_key(&AutomationTarget::VcaGain(vca_a_id)));
     assert!(registry
-        .automation_pending
+        .automation_pending()
         .contains_key(&AutomationTarget::VcaGain(vca_b_id)));
 
     // Smoothed write on vca-fader is refused.
@@ -115,10 +115,10 @@ fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
     )
     .expect("map clear batch");
     assert!(!registry
-        .automation_pending
+        .automation_pending()
         .contains_key(&AutomationTarget::VcaGain(vca_a_id)));
     assert!(!registry
-        .automation_pending
+        .automation_pending()
         .contains_key(&AutomationTarget::VcaGain(vca_b_id)));
 
     // 2. Bus VCA creation/assignment/solo/solo-safe + replaceTopology teardown.
@@ -194,7 +194,7 @@ fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
         .ops
         .iter()
         .any(|op| matches!(op, GraphCommand::RemoveVca(id) if *id == vca_a_id)));
-    assert!(registry.vcas.is_empty());
+    assert_eq!(registry.vca_count(), 0);
 
     // 3. VcaExists, VcaCapacity (MAX_TIMELINE_VCAS), and gain range refusals.
     let mut cap_commands = Vec::with_capacity(MAX_TIMELINE_VCAS);

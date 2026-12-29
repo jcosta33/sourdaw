@@ -295,7 +295,7 @@ fn a_hosted_plugin_the_engine_holds_is_spliced_onto_a_sounding_strip_by_its_own_
     );
     // The registry never allocated for it, so the next built device takes
     // the first graph effect id.
-    assert_eq!(registry.next_effect_id, FIRST_GRAPH_EFFECT_ID);
+    assert_eq!(registry.allocator_state().1, FIRST_GRAPH_EFFECT_ID);
 }
 
 
@@ -476,7 +476,7 @@ fn a_hosted_parameter_write_maps_to_a_hosted_stamp() {
         vec![(1_007, DeviceParamTarget::Hosted { id: 42 }, 0.5, 48_000)]
     );
     assert_eq!(
-        registry.device_param_pending.get(&1_007).map(Vec::len),
+        registry.device_param_pending().get(&1_007).map(Vec::len),
         Some(1),
         "the stamp is charged against the device's pending window"
     );

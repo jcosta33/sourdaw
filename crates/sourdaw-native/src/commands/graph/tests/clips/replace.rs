@@ -63,7 +63,7 @@ fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
     )
     .expect("the first programme must map");
     let first_ids = added_clip_ids(&first.ops);
-    let t1 = registry.strips["t1"].native_id;
+    let t1 = registry.strip("t1").unwrap().native_id();
 
     let resent = map_unbound_batch(
         &batch(json!([{ "kind": "clear-clips", "trackId": "t1" }, clip_on("t1")])),
@@ -79,18 +79,22 @@ fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
     );
     let replacement = added_clip_ids(&resent.ops);
     assert_eq!(
-        registry.strips["t1"]
-            .clips
+        registry
+            .strip("t1")
+            .unwrap()
+            .clips()
             .iter()
-            .map(|clip| clip.id)
+            .map(|clip| clip.id())
             .collect::<Vec<_>>(),
         replacement
     );
     assert_eq!(
-        registry.strips["t2"]
-            .clips
+        registry
+            .strip("t2")
+            .unwrap()
+            .clips()
             .iter()
-            .map(|clip| clip.id)
+            .map(|clip| clip.id())
             .collect::<Vec<_>>(),
         vec![first_ids[2]]
     );
@@ -169,16 +173,22 @@ async fn unchanged_dense_live_clip_replacement_sends_only_a_fence() {
         let registry = state.graph.lock().unwrap();
         (
             registry
-                .strips
-                .iter()
-                .map(|(id, strip)| {
+                .strip_ids()
+                .map(|id| {
+                    let strip = registry
+                        .strip(id)
+                        .expect("every listed strip is registered");
                     (
-                        id.clone(),
-                        strip.clips.iter().map(|clip| clip.id).collect::<Vec<_>>(),
+                        id.to_owned(),
+                        strip
+                            .clips()
+                            .iter()
+                            .map(|clip| clip.id())
+                            .collect::<Vec<_>>(),
                     )
                 })
                 .collect::<HashMap<_, _>>(),
-            registry.next_node_id,
+            registry.allocator_state().0,
             registry.runtime_revision,
         )
     };
@@ -208,10 +218,13 @@ async fn unchanged_dense_live_clip_replacement_sends_only_a_fence() {
     {
         let registry = state.graph.lock().unwrap();
         assert_eq!(registry.runtime_revision, revision + 1);
-        assert_eq!(registry.next_node_id, allocator);
-        assert!(registry.strips.iter().all(
-            |(id, strip)| ids[id] == strip.clips.iter().map(|clip| clip.id).collect::<Vec<_>>()
-        ));
+        assert_eq!(registry.allocator_state().0, allocator);
+        assert!(registry.strip_ids().all(|id| {
+            let strip = registry
+                .strip(id)
+                .expect("every listed strip is registered");
+            ids[id] == strip.clips().iter().map(|clip| clip.id()).collect::<Vec<_>>()
+        }));
         assert_eq!(
             body, 0,
             "unchanged 48 by 64 clip restatement must not replace the callback programme"

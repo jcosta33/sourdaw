@@ -108,7 +108,7 @@ fn set_master_gain_maps_onto_a_smoother_target_that_charges_no_queue() {
     assert_eq!(mapped.ops.len(), 1, "the command carries nothing else");
     assert!(mapped.reports.is_empty(), "no strip was addressed");
     assert!(
-        registry.automation_pending.is_empty(),
+        registry.automation_pending().is_empty(),
         "a target the engine approaches occupies no parameter queue to charge"
     );
 }
@@ -383,7 +383,7 @@ fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
     assert_eq!(min_loop["loopEnabled"], json!(true));
     let _ = drain_counting_fences(&mut command_rx);
 
-    let batches_before_invalid = state.graph.lock().unwrap().batches_sent;
+    let batches_before_invalid = state.graph.lock().unwrap().batches_sent();
     let invalid = block_on_test(apply_graph_commands(
         json!({
             "schemaVersion": 1,
@@ -407,7 +407,7 @@ fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
     assert_eq!(invalid["application"], "not-applied");
     assert_eq!(drain_counting_fences(&mut command_rx), 0);
     assert_eq!(
-        state.graph.lock().unwrap().batches_sent,
+        state.graph.lock().unwrap().batches_sent(),
         batches_before_invalid
     );
 }

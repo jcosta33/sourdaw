@@ -21,8 +21,7 @@ pub(in crate::commands::graph) fn map_parameter_write(
 ) -> Result<(), GraphRefusal> {
     let strip_for = |strip_id: &String| {
         registry
-            .strips
-            .get(strip_id)
+            .strip(strip_id)
             .ok_or_else(|| GraphRefusal::UnknownStrip {
                 command: "write-parameter",
                 strip_id: strip_id.clone(),
@@ -45,48 +44,50 @@ pub(in crate::commands::graph) fn map_parameter_write(
             StripParameterTargetPayload::TrackMuteGate { track_id } => {
                 let strip = strip_for(track_id)?;
                 let closed = gate_step("track-mute-gate")?;
-                match strip.kind {
+                match strip.kind() {
                     StripKind::Track => {
-                        ops.push(GraphCommand::SetTrackMute(strip.native_id, closed))
+                        ops.push(GraphCommand::SetTrackMute(strip.native_id(), closed))
                     }
-                    StripKind::Bus => ops.push(GraphCommand::SetBusMute(strip.native_id, closed)),
+                    StripKind::Bus => {
+                        ops.push(GraphCommand::SetBusMute(strip.native_id(), closed))
+                    }
                 }
                 return Ok(());
             }
             StripParameterTargetPayload::TrackSoloGate { track_id } => {
                 let strip = strip_for(track_id)?;
                 let closed = gate_step("track-solo-gate")?;
-                match strip.kind {
+                match strip.kind() {
                     StripKind::Track => {
-                        ops.push(GraphCommand::SetTrackSoloGate(strip.native_id, closed))
+                        ops.push(GraphCommand::SetTrackSoloGate(strip.native_id(), closed))
                     }
                     StripKind::Bus => {
-                        ops.push(GraphCommand::SetBusSoloGate(strip.native_id, closed))
+                        ops.push(GraphCommand::SetBusSoloGate(strip.native_id(), closed))
                     }
                 }
                 return Ok(());
             }
             StripParameterTargetPayload::TrackFader { track_id } => {
                 let strip = strip_for(track_id)?;
-                let target = match strip.kind {
-                    StripKind::Track => AutomationTarget::TrackGain(strip.native_id),
-                    StripKind::Bus => AutomationTarget::BusGain(strip.native_id),
+                let target = match strip.kind() {
+                    StripKind::Track => AutomationTarget::TrackGain(strip.native_id()),
+                    StripKind::Bus => AutomationTarget::BusGain(strip.native_id()),
                 };
                 (strip, target, |value, strip| {
-                    fader_gain(value, strip.vca_multiplier)
+                    fader_gain(value, strip.vca_multiplier())
                 })
             }
             StripParameterTargetPayload::TrackPan { track_id } => {
                 let strip = strip_for(track_id)?;
-                let target = match strip.kind {
-                    StripKind::Track => AutomationTarget::TrackPan(strip.native_id),
-                    StripKind::Bus => AutomationTarget::BusPan(strip.native_id),
+                let target = match strip.kind() {
+                    StripKind::Track => AutomationTarget::TrackPan(strip.native_id()),
+                    StripKind::Bus => AutomationTarget::BusPan(strip.native_id()),
                 };
                 (strip, target, |value, _| pan_position(value))
             }
             StripParameterTargetPayload::TrackSendLevel { track_id, bus_id } => {
                 let strip = strip_for(track_id)?;
-                if !strip.send_bus_ids.iter().any(|id| id == bus_id) {
+                if !strip.send_bus_ids().iter().any(|id| id == bus_id) {
                     return Err(GraphRefusal::NoSend {
                         command: "write-parameter",
                         track_id: track_id.clone(),
@@ -95,28 +96,26 @@ pub(in crate::commands::graph) fn map_parameter_write(
                 }
                 let destination =
                     registry
-                        .strips
-                        .get(bus_id)
+                        .strip(bus_id)
                         .ok_or_else(|| GraphRefusal::UnknownBus {
                             command: "write-parameter",
                             bus_id: bus_id.clone(),
                         })?;
-                let target = match strip.kind {
+                let target = match strip.kind() {
                     StripKind::Track => AutomationTarget::TrackSendLevel {
-                        track_id: strip.native_id,
-                        bus_id: destination.native_id,
+                        track_id: strip.native_id(),
+                        bus_id: destination.native_id(),
                     },
                     StripKind::Bus => AutomationTarget::BusSendLevel {
-                        source_bus_id: strip.native_id,
-                        bus_id: destination.native_id,
+                        source_bus_id: strip.native_id(),
+                        bus_id: destination.native_id(),
                     },
                 };
                 (strip, target, |value, _| send_level(value))
             }
             StripParameterTargetPayload::VcaFader { vca_id } => {
                 let vca = registry
-                    .vcas
-                    .get(vca_id)
+                    .vca(vca_id)
                     .ok_or_else(|| GraphRefusal::UnknownVca {
                         command: "write-parameter",
                         vca_id: vca_id.clone(),
@@ -156,7 +155,7 @@ pub(in crate::commands::graph) fn map_parameter_write(
                     },
                 };
                 return push_automation(
-                    AutomationTarget::VcaGain(vca.native_id),
+                    AutomationTarget::VcaGain(vca.native_id()),
                     automation_write,
                     budgets,
                     ops,
@@ -210,16 +209,14 @@ pub(in crate::commands::graph) fn set_strip_vca_multiplier(
     if value < 0.0 || value > f32::MAX as f64 {
         return Err(GraphRefusal::VcaMultiplierRange);
     }
-    let strip = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
-            command: "set-strip-vca-multiplier",
-            strip_id: track_id.clone(),
-        })?;
     // The following raw fader replay maps through this working value.
     // No callback operation is needed until that replay is admitted.
-    strip.vca_multiplier = value as f32;
+    if !registry.set_strip_vca_multiplier(track_id, value as f32) {
+        return Err(GraphRefusal::UnknownStrip {
+            command: "set-strip-vca-multiplier",
+            strip_id: track_id.clone(),
+        });
+    }
     Ok(())
 }
 
@@ -231,13 +228,13 @@ pub(in crate::commands::graph) fn create_vca_track(
     muted: &bool,
     soloed: &bool,
 ) -> Result<(), GraphRefusal> {
-    if registry.vcas.contains_key(vca_id) {
+    if registry.has_vca(vca_id) {
         return Err(GraphRefusal::VcaExists {
             command: "create-vca-track",
             vca_id: vca_id.clone(),
         });
     }
-    if registry.vcas.len() == MAX_TIMELINE_VCAS {
+    if registry.vca_count() == MAX_TIMELINE_VCAS {
         return Err(GraphRefusal::VcaCapacity);
     }
     let initial_gain = match gain {
@@ -251,14 +248,7 @@ pub(in crate::commands::graph) fn create_vca_track(
         *muted,
         *soloed,
     )));
-    registry.vcas.insert(
-        vca_id.clone(),
-        VcaEntry {
-            native_id,
-            muted: *muted,
-            soloed: *soloed,
-        },
-    );
+    registry.insert_vca(vca_id.clone(), VcaEntry::new(native_id, *muted, *soloed));
     Ok(())
 }
 
@@ -268,22 +258,16 @@ pub(in crate::commands::graph) fn remove_vca_track(
     budgets: &mut QueueBudgets,
     vca_id: &String,
 ) -> Result<(), GraphRefusal> {
-    let vca = registry
-        .vcas
-        .remove(vca_id)
-        .ok_or_else(|| GraphRefusal::UnknownVca {
+    let Some(native_id) = registry.remove_vca_and_detach(vca_id) else {
+        return Err(GraphRefusal::UnknownVca {
             command: "remove-vca-track",
             vca_id: vca_id.clone(),
-        })?;
-    for strip in registry.strips.values_mut() {
-        if strip.vca_id.as_deref() == Some(vca_id.as_str()) {
-            strip.vca_id = None;
-        }
-    }
+        });
+    };
     budgets
         .automation
-        .remove(&AutomationTarget::VcaGain(vca.native_id));
-    ops.push(GraphCommand::RemoveVca(vca.native_id));
+        .remove(&AutomationTarget::VcaGain(native_id));
+    ops.push(GraphCommand::RemoveVca(native_id));
     Ok(())
 }
 
@@ -296,16 +280,15 @@ pub(in crate::commands::graph) fn set_vca_multiplier(
 ) -> Result<(), GraphRefusal> {
     let value = vca_gain_value(*multiplier, "set-vca-multiplier")?;
     let vca = registry
-        .vcas
-        .get(vca_id)
+        .vca(vca_id)
         .ok_or_else(|| GraphRefusal::UnknownVca {
             command: "set-vca-multiplier",
             vca_id: vca_id.clone(),
         })?;
     budgets
         .automation
-        .remove(&AutomationTarget::VcaGain(vca.native_id));
-    ops.push(GraphCommand::SetVcaGain(vca.native_id, value));
+        .remove(&AutomationTarget::VcaGain(vca.native_id()));
+    ops.push(GraphCommand::SetVcaGain(vca.native_id(), value));
     Ok(())
 }
 
@@ -315,15 +298,13 @@ pub(in crate::commands::graph) fn set_vca_mute(
     vca_id: &String,
     muted: &bool,
 ) -> Result<(), GraphRefusal> {
-    let vca = registry
-        .vcas
-        .get_mut(vca_id)
-        .ok_or_else(|| GraphRefusal::UnknownVca {
+    let Some(native_id) = registry.set_vca_mute(vca_id, *muted) else {
+        return Err(GraphRefusal::UnknownVca {
             command: "set-vca-mute",
             vca_id: vca_id.clone(),
-        })?;
-    vca.muted = *muted;
-    ops.push(GraphCommand::SetVcaMute(vca.native_id, *muted));
+        });
+    };
+    ops.push(GraphCommand::SetVcaMute(native_id, *muted));
     Ok(())
 }
 
@@ -333,15 +314,13 @@ pub(in crate::commands::graph) fn set_vca_solo(
     vca_id: &String,
     soloed: &bool,
 ) -> Result<(), GraphRefusal> {
-    let vca = registry
-        .vcas
-        .get_mut(vca_id)
-        .ok_or_else(|| GraphRefusal::UnknownVca {
+    let Some(native_id) = registry.set_vca_solo(vca_id, *soloed) else {
+        return Err(GraphRefusal::UnknownVca {
             command: "set-vca-solo",
             vca_id: vca_id.clone(),
-        })?;
-    vca.soloed = *soloed;
-    ops.push(GraphCommand::SetVcaSolo(vca.native_id, *soloed));
+        });
+    };
+    ops.push(GraphCommand::SetVcaSolo(native_id, *soloed));
     Ok(())
 }
 
@@ -354,27 +333,24 @@ pub(in crate::commands::graph) fn set_strip_vca_assignment(
     let native_vca_id = match vca_id {
         Some(id) => Some(
             registry
-                .vcas
-                .get(id)
+                .vca(id)
                 .ok_or_else(|| GraphRefusal::UnknownVca {
                     command: "set-strip-vca-assignment",
                     vca_id: id.clone(),
                 })?
-                .native_id,
+                .native_id(),
         ),
         None => None,
     };
-    let strip = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    let Some((kind, native_id)) = registry.assign_strip_vca(track_id, vca_id.clone()) else {
+        return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-vca-assignment",
             strip_id: track_id.clone(),
-        })?;
-    strip.vca_id = vca_id.clone();
-    ops.push(match strip.kind {
-        StripKind::Track => GraphCommand::SetTrackVca(strip.native_id, native_vca_id),
-        StripKind::Bus => GraphCommand::SetBusVca(strip.native_id, native_vca_id),
+        });
+    };
+    ops.push(match kind {
+        StripKind::Track => GraphCommand::SetTrackVca(native_id, native_vca_id),
+        StripKind::Bus => GraphCommand::SetBusVca(native_id, native_vca_id),
     });
     Ok(())
 }
@@ -385,17 +361,15 @@ pub(in crate::commands::graph) fn set_strip_solo(
     track_id: &String,
     soloed: &bool,
 ) -> Result<(), GraphRefusal> {
-    let strip = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    let Some((kind, native_id)) = registry.set_strip_solo(track_id, *soloed) else {
+        return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-solo",
             strip_id: track_id.clone(),
-        })?;
-    strip.soloed = *soloed;
-    ops.push(match strip.kind {
-        StripKind::Track => GraphCommand::SetTrackSolo(strip.native_id, *soloed),
-        StripKind::Bus => GraphCommand::SetBusSolo(strip.native_id, *soloed),
+        });
+    };
+    ops.push(match kind {
+        StripKind::Track => GraphCommand::SetTrackSolo(native_id, *soloed),
+        StripKind::Bus => GraphCommand::SetBusSolo(native_id, *soloed),
     });
     Ok(())
 }
@@ -406,17 +380,15 @@ pub(in crate::commands::graph) fn set_strip_solo_safe(
     track_id: &String,
     solo_safe: &bool,
 ) -> Result<(), GraphRefusal> {
-    let strip = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    let Some((kind, native_id)) = registry.set_strip_solo_safe(track_id, *solo_safe) else {
+        return Err(GraphRefusal::UnknownStrip {
             command: "set-strip-solo-safe",
             strip_id: track_id.clone(),
-        })?;
-    strip.solo_safe = *solo_safe;
-    ops.push(match strip.kind {
-        StripKind::Track => GraphCommand::SetTrackSoloSafe(strip.native_id, *solo_safe),
-        StripKind::Bus => GraphCommand::SetBusSoloSafe(strip.native_id, *solo_safe),
+        });
+    };
+    ops.push(match kind {
+        StripKind::Track => GraphCommand::SetTrackSoloSafe(native_id, *solo_safe),
+        StripKind::Bus => GraphCommand::SetBusSoloSafe(native_id, *solo_safe),
     });
     Ok(())
 }

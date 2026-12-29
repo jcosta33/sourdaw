@@ -50,7 +50,7 @@ fn live_vca_zero_then_half_replays_raw_gain_once_into_actual_pcm() {
           "write": { "shape": "step", "value": 3, "time": 64.0 / 48_000.0 } }
     ]);
     admit_and_send(&mut registry, &mut renderer, change, &samples).unwrap();
-    assert_eq!(registry.strips["t1"].vca_multiplier, 0.5);
+    assert_eq!(registry.strip("t1").unwrap().vca_multiplier(), 0.5);
     let (half_left, half_right) = renderer.render(64);
     assert_eq!(half_left.len(), 64);
     assert_eq!(half_right.len(), 64);
@@ -58,7 +58,7 @@ fn live_vca_zero_then_half_replays_raw_gain_once_into_actual_pcm() {
         .iter()
         .chain(&half_right)
         .all(|value| (*value - 0.75).abs() < 1e-6));
-    let before = registry.batches_sent;
+    let before = registry.batches_sent();
     assert!(admit_and_send(
         &mut registry,
         &mut renderer,
@@ -71,8 +71,8 @@ fn live_vca_zero_then_half_replays_raw_gain_once_into_actual_pcm() {
         &samples,
     )
     .is_err());
-    assert_eq!(registry.strips["t1"].vca_multiplier, 0.5);
-    assert_eq!(registry.batches_sent, before);
+    assert_eq!(registry.strip("t1").unwrap().vca_multiplier(), 0.5);
+    assert_eq!(registry.batches_sent(), before);
 }
 
 
@@ -121,7 +121,7 @@ fn live_vca_removed_fader_restores_raw_base_and_recovers_from_zero() {
         let replay = json!({ "kind": "write-parameter",
             "target": { "kind": "track-fader", "trackId": "t1" },
             "write": { "shape": "step", "time": 64.0 / 48_000.0, "value": 1.5 } });
-        let before = registry.batches_sent;
+        let before = registry.batches_sent();
         assert!(admit_and_send(
             &mut registry,
             &mut renderer,
@@ -132,7 +132,7 @@ fn live_vca_removed_fader_restores_raw_base_and_recovers_from_zero() {
             &samples,
         )
         .is_err());
-        assert_eq!(registry.batches_sent, before);
+        assert_eq!(registry.batches_sent(), before);
         let (rejected_left, rejected_right) = renderer.render(64);
         assert_eq!(rejected_left.len(), 64);
         assert_eq!(rejected_right.len(), 64);

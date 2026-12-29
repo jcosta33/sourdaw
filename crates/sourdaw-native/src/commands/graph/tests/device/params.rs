@@ -5,7 +5,6 @@ use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
 use daw_engine::timeline::{BuiltinParamName, DeviceParam, DeviceParamTarget, MAX_TRACK_DEVICES};
 use serde_json::json;
 use serde_json::Value;
-use std::sync::Arc;
 use crate::commands::graph::tests::device::{builtin_param_writes, immediate_writes, map_immediate, set_device_parameters_batch};
 use crate::commands::graph::tests::support::{batch, map_unbound_batch, registered_effect_ids, registry_with_builtin_device, sample_pool, strip_state};
 
@@ -15,31 +14,20 @@ fn write_device_parameter_resolves_every_known_device_param_and_refuses_unknown(
     let mut registry = GraphRegistry::default();
     let track_id = "t1".to_string();
     let device_id = "d1".to_string();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.clone(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.clone()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.clone()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.clone(),
-        DeviceEntry {
-            native_effect_id: 1,
-            strip_id: track_id.clone(),
-            origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            1,
+            track_id.clone(),
+            DeviceOrigin::Builtin(BuiltinEffectType::Knead),
+            None,
+            None,
+        ),
     );
 
     let samples = TimelineSamplePool::default();
@@ -117,31 +105,20 @@ fn write_device_parameter_at_a_fermenter_carries_the_instruments_own_name() {
     let track_id = "t1".to_string();
     let device_id = "d-ferm".to_string();
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.clone(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.clone()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.clone()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.clone(),
-        DeviceEntry {
-            native_effect_id: 1,
-            strip_id: track_id.clone(),
-            origin: DeviceOrigin::Builtin(BuiltinEffectType::Fermenter),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            1,
+            track_id.clone(),
+            DeviceOrigin::Builtin(BuiltinEffectType::Fermenter),
+            None,
+            None,
+        ),
     );
     let samples = TimelineSamplePool::default();
 

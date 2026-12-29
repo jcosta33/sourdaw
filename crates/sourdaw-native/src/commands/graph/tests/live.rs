@@ -132,8 +132,8 @@ fn a_live_topology_batch_maps_and_maps_again_over_itself() {
             .any(|op| matches!(op, GraphCommand::RemoveTrack(_))),
         "a replacing batch tears the previous topology down"
     );
-    assert_eq!(registry.track_count, 3);
-    assert_eq!(registry.bus_count, 1);
+    assert_eq!(registry.track_count(), 3);
+    assert_eq!(registry.bus_count(), 1);
 }
 
 
@@ -208,8 +208,8 @@ fn a_live_topology_batch_with_attached_plugins_binds_them_and_maps_again_over_it
         second.reports[1].device_ids,
         vec!["d-plugin".to_string(), "d-knead".to_string()]
     );
-    assert_eq!(registry.track_count, 3);
-    assert_eq!(registry.bus_count, 1);
+    assert_eq!(registry.track_count(), 3);
+    assert_eq!(registry.bus_count(), 1);
 }
 
 
@@ -279,9 +279,9 @@ fn replacing_a_topology_retires_each_chain_device_before_its_strip() {
         |op, strip| matches!(op, GraphCommand::RemoveBus(id) if *id == strip),
         "bus",
     );
-    assert_eq!(registry.track_count, 0);
-    assert_eq!(registry.bus_count, 0);
-    assert!(registry.devices.is_empty());
+    assert_eq!(registry.track_count(), 0);
+    assert_eq!(registry.bus_count(), 0);
+    assert_eq!(registry.device_count(), 0);
 }
 
 

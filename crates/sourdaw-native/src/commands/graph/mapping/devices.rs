@@ -56,14 +56,13 @@ pub(in crate::commands::graph) fn insert_device(
         ..
     } = ctx;
     let strip = registry
-        .strips
-        .get(track_id)
+        .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "insert-device",
             strip_id: track_id.clone(),
         })?
         .clone();
-    if strip.device_ids.len() == strip_device_capacity(strip.kind) {
+    if strip.device_ids().len() == strip_device_capacity(strip.kind()) {
         return Err(GraphRefusal::ChainAtCapacity {
             track_id: track_id.clone(),
         });
@@ -76,7 +75,7 @@ pub(in crate::commands::graph) fn insert_device(
     let Some(mapped) = map_device(
         device,
         registry,
-        strip.contributes_audio,
+        strip.contributes_audio(),
         MapEnv {
             sample_rate,
             hosted: &mut *hosted,
@@ -88,35 +87,32 @@ pub(in crate::commands::graph) fn insert_device(
     else {
         return Ok(());
     };
-    let insert_at = (*index as usize).min(strip.device_ids.len());
+    let insert_at = (*index as usize).min(strip.device_ids().len());
     ops.push(insert_device_op(
-        strip.kind,
-        strip.native_id,
+        strip.kind(),
+        strip.native_id(),
         ChainEntry {
             effect_id: mapped.effect_id,
             kind: mapped.chain_kind,
         },
         insert_at,
     ));
-    registry.devices.insert(
+    registry.insert_device(
         device.id.clone(),
-        DeviceEntry {
-            native_effect_id: mapped.effect_id,
-            strip_id: track_id.clone(),
-            origin: mapped.origin,
-            scoring_telemetry: mapped.scoring_telemetry,
-            fermenter_telemetry: mapped.fermenter_telemetry,
-        },
+        DeviceEntry::new(
+            mapped.effect_id,
+            track_id.clone(),
+            mapped.origin,
+            mapped.scoring_telemetry,
+            mapped.fermenter_telemetry,
+        ),
     );
-    registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    if !registry.insert_strip_device(track_id, insert_at, &device.id) {
+        return Err(GraphRefusal::UnknownStrip {
             command: "insert-device",
             strip_id: track_id.clone(),
-        })?
-        .device_ids
-        .insert(insert_at, device.id.clone());
+        });
+    }
     Ok(())
 }
 
@@ -129,8 +125,7 @@ pub(in crate::commands::graph) fn remove_device(
     device_id: &String,
 ) -> Result<(), GraphRefusal> {
     let strip = registry
-        .strips
-        .get(track_id)
+        .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "remove-device",
             strip_id: track_id.clone(),
@@ -140,7 +135,7 @@ pub(in crate::commands::graph) fn remove_device(
     // report is what the caller resyncs its chain from and it is owed
     // whether or not an entry leaves here.
     touch(touched, track_id);
-    let Some(device) = registry.devices.get(device_id).cloned() else {
+    let Some(device) = registry.device(device_id).cloned() else {
         // Already absent, which is this command's desired state rather
         // than a fault. Two producers race for the same entry — the
         // live mirror's `remove-device` and the release
@@ -149,7 +144,7 @@ pub(in crate::commands::graph) fn remove_device(
         // succeed, or an ordinary plugin delete refuses a whole batch.
         return Ok(());
     };
-    if device.strip_id != *track_id {
+    if device.strip_id() != track_id.as_str() {
         // A wrong-strip command, not an already-satisfied one: the
         // device exists and this batch is addressing it on a chain it
         // is not on.
@@ -159,10 +154,10 @@ pub(in crate::commands::graph) fn remove_device(
             strip_id: track_id.clone(),
         });
     }
-    ops.push(remove_device_op(strip.kind, strip.native_id, &device));
-    registry.devices.remove(device_id);
-    registry.clear_detector_for_effect(device.native_effect_id);
-    registry.clear_clap_aux_return_for_effect(device.native_effect_id);
+    ops.push(remove_device_op(strip.kind(), strip.native_id(), &device));
+    registry.remove_device(device_id);
+    registry.clear_detector_for_effect(device.native_effect_id());
+    registry.clear_clap_aux_return_for_effect(device.native_effect_id());
     // A retirement takes the device's `DeviceParamQueue` with it,
     // pending changes and all, and graph effect ids are never reused
     // (the allocator is monotonic) — so the ledger's window for this
@@ -170,16 +165,13 @@ pub(in crate::commands::graph) fn remove_device(
     // kind of body the device was: a hosted plugin's stamps are charged
     // against the same per-effect window and leave with the same
     // retirement.
-    budgets.device_params.remove(&device.native_effect_id);
-    registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    budgets.device_params.remove(&device.native_effect_id());
+    if !registry.remove_strip_device(track_id, device_id) {
+        return Err(GraphRefusal::UnknownStrip {
             command: "remove-device",
             strip_id: track_id.clone(),
-        })?
-        .device_ids
-        .retain(|id| id != device_id);
+        });
+    }
     Ok(())
 }
 
@@ -197,13 +189,12 @@ pub(in crate::commands::graph) fn write_device_parameter(
         parameter_id,
     } = target;
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "write-device-parameter",
             device_id: device_id.clone(),
         })?;
-    if device.strip_id != *track_id {
+    if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "write-device-parameter",
             device_id: device_id.clone(),
@@ -263,7 +254,7 @@ pub(in crate::commands::graph) fn write_device_parameter(
             })?,
         ),
     };
-    let effect_id = device.native_effect_id;
+    let effect_id = device.native_effect_id();
     match write {
         DeviceParameterWritePayload::Hold { time } => {
             let at_frame = seconds_to_frames(*time, sample_rate, "write-device-parameter time")?;
@@ -307,13 +298,14 @@ pub(in crate::commands::graph) fn set_grinder_model(
     reset_parameter_ids: &Option<Vec<String>>,
 ) -> Result<(), GraphRefusal> {
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or(GraphRefusal::GrinderModelUnknownDevice)?;
-    if device.strip_id != *track_id || device.builtin() != Some(BuiltinEffectType::Grinder) {
+    if device.strip_id() != track_id.as_str()
+        || device.builtin() != Some(BuiltinEffectType::Grinder)
+    {
         return Err(GraphRefusal::GrinderModelTargetMismatch);
     }
-    let effect_id = device.native_effect_id;
+    let effect_id = device.native_effect_id();
     let resets = match reset_parameter_ids {
         Some(ids) => admit_grinder_preset_parameters(values, ids, device_id, budgets)?,
         None => {
@@ -355,13 +347,12 @@ pub(in crate::commands::graph) fn set_device_parameters(
     values: &HashMap<String, f64>,
 ) -> Result<(), GraphRefusal> {
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-parameters",
             device_id: device_id.clone(),
         })?;
-    if device.strip_id != *track_id {
+    if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-parameters",
             device_id: device_id.clone(),
@@ -381,7 +372,7 @@ pub(in crate::commands::graph) fn set_device_parameters(
     budgets
         .charge_immediate_device_parameters(values.len())
         .map_err(|reason| GraphRefusal::with_command("set-device-parameters", reason))?;
-    let effect_id = device.native_effect_id;
+    let effect_id = device.native_effect_id();
     // No queue charge, unlike the stamped write above: these land on
     // the next drain rather than waiting in the device's
     // `DeviceParamQueue`, so there is no pending window for the ledger
@@ -404,13 +395,12 @@ pub(in crate::commands::graph) fn set_device_bypass(
     bypassed: &bool,
 ) -> Result<(), GraphRefusal> {
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-bypass",
             device_id: device_id.clone(),
         })?;
-    if device.strip_id != *track_id {
+    if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-bypass",
             device_id: device_id.clone(),
@@ -424,7 +414,7 @@ pub(in crate::commands::graph) fn set_device_bypass(
     // the only writer of its bypass. A hosted plugin's own bypass state
     // is written by the plugin host's ordered control path, and a
     // second live writer here would race that order.
-    if device.origin == DeviceOrigin::Hosted {
+    if device.origin() == DeviceOrigin::Hosted {
         return Err(GraphRefusal::HostedBypassElsewhere {
             device_id: device_id.clone(),
         });
@@ -434,7 +424,7 @@ pub(in crate::commands::graph) fn set_device_bypass(
     // window for the ledger to hold open. Its only capacity is the
     // command ring, which `EngineHandle::send_graph_batch_with_headroom`
     // sizes to the batch it is handed, this arm's one op included.
-    ops.push(GraphCommand::SetBypass(device.native_effect_id, *bypassed));
+    ops.push(GraphCommand::SetBypass(device.native_effect_id(), *bypassed));
     Ok(())
 }
 
@@ -447,13 +437,12 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     assignments: &Vec<ModAssignmentPayload>,
 ) -> Result<(), GraphRefusal> {
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command: "set-device-mod-assignments",
             device_id: device_id.clone(),
         })?;
-    if device.strip_id != *track_id {
+    if device.strip_id() != track_id.as_str() {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command: "set-device-mod-assignments",
             device_id: device_id.clone(),
@@ -491,7 +480,7 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     budgets
         .charge_immediate_device_parameters(assignments.len() + 1)
         .map_err(|reason| GraphRefusal::with_command("set-device-mod-assignments", reason))?;
-    let effect_id = device.native_effect_id;
+    let effect_id = device.native_effect_id();
     ops.push(GraphCommand::ClearModAssignments(effect_id));
     for row in assignments {
         let amount = finite(row.amount as f64, "set-device-mod-assignments amount")? as f32;

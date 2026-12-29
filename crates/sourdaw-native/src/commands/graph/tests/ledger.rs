@@ -192,9 +192,9 @@ fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal()
         &samples,
     )
     .unwrap();
-    let effect = registry.devices["d1"].native_effect_id;
-    assert_eq!(registry.device_param_pending[&effect].len(), 32);
-    assert!(registry.device_param_pending[&effect]
+    let effect = registry.device("d1").unwrap().native_effect_id();
+    assert_eq!(registry.device_param_pending()[&effect].len(), 32);
+    assert!(registry.device_param_pending()[&effect]
         .iter()
         .all(|stamp| stamp.param == DeviceParamTarget::Builtin(DeviceParam::RetuneSpeedMs)));
     let step = device_step("t1", "d1", 0.6, 1.0);
@@ -207,7 +207,7 @@ fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal()
     .unwrap();
     let mut overflow = vec![hold.clone()];
     overflow.extend(std::iter::repeat_n(step.clone(), 33));
-    let before = registry.batches_sent;
+    let before = registry.batches_sent();
     assert!(admit_and_send(
         &mut registry,
         &mut renderer,
@@ -216,9 +216,9 @@ fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal()
     )
     .unwrap_err()
     .contains("device-param-queue-capacity"));
-    assert_eq!(registry.batches_sent, before);
-    assert_eq!(registry.device_param_pending[&effect].len(), 33);
-    assert!(registry.device_param_pending[&effect]
+    assert_eq!(registry.batches_sent(), before);
+    assert_eq!(registry.device_param_pending()[&effect].len(), 33);
+    assert!(registry.device_param_pending()[&effect]
         .iter()
         .any(|stamp| stamp.param == DeviceParamTarget::Builtin(DeviceParam::ShiftSemitones)));
     admit_and_send(
@@ -241,7 +241,7 @@ fn device_hold_native_ledger_cancels_only_its_parameter_and_rolls_back_refusal()
     .unwrap();
     admit_and_send(&mut registry, &mut renderer, json!([hold]), &samples).unwrap();
     assert_eq!(
-        registry.device_param_pending[&effect].len(),
+        registry.device_param_pending()[&effect].len(),
         64,
         "A Hold cannot release B headroom"
     );
@@ -283,7 +283,7 @@ fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
         &samples,
     )
     .unwrap();
-    let effect = registry.devices["d1"].native_effect_id;
+    let effect = registry.device("d1").unwrap().native_effect_id();
     let hold = device_hold("t1", "d1", "shift_semitones", 0.75);
     for (track, device, parameter, time) in [
         ("wrong", "d1", "shift_semitones", 0.75),
@@ -292,7 +292,7 @@ fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
         ("t1", "d1", "shift_semitones", -1.0),
         ("t1", "d1", "shift_semitones", 1e20),
     ] {
-        let before = registry.batches_sent;
+        let before = registry.batches_sent();
         assert!(admit_and_send(
             &mut registry,
             &mut renderer,
@@ -300,11 +300,11 @@ fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
             &samples,
         )
         .is_err());
-        assert_eq!(registry.device_param_pending[&effect].len(), 3);
-        assert_eq!(registry.batches_sent, before);
+        assert_eq!(registry.device_param_pending()[&effect].len(), 3);
+        assert_eq!(registry.batches_sent(), before);
     }
     admit_and_send(&mut registry, &mut renderer, json!([hold]), &samples).unwrap();
-    let retained = &registry.device_param_pending[&effect];
+    let retained = &registry.device_param_pending()[&effect];
     assert_eq!(retained.len(), 2);
     assert_eq!(
         retained[0].param,
@@ -325,7 +325,7 @@ fn device_hold_future_time_and_invalid_identity_preserve_the_whole_batch() {
             &samples,
         )
         .is_err());
-        assert_eq!(registry.strips["t1"].vca_multiplier, 1.0);
+        assert_eq!(registry.strip("t1").unwrap().vca_multiplier(), 1.0);
     }
 }
 
@@ -363,7 +363,7 @@ fn device_hold_resolves_hosted_aliases_to_the_same_u32_queue_identity() {
             at_frame: 36_000
         })
     ));
-    let retained = &registry.device_param_pending[&1_007];
+    let retained = &registry.device_param_pending()[&1_007];
     assert_eq!(retained.len(), 2);
     assert_eq!(retained[0].param, DeviceParamTarget::Hosted { id: 42 });
     assert_eq!(retained[0].at_frame, 24_000);
@@ -394,7 +394,7 @@ fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {
         48_000.0,
     )
     .unwrap();
-    let effect_id = registry.devices["d-proof"].native_effect_id;
+    let effect_id = registry.device("d-proof").unwrap().native_effect_id();
     let frequency = DeviceParamTarget::Builtin(DeviceParam::BuiltinNamed(
         builtin_named_parameter("eq_band0_freq", "d-proof").unwrap(),
     ));
@@ -440,7 +440,7 @@ fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {
         }));
     }
     assert_eq!(
-        registry.device_param_pending[&effect_id]
+        registry.device_param_pending()[&effect_id]
             .iter()
             .map(|stamp| (stamp.param, stamp.at_frame))
             .collect::<Vec<_>>(),
@@ -502,7 +502,7 @@ fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {
         ],
         "the mapped Hold must cancel the same tail in the real engine queue"
     );
-    let retained = registry.device_param_pending[&effect_id]
+    let retained = registry.device_param_pending()[&effect_id]
         .iter()
         .map(|stamp| (stamp.param, stamp.at_frame))
         .collect::<Vec<_>>();
@@ -516,15 +516,15 @@ fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {
         ("eq_band0_freq", -1.0),
         ("eq_band0_freq", 1e20),
     ] {
-        let before = registry.batches_sent;
+        let before = registry.batches_sent();
         let refused = batch(json!([
             device_hold("t1", "d-proof", "eq_band0_freq", 0.0),
             device_hold("t1", "d-proof", parameter, time)
         ]));
         assert!(map_unbound_batch(&refused, &mut registry, &samples, 48_000.0).is_err());
-        assert_eq!(registry.batches_sent, before);
+        assert_eq!(registry.batches_sent(), before);
         assert_eq!(
-            registry.device_param_pending[&effect_id]
+            registry.device_param_pending()[&effect_id]
                 .iter()
                 .map(|stamp| (stamp.param, stamp.at_frame))
                 .collect::<Vec<_>>(),

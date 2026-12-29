@@ -148,7 +148,7 @@ pub(in crate::commands::graph::tests) fn native_preparation_revalidates_exact_ti
             let registry = state.graph.lock().unwrap();
             (
                 registry.runtime_revision,
-                registry.batches_sent,
+                registry.batches_sent(),
                 registry.timeline_owner.clone(),
             )
         };
@@ -252,7 +252,7 @@ pub(in crate::commands::graph::tests) fn native_preparation_revalidates_exact_ti
                 assert_eq!(
                     (
                         registry.runtime_revision,
-                        registry.batches_sent,
+                        registry.batches_sent(),
                         registry.timeline_owner.clone()
                     ),
                     baseline,
@@ -303,7 +303,7 @@ pub(in crate::commands::graph::tests) fn native_preparation_revalidates_exact_ti
                 || fences != 0
                 || (
                     registry.runtime_revision,
-                    registry.batches_sent,
+                    registry.batches_sent(),
                     registry.timeline_owner.clone(),
                 ) != baseline
             {

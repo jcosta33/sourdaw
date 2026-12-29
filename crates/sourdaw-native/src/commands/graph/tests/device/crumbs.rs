@@ -42,7 +42,7 @@ fn a_crumbs_device_on_a_strip_the_mix_does_not_carry_is_omitted_rather_than_spli
         "and no write may address it at that id either"
     );
     assert!(
-        !registry.devices.contains_key("d-crumbs"),
+        !registry.has_device("d-crumbs"),
         "an omitted device charges no chain slot"
     );
 }

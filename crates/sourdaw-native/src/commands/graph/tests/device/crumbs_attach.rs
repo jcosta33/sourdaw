@@ -148,10 +148,9 @@ fn a_crumbs_device_splices_the_attached_instance_as_a_strip_generator() {
         "the instance is borrowed, never registered a second time"
     );
     let entry = registry
-        .devices
-        .get("d-crumbs")
+        .device("d-crumbs")
         .expect("the splice registers the device");
-    assert_eq!(entry.origin, DeviceOrigin::Crumbs);
+    assert_eq!(entry.origin(), DeviceOrigin::Crumbs);
     assert!(
         entry.builtin().is_none(),
         "the entry has to read engine-owned, or the release, stamped-write and \
@@ -159,7 +158,7 @@ fn a_crumbs_device_splices_the_attached_instance_as_a_strip_generator() {
     );
     // The registry never allocated for it, so the next built device still
     // takes the first graph effect id.
-    assert_eq!(registry.next_effect_id, FIRST_GRAPH_EFFECT_ID);
+    assert_eq!(registry.allocator_state().1, FIRST_GRAPH_EFFECT_ID);
 }
 
 
@@ -205,7 +204,7 @@ fn a_crumbs_device_with_no_attached_instance_refuses_a_contributing_strip_and_de
         "the report is an observation: the degraded device is visibly absent"
     );
     assert!(inserted_effect_ids(&degraded.ops).is_empty());
-    assert!(!registry.devices.contains_key("d-crumbs"));
+    assert!(!registry.has_device("d-crumbs"));
 }
 
 

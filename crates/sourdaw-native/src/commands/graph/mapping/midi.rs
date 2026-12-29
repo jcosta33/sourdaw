@@ -44,13 +44,12 @@ pub(in crate::commands::graph) fn midi_device_plugin_id(
     command: &'static str,
 ) -> Result<usize, GraphRefusal> {
     let device = registry
-        .devices
-        .get(device_id)
+        .device(device_id)
         .ok_or_else(|| GraphRefusal::UnknownDevice {
             command,
             device_id: device_id.to_string(),
         })?;
-    if device.strip_id != track_id {
+    if device.strip_id() != track_id {
         return Err(GraphRefusal::DeviceNotOnStrip {
             command,
             device_id: device_id.to_string(),
@@ -63,7 +62,7 @@ pub(in crate::commands::graph) fn midi_device_plugin_id(
             device_id: device_id.to_string(),
         });
     }
-    Ok(device.native_effect_id)
+    Ok(device.native_effect_id())
 }
 
 /// The fixed acceptance cutoff a scheduled note carries.
@@ -226,9 +225,8 @@ pub(in crate::commands::graph) fn hosted_device_plugin_id(
 ) -> Result<usize, GraphRefusal> {
     let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
     let hosted = registry
-        .devices
-        .get(device_id)
-        .is_some_and(|device| device.origin == DeviceOrigin::Hosted);
+        .device(device_id)
+        .is_some_and(|device| device.origin() == DeviceOrigin::Hosted);
     if !hosted {
         return Err(GraphRefusal::NotHostedDevice {
             command,
@@ -249,9 +247,8 @@ pub(in crate::commands::graph) fn chase_midi_device_plugin_id(
 ) -> Result<usize, GraphRefusal> {
     let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
     let accepts_chase = registry
-        .devices
-        .get(device_id)
-        .is_some_and(|device| match device.origin {
+        .device(device_id)
+        .is_some_and(|device| match device.origin() {
             DeviceOrigin::Hosted => true,
             DeviceOrigin::Builtin(builtin) => builtin.takes_stored_controllers(),
             DeviceOrigin::Crumbs => false,

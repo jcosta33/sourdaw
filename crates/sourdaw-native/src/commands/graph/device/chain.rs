@@ -46,7 +46,7 @@ pub(in crate::commands::graph) fn charge_chain_slot(
     registry: &GraphRegistry,
     device_id: &str,
 ) -> Result<(), GraphRefusal> {
-    if registry.devices.len() >= TIMELINE_CHAIN_SLOT_BUDGET {
+    if registry.device_count() >= TIMELINE_CHAIN_SLOT_BUDGET {
         return Err(GraphRefusal::ChainSlotBudget {
             device_id: device_id.to_string(),
         });
@@ -75,19 +75,19 @@ pub(in crate::commands::graph) fn remove_device_op(
     match (kind, device.engine_owned()) {
         (StripKind::Track, false) => GraphCommand::RemoveTrackDeviceRetired {
             track_id: native_id,
-            effect_id: device.native_effect_id,
+            effect_id: device.native_effect_id(),
         },
         (StripKind::Track, true) => GraphCommand::RemoveTrackDevice {
             track_id: native_id,
-            effect_id: device.native_effect_id,
+            effect_id: device.native_effect_id(),
         },
         (StripKind::Bus, false) => GraphCommand::RemoveBusDeviceRetired {
             bus_id: native_id,
-            effect_id: device.native_effect_id,
+            effect_id: device.native_effect_id(),
         },
         (StripKind::Bus, true) => GraphCommand::RemoveBusDevice {
             bus_id: native_id,
-            effect_id: device.native_effect_id,
+            effect_id: device.native_effect_id(),
         },
     }
 }

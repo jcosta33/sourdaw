@@ -34,14 +34,13 @@ pub(in crate::commands::graph) fn resolve_route_target(
     // One strip id space: what matters is which registry entry holds the id,
     // not which kind the caller believed it was.
     let entry = registry
-        .strips
-        .get(strip_id)
+        .strip(strip_id)
         .ok_or_else(|| GraphRefusal::RouteTargetUnknown {
             strip_id: strip_id.clone(),
         })?;
-    Ok(match entry.kind {
-        StripKind::Track => StripOutput::Track(entry.native_id),
-        StripKind::Bus => StripOutput::Bus(entry.native_id),
+    Ok(match entry.kind() {
+        StripKind::Track => StripOutput::Track(entry.native_id()),
+        StripKind::Bus => StripOutput::Bus(entry.native_id()),
     })
 }
 
@@ -61,27 +60,24 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
     hosted: &HostedInstances,
 ) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
-        .strips
-        .get(source_track_id)
-        .filter(|track| track.kind == StripKind::Track && track.contributes_audio)
+        .strip(source_track_id)
+        .filter(|track| track.kind() == StripKind::Track && track.contributes_audio())
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let bus = registry
-        .strips
-        .get(bus_id)
-        .filter(|bus| bus.kind == StripKind::Bus)
+        .strip(bus_id)
+        .filter(|bus| bus.kind() == StripKind::Bus)
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let device = registry
-        .devices
-        .get(&source.device_id)
+        .device(&source.device_id)
         .filter(|device| {
-            device.strip_id == source_track_id && device.origin == DeviceOrigin::Hosted
+            device.strip_id() == source_track_id && device.origin() == DeviceOrigin::Hosted
         })
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let instance = hosted
         .instances
         .get(&source.instance_id)
         .filter(|instance| {
-            instance.device.engine_plugin_id == device.native_effect_id
+            instance.device.engine_plugin_id == device.native_effect_id()
                 && instance.device.chain_kind == DeviceKind::Generator
         })
         .ok_or(GraphRefusal::ClapAuxUnavailable)?;
@@ -99,23 +95,23 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
         .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
 
     let candidate = ClapAuxReturnRoute {
-        source_track_id: track.native_id,
-        source_effect_id: device.native_effect_id,
-        bus_id: bus.native_id,
+        source_track_id: track.native_id(),
+        source_effect_id: device.native_effect_id(),
+        bus_id: bus.native_id(),
         port_id: source.port_id,
         layout: binding.layout,
         channels: binding.channels,
     };
-    let mut routes = registry.clap_aux_returns;
+    let mut routes = registry.clap_aux_returns();
     let destination = routes
         .iter()
-        .position(|route| route.is_some_and(|edge| edge.route.bus_id == candidate.bus_id))
+        .position(|route| route.is_some_and(|edge| edge.route().bus_id == candidate.bus_id))
         .or_else(|| routes.iter().position(Option::is_none))
         .ok_or(GraphRefusal::ClapAuxCapacity)?;
     for route in routes
         .iter()
         .flatten()
-        .map(|edge| edge.route)
+        .map(|edge| edge.route())
         .filter(|route| route.bus_id != candidate.bus_id)
     {
         if !candidate.shares_instrument_with(route) {
@@ -131,10 +127,10 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
             strip_id: source_track_id.to_owned(),
         });
     }
-    routes[destination] = Some(AdmittedClapAuxReturn {
-        route: candidate,
-        connected_batch: registry.batches_sent + 1,
-    });
+    routes[destination] = Some(AdmittedClapAuxReturn::new(
+        candidate,
+        registry.batches_sent() + 1,
+    ));
     Ok(routes)
 }
 
@@ -143,9 +139,9 @@ pub(in crate::commands::graph) fn set_clap_aux_returns(
     ops: &mut Vec<GraphCommand>,
     routes: AdmittedClapAuxReturns,
 ) {
-    registry.clap_aux_returns = routes;
+    registry.replace_clap_aux_returns(routes);
     ops.push(GraphCommand::SetClapAuxReturns(
-        routes.map(|slot| slot.map(|edge| edge.route)),
+        routes.map(|slot| slot.map(|edge| edge.route())),
     ));
 }
 
@@ -162,11 +158,11 @@ pub(in crate::commands::graph) fn resolve_live_clap_return(
         .bus_native_id(bus_id)
         .ok_or(GraphRefusal::ClapAuxUnavailable)?;
     let slot = registry
-        .clap_aux_returns
+        .clap_aux_returns()
         .iter()
         .position(|slot| {
             slot.is_some_and(|edge| {
-                edge.route.bus_id == bus && edge.connected_batch == connected_batch
+                edge.route().bus_id == bus && edge.connected_batch() == connected_batch
             })
         })
         .ok_or(GraphRefusal::ClapAuxUnavailable)?;
@@ -199,7 +195,7 @@ pub(in crate::commands::graph) fn disconnect_clap_aux_return(
     if hosted.law == HostedBindingLaw::Offline {
         return Err(GraphRefusal::ClapAuxOffline);
     }
-    let mut routes = registry.clap_aux_returns;
+    let mut routes = registry.clap_aux_returns();
     match (bus_id, engine_incarnation) {
         (Some(bus_id), Some(expected)) => {
             if registry.engine_incarnation().as_ref() != Some(expected) {
@@ -209,7 +205,7 @@ pub(in crate::commands::graph) fn disconnect_clap_aux_return(
                 return Ok(());
             };
             for route in &mut routes {
-                if route.is_some_and(|edge| edge.route.bus_id == native_id) {
+                if route.is_some_and(|edge| edge.route().bus_id == native_id) {
                     *route = None;
                 }
             }
@@ -238,7 +234,7 @@ pub(in crate::commands::graph) fn disconnect_live_clap_aux_return(
     }
     let (slot, _) =
         resolve_live_clap_return(registry, bus_id, engine_incarnation, *connected_batch)?;
-    let mut routes = registry.clap_aux_returns;
+    let mut routes = registry.clap_aux_returns();
     routes[slot] = None;
     set_clap_aux_returns(registry, ops, routes);
     Ok(())
@@ -252,8 +248,7 @@ pub(in crate::commands::graph) fn set_track_output(
 ) -> Result<(), GraphRefusal> {
     let output = resolve_route_target(registry, target)?;
     let strip = registry
-        .strips
-        .get(track_id)
+        .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "set-track-output",
             strip_id: track_id.clone(),
@@ -266,18 +261,16 @@ pub(in crate::commands::graph) fn set_track_output(
         });
     }
     let route = route_target_for(output);
-    ops.push(match strip.kind {
-        StripKind::Track => GraphCommand::SetTrackOutput(strip.native_id, route),
-        StripKind::Bus => GraphCommand::SetBusOutput(strip.native_id, route),
+    ops.push(match strip.kind() {
+        StripKind::Track => GraphCommand::SetTrackOutput(strip.native_id(), route),
+        StripKind::Bus => GraphCommand::SetBusOutput(strip.native_id(), route),
     });
-    registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    if !registry.set_strip_output(track_id, output) {
+        return Err(GraphRefusal::UnknownStrip {
             command: "set-track-output",
             strip_id: track_id.clone(),
-        })?
-        .output = output;
+        });
+    }
     Ok(())
 }
 
@@ -290,44 +283,42 @@ pub(in crate::commands::graph) fn add_send(
     level: &f64,
 ) -> Result<(), GraphRefusal> {
     let source = registry
-        .strips
-        .get(track_id)
+        .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "add-send",
             strip_id: track_id.clone(),
         })?;
-    if source.send_bus_ids.iter().any(|id| id == bus_id) {
+    if source.send_bus_ids().iter().any(|id| id == bus_id) {
         return Err(GraphRefusal::AlreadySends {
             track_id: track_id.clone(),
             bus_id: bus_id.clone(),
         });
     }
-    if source.send_bus_ids.len() == MAX_TRACK_SENDS {
+    if source.send_bus_ids().len() == MAX_TRACK_SENDS {
         return Err(GraphRefusal::SendCapacity {
             track_id: track_id.clone(),
         });
     }
     let destination = registry
-        .strips
-        .get(bus_id)
+        .strip(bus_id)
         .ok_or_else(|| GraphRefusal::UnknownBus {
             command: "add-send",
             bus_id: bus_id.clone(),
         })?;
-    if destination.kind != StripKind::Bus {
+    if destination.kind() != StripKind::Bus {
         return Err(GraphRefusal::SendTargetIsTrack {
             bus_id: bus_id.clone(),
         });
     }
-    if registry.would_cycle(source, StripOutput::Bus(destination.native_id)) {
+    if registry.would_cycle(source, StripOutput::Bus(destination.native_id())) {
         return Err(GraphRefusal::ClosesCycle {
             command: "add-send",
             strip_id: track_id.clone(),
         });
     }
-    let source_kind = source.kind;
-    let source_native = source.native_id;
-    let bus_native = destination.native_id;
+    let source_kind = source.kind();
+    let source_native = source.native_id();
+    let bus_native = destination.native_id();
     let tap = match tap {
         SendTapPayload::PreFader => daw_engine::timeline::SendTap::PreFader,
         SendTapPayload::PostFader => daw_engine::timeline::SendTap::PostFader,
@@ -354,15 +345,12 @@ pub(in crate::commands::graph) fn add_send(
             delay,
         },
     });
-    registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    if !registry.push_strip_send(track_id, bus_id.clone()) {
+        return Err(GraphRefusal::UnknownStrip {
             command: "add-send",
             strip_id: track_id.clone(),
-        })?
-        .send_bus_ids
-        .push(bus_id.clone());
+        });
+    }
     Ok(())
 }
 
@@ -373,13 +361,12 @@ pub(in crate::commands::graph) fn remove_send(
     bus_id: &String,
 ) -> Result<(), GraphRefusal> {
     let source = registry
-        .strips
-        .get(track_id)
+        .strip(track_id)
         .ok_or_else(|| GraphRefusal::UnknownStrip {
             command: "remove-send",
             strip_id: track_id.clone(),
         })?;
-    if !source.send_bus_ids.iter().any(|id| id == bus_id) {
+    if !source.send_bus_ids().iter().any(|id| id == bus_id) {
         return Err(GraphRefusal::NoSend {
             command: "remove-send",
             track_id: track_id.clone(),
@@ -387,29 +374,26 @@ pub(in crate::commands::graph) fn remove_send(
         });
     }
     let destination = registry
-        .strips
-        .get(bus_id)
+        .strip(bus_id)
         .ok_or_else(|| GraphRefusal::UnknownBus {
             command: "remove-send",
             bus_id: bus_id.clone(),
         })?;
-    ops.push(match source.kind {
+    ops.push(match source.kind() {
         StripKind::Track => GraphCommand::RemoveSend {
-            track_id: source.native_id,
-            bus_id: destination.native_id,
+            track_id: source.native_id(),
+            bus_id: destination.native_id(),
         },
         StripKind::Bus => GraphCommand::RemoveBusSend {
-            source_bus_id: source.native_id,
-            bus_id: destination.native_id,
+            source_bus_id: source.native_id(),
+            bus_id: destination.native_id(),
         },
     });
-    let source = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    if !registry.remove_strip_send(track_id, bus_id) {
+        return Err(GraphRefusal::UnknownStrip {
             command: "remove-send",
             strip_id: track_id.clone(),
-        })?;
-    source.send_bus_ids.retain(|id| id != bus_id);
+        });
+    }
     Ok(())
 }

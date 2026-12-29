@@ -26,21 +26,18 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         command: "schedule-clip",
         strip_id: playback.track_id.clone(),
     };
-    let strip = registry
-        .strips
-        .get(&playback.track_id)
-        .ok_or_else(unknown_strip)?;
-    if strip.kind == StripKind::Bus {
+    let strip = registry.strip(&playback.track_id).ok_or_else(unknown_strip)?;
+    if strip.kind() == StripKind::Bus {
         return Err(GraphRefusal::ClipOnBus {
             track_id: playback.track_id.clone(),
         });
     }
-    if strip.clips.len() == MAX_TRACK_CLIPS {
+    if strip.clips().len() == MAX_TRACK_CLIPS {
         return Err(GraphRefusal::ClipCapacity {
             track_id: playback.track_id.clone(),
         });
     }
-    let native_track_id = strip.native_id;
+    let native_track_id = strip.native_id();
     let (sample, material_identity) = samples
         .resolve_timeline_sample(
             timeline_lease,
@@ -166,16 +163,14 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         playback_rate: effective_rate,
     };
     let clip_id = registry.allocate_node_id();
-    let realized = RealizedClip {
-        id: clip_id,
-        material: material_identity.cloned(),
+    let realized = RealizedClip::new(
+        clip_id,
+        material_identity.cloned(),
         placement,
         window,
-        fade: actual_playback.fade,
+        actual_playback,
         scope,
-        rate: actual_playback.playback_rate.to_bits(),
-        gain: actual_playback.gain.to_bits(),
-    };
+    );
     let clip = TimelineClip::new(
         clip_id,
         // Shared, never copied: a take comped into forty regions, or looped
@@ -192,14 +187,9 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         parent_length: window.parent_length,
     })?;
     ops.push(GraphCommand::AddClip(native_track_id, clip));
-    Arc::make_mut(
-        &mut registry
-            .strips
-            .get_mut(&playback.track_id)
-            .ok_or_else(unknown_strip)?
-            .clips,
-    )
-    .push(realized);
+    if !registry.push_strip_clip(&playback.track_id, realized) {
+        return Err(unknown_strip());
+    }
     Ok(())
 }
 
@@ -282,21 +272,18 @@ pub(in crate::commands::graph) fn map_clear_clips(
     registry: &mut GraphRegistry,
     ops: &mut Vec<GraphCommand>,
 ) -> Result<(), GraphRefusal> {
-    let strip = registry
-        .strips
-        .get_mut(track_id)
-        .ok_or_else(|| GraphRefusal::UnknownStrip {
+    let Some((native_track_id, clips)) = registry.take_strip_clips(track_id) else {
+        return Err(GraphRefusal::UnknownStrip {
             command: "clear-clips",
             strip_id: track_id.to_owned(),
-        })?;
+        });
+    };
     // A bus holds no clips (`schedule-clip` refuses one), so clearing it
     // removes nothing.
-    let native_track_id = strip.native_id;
-    let clips = std::mem::take(&mut strip.clips);
     ops.extend(
         clips
             .iter()
-            .map(|clip| GraphCommand::RemoveClip(native_track_id, clip.id)),
+            .map(|clip| GraphCommand::RemoveClip(native_track_id, clip.id())),
     );
     Ok(())
 }
@@ -341,34 +328,30 @@ pub(in crate::commands::graph) fn elide_unchanged_clip_replacement(
     let Some(strips) = canonical_clip_replacement(batch) else {
         return;
     };
-    let matches: Option<Vec<_>> = working
-        .strips
-        .iter_mut()
-        .filter(|(id, _)| strips.contains(id.as_str()))
-        .map(|(id, new)| {
-            let old = installed.strips.get(id)?;
-            if old.clips.len() != new.clips.len()
-                || !old
-                    .clips
-                    .iter()
-                    .zip(new.clips.iter())
-                    .all(|(a, b)| a.identical(b))
-            {
-                return None;
-            }
-            Some((new, &old.clips))
-        })
+    let matching: Vec<&str> = working
+        .strip_ids()
+        .filter(|id| strips.contains(id))
         .collect();
-    let Some(matches) = matches else {
-        return;
-    };
-    if matches.len() != strips.len() {
+    if matching.len() != strips.len() {
         return;
     }
-    for (new, clips) in matches {
-        new.clips = Arc::clone(clips);
+    let mut replacements = Vec::with_capacity(matching.len());
+    for id in matching {
+        let Some(old) = installed.strip_clips(id) else {
+            return;
+        };
+        let Some(new) = working.strip_clips(id) else {
+            continue;
+        };
+        if old.len() != new.len() || !old.iter().zip(new.iter()).all(|(a, b)| a.identical(b)) {
+            return;
+        }
+        replacements.push((id.to_owned(), Arc::clone(old)));
     }
-    working.next_node_id = installed.next_node_id;
+    for (id, clips) in replacements {
+        working.replace_strip_clips(&id, clips);
+    }
+    working.rewind_node_allocator_to(installed);
     mapped.ops.clear();
 }
 

@@ -345,7 +345,7 @@ fn a_rolling_return_preserves_its_gate_until_its_strip_is_recreated() {
             "replacing topology never locates"
         );
         send_mapped(renderer, mapped.ops);
-        registry.strips["return"].native_id
+        registry.strip("return").unwrap().native_id()
     };
     let sample = |renderer: &mut OfflineRenderer| {
         let (left, right) = renderer.render(1);
@@ -381,7 +381,7 @@ fn a_rolling_return_preserves_its_gate_until_its_strip_is_recreated() {
         &samples,
     )
     .unwrap();
-    assert_eq!(registry.strips["return"].native_id, first_bus);
+    assert_eq!(registry.strip("return").unwrap().native_id(), first_bus);
     let closing_after_update = sample(&mut renderer);
     // The next frame follows the existing 5 ms decay, including across this fence.
     let expected = DRY.1 + (closing.1 - DRY.1) * (-1.0 / (RATE * 0.005)).exp();

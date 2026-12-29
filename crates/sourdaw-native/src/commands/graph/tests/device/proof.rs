@@ -87,7 +87,10 @@ fn proof_registry_hold_ignores_metadata_and_graph_bypass_but_keeps_runtime_ab() 
         48_000.0,
     )
     .unwrap();
-    let effect_id = registry.devices["d-proof"].native_effect_id;
+    let effect_id = registry
+        .device("d-proof")
+        .expect("the strip fixture registers its device")
+        .native_effect_id();
     for parameter in ["target_mode", "target_lufs", "bypass"] {
         let mapped = map_unbound_batch(
             &batch(json!([device_hold("t1", "d-proof", parameter, 0.5)])),
@@ -97,7 +100,7 @@ fn proof_registry_hold_ignores_metadata_and_graph_bypass_but_keeps_runtime_ab() 
         )
         .unwrap();
         assert!(mapped.ops.is_empty(), "{parameter} has no DSP queue");
-        assert!(registry.device_param_pending.is_empty());
+        assert!(registry.device_param_pending().is_empty());
     }
     for parameter in ["ab_bypass", "dither_bits"] {
         let mapped = map_unbound_batch(
@@ -116,7 +119,7 @@ fn proof_registry_hold_ignores_metadata_and_graph_bypass_but_keeps_runtime_ab() 
                 if *held_effect == effect_id && *param == target
         ));
         assert!(
-            registry.device_param_pending.is_empty(),
+            registry.device_param_pending().is_empty(),
             "Hold charges no slot"
         );
     }
@@ -146,7 +149,10 @@ fn proof_product_wire_clamps_dither_bits_for_records_immediate_and_scheduled_wri
             48_000.0,
         )
         .unwrap();
-        let effect_id = registry.devices["d-proof"].native_effect_id;
+        let effect_id = registry
+            .device("d-proof")
+            .expect("the strip fixture registers its device")
+            .native_effect_id();
         let immediate = map_unbound_batch(
             &batch(json!([{"kind":"set-device-parameters","trackId":"t1","deviceId":"d-proof","values":patch}])),
             &mut registry.clone(),

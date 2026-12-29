@@ -317,5 +317,5 @@ fn one_bad_command_refuses_the_whole_batch_and_leaves_the_registry_untouched() {
     assert!(refusal.contains("unknown strip 'missing'"));
     // The working clone is discarded on refusal; the committed registry
     // never saw the valid half of the batch.
-    assert!(registry.strips.is_empty());
+    assert_eq!(registry.strip_count(), 0);
 }

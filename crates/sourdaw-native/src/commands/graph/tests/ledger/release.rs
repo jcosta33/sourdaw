@@ -55,8 +55,8 @@ fn landed_writes_release_the_ledger_for_later_batches() {
     // Everything sent has landed and the last echo covers it: the ledger
     // drains to empty, not merely below capacity.
     registry.release_landed(renderer.graph_progress());
-    assert!(registry.device_param_pending.is_empty());
-    assert!(registry.automation_pending.is_empty());
+    assert!(registry.device_param_pending().is_empty());
+    assert!(registry.automation_pending().is_empty());
 }
 
 
@@ -137,7 +137,7 @@ fn the_ledger_never_releases_ahead_of_the_echo() {
     .expect("a future-stamped write admits into a freed window");
     renderer.render(512);
     registry.release_landed(renderer.graph_progress());
-    let pending: usize = registry.device_param_pending.values().map(Vec::len).sum();
+    let pending: usize = registry.device_param_pending().values().map(Vec::len).sum();
     assert_eq!(
         pending, 1,
         "the unreached future stamp must stay charged after every landed one released"
@@ -191,7 +191,7 @@ fn a_stamp_at_the_echoed_playhead_stays_charged_until_the_next_block() {
         "the echo must land exactly on the stamp for this test to discriminate"
     );
     registry.release_landed(progress);
-    let charged: usize = registry.device_param_pending.values().map(Vec::len).sum();
+    let charged: usize = registry.device_param_pending().values().map(Vec::len).sum();
     assert_eq!(
         charged, 1,
         "a stamp at the echoed playhead is due in the block that has not run: it stays charged"
@@ -202,7 +202,7 @@ fn a_stamp_at_the_echoed_playhead_stays_charged_until_the_next_block() {
     renderer.render(BLOCK as usize);
     registry.release_landed(renderer.graph_progress());
     assert!(
-        registry.device_param_pending.is_empty(),
+        registry.device_param_pending().is_empty(),
         "the stamp releases once the echoed playhead is strictly past it"
     );
 }
@@ -232,7 +232,7 @@ fn a_batchs_reported_number_is_the_one_its_writes_were_charged_against() {
         &samples,
     )
     .expect("the setup batch maps");
-    assert_eq!(registry.batches_sent, 1);
+    assert_eq!(registry.batches_sent(), 1);
 
     // The maps install's fence, published outside `map_batch`.
     let maps_batch = registry.record_fenced_batch();
@@ -247,18 +247,18 @@ fn a_batchs_reported_number_is_the_one_its_writes_were_charged_against() {
     .expect("the write admits");
 
     assert_eq!(
-        registry.batches_sent, 3,
+        registry.batches_sent(), 3,
         "the write's batch is numbered after the maps fence, not over it"
     );
     let charged: Vec<u64> = registry
-        .automation_pending
+        .automation_pending()
         .values()
         .flatten()
         .map(|stamp| stamp.admitted_batch)
         .collect();
     assert_eq!(
         charged,
-        vec![registry.batches_sent],
+        vec![registry.batches_sent()],
         "the reported number and the ledger's stamps are one number"
     );
 }
@@ -301,11 +301,11 @@ fn an_applied_batch_reports_the_fence_it_published() {
     {
         let registry = state.graph.lock().expect("the registry is readable");
         assert_eq!(
-            reported, registry.batches_sent,
+            reported, registry.batches_sent(),
             "the reported number is the ledger's own count of fences sent"
         );
         let charged: Vec<u64> = registry
-            .automation_pending
+            .automation_pending()
             .values()
             .flatten()
             .map(|stamp| stamp.admitted_batch)

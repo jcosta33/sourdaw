@@ -1,7 +1,6 @@
 use crate::commands::graph::registry::*;
 use crate::state::TimelineSamplePool;
 use daw_engine::scheduler::BuiltinEffectType;
-use std::sync::Arc;
 use crate::commands::graph::tests::support::{map_unbound_batch, only_control_op, only_note_op, registry_with_builtin_device, registry_with_hosted_device, send_midi_control_batch, send_midi_note_batch};
 
 
@@ -10,21 +9,9 @@ use crate::commands::graph::tests::support::{map_unbound_batch, only_control_op,
 #[test]
 fn send_midi_note_at_a_device_on_another_strip_is_refused() {
     let mut registry = registry_with_hosted_device("t1", "d1");
-    registry.strips.insert(
+    registry.insert_strip(
         "t2".to_string(),
-        StripEntry {
-            native_id: 2,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: Vec::new(),
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(2, StripKind::Track, 1.0, false, false, None, true),
     );
     let batch = send_midi_note_batch("t2", "d1", 60, 100, 0, true);
 

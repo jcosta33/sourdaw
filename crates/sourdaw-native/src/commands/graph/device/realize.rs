@@ -27,7 +27,7 @@ pub(in crate::commands::graph) fn map_device(
         levain_banks,
         ops,
     } = env;
-    if registry.devices.contains_key(&device.id) {
+    if registry.has_device(&device.id) {
         return Err(GraphRefusal::DeviceAlreadyInChain {
             device_id: device.id.clone(),
         });
@@ -68,9 +68,7 @@ pub(in crate::commands::graph) fn map_device(
         // The scheduler owns one placement per native effect. Reject aliases
         // at each splice so removing the first claimant later in this batch
         // cannot leave a registry row the audio graph refused to install.
-        if registry.devices.values().any(|placed| {
-            placed.origin == DeviceOrigin::Hosted && placed.native_effect_id == effect_id
-        }) {
+        if registry.hosted_effect_in_chain(effect_id) {
             return Err(GraphRefusal::HostedInstanceAlreadyInChain {
                 instance_id: instance_id.to_owned(),
             });

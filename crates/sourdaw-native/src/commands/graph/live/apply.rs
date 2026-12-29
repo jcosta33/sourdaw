@@ -15,8 +15,6 @@ use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::GraphBatchError;
 use serde_json::Value;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
 
 /// Apply one `AudioGraphCommandBatch` to the live native engine.
 ///
@@ -206,7 +204,7 @@ pub(in crate::commands) async fn apply_live_batch(
     let engine_id = engine.instance_id();
     let sample_rate = engine.sample_rate();
     let baseline_revision = registry_guard.runtime_revision;
-    let baseline_fence = registry_guard.batches_sent;
+    let baseline_fence = registry_guard.batches_sent();
     if !native_inputs.is_empty() && baseline_fence >= 9_007_199_254_740_991 {
         return result_json(&GraphApplyResultPayload::rejected(
             "Native NAM fence exceeds JSON safe integer range".into(),
@@ -252,12 +250,7 @@ pub(in crate::commands) async fn apply_live_batch(
 
     elide_unchanged_clip_replacement(&batch, &registry_guard, &mut working, &mut mapped);
 
-    working.grinder_models.retain(|id, entry| {
-        working
-            .devices
-            .get(id)
-            .is_some_and(|device| device.native_effect_id == entry.effect)
-    });
+    working.prune_grinder_models();
     drop(levain_banks);
     drop(samples);
     // A preview-only batch has nothing to prepare, so its lookup and fence
@@ -336,7 +329,7 @@ pub(in crate::commands) async fn apply_live_batch(
     if engine.instance_id() != engine_id
         || engine.sample_rate() != sample_rate
         || registry_guard.runtime_revision != baseline_revision
-        || registry_guard.batches_sent != baseline_fence
+        || registry_guard.batches_sent() != baseline_fence
     {
         return result_json(&GraphApplyResultPayload::rejected(
             "Native graph/engine generation changed during preparation".into(),
@@ -359,10 +352,10 @@ pub(in crate::commands) async fn apply_live_batch(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
         }
-        if let Some(route) = &working.detector_route {
+        if let Some(route) = working.detector_route() {
             let binding = match &prepared_detector {
                 Some(admission) => admission.binding(),
-                None => hosted.map_detector(&route.target),
+                None => hosted.map_detector(route.target()),
             };
             let port = match binding {
                 Ok(port) => port,
@@ -464,7 +457,7 @@ pub(in crate::commands) async fn apply_live_batch(
         registry_guard.timeline_owner.as_deref(),
         working.timeline_owner.as_deref(),
         registry_guard.engine_epoch,
-        working.batches_sent,
+        working.batches_sent(),
     );
     drop(samples);
 
@@ -474,7 +467,7 @@ pub(in crate::commands) async fn apply_live_batch(
     // under a new native id resolves here. Registry, then engine, then the
     // recorded arm — the order the arm command takes them in too.
     crate::commands::engine_retrospective::apply_desired_retrospective_arm(state, &working, engine);
-    engine.set_timeline_input_monitoring(!working.input_monitor_tracks.is_empty());
+    engine.set_timeline_input_monitoring(working.has_input_monitoring());
 
     // The batch is fenced, so this call is `applied` and nothing below can turn
     // it into anything else. That is the whole reason a hosted plugin loaded
@@ -502,7 +495,7 @@ pub(in crate::commands) async fn apply_live_batch(
     // `map_batch` advanced this count for the fence just published, so it is
     // the number the engine's `batches_applied` reaches when this batch drains
     // — the same number the ledger stamped every write in it with.
-    let admitted_batch = working.batches_sent;
+    let admitted_batch = working.batches_sent();
     drop(engine_guard);
     let attached_plugins = if rolling_aux.is_some() {
         Vec::new()
@@ -523,15 +516,7 @@ pub(in crate::commands) async fn apply_live_batch(
         .collect();
     working.runtime_revision = registry_guard.runtime_revision + 1;
     let revision = working.runtime_revision;
-    for (id, old) in &registry_guard.grinder_models {
-        if !working
-            .grinder_models
-            .get(id)
-            .is_some_and(|new| Arc::ptr_eq(&new.authority, &old.authority))
-        {
-            old.authority.store(0, Ordering::Release);
-        }
-    }
+    registry_guard.retire_replaced_grinder_models(&working);
     *registry_guard = working;
     let mut applied = GraphApplyResultPayload::applied(
         correlation,

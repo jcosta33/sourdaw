@@ -52,8 +52,8 @@ fn a_send_whose_source_is_a_bus_maps_onto_the_bus_send_commands() {
     )
     .expect("a bus sends into a bus natively");
 
-    let verb = registry.strips["verb"].native_id;
-    let squash = registry.strips["squash"].native_id;
+    let verb = registry.strip("verb").unwrap().native_id();
+    let squash = registry.strip("squash").unwrap().native_id();
     assert!(mapped.ops.iter().any(|op| matches!(
         op,
         GraphCommand::AddBusSend {

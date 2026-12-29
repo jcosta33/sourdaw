@@ -7,7 +7,6 @@ use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, PluginCore};
 use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam, DeviceParamTarget};
 use serde_json::json;
 use serde_json::Value;
-use std::sync::Arc;
 use crate::commands::graph::tests::device::{builtin_param_writes, inserted_chain_kinds};
 use crate::commands::graph::tests::support::{MIDI_PROBABILITY_SEED, batch, map_unbound_batch, midi_batch, note_at, sample_pool, strip_state, strip_with_device};
 
@@ -30,31 +29,20 @@ fn write_device_parameter_at_a_grand_boule_carries_the_instruments_own_name() {
     let track_id = "t1".to_string();
     let device_id = "d-gb".to_string();
     let mut registry = GraphRegistry::default();
-    registry.strips.insert(
+    registry.insert_strip(
         track_id.clone(),
-        StripEntry {
-            native_id: 1,
-            kind: StripKind::Track,
-            vca_multiplier: 1.0,
-            soloed: false,
-            solo_safe: false,
-            vca_id: None,
-            contributes_audio: true,
-            device_ids: vec![device_id.clone()],
-            clips: Arc::new(Vec::new()),
-            send_bus_ids: Vec::new(),
-            output: StripOutput::Master,
-        },
+        StripEntry::new(1, StripKind::Track, 1.0, false, false, None, true)
+            .with_device_ids(vec![device_id.clone()]),
     );
-    registry.devices.insert(
+    registry.insert_device(
         device_id.clone(),
-        DeviceEntry {
-            native_effect_id: 1,
-            strip_id: track_id.clone(),
-            origin: DeviceOrigin::Builtin(BuiltinEffectType::GrandBoule),
-            scoring_telemetry: None,
-            fermenter_telemetry: None,
-        },
+        DeviceEntry::new(
+            1,
+            track_id.clone(),
+            DeviceOrigin::Builtin(BuiltinEffectType::GrandBoule),
+            None,
+            None,
+        ),
     );
     let samples = TimelineSamplePool::default();
 

@@ -161,10 +161,11 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
     let mut metadata = Vec::with_capacity(inputs.len());
     for (input, plan) in inputs.iter().zip(plans) {
         let device = working
-            .devices
-            .get(input.device)
+            .device(input.device)
             .ok_or(GraphRefusal::NamTargetMissing)?;
-        if device.strip_id != input.strip || device.builtin() != Some(BuiltinEffectType::Grinder) {
+        if device.strip_id() != input.strip
+            || device.builtin() != Some(BuiltinEffectType::Grinder)
+        {
             return Err(GraphRefusal::NamTargetGenerationMismatch);
         }
         let (authority, request, applied) = if input.initial {
@@ -176,7 +177,7 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
                 .iter()
                 .find_map(|op| match op {
                     GraphCommand::SetGrinderModel { effect_id, update }
-                        if *effect_id == device.native_effect_id =>
+                        if *effect_id == device.native_effect_id() =>
                     {
                         Some(&update.admission)
                     }
@@ -197,13 +198,13 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
                 plan: plan.clone(),
                 target: NativeNamTarget {
                     engine: engine_id,
-                    effect: device.native_effect_id,
+                    effect: device.native_effect_id(),
                 },
                 authority: Arc::clone(&authority),
                 request,
             });
         }
-        metadata.push((device.native_effect_id, authority, request, applied));
+        metadata.push((device.native_effect_id(), authority, request, applied));
     }
     // Reserve the whole atomic transaction before the first parser/constructor.
     let mut leases = transaction.reserve(&reservations)?.into_iter();
@@ -258,20 +259,13 @@ pub(in crate::commands::graph) fn prepare_native_grinders(
             request_id: input.request.into(),
             content_hash: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
         };
-        working.grinder_models.insert(
+        working.insert_grinder_model(
             input.device.into(),
-            NativeGrinderEntry {
-                effect,
-                authority,
-                request,
-                lease: witness,
-                applied,
-                receipt: receipt.clone(),
-            },
+            NativeGrinderEntry::new(effect, authority, request, witness, applied, receipt.clone()),
         );
         receipts.push(receipt);
     }
-    if working.grinder_models.len() > 64 {
+    if working.grinder_model_count() > 64 {
         return Err(GraphRefusal::NamReceiptMetadataLimit);
     }
     Ok(receipts)

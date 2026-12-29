@@ -14,19 +14,19 @@ pub(in crate::commands::graph) const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
-    pub(in crate::commands::graph) strips: HashMap<String, StripEntry>,
-    pub(in crate::commands::graph) vcas: HashMap<String, VcaEntry>,
-    pub(in crate::commands::graph) input_monitor_tracks: HashSet<usize>,
-    pub(in crate::commands::graph) devices: HashMap<String, DeviceEntry>,
-    pub(in crate::commands::graph) detector_route: Option<AdmittedDetectorRoute>,
-    pub(in crate::commands::graph) clap_aux_returns: AdmittedClapAuxReturns,
-    pub(in crate::commands::graph) track_count: usize,
-    pub(in crate::commands::graph) bus_count: usize,
-    pub(in crate::commands::graph) next_node_id: usize,
-    pub(in crate::commands::graph) next_effect_id: usize,
+    pub(in crate::commands::graph::registry) strips: HashMap<String, StripEntry>,
+    pub(in crate::commands::graph::registry) vcas: HashMap<String, VcaEntry>,
+    pub(in crate::commands::graph::registry) input_monitor_tracks: HashSet<usize>,
+    pub(in crate::commands::graph::registry) devices: HashMap<String, DeviceEntry>,
+    pub(in crate::commands::graph::registry) detector_route: Option<AdmittedDetectorRoute>,
+    pub(in crate::commands::graph::registry) clap_aux_returns: AdmittedClapAuxReturns,
+    pub(in crate::commands::graph::registry) track_count: usize,
+    pub(in crate::commands::graph::registry) bus_count: usize,
+    pub(in crate::commands::graph::registry) next_node_id: usize,
+    pub(in crate::commands::graph::registry) next_effect_id: usize,
     pub(crate) runtime_revision: u64,
     pub(crate) engine_epoch: u64,
-    pub(in crate::commands::graph) engine_lifetime: uuid::Uuid,
+    pub(in crate::commands::graph::registry) engine_lifetime: uuid::Uuid,
     /// Fenced batches this registry has committed onto the live engine's
     /// ring — the control-side twin of the drain's `batches_applied` count.
     /// Every send is one fence ([`daw_engine::EngineHandle::send_graph_batch`])
@@ -39,10 +39,12 @@ pub struct GraphRegistry {
     /// only over-refuses, but the invariant belongs where the counter lives.
     /// [`GraphRegistry::reset_for_engine_restart`] is where a restart
     /// discharges it.
-    pub(in crate::commands::graph) batches_sent: u64,
-    pub(in crate::commands::graph) automation_pending: HashMap<AutomationTarget, Vec<PendingStamp>>,
-    pub(in crate::commands::graph) device_param_pending: HashMap<usize, Vec<DeviceParamStamp>>,
-    pub(in crate::commands::graph) grinder_models: HashMap<String, NativeGrinderEntry>,
+    pub(in crate::commands::graph::registry) batches_sent: u64,
+    pub(in crate::commands::graph::registry) automation_pending:
+        HashMap<AutomationTarget, Vec<PendingStamp>>,
+    pub(in crate::commands::graph::registry) device_param_pending:
+        HashMap<usize, Vec<DeviceParamStamp>>,
+    pub(in crate::commands::graph::registry) grinder_models: HashMap<String, NativeGrinderEntry>,
 }
 
 impl Default for GraphRegistry {

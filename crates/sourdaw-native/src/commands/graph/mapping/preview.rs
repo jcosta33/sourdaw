@@ -21,14 +21,12 @@ impl GrandBoulePreviewAddress {
         registry: &GraphRegistry,
     ) -> Result<usize, GraphRefusal> {
         let device = registry
-            .devices
-            .get(&self.device_id)
+            .device(&self.device_id)
             .filter(|device| {
-                device.strip_id == self.track_id
+                device.strip_id() == self.track_id
                     && registry
-                        .strips
-                        .get(&self.track_id)
-                        .is_some_and(|strip| strip.device_ids.contains(&self.device_id))
+                        .strip(&self.track_id)
+                        .is_some_and(|strip| strip.device_ids().contains(&self.device_id))
             })
             .ok_or(GraphRefusal::PreviewTargetOffStrip)?;
         if device.builtin() != Some(BuiltinEffectType::GrandBoule) {
@@ -37,11 +35,12 @@ impl GrandBoulePreviewAddress {
         let incarnation = registry
             .engine_incarnation()
             .ok_or(GraphRefusal::PreviewIncarnationUnavailable)?;
-        if self.generation != grand_boule_preview_generation(&incarnation, device.native_effect_id)
+        if self.generation
+            != grand_boule_preview_generation(&incarnation, device.native_effect_id())
         {
             return Err(GraphRefusal::PreviewGenerationStale);
         }
-        Ok(device.native_effect_id)
+        Ok(device.native_effect_id())
     }
 }
 

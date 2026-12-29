@@ -83,7 +83,7 @@ fn a_stamp_a_whole_loop_pass_walked_past_releases_on_the_seam() {
     );
 
     let charged = |registry: &GraphRegistry| -> usize {
-        registry.automation_pending.values().map(Vec::len).sum()
+        registry.automation_pending().values().map(Vec::len).sum()
     };
 
     registry.release_landed(closed);
@@ -111,7 +111,7 @@ fn a_stamp_a_whole_loop_pass_walked_past_releases_on_the_seam() {
     );
     registry.release_landed(walked);
     let left: Vec<u64> = registry
-        .automation_pending
+        .automation_pending()
         .values()
         .flatten()
         .map(|stamp| stamp.at_frame)

@@ -191,4 +191,10 @@ impl GraphRegistry {
             self.runtime_revision,
         )
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_allocator_state(&mut self, next_node_id: usize, next_effect_id: usize) {
+        self.next_node_id = next_node_id;
+        self.next_effect_id = next_effect_id;
+    }
 }

@@ -1,8 +1,13 @@
-use super::super::ledger::proven_popped;
+use super::super::ledger::{proven_popped, QueueBudgets};
 use super::state::GraphRegistry;
 use super::strips::StripKind;
 use daw_engine::scheduler::{FermenterReading, GraphProgressSnapshot, ScoringReading};
 use std::collections::{BTreeMap, HashMap};
+
+#[cfg(test)]
+use super::super::ledger::{DeviceParamStamp, PendingStamp};
+#[cfg(test)]
+use daw_engine::timeline::AutomationTarget;
 
 impl GraphRegistry {
     pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
@@ -46,6 +51,24 @@ impl GraphRegistry {
         self.batches_sent
     }
 
+    pub(in crate::commands::graph) fn batches_sent(&self) -> u64 {
+        self.batches_sent
+    }
+
+    pub(in crate::commands::graph) fn seed_queue_budgets(&self) -> QueueBudgets {
+        QueueBudgets::seeded_from_ledgers(
+            &self.automation_pending,
+            &self.device_param_pending,
+            self.batches_sent,
+        )
+    }
+
+    pub(in crate::commands::graph) fn commit_queue_budgets(&mut self, budgets: QueueBudgets) {
+        self.automation_pending = budgets.automation;
+        self.device_param_pending = budgets.device_params;
+        self.batches_sent += 1;
+    }
+
     /// How many fences this registry has committed onto the engine's ring.
     ///
     /// Only a send the ring took advances it, so it is what separates a batch
@@ -53,6 +76,20 @@ impl GraphRegistry {
     #[cfg(test)]
     pub(crate) fn fenced_batches(&self) -> u64 {
         self.batches_sent
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn automation_pending(
+        &self,
+    ) -> &HashMap<AutomationTarget, Vec<PendingStamp>> {
+        &self.automation_pending
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn device_param_pending(
+        &self,
+    ) -> &HashMap<usize, Vec<DeviceParamStamp>> {
+        &self.device_param_pending
     }
 
     /// Every track strip this registry holds, keyed by the *native* track id

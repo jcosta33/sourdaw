@@ -124,7 +124,7 @@ fn a_project_the_timeline_admits_fills_the_whole_device_budget() {
         )
         .expect("a bus strip inside the timeline's limits must map");
     }
-    assert_eq!(registry.devices.len(), TIMELINE_CHAIN_SLOT_BUDGET);
+    assert_eq!(registry.device_count(), TIMELINE_CHAIN_SLOT_BUDGET);
 
     // Every strip is full and both strip counts are at their limits, so a
     // further strip is refused by the strip admission rules — the ceiling
@@ -147,7 +147,7 @@ fn a_project_the_timeline_admits_fills_the_whole_device_budget() {
         refusal.contains(&MAX_TIMELINE_TRACKS.to_string()) && refusal.contains("tracks"),
         "the refusal must name the strip ceiling it hit, got: {refusal}"
     );
-    assert_eq!(registry.devices.len(), TIMELINE_CHAIN_SLOT_BUDGET);
+    assert_eq!(registry.device_count(), TIMELINE_CHAIN_SLOT_BUDGET);
 }
 
 
@@ -179,17 +179,17 @@ fn a_device_past_the_project_wide_device_ceiling_refuses_the_batch() {
     .expect("a strip with chain room must map");
     // Synthetic fill to the budget, as if the per-strip caps had admitted
     // more than the budget holds.
-    while registry.devices.len() < TIMELINE_CHAIN_SLOT_BUDGET {
-        let index = registry.devices.len();
-        registry.devices.insert(
+    while registry.device_count() < TIMELINE_CHAIN_SLOT_BUDGET {
+        let index = registry.device_count();
+        registry.insert_device(
             format!("d-fill-{index}"),
-            DeviceEntry {
-                native_effect_id: FIRST_GRAPH_EFFECT_ID + index,
-                strip_id: "t1".to_string(),
-                origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
-                scoring_telemetry: None,
-                fermenter_telemetry: None,
-            },
+            DeviceEntry::new(
+                FIRST_GRAPH_EFFECT_ID + index,
+                "t1".to_string(),
+                DeviceOrigin::Builtin(BuiltinEffectType::Knead),
+                None,
+                None,
+            ),
         );
     }
 

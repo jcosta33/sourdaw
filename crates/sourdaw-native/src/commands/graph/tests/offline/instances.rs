@@ -334,7 +334,7 @@ async fn native_timeline_residency_retirement_reclaims_no_engine_strip_capacity_
         let mut registry = state.graph.lock().unwrap();
         let samples = state.timeline_samples.lock().unwrap();
         let mapped = map_unbound_batch(&batch, &mut registry, &samples, 48000.0).unwrap();
-        assert_eq!(registry.track_count, MAX_TIMELINE_TRACKS);
+        assert_eq!(registry.track_count(), MAX_TIMELINE_TRACKS);
         drop(mapped);
     }
     let retired = timeline_sample_lifecycle(json!({"action": "retire", "owner": owner}), &state)
@@ -342,7 +342,7 @@ async fn native_timeline_residency_retirement_reclaims_no_engine_strip_capacity_
         .unwrap();
     assert_eq!(retired["complete"], true);
     assert!(state.engine.lock().unwrap().is_none());
-    assert_eq!(state.graph.lock().unwrap().track_count, 0);
+    assert_eq!(state.graph.lock().unwrap().track_count(), 0);
     let successor = timeline_sample_lifecycle(json!({"action": "open"}), &state)
         .await
         .unwrap();
@@ -357,5 +357,5 @@ async fn native_timeline_residency_retirement_reclaims_no_engine_strip_capacity_
     let mut registry = state.graph.lock().unwrap();
     let samples = state.timeline_samples.lock().unwrap();
     assert!(map_unbound_batch(&again, &mut registry, &samples, 48000.0).is_ok());
-    assert_eq!(registry.track_count, MAX_TIMELINE_TRACKS);
+    assert_eq!(registry.track_count(), MAX_TIMELINE_TRACKS);
 }
