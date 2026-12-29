@@ -3,9 +3,9 @@
  *
  * A list of names copied into TypeScript is only as good as the check that it
  * still matches the thing it mirrors. So the registered surface is not taken
- * from the shell's declared command set at its word: it is re-derived from the addon's
- * own `#[napi]` items. A command added, removed or renamed on the native side
- * fails here rather than at the moment a musician invokes it.
+ * from `EXPOSED_COMMANDS` and `DENIED_COMMANDS` at their word: it is re-derived
+ * from the addon's own `#[napi]` items. A command added, removed or renamed on
+ * the native side fails here rather than at the moment a musician invokes it.
  *
  * Which registered commands the renderer may invoke is the product decision
  * `EXPOSED_COMMANDS` records — there is no second manifest to derive it from.
@@ -41,7 +41,6 @@ const matches = (source: string, pattern: RegExp): string[] =>
 
 const sorted = (names: readonly string[]): string[] => [...new Set(names)].sort();
 
-/** The directory every file the Node addon publishes `#[napi]` items from lives in. */
 const ADDON_SOURCE_DIRECTORY = 'crates/sourdaw-native/src/addon';
 
 /**
@@ -61,7 +60,6 @@ const readAddonSources = (directory: string = ADDON_SOURCE_DIRECTORY): string =>
         })
         .join('\n');
 
-/** Every method the Node addon publishes, from its `#[napi]` items. */
 const addonMethods = (): string[] =>
     sorted(matches(readAddonSources(), /#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)/gu));
 
@@ -95,10 +93,8 @@ const ADDON_PLUMBING: ReadonlySet<string> = new Set([
     'stop_plugin_scan_helpers',
 ]);
 
-/** Every command the product registers: the addon surface minus plumbing. */
 const registeredCommands = (): string[] => addonMethods().filter((name) => !ADDON_PLUMBING.has(name));
 
-/** The renderer's copy of the argument table. */
 const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
 describe('the Electron command surface', () => {
@@ -137,14 +133,12 @@ describe('the Electron command surface', () => {
         // needs the call chain verified by hand and recorded in the exposing
         // commit.
         const productionSource = await readProductionTypescript('src', (path) => path === SEAM_TABLE_PATH);
-        // The renderer's copy of the argument table carries quoted command names
-        // that would satisfy every membership check below regardless of whether
-        // a real caller exists, so its exclusion from the scan is load-bearing:
-        // prove it is still in effect rather than trusting the walk's skip
-        // silently.
+        // `SOURDAW_COMMAND_ARGUMENTS` carries quoted command names that would
+        // satisfy every membership check below regardless of whether a real
+        // caller exists, so its exclusion from the scan is load-bearing: prove it
+        // is still in effect rather than trusting the walk's skip silently.
         // The identifier alone is the wrong probe — a legitimate production
-        // caller imports it by name — so this matches the *declaration*, which
-        // only the renderer's copy carries.
+        // caller imports it by name — so this matches the *declaration* itself.
         expect(productionSource, 'the seam table is back in the caller scan').not.toMatch(
             /export const SOURDAW_COMMAND_ARGUMENTS/u
         );
@@ -208,11 +202,11 @@ describe('the Electron command surface', () => {
     });
 
     it('keeps shell runtime code out of the renderer tree', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
-        // Only tests may reach into the renderer (this file cross-checks
-        // the renderer's copy of the argument table, through the explicit
-        // relative import at the top). The shell defines no `paths` alias, so
-        // `#/` is unresolvable in the shell to begin with; this pin is what keeps
-        // either route from becoming a runtime dependency on the renderer.
+        // Only tests may reach into the renderer (this file cross-checks the
+        // renderer's `SOURDAW_COMMAND_ARGUMENTS`, through the explicit relative
+        // import at the top). The shell defines no `paths` alias, so `#/` is
+        // unresolvable in the shell to begin with; this pin is what keeps either
+        // route from becoming a runtime dependency on the renderer.
         const shellSource = await readProductionTypescript('electron');
 
         expect(shellSource).not.toMatch(/from\s+'#\//u);
@@ -220,12 +214,12 @@ describe('the Electron command surface', () => {
     });
 
     it('scans a shell file that shares the seam table filename', async () => {
-        // The renderer's argument-table exclusion belongs to the renderer caller
-        // scan alone. Held in the shared walk it would also exempt a shell file
-        // of that name from the pin above, where an exclusion can only hide a
-        // breach — and a shell-side copy of that table is exactly the file that
-        // would arrive under that name. Run against a throwaway tree so the
-        // pin's real inputs are never disturbed.
+        // The renderer-only exclusion belongs to the renderer caller scan alone.
+        // Held in the shared walk it would also exempt a shell file of that name
+        // from the pin above, where an exclusion can only hide a breach — and a
+        // shell-side copy of the renderer data is exactly the file that would
+        // arrive under that name. Run against a throwaway tree so the pin's real
+        // inputs are never disturbed.
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-shell-scan-'));
 
         try {
@@ -501,8 +495,8 @@ describe('positional argument contract', () => {
     });
 
     it('matches the renderer seam table, so the seam orders arguments by the same contract', () => {
-        // The renderer cannot import the shell, so the renderer keeps its own copy
-        // of this table; this equality is what keeps the copy honest.
+        // The renderer cannot import the shell, so each side states the argument
+        // order independently; this equality is what keeps them honest.
         const bySortedName = (entries: ReadonlyMap<string, readonly string[]>): [string, readonly string[]][] =>
             [...entries.entries()].sort(([a], [b]) => a.localeCompare(b));
 

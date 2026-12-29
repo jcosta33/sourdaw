@@ -437,9 +437,10 @@ const createWindow = (): BrowserWindow => {
             // when the window is behind another app. Chromium's background
             // timer throttling would stall them — unacceptable while recording.
             // The native-engine playhead feed's animation-frame poll is the
-            // live automation writer's only steady-state clock — the arm pumps
-            // once more to prime the first write — so this option is also what
-            // keeps automation moving while the window is hidden.
+            // live automation writer's only steady-state clock —
+            // `armNativeLiveAutomationWriter` pumps once more to prime the first
+            // write — so this option is also what keeps automation moving while
+            // the window is hidden.
             backgroundThrottling: false,
             // The bundled preload, not a `tsc` emit. A sandboxed preload is
             // CommonJS and its `require` is a polyfill that resolves nothing

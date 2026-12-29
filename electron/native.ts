@@ -82,7 +82,7 @@ export type NativeAddon = {
      * before it existed, which the shell reads as unknown rather than refusing to load.
      */
     readonly gpuMemoryBudget?: () => unknown;
-    // Runtime scope support is inspected before construction by the main-only factory.
+    // Runtime scope support is inspected before construction by `createScopedNativeAddon`.
     // Keeping this legacy constructor contract also admits unscoped older addons.
     readonly SourdawNative: new (onEvent: NativeEventCallback) => NativeHost;
 };

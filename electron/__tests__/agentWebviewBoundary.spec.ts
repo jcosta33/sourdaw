@@ -31,11 +31,11 @@ import type { NativeHost } from '../native.js';
 import type { EditorWindowOptions } from '../pluginGui.js';
 import type { CommandStream, IpcMainLike, SenderFrameCarrier } from '../router.js';
 
-// Editor-window creation imports only Electron's `BaseWindow` constructor, so
+// `createEditorWindow` imports only Electron's `BaseWindow` constructor, so
 // mocking `electron` here (unlike the main process's whole native surface)
 // needs no more than the two window constructors the case below tells apart.
-// `vi.mock` is hoisted above the imports above, so the factory resolves against
-// this mock, not the real module.
+// `vi.mock` is hoisted above the imports above, so `createEditorWindow`
+// resolves against this mock, not the real module.
 const { baseWindowCalls, browserWindowCalls } = vi.hoisted(() => ({
     baseWindowCalls: [] as Record<string, unknown>[],
     browserWindowCalls: [] as Record<string, unknown>[],

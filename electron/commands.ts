@@ -32,8 +32,8 @@
  * `apply_graph_commands` is the native engine's lazy bootstrap and the
  * power-save start signal, and `retire_native_engine` is the shell-visible
  * moment its audio stream is gone; plugin shutdown closes all three at quit.
- * Each is a member of `EXPOSED_COMMANDS` below, and the renderer's own argument
- * table restates the same names (no import route crosses the shell boundary;
+ * Each is a member of `EXPOSED_COMMANDS` below, and the renderer restates the
+ * same names on its side (no import route crosses the shell boundary;
  * tests pin both sides against the Rust source).
  */
 export const APPLY_GRAPH_COMMANDS = 'apply_graph_commands';
