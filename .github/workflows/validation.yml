@@ -134,6 +134,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
@@ -232,6 +233,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
@@ -310,6 +312,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
             guard:
               - 'scripts/resourceGuard*.ts'
               - 'scripts/__tests__/resourceGuardStorage.spec.ts'
@@ -408,6 +411,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       - name: Resolve scope
         id: scope

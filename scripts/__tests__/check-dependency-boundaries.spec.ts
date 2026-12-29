@@ -940,6 +940,20 @@ describe('check-dependency-boundaries', () => {
         expect(isExcluded('src/modules/ControlSurface/repositories/pushMidiCodec.ts')).toBe(false);
     });
 
+    it('should keep the warning census rules only in the main cruise and at warn severity', () => {
+        const warnRuleNames = (config: IConfiguration): string[] =>
+            forbiddenRules(config)
+                .filter((candidate): candidate is IRegularForbiddenRuleType => 'from' in candidate && 'to' in candidate)
+                .filter((candidate) => candidate.severity === 'warn')
+                .map((candidate) => candidate.name)
+                .sort();
+
+        expect(warnRuleNames(mainConfig)).toEqual(['no-orphans', 'peer-deps-used']);
+        expect(warnRuleNames(reachabilityConfig)).toEqual([]);
+        expect(warnRuleNames(testConfig)).toEqual([]);
+        expect(warnRuleNames(typeConfig)).toEqual([]);
+    });
+
     it('should isolate worklets from foreign modules and the desktop IPC surface', () => {
         const moduleRule = requiredRule(mainConfig, 'worklets-no-module-runtime-imports');
         const desktopIpcRule = requiredRule(mainConfig, 'worklets-no-app-helper-or-desktop-ipc');
@@ -2640,7 +2654,7 @@ describe('check-dependency-boundaries', () => {
     });
 
     describe('baseline write refusal', () => {
-        it.each(['main', 'workerSpawns', 'reachability', 'types', 'tests', 'moduleTiers', 'unknown'])(
+        it.each(['main', 'workerSpawns', 'reachability', 'types', 'tests', 'moduleTiers', 'warnings', 'unknown'])(
             'refuses the wired CLI write before scanning for %s',
             (name) => {
                 const result = spawnSync(
@@ -2658,7 +2672,7 @@ describe('check-dependency-boundaries', () => {
         });
 
         it('should refuse zero-debt and unknown gates and accept only the contract ledger', () => {
-            for (const name of ['main', 'workerSpawns', 'reachability', 'types', 'tests', 'unknown', '']) {
+            for (const name of ['main', 'workerSpawns', 'reachability', 'types', 'tests', 'warnings', 'unknown', '']) {
                 expect(refusesBaselineWrite(name)).toBe(true);
             }
             expect(refusesBaselineWrite('contractReexports')).toBe(false);

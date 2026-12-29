@@ -595,6 +595,7 @@ describe('dependency-boundary baseline crossing', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ];
     const FROM = 'src/modules/Example/useCases/run/algorithm.ts';
     const WITH_ROW = JSON.stringify([boundaryRow(FROM, 'src/modules/Example/models/Style.ts')]);
