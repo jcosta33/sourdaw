@@ -49,9 +49,9 @@ function moveTopologyDevices(
     return devices;
 }
 
-function findDeviceIndices(devices: readonly TopologyDevice[], deviceId: string): number[] {
+function findDeviceIndices(topologyDevices: readonly TopologyDevice[], deviceId: string): number[] {
     const indices: number[] = [];
-    for (const [index, device] of devices.entries()) {
+    for (const [index, device] of topologyDevices.entries()) {
         if (device.id === deviceId) {
             indices.push(index);
         }

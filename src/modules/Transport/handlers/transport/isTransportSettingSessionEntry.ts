@@ -1,3 +1,4 @@
+import { METRONOME_LEVEL_LAW, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -148,6 +149,27 @@ function countStatedVolumeFields(payload: Record<string, unknown>): number {
     return count;
 }
 
+function matchesVolumeLegConsistency(inverse: MetronomeVolumeLeg, redo: MetronomeVolumeLeg): boolean {
+    return Object.is(inverse.expectedVolume, redo.volume) && Object.is(inverse.volume, redo.expectedVolume);
+}
+
+function resolveLinearExpectedVolume(payload: Record<string, unknown>): number | null {
+    if (!isFiniteNumber(payload.volume)) {
+        return null;
+    }
+    // Linear resolution returns the finite input untouched, independent of `current` and the law.
+    const resolution = resolveLevelFields({ linear: payload.volume }, 0, METRONOME_LEVEL_LAW);
+    if (!resolution.ok) {
+        return null;
+    }
+    const clamped = Math.max(0, Math.min(1, resolution.linear));
+    // Match `describe`'s `normalizeZero` so a `-0` forward binds to `+0` legs.
+    if (clamped === 0) {
+        return 0;
+    }
+    return clamped;
+}
+
 export function isSetMetronomeVolumeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action } = entry;
     if (action.type !== 'setMetronomeVolume' || !isValidVolumeForwardPayload(action.payload)) {
@@ -162,7 +184,17 @@ export function isSetMetronomeVolumeSessionEntry(entry: HandlerSessionActionEntr
     if (inverse === null || redo === null || countStatedVolumeFields(action.payload) !== 1) {
         return false;
     }
-    return Object.is(inverse.expectedVolume, redo.volume) && Object.is(inverse.volume, redo.expectedVolume);
+    if (!matchesVolumeLegConsistency(inverse, redo)) {
+        return false;
+    }
+    if (action.payload.volume === undefined) {
+        return true;
+    }
+    const expectedLinear = resolveLinearExpectedVolume(action.payload);
+    if (expectedLinear === null) {
+        return false;
+    }
+    return Object.is(redo.volume, expectedLinear) && Object.is(inverse.expectedVolume, expectedLinear);
 }
 
 function readMeterForward(action: AppAction | null | undefined): MeterForward | null {

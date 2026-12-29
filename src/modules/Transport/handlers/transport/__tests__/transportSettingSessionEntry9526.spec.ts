@@ -287,6 +287,11 @@ describe('Transport setting validateSessionEntry', () => {
                     payload: { volume: 1.5, expectedVolume: 0.4 },
                 }),
                 makeEntry(action, { type: 'setMetronomeVolume', payload: { volume: 0.4, expectedVolume: 1.5 } }, redo),
+                makeEntry(
+                    action,
+                    { type: 'setMetronomeVolume', payload: { volume: 0.4, expectedVolume: 0.5 } },
+                    { type: 'setMetronomeVolume', payload: { volume: 0.5, expectedVolume: 0.4 } }
+                ),
                 makeEntry(action, { type: 'setMasterGain', payload: { gain: 0.4 } }, redo),
                 makeEntry(action, null, redo),
                 makeEntry(action, inverse),
