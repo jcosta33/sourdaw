@@ -9,10 +9,7 @@
  * JSON-compatible result.
  */
 export function detachAutomergeJsonValue<Value>(value: Value): Value {
-    const serialized: unknown = JSON.stringify(value);
-    if (typeof serialized !== 'string') {
-        return value;
-    }
+    const serialized = JSON.stringify(value);
     const parsed: unknown = JSON.parse(serialized);
     return parsed as Value;
 }

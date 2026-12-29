@@ -326,7 +326,7 @@ export class AutomergeSyncPersistence {
         transition: SyncPersistenceTransition,
         abort: TransitionSettlementResult
     ): Error {
-        let failure = transition.error;
+        let failure = transition.error ?? undefined;
         if (failure === undefined && abort.status === 'failed') {
             failure = abort.error;
         }

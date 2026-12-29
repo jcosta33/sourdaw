@@ -1,6 +1,6 @@
 import { bytesToBase64 } from '#/utils/base64';
 
-import { type PeerId, PEER_COLORS, peerColorForIndex } from '../../models/CollaborationTypes';
+import { type CollaborationState, type PeerId, PEER_COLORS, peerColorForIndex } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 import { type CollaborationPeer } from '../collaborationQueries';
 
@@ -48,15 +48,9 @@ function pickPeerColor(excludeColors: string[]): string {
 }
 
 function getLocalPeerInfo(): CollaborationPeer {
-    const state = collaborationStore.value;
-    if (!state) {
-        throw new Error('Collaboration session state is unavailable');
-    }
-    if (state.localPeerId === null) {
-        throw new Error('Local collaboration peer is unavailable');
-    }
+    const state = collaborationStore.value as CollaborationState;
     return {
-        id: state.localPeerId,
+        id: state.localPeerId as PeerId,
         name: state.localName,
         color: state.localColor,
         isHost: state.isHost,
