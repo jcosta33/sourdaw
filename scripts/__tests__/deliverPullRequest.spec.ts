@@ -710,7 +710,6 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
             return shell.capture(command, args);
         },
     });
-    fixtureHeadForPort.set(port, () => 'a'.repeat(40));
     return { captures, mergeCaptures, port };
 }
 
@@ -1888,7 +1887,6 @@ describe('pull-request delivery', () => {
         const restorePs = writeTrustedPsFixture(root);
         const head = 'a'.repeat(40);
         const { port, calls, tracker, persistedReceiptAuthority, receipts } = fakePort({ dependentSets: [[], []] });
-        fixtureHeadForPort.set(port, () => head);
         let merged = false;
         port.pullRequest = () => {
             if (merged) {
@@ -13615,7 +13613,6 @@ describe('delivery shell boundary', () => {
                 { primaryRoot, reviewPolicy: () => ({ general: false, base: 'base' }) }
             );
 
-            fixtureHeadForPort.set(port, () => head);
             expect(() => deliverPullRequest(42, port)).toThrow(/delivery receipt authority could not be verified/i);
             expect(existsSync(join(wrapperRoot, 'post-cas-swapped'))).toBe(true);
             expect(captures).not.toContain('merge-attempted');
