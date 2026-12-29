@@ -82,7 +82,7 @@ function diagnosticText(text: string): string {
     }
     return JSON.stringify(excerpt)
         .replaceAll('##[', '\\u0023#[')
-        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => {
+        .replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => {
             return `\\u{${character.codePointAt(0)!.toString(16)}}`;
         });
 }
@@ -111,7 +111,7 @@ async function formattingSuggestion(root: string, target: string): Promise<void>
     const require = createRequire(import.meta.url);
     const prettierDirectory = dirname(require.resolve('prettier/package.json', { paths: [root] }));
     const prettier = resolve(prettierDirectory, 'bin/prettier.cjs');
-    const formatted = await new Promise<string | null>((resolveOutput) => {
+    const formatted = await new Promise<string | null>((_resolve) => {
         let inputFailed = false;
         const child = execFile(
             process.execPath,
@@ -119,10 +119,10 @@ async function formattingSuggestion(root: string, target: string): Promise<void>
             { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 2000, killSignal: 'SIGKILL' },
             (error, stdout) => {
                 if (error || inputFailed) {
-                    resolveOutput(null);
+                    _resolve(null);
                     return;
                 }
-                resolveOutput(stdout);
+                _resolve(stdout);
             }
         );
         child.stdin?.on('error', () => {
@@ -156,7 +156,7 @@ async function checkFormatting(root: string, batch: string[], budget: { remainin
         return;
     }
     const result = await new Promise<{ status: number | null; signal: NodeJS.Signals | null; stderr: string }>(
-        (resolveResult, reject) => {
+        (_resolve, reject) => {
             const child = spawn('pnpm', args, { cwd: root, stdio: ['inherit', 'inherit', 'pipe'] });
             const chunks: Buffer[] = [];
             let bytes = 0;
@@ -179,7 +179,7 @@ async function checkFormatting(root: string, batch: string[], budget: { remainin
                 if (!saturated) {
                     stderr = Buffer.concat(chunks).toString('utf8');
                 }
-                resolveResult({ status, signal, stderr });
+                _resolve({ status, signal, stderr });
             });
         }
     );
