@@ -501,7 +501,11 @@ async function runTrackMidiPipeline(
     function checkAbort(): void {
         checkCallerAbort(input.abortSignal);
     }
-    const withheldPadIndexes = resolveToasterPadWithholding(input.track, target.isToaster, input).withheldPadIndexes;
+    const withheldPadIndexes = resolveToasterPadWithholding(input.track, target.isToaster, {
+        allTracks: input.allTracks,
+        withheldPadHostTrackIds: input.withheldPadHostTrackIds,
+        withheldPadTrackIds: input.withheldPadTrackIds,
+    }).withheldPadIndexes;
     const scheduler = createOfflineTrackMidiScheduler({
         clock,
         target,
