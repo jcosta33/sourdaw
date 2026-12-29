@@ -941,12 +941,13 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should keep the warning census rules only in the main cruise and at warn severity', () => {
-        const warnRuleNames = (config: IConfiguration): string[] =>
-            forbiddenRules(config)
-                .filter((candidate): candidate is IRegularForbiddenRuleType => 'from' in candidate && 'to' in candidate)
-                .filter((candidate) => candidate.severity === 'warn')
-                .map((candidate) => candidate.name)
-                .sort();
+        const warnRuleNames = (config: IConfiguration): string[] => {
+            const dependencyRules = forbiddenRules(config).filter(
+                (candidate): candidate is IRegularForbiddenRuleType => 'from' in candidate && 'to' in candidate
+            );
+            const warnedRules = dependencyRules.filter((candidate) => candidate.severity === 'warn');
+            return warnedRules.map((candidate) => candidate.name).sort();
+        };
 
         expect(warnRuleNames(mainConfig)).toEqual(['no-orphans', 'peer-deps-used']);
         expect(warnRuleNames(reachabilityConfig)).toEqual([]);

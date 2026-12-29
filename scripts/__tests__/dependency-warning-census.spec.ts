@@ -166,6 +166,38 @@ describe('classifyWarningRows', () => {
         ]);
     });
 
+    it('matches a peer-dependency warning for a package subpath import', () => {
+        const [row] = classifyWarningRows({
+            warnings: [
+                {
+                    type: 'dependency',
+                    from: 'src/use.ts',
+                    to: 'node_modules/react/jsx-runtime.js',
+                    unresolvedTo: 'react/jsx-runtime',
+                    rule: { severity: 'warn', name: 'peer-deps-used' },
+                },
+            ],
+            references: [
+                reference({
+                    from: 'src/use.ts',
+                    to: null,
+                    specifier: 'react/jsx-runtime',
+                    form: 'import',
+                    sourceKind: 'production',
+                }),
+            ],
+        });
+
+        expect(row).toEqual({
+            type: 'dependency',
+            from: 'src/use.ts',
+            to: 'node_modules/react/jsx-runtime.js',
+            rule: { severity: 'warn', name: 'peer-deps-used' },
+            classification: 'runtime',
+            evidence: [{ file: 'src/use.ts', reference: 'import' }],
+        });
+    });
+
     it('rejects unsupported warning rules and duplicate warning rows', () => {
         expect(() =>
             classifyWarningRows({
@@ -253,11 +285,10 @@ describe('collectWarningReferences', () => {
             'src/routeTree.gen.ts': "import './legacy.ts';",
         });
 
-        expect(
-            references
-                .filter((entry) => entry.to === legacyPath)
-                .map((entry) => [entry.from, entry.sourceKind])
-        ).toEqual([
+        const legacyReferences = references.filter((entry) => entry.to === legacyPath);
+        const origins = legacyReferences.map((entry) => [entry.from, entry.sourceKind]);
+
+        expect(origins).toEqual([
             ['src/__tests__/use.spec.ts', 'test'],
             ['src/generated.ts', 'generated'],
             ['src/routeTree.gen.ts', 'generated'],
@@ -280,12 +311,10 @@ describe('collectWarningReferences', () => {
             'src/glob/skip.ts': '',
         });
 
-        expect(
-            references
-                .filter((entry) => entry.form === 'glob')
-                .map((entry) => entry.to)
-                .sort()
-        ).toEqual(['src/glob/a.ts', 'src/glob/c.tsx', 'src/glob/nested/b.ts']);
+        const globReferences = references.filter((entry) => entry.form === 'glob');
+        const globTargets = globReferences.map((entry) => entry.to).sort();
+
+        expect(globTargets).toEqual(['src/glob/a.ts', 'src/glob/c.tsx', 'src/glob/nested/b.ts']);
         expect(references.some((entry) => entry.to === 'src/raw.ts')).toBe(false);
         expect(references).toContainEqual(
             expect.objectContaining({ from: 'src/use.ts', to: 'src/asset.ts', form: 'vite-query' })

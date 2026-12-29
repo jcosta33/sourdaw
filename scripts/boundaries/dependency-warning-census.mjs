@@ -507,7 +507,7 @@ function packageNameOfResolvedPath(to) {
 }
 
 function peerDependencyReferences(warning, references) {
-    const packageName = warning.unresolvedTo ?? packageNameOfResolvedPath(warning.to);
+    const packageName = packageNameOfSpecifier(warning.unresolvedTo ?? '') ?? packageNameOfResolvedPath(warning.to);
     if (packageName === null) {
         return [];
     }
