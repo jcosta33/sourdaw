@@ -1134,17 +1134,16 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
         expect(await validateCorrespondingSourceProof(fixture)).not.toEqual([]);
     });
 
-    it('rejects a framing-valid tree-objects pack frame with a non-tree payload', async () => {
+    it('rejects a tree-objects pack with an appended unreachable non-tree frame', async () => {
         const fixture = await createCorrespondingSourceFixture();
         const claim = sourceProofFixtureManifest(fixture.candidate);
         const packPath = join(fixture.candidate, claim.sources.faust.treeObjectsPath);
         const pack = readFileSync(packPath);
-        const firstFrameSize = pack.readUInt32BE(0);
         const badLength = Buffer.alloc(4);
         badLength.writeUInt32BE(3);
-        // Replace only frame 1's payload with 3 non-tree bytes; later frames keep valid framing.
-        const corrupted = Buffer.concat([badLength, Buffer.from([1, 2, 3]), pack.subarray(4 + firstFrameSize)]);
-        expect(corrupted.readUInt32BE(0)).toBe(3);
+        // Append a framing-valid non-tree frame while keeping all real tree frames intact.
+        const corrupted = Buffer.concat([pack, badLength, Buffer.from([1, 2, 3])]);
+        expect(corrupted.length).toBe(pack.length + 7);
         write(packPath, corrupted);
         expect(await validateCorrespondingSourceProof(fixture)).toContain(
             'Faust compiler source archive contents do not match the pinned commit tree'
