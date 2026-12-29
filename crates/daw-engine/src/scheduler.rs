@@ -4,6 +4,7 @@
 //! via the NativePlugin trait. All communication is lock-free via rtrb.
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
+use crate::hosted_touch::{HostedTouchOwners, TouchOperation, TouchPlacement, TouchReceipt, TouchRequest};
 use crate::meter::PeakHold;
 use crate::midi::channel_message_shedding::{
     queue_keeping_held_events, queue_sparing_pedal_presses,
@@ -1116,6 +1117,12 @@ pub enum GraphCommand {
         at_frame: u64,
     },
 
+    HostedParameterTouch {
+        effect_id: usize,
+        request: TouchRequest,
+        receipt: Arc<TouchReceipt>,
+    },
+
     /// Put a registered plugin on the engine's native input bus, so the
     /// render callback hands it every chunk the capture ring serves
     /// ([`AudioScheduler::deliver_capture`]).
@@ -1256,6 +1263,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             // The input bus addresses effects the table already holds; it
             // takes no slot of its own.
             | Self::RegisterCaptureConsumer(..)
@@ -1363,6 +1371,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             | Self::RegisterCaptureConsumer(..)
             | Self::UnregisterCaptureConsumer(..) => false,
         }
@@ -6207,6 +6216,7 @@ impl MasterWorkList {
 /// `Producer` of these across the public command vocabulary; the fields and
 /// constructors stay crate-private.
 pub struct RetiredGraphObjects {
+    hosted_touch_receipt: Option<Arc<TouchReceipt>>,
     grinder_update: Option<Box<GrinderModelUpdate>>,
     grinder_model: Option<NativePreparedNam>,
     effect: Option<ActiveEffect>,
@@ -6230,6 +6240,7 @@ pub struct RetiredGraphObjects {
 impl RetiredGraphObjects {
     fn removed(effect: Option<ActiveEffect>, midi_fx: Option<Box<dyn MidiFx>>) -> Self {
         Self {
+            hosted_touch_receipt: None,
             grinder_update: None,
             grinder_model: None,
             effect,
@@ -6242,6 +6253,12 @@ impl RetiredGraphObjects {
             queued_commands: Vec::new(),
             command_rx: None,
         }
+    }
+
+    fn hosted_touch(receipt: Arc<TouchReceipt>) -> Self {
+        let mut retired = Self::removed(None, None);
+        retired.hosted_touch_receipt = Some(receipt);
+        retired
     }
 
     fn timeline(object: RetiredTimelineObject) -> Self {
@@ -6289,6 +6306,7 @@ impl RetiredGraphObjects {
         let mut pending = pending.unwrap_or_else(|| Self::removed(None, None));
 
         Self {
+            hosted_touch_receipt: pending.hosted_touch_receipt.take(),
             grinder_update: pending.grinder_update.take(),
             grinder_model: pending.grinder_model.take(),
             effect: pending.effect.take(),
@@ -7325,6 +7343,7 @@ fn release_note(channel: i16, note: u8, frame_offset: u32) -> MidiNoteEvent {
 }
 
 pub struct AudioScheduler {
+    hosted_touches: HostedTouchOwners,
     effects: Vec<ActiveEffect>,
     /// Effect id → slot into `effects`, so per-id resolution is O(1) on the
     /// callback. Maintained only by the registration and removal arms; see
@@ -7486,6 +7505,7 @@ impl AudioScheduler {
     ) -> Self {
         let command_queue_capacity = command_rx.buffer().capacity();
         Self {
+            hosted_touches: HostedTouchOwners::new(),
             effects: Vec::with_capacity(EFFECT_TABLE_CAPACITY),
             effect_index: IdSlotIndex::reserved(EFFECT_TABLE_CAPACITY),
             parameter_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
@@ -7863,6 +7883,7 @@ impl AudioScheduler {
                     self.add_builtin_effect(id, instance, notes, EffectPlacement::Detached)
                 }
                 GraphCommand::RemovePlugin(id) => {
+                    self.hosted_touches.retire_effect(id);
                     self.timeline.clear_detector_for_effect(id);
                     self.timeline.clear_clap_aux_return_for_effect(id);
                     self.remove_effect(id).map(RetiredGraphObjects::effect)
@@ -8209,6 +8230,7 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetTransport(state) => {
                     if !state.is_playing {
+                        self.hosted_touches.clear();
                         self.stop_playback();
                     }
                     self.begin_entry_pass_on_start(state.is_playing);
@@ -8228,6 +8250,7 @@ impl AudioScheduler {
                     // retained tempo so plugins keep a consistent
                     // (seconds, beats) pair.
                     if !is_playing {
+                        self.hosted_touches.clear();
                         self.stop_playback();
                     }
                     self.begin_entry_pass_on_start(is_playing);
@@ -8558,6 +8581,7 @@ impl AudioScheduler {
                     None
                 }
                 GraphCommand::SeekFrames(frame) => {
+                    self.hosted_touches.clear();
                     // The locate takes the playhead off the frames a sounding
                     // note's note-off was written for. Nothing will render
                     // them, so the note is released at the head of what plays
@@ -8604,6 +8628,58 @@ impl AudioScheduler {
                         self.timeline.record_unknown_target();
                     }
                     None
+                }
+                GraphCommand::HostedParameterTouch {
+                    effect_id,
+                    request,
+                    receipt,
+                } => {
+                    let frame = self.playhead_frames;
+                    let sample_rate = f64::from(self.sample_rate);
+                    let placement = TouchPlacement {
+                        frame,
+                        loop_wraps: self.loop_wraps,
+                        beat: self
+                            .transport_maps
+                            .as_ref()
+                            .map_or(0.0, |maps| maps.tempo.beats_at(frame, sample_rate)),
+                        sample_rate: self.sample_rate,
+                    };
+                    let slot = self.effect_index.lookup(effect_id);
+                    let processing_available = slot
+                        .and_then(|slot| self.effects.get(slot))
+                        .is_some_and(|effect| !effect.receives_no_block());
+                    let plugin = slot
+                        .and_then(|slot| self.effects.get_mut(slot))
+                        .and_then(|effect| {
+                            match &mut effect.instance {
+                                PluginCore::Native(plugin) => Some(plugin.as_mut()),
+                                _ => None,
+                            }
+                        });
+                    let result = self.hosted_touches.apply(
+                        effect_id,
+                        request,
+                        plugin,
+                        self.transport.is_playing && self.transport_maps.is_some(),
+                        processing_available,
+                        placement,
+                    );
+                    if result.refusal.is_none() && request.operation != TouchOperation::Write {
+                        if let Some(slot) = slot {
+                            self.effects[slot].pending_params.hold(
+                                DeviceParamTarget::Hosted {
+                                    id: request.parameter_id,
+                                },
+                                0,
+                            );
+                            if self.effects[slot].pending_params.is_empty() {
+                                self.parameter_work.remove(slot);
+                            }
+                        }
+                    }
+                    receipt.publish(result);
+                    Some(RetiredGraphObjects::hosted_touch(receipt))
                 }
                 GraphCommand::AutomateDeviceParam {
                     effect_id,
@@ -8922,6 +8998,7 @@ impl AudioScheduler {
         if prior == placement {
             return;
         }
+        self.hosted_touches.retire_effect(effect_id);
         if prior == EffectPlacement::MasterChain {
             self.master_work.remove(slot);
         }
@@ -9636,6 +9713,11 @@ impl AudioScheduler {
             let stamp_base = effect.stamp_base(span_offset);
             let mut wrote_builtin = false;
             while let Some(event) = effect.pending_params.pop_due(last_frame) {
+                if let DeviceParamTarget::Hosted { id } = event.param {
+                    if self.hosted_touches.holds(effect.id, id) {
+                        continue;
+                    }
+                }
                 match (&mut effect.instance, event.param) {
                     // A hosted plugin only ever receives a write through a
                     // process call, so a stamp queued on one no block reaches
@@ -15335,6 +15417,7 @@ mod tests {
 #[cfg(test)]
 mod timeline_tests {
     mod channel_messages;
+    mod hosted_touch;
 
     use super::*;
     use crate::offline::OfflineRenderer;

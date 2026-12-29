@@ -152,6 +152,7 @@
 //! either kind of strip — refuses the batch here, ahead of the engine's own
 //! counted drop.
 
+use super::hosted_parameter_touch::{self, HostedTouchPayload, HostedTouchReply};
 use crate::commands::crumbs::{self, CrumbsState};
 use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
 use crate::commands::graph_refusals::{
@@ -583,6 +584,12 @@ pub enum GraphCommandPayload {
     WriteDeviceParameter {
         target: DeviceParameterTargetPayload,
         write: DeviceParameterWritePayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    HostedParameterTouch {
+        target: DeviceParameterTargetPayload,
+        #[serde(flatten)]
+        touch: HostedTouchPayload,
     },
     /// Swap the prepared Grinder model and write its parameters in the same
     /// callback command. The values share the immediate parameter budgets.
@@ -1517,6 +1524,8 @@ pub struct GraphApplyResultPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grinder_models: Option<Vec<GrinderModelReceipt>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hosted_parameter_touches: Option<Vec<HostedTouchReply>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reports: Option<Vec<StripReportPayload>>,
     /// Instances that were loaded before any engine was running and that this
     /// batch took over — see
@@ -1662,6 +1671,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
@@ -1710,6 +1720,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
@@ -1735,6 +1746,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
@@ -1759,6 +1771,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
@@ -2282,6 +2295,7 @@ pub struct GraphRegistry {
     automation_pending: HashMap<AutomationTarget, Vec<PendingStamp>>,
     device_param_pending: HashMap<usize, Vec<DeviceParamStamp>>,
     grinder_models: HashMap<String, NativeGrinderEntry>,
+    hosted_touch_pending: Vec<hosted_parameter_touch::PendingHostedTouch>,
 }
 
 impl Default for GraphRegistry {
@@ -2305,6 +2319,7 @@ impl Default for GraphRegistry {
             automation_pending: HashMap::new(),
             device_param_pending: HashMap::new(),
             grinder_models: HashMap::new(),
+            hosted_touch_pending: Vec::new(),
         }
     }
 }
@@ -2680,6 +2695,7 @@ impl GraphRegistry {
         self.bus_count = 0;
         self.automation_pending.clear();
         self.device_param_pending.clear();
+        self.hosted_touch_pending.clear();
         ops
     }
 
@@ -2816,6 +2832,46 @@ impl GraphRegistry {
             .unwrap_or_default()
     }
 
+    fn finish_hosted_touch_receipts(
+        &mut self,
+        expected: Option<&str>,
+        replies: &mut [HostedTouchReply],
+    ) {
+        let current = self.engine_incarnation();
+        if hosted_parameter_touch::fence_incarnation(replies, expected, current.as_deref()) {
+            self.reconcile_hosted_touch_receipts();
+        }
+    }
+
+    fn reconcile_hosted_touch_receipts(&mut self) {
+        let incarnation = self.engine_incarnation();
+        let queued = &mut self.device_param_pending;
+        let mut awaiting_earlier = false;
+        self.hosted_touch_pending.retain(|pending| {
+            if incarnation.as_deref() != Some(pending.engine_incarnation.as_str()) {
+                return false;
+            }
+            if awaiting_earlier {
+                return true;
+            }
+            let Some(result) = pending.receipt.read() else {
+                awaiting_earlier = true;
+                return true;
+            };
+            if result.refusal.is_none() && pending.clears_queue() {
+                if let Some(stamps) = queued.get_mut(&pending.effect_id) {
+                    let param = DeviceParamTarget::Hosted {
+                        id: pending.parameter_id,
+                    };
+                    stamps.retain(|stamp| {
+                        stamp.param != param || stamp.admitted_batch > pending.admitted_batch
+                    });
+                }
+            }
+            false
+        });
+    }
+
     /// Subtract from the ledger exactly what the engine's progress echo
     /// proves has left its fixed queue — never a count, always a per-stamp
     /// proof, because a stamp the ledger's own mirrored cancellations already
@@ -2827,6 +2883,7 @@ impl GraphRegistry {
     /// degrade the same direction — the ledger over-refuses until a later echo,
     /// never under-refuses.
     fn release_landed(&mut self, progress: GraphProgressSnapshot) {
+        self.reconcile_hosted_touch_receipts();
         self.automation_pending.retain(|_, queued| {
             queued.retain_mut(|stamp| {
                 !proven_popped(
@@ -4146,6 +4203,8 @@ struct ProjectClapEffect {
 struct HostedInstance {
     device: EngineOwnedDevice,
     plugin_name: String,
+    touch_generation: Option<u64>,
+    touch_parameters: Vec<u32>,
     /// Weak, so the snapshot never keeps a runtime alive or becomes the one
     /// whose drop tears a plugin down. The engine law binds no snapshot and
     /// holds an empty one.
@@ -4198,6 +4257,8 @@ impl HostedInstances {
                         HostedInstance {
                             device,
                             plugin_name: String::new(),
+                            touch_generation: None,
+                            touch_parameters: Vec::new(),
                             live_runtime: Weak::new(),
                         },
                     )
@@ -4228,6 +4289,14 @@ impl HostedInstances {
                                 chain_kind: instance.chain_kind,
                             },
                             plugin_name: instance.name.clone(),
+                            touch_generation: (instance.load_resolution.entry.format == "vst3")
+                                .then(|| instance.runtime.parameter_event_generation()),
+                            touch_parameters: instance
+                                .parameters
+                                .iter()
+                                .filter(|parameter| parameter.is_automatable && !parameter.is_read_only)
+                                .map(|parameter| parameter.id)
+                                .collect(),
                             live_runtime: Arc::downgrade(&instance.runtime),
                         },
                     )
@@ -5312,6 +5381,20 @@ fn map_batch(
         return Err(GraphRefusal::UnsupportedSchemaVersion {
             schema_version: batch.schema_version,
         });
+    }
+    let has_touch = batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::HostedParameterTouch { .. }));
+    if has_touch && registry.hosted_touch_pending.len() >= 128 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "The native Touch observation queue is full",
+        ));
+    }
+    if has_touch && batch.commands.len() != 1 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "A hosted Touch transition requires its own callback batch",
+        ));
     }
     let model_inputs = native_grinder_inputs(batch)?;
     if !model_inputs.is_empty() && batch.schema_version != 2 {
@@ -6642,6 +6725,38 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::HostedParameterTouch { target, touch } => {
+            let DeviceParameterTargetPayload::DeviceParameter {
+                track_id,
+                device_id,
+                parameter_id,
+            } = target;
+            let device = registry.devices.get(device_id).ok_or_else(|| {
+                GraphRefusal::UnknownDevice {
+                    command: "hosted-parameter-touch",
+                    device_id: device_id.clone(),
+                }
+            })?;
+            let instance = hosted.instances.get(&touch.instance_id).ok_or(
+                GraphRefusal::HostedTouchUnavailable("The hosted Touch instance is unavailable"),
+            )?;
+            let parameter_id = hosted_parameter_id(parameter_id)?;
+            if hosted.law != HostedBindingLaw::Engine
+                || device.origin != DeviceOrigin::Hosted
+                || device.strip_id != *track_id
+                || device.native_effect_id != instance.device.engine_plugin_id
+                || instance.touch_generation.is_none()
+                || (!touch.is_release()
+                    && (instance.touch_generation != Some(touch.generation)
+                        || !instance.touch_parameters.contains(&parameter_id)))
+            {
+                return Err(GraphRefusal::HostedTouchUnavailable(
+                    "The hosted Touch activation or parameter is stale",
+                ));
+            }
+            ops.push(touch.command(device.native_effect_id, parameter_id)?);
+            Ok(())
+        }
         GraphCommandPayload::WriteDeviceParameter { target, write } => {
             let DeviceParameterTargetPayload::DeviceParameter {
                 track_id,
@@ -8641,6 +8756,18 @@ pub(super) async fn apply_live_batch(
     // attach's limit: an instance parked after the count is read is left
     // dormant for the next batch, and a batch with nothing parked stays as
     // small as it was before any of this existed.
+    let hosted_touch_receipts = hosted_parameter_touch::collect_receipts(
+        batch.commands.iter().filter_map(|command| match command {
+            GraphCommandPayload::HostedParameterTouch { touch, .. } => Some(touch),
+            _ => None,
+        }),
+        &mapped.ops,
+        working.batches_sent,
+        working.engine_incarnation().as_deref(),
+    )?;
+    working
+        .hosted_touch_pending
+        .extend(hosted_touch_receipts.iter().cloned());
     match engine.send_graph_batch_with_headroom(
         mapped.ops,
         crate::commands::plugins::attach_command_headroom(
@@ -8781,6 +8908,20 @@ pub(super) async fn apply_live_batch(
     applied.loop_enabled = mapped.loop_enabled;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
+    }
+    drop(registry_guard);
+    drop(prepared_detector);
+    drop(native_transaction);
+    drop(_setup);
+    drop(_batch);
+    if !hosted_touch_receipts.is_empty() {
+        let mut replies = hosted_parameter_touch::observe_receipts(hosted_touch_receipts).await;
+        state
+            .graph
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?
+            .finish_hosted_touch_receipts(applied.engine_incarnation.as_deref(), &mut replies);
+        applied.hosted_parameter_touches = Some(replies);
     }
     result_json(&applied)
 }
@@ -9877,6 +10018,7 @@ fn next_graph_offline_section_with(render_id: &str, state: &AppState) -> Result<
 mod tests {
     mod channel_messages;
     mod fader_parity;
+    mod hosted_touch;
     mod render_invariance;
 
     use super::*;
