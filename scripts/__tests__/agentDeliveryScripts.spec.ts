@@ -1778,13 +1778,26 @@ describe('package scripts and gitignore', () => {
             },
         };
 
-        deliverPullRequest(2495, port, tracker);
+        deliverPullRequest(2495, port, tracker, undefined, {
+            head: initial.headRefOid,
+            tested: [
+                {
+                    action: 'Inspect the stack',
+                    observed: 'The dependent PR targets the approved branch',
+                    outcome: 'passed',
+                },
+            ],
+            untested: [],
+        });
 
         expect(observedPairs).toEqual([
             { head: initial.headRefOid, main: 'a'.repeat(40) },
             { head: initial.headRefOid, main: 'a'.repeat(40) },
         ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
+        expect(receiptBody).toContain(
+            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
+        );
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([

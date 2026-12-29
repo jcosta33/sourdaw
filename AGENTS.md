@@ -169,9 +169,9 @@ Keep author and reviewer identities separate. Fix the named cause of a refusal a
 Never rerun to obtain green or bump a head to reroll CI. Preserve failures, including
 infrastructure failures and flaky passes. Follow [Gate recovery](.agents/skills/delivery-orchestration/SKILL.md#recovering-a-blocked-gate).
 Before approval and delivery require the whole exact-head `Health gates` workflow to succeed.
-Check mergeability and resolve every thread. Only `pnpm deliver` may squash-merge to `main`, with
-an exact-head reviewer App approval and its recorded authorization. Optional human verification is
-never a delivery gate. Merge promptly when eligible.
+Check mergeability and resolve every thread. After approval, [manually verify the approved head](.agents/skills/delivery-orchestration/SKILL.md#l-gate-and-deliver).
+Only `pnpm deliver` may squash-merge to `main`, with an exact-head reviewer App approval,
+its recorded authorization and a matching manual test report. Merge promptly when eligible.
 Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orchestration/SKILL.md#m-after-delivery).
 
 ## Artifacts
