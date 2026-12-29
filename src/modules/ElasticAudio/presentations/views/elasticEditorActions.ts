@@ -56,7 +56,7 @@ export type ElasticEditorActions = {
 
 function handlePanelKeyDown(context: ElasticEditorActionsContext, event: KeyboardEvent<HTMLDivElement>): void {
     const clipId = context.clipId;
-    if (clipId === null || !context.elasticState.openClipId || shouldIgnoreElasticKeyEvent(event)) {
+    if (clipId === null || shouldIgnoreElasticKeyEvent(event)) {
         return;
     }
     switch (event.key) {
