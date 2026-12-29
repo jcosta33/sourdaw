@@ -1102,7 +1102,9 @@ suite and review contracts. Application builds and native checks require a produ
 change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
 broad coverage. A non-gating `affected-unit` PR job validates the sealed affected-unit plan and
 runs only the specs it selects when the outcome is `affected`; `not-applicable` runs none, and
-`full` or `error` fails closed without launching a full suite. A change that touches only
+`full` or `error` fails closed without launching a full suite. The plan and execution steps carry
+step-level `continue-on-error`, so those outcomes and selected-test failures remain visible as
+failed steps and error annotations without making the non-gating job check fail. A change that touches only
 `tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.

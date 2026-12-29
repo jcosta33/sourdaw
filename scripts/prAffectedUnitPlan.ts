@@ -5,7 +5,7 @@
  * module graph (through `prAffectedUnitGraph.ts`) and records exactly one of four outcomes:
  * affected (a non-empty, budgeted selection), full (an explicit safety fallback; the execution
  * step fails closed without launching a full suite), not-applicable (documentation-only inputs),
- * or error (fail the job).
+ * or error (the execution step fails closed).
  *
  * No outcome means "the unit tests passed": this script only records the plan.
  * `prAffectedUnitExecute.ts` validates the sealed manifest and executes only an affected

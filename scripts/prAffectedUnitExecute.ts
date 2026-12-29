@@ -236,7 +236,7 @@ function rejectionResult(error: unknown): AffectedUnitExecutionResult {
         ...summaryStart('plan rejected (fail closed)'),
         '- **Status:** plan validation failed',
         '- **Tests run:** none',
-        '- **Result:** the sealed plan was not accepted. This job fails closed: no unit tests were run and no full suite was launched.',
+        '- **Result:** the sealed plan was not accepted. The execution step fails closed: no unit tests were run and no full suite was launched.',
         `- **Error:** \`${failure.code}\` — ${oneLine(failure.message)}`,
         '',
     ]);
@@ -282,7 +282,7 @@ function fullResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecutionResul
         ...summaryStart('full fallback required (fail closed)'),
         '- **Outcome:** `full`',
         '- **Tests run:** none',
-        '- **Result:** the plan requires a full-suite fallback. This non-gating job fails closed: no unit tests were run and no full suite was launched. Nightly remains the complete unit-suite and coverage authority.',
+        '- **Result:** the plan requires a full-suite fallback. The execution step fails closed: no unit tests were run and no full suite was launched. Nightly remains the complete unit-suite and coverage authority.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
@@ -305,7 +305,7 @@ function errorOutcomeResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecut
         ...summaryStart('plan error (fail closed)'),
         '- **Outcome:** `error`',
         '- **Tests run:** none',
-        '- **Result:** the plan reported an error. This job fails closed: no unit tests were run and no full suite was launched.',
+        '- **Result:** the plan reported an error. The execution step fails closed: no unit tests were run and no full suite was launched.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
@@ -334,12 +334,12 @@ function affectedResult(
         ...planIdentityLines(plan),
         passed
             ? '- **Result:** the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.'
-            : '- **Result:** the selected unit tests failed or could not run. This non-gating job fails visibly; no full suite ran and no coverage claim is made.',
+            : '- **Result:** the selected unit tests failed or could not run. This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.',
         '',
     ]);
     const annotationMessage = passed
         ? `Selected ${absoluteSpecs.length} affected unit specs passed (exit status 0). Non-gating: this selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.`
-        : `Selected affected unit tests failed: ${analysis.detail}. This non-gating job fails visibly; no full suite ran and no coverage claim is made.`;
+        : `Selected affected unit tests failed: ${analysis.detail}. This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.`;
     return {
         exitCode: analysis.exitCode,
         status: passed ? 'success' : 'failure',

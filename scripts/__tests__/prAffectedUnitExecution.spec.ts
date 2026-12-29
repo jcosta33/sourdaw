@@ -789,7 +789,7 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('selected specs failed');
         expect(result.summary).toContain('exit status 7');
         expect(result.summary).toContain(
-            'This non-gating job fails visibly; no full suite ran and no coverage claim is made.'
+            'This non-gating job reports the failed execution step; no full suite ran and no coverage claim is made.'
         );
         expect(result.summary).not.toContain('selected unit specs passed');
     });

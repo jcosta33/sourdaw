@@ -986,11 +986,12 @@ jobs:
   # Non-gating affected-unit execution: this job validates the sealed affected-unit plan and,
   # for outcome=affected, runs only the selected v1 unit specs. not-applicable runs no tests and
   # exits 0; full and error fail closed and launch no full suite. It stays out of
-  # validation-gate.needs and the gate assertion. Job-level continue-on-error is required because
-  # this is a reusable workflow: without it a failed non-gating job fails the called workflow,
-  # then health-gates.yml's validation job and Gate. The failed check stays visible without
-  # blocking a merge. A passing selected run makes no full-suite or coverage claim; Nightly
-  # remains the complete unit-suite and coverage authority.
+  # validation-gate.needs and the gate assertion. Job-level continue-on-error prevents an
+  # unexpected failure from failing the reusable workflow and Gate, but a failed job still blocks
+  # delivery admission. The plan and execution steps therefore also carry step-level
+  # continue-on-error: expected full/error/test failures remain visible as failed steps and error
+  # annotations while the job and its check stay successful. A passing selected run makes no
+  # full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.
   affected-unit:
     name: Affected unit tests (non-gating)
     needs: decide
@@ -1028,6 +1029,7 @@ jobs:
 
       - name: Plan affected unit selection
         id: plan
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1044,6 +1046,7 @@ jobs:
 
       - name: Run selected affected unit specs
         if: ${{ !cancelled() }}
+        continue-on-error: true
         timeout-minutes: 16
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

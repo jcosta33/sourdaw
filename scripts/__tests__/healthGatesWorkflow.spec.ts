@@ -73,6 +73,8 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'health-gates.yml:scope:Checkout',
     'validation.yml:decide:Filter changed paths',
+    'validation.yml:affected-unit:Plan affected unit selection',
+    'validation.yml:affected-unit:Run selected affected unit specs',
     'validation.yml:build:Checkout',
     'validation.yml:static:Checkout',
     'validation.yml:boundaries:Checkout',
@@ -1898,6 +1900,7 @@ print('fixture passed')
             }
             expect(planStep.id).toBe('plan');
             expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
+            expect(planStep['continue-on-error']).toBe(true);
             const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
             expect(planEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
@@ -1922,7 +1925,7 @@ print('fixture passed')
                 throw new Error('missing affected-unit execute step');
             }
             expect(executeStep.if).toBe('${{ !cancelled() }}');
-            expect(executeStep['continue-on-error']).toBeUndefined();
+            expect(executeStep['continue-on-error']).toBe(true);
             const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
             expect(executeEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
