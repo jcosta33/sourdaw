@@ -529,7 +529,10 @@ export function recordPublicationBindings(
     let bound = appendNativeReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
     if (document.event === 'APPROVE' && authorizeDelivery) {
         const rootApprovalId = roundBundle === undefined ? undefined : bundleRecordedPublicationId(bundle, port);
-        if (approvalCanAuthorize(number, head, reviewId, bundle, port, roundBundle, rootApprovalId)) {
+        if (roundBundle !== undefined && rootApprovalId === undefined) {
+            fail('supplemental approval binding requires its recorded original approval');
+        }
+        if (approvalCanAuthorize(number, head, reviewId, bundle, port, rootApprovalId)) {
             bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
