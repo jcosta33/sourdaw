@@ -756,11 +756,11 @@ fn time_stretch_wsola_measure_canonical_attacks() {
     // this. Evaluate the same 5 ms quiet criterion in source time at every
     // rate by scaling the output-frame threshold to (240 / speed).round()
     // (0.5x -> 480, 1.0x -> 240, 1.5x -> 160, 2.0x -> 120). The 0.021
-    // amplitude threshold, expected count of 16, 240-output-frame (5 ms)
-    // position tolerance, and the dry-input 16-attack self-check at 1x (240
-    // quiet frames) are unchanged; the 16 primary attack positions remain at
-    // 0-frame error. The separate stereo channel-isolation and finite-output
-    // checks are unchanged.
+    // amplitude threshold and expected count of 16 hold at every rate, and the
+    // primary attack positions must match the source clock with zero error;
+    // the dry-input 16-attack self-check at 1x (240 quiet frames) is unchanged.
+    // The separate stereo channel-isolation and finite-output checks are
+    // unchanged.
     let [input] = fixture::<1>(PERCUSSIVE_ATTACKS);
     let dry = attacks(&input, ATTACK_MIN_QUIET_FRAMES);
     assert_eq!(dry, (0..16).map(|n| n * 12_000).collect::<Vec<_>>());
@@ -778,7 +778,10 @@ fn time_stretch_wsola_measure_canonical_attacks() {
             .collect();
         let max_error = errors.iter().map(|error| error.abs()).max().unwrap();
         println!("WSOLA {speed}x position errors {errors:?}, max abs error {max_error} frames");
-        assert!(max_error <= 240);
+        assert_eq!(
+            max_error, 0,
+            "WSOLA {speed}x primary attack positions must match the source clock exactly"
+        );
     }
 }
 
