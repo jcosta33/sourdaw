@@ -1,6 +1,7 @@
-import { cpSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 import { afterEach, expect, it } from 'vitest';
 
@@ -21,6 +22,9 @@ const ENTRY_PROCESSES = 10;
 const TWO_BATCH_ENTRY_PROCESSES = 17;
 // At most 20 processes: 6 fixture git, 1 git mv (rename case), 3 run git and the entry's tree of 10.
 const CASE_TIMEOUT_MS = 20 * SPAWN_CEILING_MS;
+// The hosted formatting failure adds one diagnostic formatter process.
+const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 1;
+const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + SPAWN_CEILING_MS;
 // 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
 const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
 
@@ -70,10 +74,16 @@ function fixture() {
         mkdirSync(join(root, path, '..'), { recursive: true });
         writeFileSync(join(root, path), contents);
     };
-    const run = (entryProcesses = ENTRY_PROCESSES) => {
+    const run = (entryProcesses = ENTRY_PROCESSES, environment: NodeJS.ProcessEnv = {}) => {
         git('add', '-A');
         git('commit', '-qm', 'change');
-        const env = { ...process.env, BASE_SHA: base, HEAD_SHA: git('rev-parse', 'HEAD') };
+        const env = {
+            ...process.env,
+            GITHUB_ACTIONS: 'false',
+            ...environment,
+            BASE_SHA: base,
+            HEAD_SHA: git('rev-parse', 'HEAD'),
+        };
         const options = { cwd: root, env, encoding: 'utf8' } as const;
         return spawnBoundedSync('node', [entry], options, entryProcesses * SPAWN_CEILING_MS);
     };
@@ -114,15 +124,21 @@ it(
 );
 
 it(
-    'fails the entry point for changed formatting errors',
+    'reports hosted formatting suggestions without changing the source',
     () => {
         const f = fixture();
         f.write('src/space café.ts', 'export const value=1\n');
-        const result = f.run();
-        expect(result.status).not.toBe(0);
-        expect(result.stdout + result.stderr).toContain('space café.ts');
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[warn] src/space café.ts');
+        expect(result.stderr).toContain('preflight failed:\nprettier: preflight command failed: prettier');
+        expect(output).toContain('Prettier suggestion for "src/space café.ts", line 1');
+        expect(output).toContain('  + "export const value = 1;"');
+        expect(readFileSync(join(f.root, 'src/space café.ts'), 'utf8')).toBe('export const value=1\n');
     },
-    CASE_TIMEOUT_MS
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
 );
 
 it(
