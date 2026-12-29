@@ -149,6 +149,7 @@ export type ProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
     /**
      * Durable half of ControlSurface's MIDI Learn state (the same projection
@@ -870,6 +871,14 @@ export type ProjectTakeLane = {
 
 export type ProjectTakeLaneStoreState = {
     lanes: ProjectTakeLane[];
+};
+
+export type ProjectClapDetectorRoute = {
+    id: string;
+    sourceTrackId: string;
+    targetTrackId: string;
+    targetDeviceId: string;
+    clapDetector: { pluginId: string; descriptorId: string; sourceChannel: 'left' | 'right'; portId: number };
 };
 
 export type ProjectSidechainRoute = {

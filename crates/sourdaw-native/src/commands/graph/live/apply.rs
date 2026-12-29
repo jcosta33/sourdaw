@@ -1,5 +1,6 @@
 use super::super::mapping::{
-    elide_unchanged_clip_replacement, is_detector_edit, map_batch, result_json,
+    elide_unchanged_clip_replacement, is_detector_edit, map_batch, project_clap_detector_target,
+    result_json,
 };
 use super::super::registry::populate_grand_boule_preview_targets;
 #[cfg(test)]
@@ -58,6 +59,8 @@ pub(in crate::commands) async fn apply_live_batch(
         rolling_aux,
         vst3_setup,
     } = parsed;
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+
     // Ordinary batches can still prepare concurrently with each other. While
     // VST3 activation releases the graph locks for a UI-thread hop, a normal
     // graph writer (including Play) refuses promptly instead of racing it or
@@ -157,7 +160,16 @@ pub(in crate::commands) async fn apply_live_batch(
     // lookup and binds on the *next* batch instead. That one-batch lag is the
     // cost of never reporting an engine-owned plugin on a rejected result, and
     // the producer resends its topology on every play.
-    let mut hosted = attach::hosted_snapshot(state, &registry_guard)?;
+    let hosted_snapshot = attach::hosted_snapshot(state, &registry_guard, project_clap_target);
+    // A saved-route endpoint/class refusal is a rejected batch result; only the
+    // engine-plugin lock failure stays an error here.
+    let mut hosted = match hosted_snapshot {
+        Ok(hosted) => hosted,
+        Err(reason @ (GraphRefusal::DetectorEndpoint | GraphRefusal::DetectorStale)) => {
+            return result_json(&GraphApplyResultPayload::rejected(reason.to_string()));
+        }
+        Err(reason) => return Err(reason),
+    };
 
     // The Crumbs instances a device may be spliced onto, read here for the
     // same reason. Unlike hosted plugins, the attach that can add to this
@@ -221,6 +233,7 @@ pub(in crate::commands) async fn apply_live_batch(
             }),
         has_detector_edit,
         has_aux_edit,
+        project_clap_target,
         baseline_fence,
     ) {
         return answer;

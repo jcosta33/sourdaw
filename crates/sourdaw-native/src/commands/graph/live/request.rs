@@ -1,10 +1,11 @@
 use super::super::mapping::{
-    grand_boule_preview_addresses, is_clap_aux_return_edit, parse_batch, resolve_live_clap_return,
-    result_json, validate_correlation,
+    grand_boule_preview_addresses, is_clap_aux_return_edit, parse_batch,
+    project_clap_detector_target, resolve_live_clap_return, result_json, validate_correlation,
 };
 use super::super::registry::GraphRegistry;
 use super::super::wire::{
-    GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, Vst3DetectorTargetPayload,
+    ClapDetectorTargetPayload, GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload,
+    Vst3DetectorTargetPayload,
 };
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::{AppState, TimelineSamplePool};
@@ -56,6 +57,11 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
         return Err(GraphRefusal::DetectorVst3Standalone.to_string());
     }
 
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return Err(GraphRefusal::ProjectClapDetectorStandalone.to_string());
+    }
+
     Ok(LiveRequest {
         batch,
         has_aux_edit,
@@ -73,13 +79,19 @@ pub(in crate::commands::graph) fn check_transport_rules(
     rolling_aux: Option<(&str, &str, u64)>,
     has_detector_edit: bool,
     has_aux_edit: bool,
+    project_clap_target: Option<&ClapDetectorTargetPayload>,
     baseline_fence: u64,
 ) -> Result<(), Result<Value, GraphRefusal>> {
     // This snapshot pairs stopped state with the fence that published it.
     // An earlier queued Play is authoritative even before it reaches the callback.
     if has_detector_edit {
         let position = engine.transport_position_snapshot();
-        if position.playing || position.batches_applied != baseline_fence {
+        if position.playing
+            || position.batches_applied != baseline_fence
+            || project_clap_target
+                .and_then(|target| target.project_endpoint.as_ref())
+                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+        {
             return Err(result_json(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             )));

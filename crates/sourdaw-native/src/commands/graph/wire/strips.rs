@@ -104,9 +104,18 @@ pub struct ClapAuxSourcePayload {
 pub struct ClapDetectorTargetPayload {
     pub(in crate::commands::graph) device_id: String,
     pub(in crate::commands::graph) instance_id: String,
-    pub(in crate::commands::graph) engine_plugin_id: usize,
+    pub(in crate::commands::graph) engine_plugin_id: Option<usize>,
     pub(in crate::commands::graph) engine_incarnation: String,
     pub(in crate::commands::graph) port_id: u32,
+    pub(in crate::commands::graph) project_endpoint: Option<ProjectClapDetectorEndpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::commands::graph) struct ProjectClapDetectorEndpoint {
+    pub(in crate::commands::graph) track_id: String,
+    pub(in crate::commands::graph) descriptor_id: String,
+    pub(in crate::commands::graph) stopped_fence: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

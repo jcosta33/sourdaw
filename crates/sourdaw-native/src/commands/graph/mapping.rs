@@ -163,7 +163,7 @@ pub(in crate::commands::graph) fn map_command(
             target,
         ),
         GraphCommandPayload::DisconnectClapDetector { target } => {
-            detectors::disconnect_clap_detector(registry, ops, target)
+            detectors::disconnect_clap_detector(registry, hosted, ops, target)
         }
         GraphCommandPayload::DisconnectVst3Detector { target } => {
             detectors::disconnect_vst3_detector(registry, hosted, ops, target)

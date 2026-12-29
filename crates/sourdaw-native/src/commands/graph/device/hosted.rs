@@ -1,4 +1,6 @@
 use super::super::detector::{DetectorEndpointPort, DetectorTarget};
+use super::super::registry::GraphRegistry;
+use super::super::wire::ClapDetectorTargetPayload;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::host::native_bridge::SharedHostedPlugin;
@@ -99,9 +101,17 @@ pub(in crate::commands::graph) enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     pub(in crate::commands::graph) law: HostedBindingLaw,
     pub(in crate::commands::graph) instances: HashMap<String, HostedInstance>,
+    project_clap_effect: Option<ProjectClapEffect>,
     pub(in crate::commands::graph) engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     pub(in crate::commands::graph) bound: BTreeMap<String, String>,
+}
+
+/// Expected identity for the standalone saved-route edit being mapped.
+#[derive(Debug)]
+struct ProjectClapEffect {
+    engine_plugin_id: usize,
+    descriptor_id: String,
 }
 
 /// One instance a device may bind to: where it splices, the plugin's name for
@@ -172,6 +182,7 @@ impl HostedInstances {
                 .collect(),
             engine_incarnation: None,
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -200,7 +211,47 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
+    }
+
+    /// Set the expected identity for a standalone saved-route CLAP edit.
+    pub(in crate::commands::graph) fn set_project_clap_effect(
+        &mut self,
+        engine_plugin_id: usize,
+        descriptor_id: String,
+    ) {
+        self.project_clap_effect = Some(ProjectClapEffect { engine_plugin_id, descriptor_id });
+    }
+
+    pub(in crate::commands::graph) fn clap_detector_target(
+        &self,
+        target: &ClapDetectorTargetPayload,
+        registry: &GraphRegistry,
+    ) -> Result<DetectorTarget, GraphRefusal> {
+        let engine_plugin_id = match (&target.project_endpoint, target.engine_plugin_id) {
+            (None, Some(effect_id)) => effect_id,
+            (Some(project), None) => {
+                let device = registry
+                    .device(&target.device_id)
+                    .ok_or(GraphRefusal::DetectorEndpoint)?;
+                if device.strip_id() != project.track_id.as_str() {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                self.project_clap_effect
+                    .as_ref()
+                    .ok_or(GraphRefusal::DetectorStale)?
+                    .engine_plugin_id
+            }
+            _ => return Err(GraphRefusal::DetectorStale),
+        };
+        Ok(DetectorTarget {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        })
     }
 
     pub(in crate::commands::graph) fn detector_runtime(
@@ -234,6 +285,11 @@ impl HostedInstances {
         match target.port {
             DetectorEndpointPort::Clap(port_id) => runtime
                 .try_with_control(Duration::from_millis(20), |plugin| {
+                    if self.project_clap_effect.as_ref().is_some_and(|effect| {
+                        plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                    }) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
                     let binding = plugin
                         .resolve_clap_detector_input(port_id)
                         .ok_or(GraphRefusal::DetectorPort)?;

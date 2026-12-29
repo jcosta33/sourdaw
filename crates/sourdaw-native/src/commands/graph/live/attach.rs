@@ -1,5 +1,6 @@
 use super::super::device::{AttachedCrumbs, HostedBindingLaw, HostedInstances};
 use super::super::registry::GraphRegistry;
+use super::super::wire::ClapDetectorTargetPayload;
 use crate::commands::crumbs::{self, CrumbsState};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::AppState;
@@ -47,20 +48,42 @@ pub(in crate::commands::graph) fn dormant_plugin_count(
         .len())
 }
 
-/// The engine's live hosted instances, read under the engine-plugin lock.
+/// The engine's live hosted instances, read under the engine-plugin lock. A
+/// saved-route CLAP target is checked against the attached instance and load
+/// class before its expected effect is bound into the snapshot.
 pub(in crate::commands::graph) fn hosted_snapshot(
     state: &AppState,
     registry: &GraphRegistry,
+    project_clap_target: Option<&ClapDetectorTargetPayload>,
 ) -> Result<HostedInstances, GraphRefusal> {
     let instances = state
         .engine_plugins
         .lock()
         .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-    Ok(HostedInstances::snapshot(
+    let mut hosted = HostedInstances::snapshot(
         HostedBindingLaw::Engine,
         registry.engine_incarnation(),
         &instances,
-    ))
+    );
+    if let Some((target, endpoint)) = project_clap_target.and_then(|target| {
+        target
+            .project_endpoint
+            .as_ref()
+            .map(|endpoint| (target, endpoint))
+    }) {
+        let Some(instance) = instances.get(&target.instance_id) else {
+            return Err(GraphRefusal::DetectorEndpoint);
+        };
+        let entry = &instance.load_resolution.entry;
+        if entry.format != "clap"
+            || endpoint.descriptor_id.is_empty()
+            || entry.descriptor_id != endpoint.descriptor_id
+        {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        hosted.set_project_clap_effect(instance.engine_plugin_id, endpoint.descriptor_id.clone());
+    }
+    Ok(hosted)
 }
 
 /// The Crumbs instances a device may be spliced onto.

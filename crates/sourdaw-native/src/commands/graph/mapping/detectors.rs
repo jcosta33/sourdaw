@@ -20,6 +20,20 @@ pub(in crate::commands::graph) fn is_detector_edit(command: &GraphCommandPayload
     )
 }
 
+pub(in crate::commands::graph) fn project_clap_detector_target(
+    command: &GraphCommandPayload,
+) -> Option<&ClapDetectorTargetPayload> {
+    match command {
+        GraphCommandPayload::ConnectClapDetector { target, .. }
+        | GraphCommandPayload::DisconnectClapDetector { target }
+            if target.project_endpoint.is_some() =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
+}
+
 pub(in crate::commands::graph) fn connect_detector(
     source_strip_id: &str,
     source_channel: DetectorChannelPayload,
@@ -105,7 +119,7 @@ pub(in crate::commands::graph) fn connect_clap_detector(
     connect_detector(
         source_strip_id,
         *source_channel,
-        target.into(),
+        hosted.clap_detector_target(target, registry)?,
         registry,
         hosted,
         ops,
@@ -135,10 +149,16 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
 
 pub(in crate::commands::graph) fn disconnect_clap_detector(
     registry: &mut GraphRegistry,
+    hosted: &mut HostedInstances,
     ops: &mut Vec<GraphCommand>,
     target: &ClapDetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
-    disconnect_detector(target.into(), registry, ops)
+    let saved_route = target.project_endpoint.is_some();
+    let target = hosted.clap_detector_target(target, registry)?;
+    if saved_route {
+        hosted.map_detector(&target)?;
+    }
+    disconnect_detector(target, registry, ops)
 }
 
 pub(in crate::commands::graph) fn disconnect_vst3_detector(

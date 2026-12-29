@@ -135,6 +135,7 @@ function getArgumentPathValue(argumentsValue: Record<string, unknown>, argument:
 const INTERNAL_REPLAY_ARGUMENT_KEYS: Readonly<Partial<Record<string, readonly string[]>>> = {
     foldTrack: ['expectedFolded'],
     hideTrack: ['expectedHidden'],
+    selectTake: ['selectedTakeIds'],
     setTrackHeight: ['expectedHeight'],
     setTrackNotes: ['expectedNotes'],
 };
