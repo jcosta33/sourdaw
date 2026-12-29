@@ -1,8 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
-import { HAMMOND_B3_DRAWBAR_FOOTAGES } from '#/modules/PluginHost/useCases';
-
 import type { DeviceParameterView } from '../../../../../models/PluginDescriptorViewTypes';
 import type { Device } from '../../../../../models/TrackViewTypes';
 import type { DeviceLayoutProps } from '../../deviceLayoutRegistry';
@@ -130,7 +128,7 @@ describe('HammondB3Layout', () => {
     it('labels each drawbar with its registered footage in layout order and never a repeated Drawbar label', () => {
         render(<Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />);
 
-        const expectedFootage = DRAWBAR_IDS.map((id) => HAMMOND_B3_DRAWBAR_FOOTAGES[id]);
+        const expectedFootage = ["16'", "5⅓'", "8'", "4'", "2⅔'", "2'", "1⅗'", "1⅓'", "1'"];
         const sliders = screen.getAllByRole('slider');
         expect(sliders).toHaveLength(9);
 
