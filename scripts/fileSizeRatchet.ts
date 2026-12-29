@@ -68,17 +68,30 @@ export function productionFileLimits(path: string): { warning: number; hard: num
 
 type FileLimits = { warning: number; hard: number };
 type FilePolicy = { language: 'javascript' | 'rust'; limits: FileLimits };
+type Workspace = { members: ReadonlySet<string>; manifests: ReadonlySet<string> };
 type SizeEntry = ReturnType<typeof readSizeTrees>['candidate']['entries'][number];
 
 const TEST_LIMITS = { warning: 500, hard: 700 };
 const RUST_LIMITS = { warning: 400, hard: 600 };
 
-function filePolicy(entry: SizeEntry, members: readonly string[]): FilePolicy | undefined {
+function isMemberSource(path: string, workspace: Workspace): boolean {
+    let directory = path;
+    while (directory.includes('/')) {
+        directory = directory.slice(0, directory.lastIndexOf('/'));
+        const manifest = directory + '/Cargo.toml';
+        if (workspace.manifests.has(manifest)) {
+            return workspace.members.has(manifest);
+        }
+    }
+    return false;
+}
+
+function filePolicy(entry: SizeEntry, workspace: Workspace): FilePolicy | undefined {
     if (!entry.source || entry.generated) {
         return undefined;
     }
 
-    if (entry.path.endsWith('.rs') && members.some((directory) => entry.path.startsWith(directory))) {
+    if (entry.path.startsWith('crates/') && entry.path.endsWith('.rs') && isMemberSource(entry.path, workspace)) {
         return { language: 'rust', limits: RUST_LIMITS };
     }
 
@@ -122,19 +135,25 @@ export function readAdvisoryGit(root: string, args: string[]): Buffer {
     });
 }
 
-function workspaceDirectories(
+function readWorkspace(
     entries: readonly SizeEntry[],
     readSource: (path: string, oid: string) => string
-): string[] {
+): Workspace {
     const manifest = entries.find((entry) => entry.path === 'Cargo.toml');
     if (!manifest || !/^100(?:644|755)$/u.test(manifest.mode)) {
         throw new Error('Cannot measure Rust sources without a regular root Cargo.toml.');
     }
 
     const paths = cargoWorkspaceMemberManifestPaths(readSource(manifest.path, manifest.oid), manifest.path);
-    return paths
-        .filter((path) => /^crates\/(?:[^/.][^/]*\/)+Cargo\.toml$/u.test(path))
-        .map((path) => path.slice(0, -'Cargo.toml'.length));
+    const manifestEntries = entries.filter((entry) => entry.path.endsWith('/Cargo.toml'));
+    const manifests = new Set(manifestEntries.map((entry) => entry.path));
+    const regular = new Set(
+        manifestEntries.filter((entry) => /^100(?:644|755)$/u.test(entry.mode)).map((entry) => entry.path)
+    );
+    const members = new Set(
+        paths.filter((path) => /^crates\/(?:[^/.][^/]*\/)+Cargo\.toml$/u.test(path) && regular.has(path))
+    );
+    return { members, manifests };
 }
 
 export function reportFileSizeGrowth(root: string, base: string, head: string): string[] {
@@ -154,8 +173,8 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
             );
         }
     };
-    const baseMembers = workspaceDirectories(trees.base.entries, readSource);
-    const candidateMembers = workspaceDirectories(trees.candidate.entries, readSource);
+    const baseMembers = readWorkspace(trees.base.entries, readSource);
+    const candidateMembers = readWorkspace(trees.candidate.entries, readSource);
     const findings = [`File size advisory (JS/TS and Rust source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);

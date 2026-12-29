@@ -226,6 +226,8 @@ describe('file growth advisory CLI', () => {
             write('legacy.ts', 'export {};\n'.repeat(600));
             write('oxlint-quality-baseline.json', '{}\n');
             write('Cargo.toml', '[workspace]\nmembers = ["crates/example"]\n');
+            write('crates/example/Cargo.toml', '[package]\nname = "example"\n');
+            write('crates/added/Cargo.toml', '[package]\nname = "added"\n');
             write('crates/added/src/lib.rs', 'fn item() {}\n'.repeat(650));
             write('src/Reduced.tsx', 'export {};\n'.repeat(401));
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(750));
@@ -244,7 +246,11 @@ describe('file growth advisory CLI', () => {
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
             write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
             write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
-            write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "../escape"]\n');
+            write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "crates/example/nested", "../escape"]\n');
+            write('crates/example/vendor/other/Cargo.toml', '[workspace]\n');
+            write('crates/example/vendor/other/src/lib.rs', 'invalid standalone Rust /*');
+            write('crates/example/nested/Cargo.toml', '[package]\nname = "nested"\n');
+            write('crates/example/nested/src/lib.rs', 'fn item() {}\n'.repeat(601));
             write('crates/example-extra/src/lib.rs', 'invalid unlisted Rust /*');
             write('escape/src/lib.rs', 'invalid unlisted Rust /*');
             write('upstream/proof.rs', 'not valid Rust /*');
@@ -281,6 +287,12 @@ describe('file growth advisory CLI', () => {
             );
             expect(warning.stdout).toContain('unmeasured "upstream/proof.rs": unsupported production source');
             expect(warning.stdout).toContain('unmeasured "escape/src/lib.rs": unsupported production source');
+            expect(warning.stdout).toContain(
+                'unmeasured "crates/example/vendor/other/src/lib.rs": unsupported production source'
+            );
+            expect(warning.stdout).toContain(
+                'growth advice "crates/example/nested/src/lib.rs": 601 source lines; size limit 600; previous absent'
+            );
             expect(warning.stdout).toContain(
                 'unmeasured "crates/example-extra/src/lib.rs": unsupported production source'
             );
