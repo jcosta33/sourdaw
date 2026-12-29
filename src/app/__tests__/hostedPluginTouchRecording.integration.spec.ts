@@ -393,7 +393,10 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         if (!lane) {
             throw new Error('Expected the recording lane');
         }
-        const lanes = [{ ...lane, enabled: false }, { ...lane, id: 'clip-ride', clipId: 'clip' }];
+        const lanes = [
+            { ...lane, enabled: false },
+            { ...lane, id: 'clip-ride', clipId: 'clip' },
+        ];
         automationStore.set({ lanes });
         push({ ...address, kind: 'value', value: 0.7 });
         push({ ...address, kind: 'release' });

@@ -330,6 +330,27 @@ async function drain(actor: Actor): Promise<void> {
     }
 }
 
+function reconcileSources(actors: Map<string, Actor>, enqueue: (event: Touch, synthetic: boolean) => void): void {
+    for (const [key, actor] of actors) {
+        if (
+            actor.retired &&
+            !isExternalPluginEditorActivationCurrent(actor.retired.instanceId, actor.retired.generation)
+        ) {
+            actor.retired = undefined;
+            if (!actor.current && !actor.draining) {
+                actors.delete(key);
+            }
+        }
+        if (actor.current && !sourceCurrent(actor.current)) {
+            if (!sourceEligible(actor.current)) {
+                actor.current.retired = true;
+                actor.current.recorder?.retire();
+            }
+            enqueue({ ...actor.current.event, kind: 'cancel' }, true);
+        }
+    }
+}
+
 export function initHostedPluginTouchRecording(): () => Promise<void> {
     const actors = new Map<string, Actor>();
     let disposed = false;
@@ -359,26 +380,7 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
         void actor.draining.catch((error: unknown) => report(String(error)));
     }
     const unobserve = observeExternalPluginEditorTouches(enqueue);
-    function retireLostSources(): void {
-        for (const [key, actor] of actors) {
-            if (
-                actor.retired &&
-                !isExternalPluginEditorActivationCurrent(actor.retired.instanceId, actor.retired.generation)
-            ) {
-                actor.retired = undefined;
-                if (!actor.current && !actor.draining) {
-                    actors.delete(key);
-                }
-            }
-            if (actor.current && !sourceCurrent(actor.current)) {
-                if (!sourceEligible(actor.current)) {
-                    actor.current.retired = true;
-                    actor.current.recorder?.retire();
-                }
-                enqueue({ ...actor.current.event, kind: 'cancel' }, true);
-            }
-        }
-    }
+    const retireLostSources = () => reconcileSources(actors, enqueue);
     const subscriptions = [
         trackStore.subscribe(retireLostSources),
         transportStore.subscribe(retireLostSources),

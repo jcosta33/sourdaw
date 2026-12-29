@@ -342,9 +342,7 @@ describe('recorded automation ride project authority and guarded action history'
         if (!hostedSession) {
             throw new Error('Expected the private recording session');
         }
-        expect(pendingPoints.get(hostedSession[0])).toEqual([
-            { beat: 2.5, value: 0.2, curve: 'linear', tension: 0 },
-        ]);
+        expect(pendingPoints.get(hostedSession[0])).toEqual([{ beat: 2.5, value: 0.2, curve: 'linear', tension: 0 }]);
         await recorder.discard();
     });
 
@@ -606,7 +604,7 @@ describe('recorded automation ride project authority and guarded action history'
         expect(activeRecording.get(key)?.touchGesture).toBe(true);
         expect(activeRecording.get(key)?.lastValue).toBe(0.2);
         expect(pendingPoints.get(key)).toHaveLength(2);
-        expect(touchActive.has(hostedKey)).toBe(true);
+        expect(touchActive.has(key)).toBe(true);
     });
 
     it('lets a released Touch ride own its undo history after a committed switch to Read', async () => {

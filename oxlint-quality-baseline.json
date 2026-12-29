@@ -8462,9 +8462,6 @@
         }
     },
     "src/modules/Automation/useCases/automationRecording/recordAutomationValue.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }

@@ -2,7 +2,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { isRecordingAutomationByKey } from './isRecordingAutomationByKey';
 import { makeKey } from './makeKey';
-import { activeRecording } from './recordingSessionState';
+import { RECORDING_MODES, activeRecording } from './recordingSessionState';
 
 export function isRecordingAutomation(trackId: string, parameterId: string): boolean {
     if (activeRecording.size === 0) {
@@ -11,7 +11,7 @@ export function isRecordingAutomation(trackId: string, parameterId: string): boo
     const key = makeKey(trackId, parameterId);
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     const mode = track?.automationMode;
-    if (mode !== 'touch' && mode !== 'write' && mode !== 'latch') {
+    if (!mode || !RECORDING_MODES.has(mode)) {
         return false;
     }
     if (isRecordingAutomationByKey(key, mode)) {

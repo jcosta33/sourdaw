@@ -4,7 +4,7 @@ import { pendingAutoMatch } from '../../useCases/automationRecording/autoMatchSt
 import { captureAutomationRecordingRollback } from '../../useCases/automationRecording/captureAutomationRecordingRollback';
 import { makeKey } from '../../useCases/automationRecording/makeKey';
 import { pendingHostedTouchRecordings } from '../../useCases/automationRecording/pendingHostedTouchRecordings';
-import { recordAutomationValue } from '../../useCases/automationRecording/recordAutomationValue';
+import { recordAutomationSample } from '../../useCases/automationRecording/recordAutomationSample';
 
 export const handleRecordHostedParameterTouch = createHandler<'recordHostedParameterTouch'>({
     prepareAbort: (action) => {
@@ -43,15 +43,15 @@ export const handleRecordHostedParameterTouch = createHandler<'recordHostedParam
         pendingHostedTouchRecordings.requests.delete(action.payload.receiptId);
         request.consumed = true;
         if (request.phase === 'sample') {
-            recordAutomationValue(
-                request.trackId,
-                request.parameterId,
-                request.value,
-                request.beat,
-                request.authority.owner,
-                request.loopWraps,
-                { key: request.recordingKey, lanePin: request.lanePin }
-            );
+            recordAutomationSample({
+                trackId: request.trackId,
+                parameterId: request.parameterId,
+                value: request.value,
+                beat: request.beat,
+                recordingOwner: request.authority.owner,
+                nativeLoopWraps: request.loopWraps,
+                producer: { key: request.recordingKey, lanePin: request.lanePin },
+            });
         } else if (request.phase === 'release') {
             request.authority.release();
         } else {
