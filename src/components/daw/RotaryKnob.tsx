@@ -144,6 +144,8 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
     return cn('cursor-not-allowed', !dimmed && 'opacity-45');
 }
 
+const resolveArcColor = (arcColor: string | undefined, tone: Tone): string => arcColor ?? TONE_COLORS[tone];
+
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -497,7 +499,7 @@ export const RotaryKnob = ({
 
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
-    const arcColorValue = arcColor ?? TONE_COLORS[tone];
+    const arcColorValue = resolveArcColor(arcColor, tone);
     const arcBg = bipolar ? buildBipolarArc(normalized, arcColorValue) : buildUnipolarArc(normalized, arcColorValue);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
