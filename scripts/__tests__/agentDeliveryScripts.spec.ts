@@ -51,12 +51,12 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
+import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import {
     coordinatePublishReview,
     runPublishReviewCli,
     type PublishReviewCoordinatorDependencies,
 } from '../publishReview.ts';
-import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import { withPullRequestReviewPublicationMutationLock } from '../pullRequestMutationLock.ts';
 import { githubTrackerIssuePort } from '../reconcileTrackerIssue.ts';
 import { runRecoverPublishReviewLockCli } from '../recoverPublishReviewLock.ts';
@@ -181,10 +181,7 @@ describe('pull-request opening size advice', () => {
                 const selectedGit = join(root, 'selected-git');
                 const gitLog = join(root, 'selected-git.log');
                 const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-                writeFileSync(
-                    selectedGit,
-                    `#!/bin/sh\nprintf '%s\\n' "$@" >> '${gitLog}'\nexec '${systemGit}' "$@"\n`
-                );
+                writeFileSync(selectedGit, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${gitLog}'\nexec '${systemGit}' "$@"\n`);
                 chmodSync(selectedGit, 0o700);
                 if (scenario === 'unavailable') {
                     writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
@@ -226,12 +223,11 @@ describe('pull-request opening size advice', () => {
                 expect(events.indexOf(advice)).toBeLessThan(events.indexOf('push'));
                 expect(events.indexOf('push')).toBeLessThan(events.indexOf('create'));
                 expect(events.join('\n')).not.toContain('private-measurement-sentinel');
-                if (scenario === 'over-limit') {
-                    expect(events).toContain('PR size warning: 1 production files, +1001/-0 lines.');
-                    const reads = readFileSync(gitLog, 'utf8');
-                    expect(reads).toContain(`merge-base\n--all\n${main}\n${head}\n`);
-                    expect(reads).toContain('ls-tree\n-r\n-z\n--full-tree\n');
-                }
+                const measured = scenario === 'over-limit';
+                const reads = readFileSync(gitLog, 'utf8');
+                expect(events.includes('PR size warning: 1 production files, +1001/-0 lines.')).toBe(measured);
+                expect(reads.includes(`merge-base\n--all\n${main}\n${head}\n`)).toBe(measured);
+                expect(reads.includes('ls-tree\n-r\n-z\n--full-tree\n')).toBe(measured);
             } finally {
                 output.mockRestore();
                 session.dispose();

@@ -484,10 +484,12 @@ describe('opening size advisory selection', () => {
             parentState: 'OPEN',
             parentHead: 'parent',
         });
-        f.port.existingOpenPullRequest = () =>
-            created
-                ? { number: 88, title: DEFAULT_SUBJECT, body: '', baseRefName: 'agent/parent', headRefOid: 'abc' }
-                : undefined;
+        f.port.existingOpenPullRequest = () => {
+            if (!created) {
+                return undefined;
+            }
+            return { number: 88, title: DEFAULT_SUBJECT, body: '', baseRefName: 'agent/parent', headRefOid: 'abc' };
+        };
         f.port.createPullRequest = (input) => {
             expect(input.base).toBe('agent/parent');
             created = true;
