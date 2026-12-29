@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-import { isIgnoredByPattern, readOxlintConfig } from './runLint.ts';
+import { isIgnoredByPattern, PR_LINT_SCOPE_ENV, readOxlintConfig } from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 export const LINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
@@ -116,15 +116,18 @@ function hasUnmodeledRootOxlintConfig(root: string): boolean {
     );
 }
 
-function hasTrackedNestedOxlintConfig(root: string): boolean {
-    const listed = execFileSync('git', ['ls-files', '-z', '--', ...FULL_OXLINT_TARGETS], {
+function hasTrackedUnmodeledOxlintConfig(root: string): boolean {
+    const listed = execFileSync('git', ['ls-files', '-z', '--'], {
         cwd: root,
         encoding: 'utf8',
         maxBuffer: 256 * 1024 * 1024,
     });
-    return listed
-        .split('\0')
-        .some((path) => path !== '' && UNMODELED_OXLINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1)));
+    return listed.split('\0').some((path) => {
+        if (path === '' || path === '.oxlintrc.json') {
+            return false;
+        }
+        return UNMODELED_OXLINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1));
+    });
 }
 
 function lintIgnorePatterns(root: string): readonly (readonly string[])[] | undefined {
@@ -140,7 +143,7 @@ function lintIgnorePatterns(root: string): readonly (readonly string[])[] | unde
         if (
             configs.some(({ hasExtends }) => hasExtends) ||
             hasUnmodeledRootOxlintConfig(root) ||
-            hasTrackedNestedOxlintConfig(root)
+            hasTrackedUnmodeledOxlintConfig(root)
         ) {
             passes = undefined;
         }
@@ -377,8 +380,8 @@ function logSkips(skipped: readonly LintSkip[]): void {
     }
 }
 
-function runPnpm(root: string, args: string[]): number {
-    const result = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit' });
+function runPnpm(root: string, args: string[], env: NodeJS.ProcessEnv = process.env): number {
+    const result = spawnSync('pnpm', args, { cwd: root, env, stdio: 'inherit' });
     if (result.error) {
         throw result.error;
     }
@@ -394,7 +397,10 @@ function runPrLint(root: string): number {
     }
     if (plan.mode === 'files') {
         logSkips(plan.skipped);
-        return runPnpm(root, ['lint', '--', ...plan.files]);
+        return runPnpm(root, ['lint', '--', ...plan.files], {
+            ...process.env,
+            [PR_LINT_SCOPE_ENV]: '1',
+        });
     }
     if ('reason' in plan) {
         console.log(`lint: full repository lint required: ${plan.reason}`);

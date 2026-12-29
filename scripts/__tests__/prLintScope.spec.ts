@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { planPrLint } from '../prLintPlan.ts';
 import { LINT_FULL_REASON } from '../prLintScope.ts';
 import { readCheckoutDiff } from '../prValidationScopeCheckout.ts';
+import { PR_LINT_SCOPE_ENV } from '../runLint.ts';
 
 const PRODUCT = 'src/helpers/score.ts';
 const OTHER = 'src/helpers/other.ts';
@@ -109,13 +110,22 @@ function integrationFixture(
 
 function pnpmRunner(fixture: ReturnType<typeof integrationFixture>) {
     const log = join(fixture.root, 'pnpm-invocation.log');
+    const scopeLog = join(fixture.root, 'pnpm-scope.log');
     fixture.write(
         'bin/pnpm',
-        ['#!/bin/sh', `printf '%s\\n' "$@" >> '${log}'`, `printf '%s\\n' "$@"`, 'exit 7', ''].join('\n'),
+        [
+            '#!/bin/sh',
+            `printf '%s\\n' "$@" >> '${log}'`,
+            `printf '%s' "\${${PR_LINT_SCOPE_ENV}-}" >> '${scopeLog}'`,
+            `printf '%s\\n' "$@"`,
+            'exit 7',
+            '',
+        ].join('\n'),
         0o755
     );
     return (plan: unknown, checkout: string) => {
         rmSync(log, { force: true });
+        rmSync(scopeLog, { force: true });
         const result = spawnSync(process.execPath, [resolve('scripts/prLintScope.ts')], {
             cwd: fixture.root,
             encoding: 'utf8',
@@ -124,11 +134,51 @@ function pnpmRunner(fixture: ReturnType<typeof integrationFixture>) {
                 GITHUB_SHA: checkout,
                 PATH: `${join(fixture.root, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
                 PR_LINT_PLAN: JSON.stringify(plan),
+                [PR_LINT_SCOPE_ENV]: '',
             },
         });
         const invoked = existsSync(log) ? readFileSync(log, 'utf8') : '';
-        return { ...result, invoked };
+        const scope = existsSync(scopeLog) ? readFileSync(scopeLog, 'utf8') : '';
+        return { ...result, invoked, scope };
     };
+}
+
+function runLintRunner(targets: readonly string[], scope: boolean) {
+    const directory = mkdtempSync(join(tmpdir(), 'sourdaw-lint-runner-'));
+    roots.push(directory);
+    const log = join(directory, 'pnpm-invocations.log');
+    writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
+    writeFileSync(
+        join(directory, 'pnpm'),
+        [
+            '#!/bin/sh',
+            `printf '%s\\n' "$*" >> '${log}'`,
+            'case " $* " in',
+            '  *" --format=json "*)',
+            `    printf '%s\\n' '{"number_of_files":${targets.length},"diagnostics":[]}'`,
+            '    exit 0',
+            '    ;;',
+            'esac',
+            'exit 0',
+            '',
+        ].join('\n'),
+        { mode: 0o755 }
+    );
+    const result = spawnSync(process.execPath, [resolve('scripts/runLint.ts'), ...targets], {
+        cwd: directory,
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            PATH: `${directory}${delimiter}${process.env.PATH ?? ''}`,
+            [PR_LINT_SCOPE_ENV]: scope ? '1' : '',
+        },
+    });
+    const invocations = existsSync(log)
+        ? readFileSync(log, 'utf8')
+              .split('\n')
+              .filter((line) => line !== '')
+        : [];
+    return { result, invocations };
 }
 
 describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () => {
@@ -290,6 +340,29 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const nested = 'src/modules/Example/.oxlintrc.json';
         const fixture = integrationFixture(
             { [nested]: '{"ignorePatterns":[]}\n', [ROUTE_TREE]: 'export const routes = 1;\n' },
+            { [ROUTE_TREE]: 'export const routes = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: ROUTE_TREE, status: 'M' }],
+            files: [ROUTE_TREE],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${ROUTE_TREE}\n`);
+    });
+
+    it('lints a normally skipped target when a tracked config exists above the lint roots', () => {
+        const config = 'tests/.oxlintrc.json';
+        const fixture = integrationFixture(
+            { [config]: '{"ignorePatterns":[]}\n', [ROUTE_TREE]: 'export const routes = 1;\n' },
             { [ROUTE_TREE]: 'export const routes = 2;\n' }
         );
         const plan = fixture.plan();
@@ -512,6 +585,43 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const result = run(plan, fixture.checkout);
         expect(result.status, result.stderr).toBe(7);
         expect(result.invoked).toBe(`lint\n--\n${added}\n${PRODUCT}\n`);
+    });
+
+    it('sets the PR lint scope flag only for focused pnpm lint invocations', () => {
+        const fixture = integrationFixture({ [PRODUCT]: BEFORE }, { [PRODUCT]: AFTER });
+        const plan = fixture.plan();
+        const run = pnpmRunner(fixture);
+
+        const focused = run(plan, fixture.checkout);
+        expect(focused.status, focused.stderr).toBe(7);
+        expect(focused.invoked).toBe(`lint\n--\n${PRODUCT}\n`);
+        expect(focused.scope).toBe('1');
+
+        const full = run({ mode: 'full', reason: LINT_FULL_REASON }, fixture.checkout);
+        expect(full.status, full.stderr).toBe(7);
+        expect(full.invoked).toBe('lint:full\n');
+        expect(full.scope).toBe('');
+    });
+
+    it('gives ESLint only its full-scope files in a PR-focused lint run', () => {
+        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const { result, invocations } = runLintRunner(targets, true);
+        expect(result.status, result.stderr).toBe(0);
+
+        const eslint = invocations.find((line) => line.startsWith('exec eslint ')) ?? '';
+        const native = invocations.find((line) => line.startsWith('exec oxlint --no-error-on-unmatched-pattern')) ?? '';
+        const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const quality = invocations.find((line) => line.includes('--config=.oxlint-quality.json')) ?? '';
+
+        expect(eslint).toContain('src/a.ts');
+        expect(eslint).not.toContain('tests/e2e/fixtures/hmrDisconnect/App.js');
+        expect(eslint).not.toContain('scripts/tool.mjs');
+
+        for (const line of [native, plugins, quality]) {
+            for (const target of targets) {
+                expect(line).toContain(target);
+            }
+        }
     });
 
     it('selects every changed target without a file-count cap', () => {

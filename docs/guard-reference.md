@@ -372,8 +372,9 @@ that differs from it, targets another checkout, or is malformed or unverifiable;
 runs full lint. Missing lint configuration, an alternate or nested Oxlint configuration, or a
 root configuration that extends another leaves the effective targets unverifiable, so every
 source file under the lint roots is treated as a target; malformed configuration instead fails
-to full lint. ESLint's effective ignore resolution is not modelled in that fallback. Nightly
-owns full lint.
+to full lint. ESLint's effective ignore resolution is not modelled by the target predicate; this
+repository's ignores currently agree, and a future lint configuration change is itself a
+full-lint exception. Nightly owns full lint.
 
 ### Nightly unit coverage shard sequencing
 

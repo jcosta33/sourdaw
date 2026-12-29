@@ -226,11 +226,20 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
     },
 ];
 
-function eslintPasses(options: Pick<Options, 'files' | 'full'>): readonly EslintPass[] {
+export const PR_LINT_SCOPE_ENV = 'SOURDAW_PR_LINT_SCOPE';
+
+function isEslintTarget(file: string): boolean {
+    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(file, pattern));
+}
+
+function eslintPasses(
+    options: Pick<Options, 'files' | 'full'>,
+    env: NodeJS.ProcessEnv = process.env
+): readonly EslintPass[] {
     if (options.full) {
         return FULL_ESLINT_PASSES;
     }
-    const targets = options.files;
+    const targets = env[PR_LINT_SCOPE_ENV] === '1' ? options.files.filter(isEslintTarget) : options.files;
     if (targets.length === 0) {
         return [];
     }
