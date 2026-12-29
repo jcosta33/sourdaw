@@ -783,19 +783,26 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
 
-    const observe = () => page.evaluate(async () => {
-        const entryPath = '/e2e/persisted-hydration.js';
-        const { arrangement, midi }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-        const tracks = arrangement.trackStore.value?.tracks;
-        const notes = midi.midiStore.value?.notesByClipId;
-        if (!tracks || !notes) throw new Error('Project state is unavailable');
-        return { tracks, notes };
-    });
-    await expect.poll(async () => (await observe()).tracks.find((track) => track.name === 'MIDI 1')?.clips.length).toBe(1);
+    const observe = () =>
+        page.evaluate(async () => {
+            const entryPath = '/e2e/persisted-hydration.js';
+            const { arrangement, midi }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const tracks = arrangement.trackStore.value?.tracks;
+            const notes = midi.midiStore.value?.notesByClipId;
+            if (!tracks || !notes) {
+                throw new Error('Project state is unavailable');
+            }
+            return { tracks, notes };
+        });
+    await expect
+        .poll(async () => (await observe()).tracks.find((track) => track.name === 'MIDI 1')?.clips.length)
+        .toBe(1);
     const initial = await observe();
     const clip = initial.tracks.find((track) => track.name === 'MIDI 1')?.clips[0];
     const neighbor = initial.tracks.find((track) => track.name === 'MIDI 2');
-    if (!clip || !neighbor) throw new Error('Fixture tracks are absent');
+    if (!clip || !neighbor) {
+        throw new Error('Fixture tracks are absent');
+    }
     expect(clip.endBeat - clip.startBeat).toBe(4);
     expect(neighbor.clips).toEqual([]);
     await page.evaluate(async (clipId) => {
@@ -817,13 +824,20 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     const point = await clipPoint(page, clip);
     await page.mouse.click(point.x, point.y, { button: 'right' });
     await page.getByRole('menuitem', { name: 'Split at Cursor', exact: true }).click();
-    await expect.poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips.length).toBe(2);
+    await expect
+        .poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips.length)
+        .toBe(2);
     const split = await observe();
     const clips = split.tracks.find((track) => track.id === clip.trackId)?.clips;
-    if (!clips || clips.length !== 2) throw new Error('Split clips are absent');
+    if (!clips || clips.length !== 2) {
+        throw new Error('Split clips are absent');
+    }
     const [left, right] = [...clips].sort((a, b) => a.startBeat - b.startBeat);
     expect([left.startBeat, left.endBeat, right.startBeat, right.endBeat]).toEqual([
-        clip.startBeat, clip.startBeat + 2, clip.startBeat + 2, clip.endBeat,
+        clip.startBeat,
+        clip.startBeat + 2,
+        clip.startBeat + 2,
+        clip.endBeat,
     ]);
     expect(split.notes[left.id]).toMatchObject([{ pitch: 60, startBeat: 1, duration: 0.25 }]);
     expect(split.notes[right.id]).toMatchObject([{ pitch: 67, startBeat: 1, duration: 0.25 }]);
@@ -834,14 +848,16 @@ test('splitting a MIDI clip preserves note ownership through undo and redo', asy
     expect(split.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect.poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips).toEqual(
-        before.tracks.find((track) => track.id === clip.trackId)?.clips
-    );
+    await expect
+        .poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips)
+        .toEqual(before.tracks.find((track) => track.id === clip.trackId)?.clips);
     await expect.poll(async () => (await observe()).notes).toEqual(before.notes);
     const undone = await observe();
     expect(undone.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
-    await expect.poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips).toEqual(clips);
+    await expect
+        .poll(async () => (await observe()).tracks.find((track) => track.id === clip.trackId)?.clips)
+        .toEqual(clips);
     await expect.poll(async () => (await observe()).notes).toEqual(split.notes);
     const redone = await observe();
     expect(redone.tracks.find((track) => track.id === neighbor.id)).toEqual(neighbor);
