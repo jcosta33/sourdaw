@@ -306,9 +306,10 @@ fn hosted_instruments_audition_while_stopped_and_release_on_key_off_or_stop() {
 
     for format in [Format::Clap, Format::Vst3] {
         let fx = InstalledFx::create(&format!("stopped-audition-{format:?}"));
-        let (state, hosted) = state_with_live_instrument(&fx, format);
         let (mut engine, mut output) =
             daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+        // Drop the state's command producer before the driver reclaims its consumer.
+        let (state, hosted) = state_with_live_instrument(&fx, format);
         engine
             .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
             .expect("register the live instrument as a hosted slot");
