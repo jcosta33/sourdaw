@@ -16,10 +16,9 @@ use crate::params::PluginParameter;
 use crate::traits::{
     AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
-    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier,
-    PluginError,
-    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
-    Vst3LiveAudioPortId,
+    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime,
+    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
+    SharedEditorWindow, Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;

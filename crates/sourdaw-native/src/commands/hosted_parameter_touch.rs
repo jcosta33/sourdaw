@@ -113,14 +113,16 @@ pub(super) fn collect_receipts<'a>(
     });
     Ok(payloads
         .zip(receipts)
-        .map(|(payload, (effect_id, parameter_id, receipt))| PendingHostedTouch {
-            payload: payload.clone(),
-            effect_id,
-            parameter_id,
-            admitted_batch,
-            engine_incarnation: engine_incarnation.to_string(),
-            receipt: Arc::clone(receipt),
-        })
+        .map(
+            |(payload, (effect_id, parameter_id, receipt))| PendingHostedTouch {
+                payload: payload.clone(),
+                effect_id,
+                parameter_id,
+                admitted_batch,
+                engine_incarnation: engine_incarnation.to_string(),
+                receipt: Arc::clone(receipt),
+            },
+        )
         .collect())
 }
 

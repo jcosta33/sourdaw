@@ -635,7 +635,11 @@ pub fn pair_gestures(
         // The set has no order of its own, and an event stream that varies run
         // to run is one no test can pin.
         abandoned.sort_unstable();
-        events.extend(abandoned.into_iter().map(PluginParameterEvent::gesture_cancel));
+        events.extend(
+            abandoned
+                .into_iter()
+                .map(PluginParameterEvent::gesture_cancel),
+        );
     }
 
     PairedParameterEvents { events, dropped }

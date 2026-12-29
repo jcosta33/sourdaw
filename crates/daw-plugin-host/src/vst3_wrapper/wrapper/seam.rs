@@ -331,7 +331,12 @@ impl HostedPluginRuntime for Vst3Wrapper {
     }
 
     fn acquire_parameter_on_audio_thread(&mut self, param_id: u32) -> bool {
-        if !self.instance.host.state.discard_scheduled_parameter_writes(param_id) {
+        if !self
+            .instance
+            .host
+            .state
+            .discard_scheduled_parameter_writes(param_id)
+        {
             return false;
         }
         self.failed_writes.discard_scheduled(param_id);

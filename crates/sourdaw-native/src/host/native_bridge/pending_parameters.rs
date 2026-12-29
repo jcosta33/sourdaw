@@ -458,7 +458,8 @@ impl PendingParameterQueue {
                     self.next_sequence.fetch_add(1, Ordering::Relaxed),
                     Ordering::Relaxed,
                 );
-                slot.origin.store(HostParameterOrigin::Live as u8, Ordering::Relaxed);
+                slot.origin
+                    .store(HostParameterOrigin::Live as u8, Ordering::Relaxed);
                 previous[index] = PENDING_PARAMETER_READY;
             }
         }
@@ -567,7 +568,8 @@ impl PendingParameterQueue {
                         .store(other.value_bits.load(Ordering::Relaxed), Ordering::Relaxed);
                     slot.sequence
                         .store(other.sequence.load(Ordering::Relaxed), Ordering::Relaxed);
-                    slot.origin.store(other.origin.load(Ordering::Relaxed), Ordering::Relaxed);
+                    slot.origin
+                        .store(other.origin.load(Ordering::Relaxed), Ordering::Relaxed);
                 }
                 other
                     .state

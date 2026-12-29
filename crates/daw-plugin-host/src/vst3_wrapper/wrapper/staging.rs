@@ -191,11 +191,14 @@ impl super::Vst3Wrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         for (index, update) in parameter_updates.iter().enumerate() {
-            self.instance.host.state.queue_host_parameter_write_with_origin(
-                update.param_id,
-                update.value,
-                self.update_origin(index),
-            );
+            self.instance
+                .host
+                .state
+                .queue_host_parameter_write_with_origin(
+                    update.param_id,
+                    update.value,
+                    self.update_origin(index),
+                );
             self.failed_writes.discard(update.param_id);
         }
         for index in 0..self.midi_parameter_count {
@@ -271,9 +274,9 @@ impl super::Vst3Wrapper {
         }
         self.resent_count = 0;
         self.failed_writes.release_with_origins(|write, _, origin| {
-            let staged = self
-                .parameter_changes
-                .stage_with_origin(write.param_id, 0, write.value, origin);
+            let staged =
+                self.parameter_changes
+                    .stage_with_origin(write.param_id, 0, write.value, origin);
             if staged {
                 self.resent[self.resent_count] = write.param_id;
                 self.resent_count += 1;
@@ -293,13 +296,15 @@ impl super::Vst3Wrapper {
                 update.sample_offset,
                 update.value,
                 self.update_origin(index),
-            )
-            {
-                self.instance.host.state.queue_host_parameter_write_with_origin(
-                    update.param_id,
-                    update.value,
-                    self.update_origin(index),
-                );
+            ) {
+                self.instance
+                    .host
+                    .state
+                    .queue_host_parameter_write_with_origin(
+                        update.param_id,
+                        update.value,
+                        self.update_origin(index),
+                    );
             }
         }
         // After the host's own writes, each at its sample: a controller the

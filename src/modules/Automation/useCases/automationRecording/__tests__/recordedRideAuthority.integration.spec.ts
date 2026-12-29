@@ -409,6 +409,9 @@ describe('recorded automation ride project authority and guarded action history'
             }
             expect(await recorder.sample(0.8, 2, 0)).toBe(true);
             const handler = getAutomationHandlers().recordHostedParameterTouch;
+            if (handler.previewExecution !== 'unsupported-external') {
+                throw new Error('Expected the external recording handler contract');
+            }
             const execute = handler.execute;
             const publication = vi.spyOn(handler, 'execute').mockImplementationOnce(async (action, context) => {
                 const result = await execute(action, context);

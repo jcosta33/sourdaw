@@ -124,7 +124,8 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 &mut self.pending_parameter_scratch,
                 &mut self.pending_parameter_origins,
             );
-            wrapper.set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
+            wrapper
+                .set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
             let inputs: [&[f32]; 2] = [&left[..n], &right[..n]];
             let out_l = &mut self.out_l_scratch;
             let out_r = &mut self.out_r_scratch;
@@ -215,7 +216,8 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 &mut self.pending_parameter_scratch,
                 &mut self.pending_parameter_origins,
             );
-            wrapper.set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
+            wrapper
+                .set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
             let inputs: [&[f32]; 2] = [&left[..n], &right[..n]];
             let out_l = &mut self.out_l_scratch;
             let out_r = &mut self.out_r_scratch;

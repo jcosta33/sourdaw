@@ -35,8 +35,8 @@ use crate::parameter_events::{
     ProcessorReportProducer,
 };
 use crate::traits::{
-    signal_pending_process_refusal, HostParameterOrigin, HostParameterUpdate, LatencyChangeNotifier,
-    PluginHostRequest, PluginHostRequestNotifier,
+    signal_pending_process_refusal, HostParameterOrigin, HostParameterUpdate,
+    LatencyChangeNotifier, PluginHostRequest, PluginHostRequestNotifier,
 };
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
@@ -193,7 +193,12 @@ impl ParameterGestureQueue {
         self.record_with_origin(param_id, value, HostParameterOrigin::Live);
     }
 
-    fn record_with_origin(&self, param_id: ParamID, value: ParamValue, origin: HostParameterOrigin) {
+    fn record_with_origin(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        origin: HostParameterOrigin,
+    ) {
         let value_bits = value.to_bits();
         if self.overwrite_with_origin(param_id, value_bits, origin) {
             return;
@@ -441,7 +446,8 @@ impl ParameterGestureQueue {
             let discard = old == SLOT_READY
                 && slot.param_id.load(Ordering::Relaxed) == param_id
                 && gesture_slot_origin(slot) == HostParameterOrigin::Scheduled;
-            slot.state.store(if discard { SLOT_EMPTY } else { old }, Ordering::Release);
+            slot.state
+                .store(if discard { SLOT_EMPTY } else { old }, Ordering::Release);
         }
         true
     }

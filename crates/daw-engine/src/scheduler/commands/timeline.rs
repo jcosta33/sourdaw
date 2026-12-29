@@ -176,11 +176,9 @@ impl AudioScheduler {
             .is_some_and(|effect| !effect.receives_no_block());
         let plugin = slot
             .and_then(|slot| self.effects.get_mut(slot))
-            .and_then(|effect| {
-                match &mut effect.instance {
-                    PluginCore::Native(plugin) => Some(plugin.as_mut()),
-                    _ => None,
-                }
+            .and_then(|effect| match &mut effect.instance {
+                PluginCore::Native(plugin) => Some(plugin.as_mut()),
+                _ => None,
             });
         let result = self.hosted_touches.apply(
             effect_id,

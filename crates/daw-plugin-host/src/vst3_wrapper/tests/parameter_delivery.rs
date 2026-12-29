@@ -911,7 +911,9 @@ fn a_live_value_coalesced_over_automation_is_kept_by_touch() {
     wrapper.processing.request_stop();
     wrapper.set_parameter_update_origins(&[HostParameterOrigin::Scheduled]);
     assert_eq!(block(&mut wrapper, &state, &[write(0, 0.1, 20)]), []);
-    wrapper.host_state().queue_host_parameter_write(FIRST_ID, 0.6);
+    wrapper
+        .host_state()
+        .queue_host_parameter_write(FIRST_ID, 0.6);
     assert!(wrapper.acquire_parameter_on_audio_thread(FIRST_ID));
     wrapper.processing.request_start();
     assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.6)]);

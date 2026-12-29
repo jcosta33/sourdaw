@@ -102,8 +102,10 @@ impl Default for TouchReceipt {
 impl TouchReceipt {
     pub(crate) fn publish(&self, result: TouchResult) {
         self.frame.store(result.placement.frame, Ordering::Relaxed);
-        self.wraps.store(result.placement.loop_wraps, Ordering::Relaxed);
-        self.beat.store(result.placement.beat.to_bits(), Ordering::Relaxed);
+        self.wraps
+            .store(result.placement.loop_wraps, Ordering::Relaxed);
+        self.beat
+            .store(result.placement.beat.to_bits(), Ordering::Relaxed);
         self.sample_rate
             .store(result.placement.sample_rate.to_bits(), Ordering::Relaxed);
         let status = match result.refusal {
@@ -187,9 +189,10 @@ impl HostedTouchOwners {
     }
 
     pub(crate) fn holds(&self, effect_id: usize, parameter_id: u32) -> bool {
-        self.targets.iter().flatten().any(|owner| {
-            owner.effect_id == effect_id && owner.parameter_id == parameter_id
-        })
+        self.targets
+            .iter()
+            .flatten()
+            .any(|owner| owner.effect_id == effect_id && owner.parameter_id == parameter_id)
     }
 
     pub(crate) fn apply(

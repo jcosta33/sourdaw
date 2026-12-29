@@ -4294,7 +4294,9 @@ impl HostedInstances {
                             touch_parameters: instance
                                 .parameters
                                 .iter()
-                                .filter(|parameter| parameter.is_automatable && !parameter.is_read_only)
+                                .filter(|parameter| {
+                                    parameter.is_automatable && !parameter.is_read_only
+                                })
                                 .map(|parameter| parameter.id)
                                 .collect(),
                             live_runtime: Arc::downgrade(&instance.runtime),
@@ -6729,12 +6731,14 @@ fn map_command(
                 device_id,
                 parameter_id,
             } = target;
-            let device = registry.devices.get(device_id).ok_or_else(|| {
-                GraphRefusal::UnknownDevice {
-                    command: "hosted-parameter-touch",
-                    device_id: device_id.clone(),
-                }
-            })?;
+            let device =
+                registry
+                    .devices
+                    .get(device_id)
+                    .ok_or_else(|| GraphRefusal::UnknownDevice {
+                        command: "hosted-parameter-touch",
+                        device_id: device_id.clone(),
+                    })?;
             let instance = hosted.instances.get(&touch.instance_id).ok_or(
                 GraphRefusal::HostedTouchUnavailable("The hosted Touch instance is unavailable"),
             )?;

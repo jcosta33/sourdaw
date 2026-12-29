@@ -235,16 +235,13 @@ fn queues_to_drain(
     guard
         .iter()
         .filter_map(|(instance_id, instance)| {
-            instance
-                .parameter_events
-                .as_ref()
-                .map(|queue| {
-                    (
-                        instance_id.clone(),
-                        instance.runtime.parameter_event_generation(),
-                        Arc::clone(queue),
-                    )
-                })
+            instance.parameter_events.as_ref().map(|queue| {
+                (
+                    instance_id.clone(),
+                    instance.runtime.parameter_event_generation(),
+                    Arc::clone(queue),
+                )
+            })
         })
         .collect()
 }
