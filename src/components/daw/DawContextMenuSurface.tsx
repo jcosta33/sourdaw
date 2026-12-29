@@ -12,7 +12,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
-import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     x: number;
@@ -42,6 +42,7 @@ type TypeaheadState = {
 };
 
 const MENU_ENTRY_SELECTOR = 'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+const MENU_MARGIN_SLOT_CLASS_NAMES = MENU_MARGIN_SLOT_CLASS_NAME.split(' ');
 const IME_COMPOSITION_KEY_CODE = 229;
 const TYPEAHEAD_TIMEOUT_MS = 500;
 
@@ -72,11 +73,17 @@ export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }:
     };
 };
 
+const isMenuMarginSlot = (element: Element): boolean =>
+    MENU_MARGIN_SLOT_CLASS_NAMES.every((className) => element.classList.contains(className));
+
 const readVisibleText = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) {
         return node.textContent ?? '';
     }
-    if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true') {
+    if (!(node instanceof Element)) {
+        return '';
+    }
+    if (node.getAttribute('aria-hidden') === 'true' || isMenuMarginSlot(node)) {
         return '';
     }
 

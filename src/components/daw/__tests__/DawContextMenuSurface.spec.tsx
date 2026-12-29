@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DawContextMenuSurface } from '../DawContextMenuSurface';
+import { DawMenuButton } from '../DawMenuParts';
 
 const MenuFocusHarness = (): ReactElement => {
     const [menuOpen, setMenuOpen] = useState(false);
@@ -281,6 +282,27 @@ describe('DawContextMenuSurface', () => {
         fireEvent.keyDown(beta, { key: 's' });
 
         expect(screen.getByRole('menuitem', { name: 'Sine' })).toHaveFocus();
+    });
+
+    it('ignores a DawMenuButton leading glyph without aria-hidden during typeahead', () => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <DawMenuButton role="menuitem" leadingContent={<span>✦</span>}>
+                    Normalize
+                </DawMenuButton>
+                <DawMenuButton role="menuitem">
+                    Reverse
+                </DawMenuButton>
+            </DawContextMenuSurface>
+        );
+
+        const normalize = screen.getByRole('menuitem', { name: /Normalize/ });
+        const reverse = screen.getByRole('menuitem', { name: 'Reverse' });
+
+        reverse.focus();
+        fireEvent.keyDown(reverse, { key: 'n' });
+
+        expect(normalize).toHaveFocus();
     });
 
     it('does not treat Space as typeahead input', () => {
