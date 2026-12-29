@@ -183,14 +183,21 @@ describe('removeAllTracks undo with a surviving master', () => {
         expect(carriers[0]?.routingPatches.filter((patch) => patch.trackId === 'master')).toHaveLength(1);
     });
 
-    it('clears a surviving master MIDI route and restores it on undo', () => {
+    it('restores a MIDI route between tracks removed together', () => {
         seed({ outputId: 'hw_out', sends: [] }, false);
         const seeded = currentProject();
         mocks.project.value = {
             ...seeded,
-            tracks: seeded.tracks.map((track) =>
-                track.kind === 'master' ? { ...track, midiOutputTrackId: 'bus-1' } : track
-            ),
+            tracks: [
+                ...seeded.tracks,
+                dummyTrack({
+                    id: 'track-source',
+                    kind: 'midi',
+                    midiOutputTrackId: 'track-destination',
+                    outputId: 'master',
+                }),
+                dummyTrack({ id: 'track-destination', kind: 'midi', outputId: 'master' }),
+            ],
         };
         const action = { type: 'removeAllTracks' as const, payload: undefined };
         const description = handleRemoveAllTracks.describe(action);
@@ -208,6 +215,8 @@ describe('removeAllTracks undo with a surviving master', () => {
             throw new Error('expected a synchronous restore result');
         }
         expect(result.status).toBe('written');
-        expect(masterOf(currentProject().tracks).midiOutputTrackId).toBe('bus-1');
+        expect(currentProject().tracks.find((track) => track.id === 'track-source')?.midiOutputTrackId).toBe(
+            'track-destination'
+        );
     });
 });

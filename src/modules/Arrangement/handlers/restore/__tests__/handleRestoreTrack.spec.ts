@@ -645,6 +645,44 @@ describe('handleRestoreTrack', () => {
         expect(writtenState.tracks.find((track) => track.id === survivor.id)?.midiOutputTrackId).toBe(removed.id);
     });
 
+    it('refuses to write restored routes that would close a MIDI output cycle', () => {
+        const removed = TrackDummy.create({
+            id: 'track-1',
+            name: 'MIDI Destination',
+            kind: 'midi',
+            midiOutputTrackId: 'concurrent',
+        });
+        const survivor = TrackDummy.create({ id: 'survivor', kind: 'midi' });
+        const concurrent = TrackDummy.create({
+            id: 'concurrent',
+            kind: 'midi',
+            midiOutputTrackId: 'survivor',
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor, concurrent],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const action = createRestoreTrackAction({
+            trackSnapshot: removed,
+            trackName: removed.name,
+            trackKind: removed.kind,
+            trackGain: removed.gain,
+            trackParentId: removed.parentId,
+            trackIndex: 2,
+            routingPatches: [
+                {
+                    trackId: survivor.id,
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: removed.id },
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
     it('restores a pre-MIDI-routing survivor patch with an absent MIDI output as no route', async () => {
         const removed = TrackDummy.create({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
         const survivor = TrackDummy.create({ id: 'survivor', kind: 'midi' });

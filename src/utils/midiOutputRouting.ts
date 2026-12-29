@@ -108,6 +108,24 @@ function isStructurallyValidMidiOutputRoute<TTrack extends MidiOutputRoutingTrac
     return true;
 }
 
+function collectInvalidMidiOutputRouteIds<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[]
+): Set<string> {
+    const tracksById = new Map(tracks.map((track) => [track.id, track]));
+    const invalidIds = new Set<string>();
+    for (const track of tracks) {
+        if (!isStructurallyValidMidiOutputRoute(tracksById, track)) {
+            invalidIds.add(track.id);
+        }
+    }
+    return invalidIds;
+}
+
+/** Whether every stored route follows only existing MIDI tracks and ends without a cycle. */
+export function areMidiOutputRoutesStructurallyValid(tracks: readonly MidiOutputRoutingTrack[]): boolean {
+    return collectInvalidMidiOutputRouteIds(tracks).size === 0;
+}
+
 /**
  * Migrates routes persisted before route validation: a destination deleted by
  * the old removal path, a non-MIDI destination, or a cycle the old selector
@@ -117,13 +135,7 @@ function isStructurallyValidMidiOutputRoute<TTrack extends MidiOutputRoutingTrac
 export function clearInvalidMidiOutputRoutes<TTrack extends MidiOutputRoutingTrack>(
     tracks: readonly TTrack[]
 ): TTrack[] {
-    const tracksById = new Map(tracks.map((track) => [track.id, track]));
-    const invalidIds = new Set<string>();
-    for (const track of tracks) {
-        if (!isStructurallyValidMidiOutputRoute(tracksById, track)) {
-            invalidIds.add(track.id);
-        }
-    }
+    const invalidIds = collectInvalidMidiOutputRouteIds(tracks);
     if (invalidIds.size === 0) {
         return [...tracks];
     }
