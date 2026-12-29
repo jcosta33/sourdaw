@@ -225,6 +225,9 @@ export const AutomationAddLaneControl = ({
                                     type="button"
                                     key={param.id}
                                     disabled={Boolean(param.unavailableReason)}
+                                    aria-label={
+                                        param.unavailableReason ? `${param.name} Unavailable: ${param.unavailableReason}` : undefined
+                                    }
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
                                         'flex w-full items-center text-left text-foreground transition-colors hover:bg-accent/50'
@@ -239,7 +242,6 @@ export const AutomationAddLaneControl = ({
                                         {param.name}
                                         {param.unavailableReason ? (
                                             <span className="block text-[10px] text-muted-foreground">
-                                                {' '}
                                                 Unavailable: {param.unavailableReason}
                                             </span>
                                         ) : null}
