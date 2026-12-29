@@ -595,9 +595,7 @@ describe('playAuditionNote of a kit pad under solo', () => {
         mocks.trackStrips.clear();
         mocks.trackStrips.set('kit', {
             gainNode: createTestGainNode(),
-            deviceNodes: [
-                { deviceId: 'toaster-dev', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } },
-            ],
+            deviceNodes: [createToasterDeviceNode('toaster-dev', 'toaster', { ready: true, noteOn, noteOff })],
         });
     });
 
