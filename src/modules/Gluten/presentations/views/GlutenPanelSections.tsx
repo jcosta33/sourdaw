@@ -9,9 +9,9 @@ import { OVERSAMPLING_FACTORS, SC_LPF_FREQ_RANGE } from '../../models/GlutenPatc
 import { GLUTEN_TOPOLOGY_OWNED_CONTROLS, glutenCardNotice } from '../../models/GlutenTopologyGating';
 
 import { GlutenCharacterControls } from './GlutenCharacterControls';
+import { CHARACTER_CONTROL_LABELS, normalize, TOPOLOGIES, TOPOLOGY_META } from './glutenPanelModel';
 import { ControlCard, Knob, LensBar, ToggleChip } from './GlutenPanelParts';
 import { GlutenPresetsSection } from './GlutenPresetsSection';
-import { CHARACTER_CONTROL_LABELS, normalize, TOPOLOGIES, TOPOLOGY_META } from './glutenPanelModel';
 
 import type { GlutenPanelModel } from './useGlutenPanel';
 

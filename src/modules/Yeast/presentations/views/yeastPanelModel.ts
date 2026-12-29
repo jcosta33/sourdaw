@@ -1,7 +1,8 @@
-import type { TrackStoreState } from '#/modules/Arrangement/stores';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
 
 import { PROCESSOR_PARAM_DEFAULTS } from '../../models/ProcessorCatalog';
+
+import type { TrackStoreState } from '#/modules/Arrangement/stores';
 import type { YeastState } from '../../stores/yeastStore';
 import type { YeastPreviewScope, YeastPreviewUnavailableReason } from '../helpers/previews/YeastPreviewTypes';
 

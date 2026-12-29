@@ -103,10 +103,12 @@ function createYeastArpPatternActions(arpId: string | undefined, refs: ArpPatter
         },
         onLengthChange: (length: number) => {
             const nextLength = clampArpPatternLength(length);
-            const resize = (live: readonly ArpStep[]): readonly ArpStep[] =>
-                nextLength > live.length
-                    ? [...live, ...createDefaultPattern(nextLength - live.length)]
-                    : live.slice(0, nextLength);
+            const resize = (live: readonly ArpStep[]): readonly ArpStep[] => {
+                if (nextLength > live.length) {
+                    return [...live, ...createDefaultPattern(nextLength - live.length)];
+                }
+                return live.slice(0, nextLength);
+            };
             commitPattern(resize, false);
         },
     };

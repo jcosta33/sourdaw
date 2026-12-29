@@ -3,11 +3,11 @@ import { type ReactElement } from 'react';
 import { Grid, Row, Stack } from '#/components/layout';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
-import { type GlutenTopology } from '../../models/GlutenPatch';
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
+import { type GlutenTopology } from '../../models/GlutenPatch';
 
-import { Knob, ToggleChip } from './GlutenPanelParts';
 import { TOPOLOGY_META } from './glutenPanelModel';
+import { Knob, ToggleChip } from './GlutenPanelParts';
 
 import type { GlutenPanelModel } from './useGlutenPanel';
 

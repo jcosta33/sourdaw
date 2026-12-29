@@ -2,11 +2,11 @@ import { type ReactElement } from 'react';
 
 import { Stack } from '#/components/layout';
 
+import { useYeastPanel } from './useYeastPanel';
 import { YeastNotesSection } from './YeastNotesSection';
 import { YeastPanelHeader } from './YeastPanelHeader';
 import { YeastPhraseSection } from './YeastPhraseSection';
 import { YeastRackSection } from './YeastRackSection';
-import { useYeastPanel } from './useYeastPanel';
 
 export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): ReactElement => {
     const panel = useYeastPanel(deviceId);

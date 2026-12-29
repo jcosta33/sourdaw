@@ -4,7 +4,6 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
 import { setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
-
 import { usePhraseFocusRecovery } from '../hooks/usePhraseFocusRecovery';
 
 import { defaultYeastState, resolvePreviewBinding, type RackTask } from './yeastPanelModel';

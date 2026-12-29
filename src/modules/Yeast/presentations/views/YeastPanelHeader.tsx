@@ -5,8 +5,8 @@ import { Row } from '#/components/layout';
 
 import { dispatchAddYeastProcessor, dispatchRemoveYeastProcessor } from '../helpers/rackActions';
 
-import { YeastChip } from './YeastPanelParts';
 import { RACK_TASKS } from './yeastPanelModel';
+import { YeastChip } from './YeastPanelParts';
 
 import type { YeastPanelModel } from './useYeastPanel';
 

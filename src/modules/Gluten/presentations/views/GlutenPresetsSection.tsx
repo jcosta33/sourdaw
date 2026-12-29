@@ -7,8 +7,8 @@ import { Grid, Row, Stack } from '#/components/layout';
 
 import { GLUTEN_PRESETS } from '../../useCases/glutenPresets';
 
-import { ControlCard } from './GlutenPanelParts';
 import { CATEGORIES, describePreset } from './glutenPanelModel';
+import { ControlCard } from './GlutenPanelParts';
 
 import type { GlutenPanelModel } from './useGlutenPanel';
 

@@ -13,8 +13,8 @@ import { GlutenCurve } from '../components/GlutenCurve';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
 
-import { ControlCard, Knob } from './GlutenPanelParts';
 import { clampToRange, STYLE_META, STYLES, TOPOLOGIES, TOPOLOGY_META } from './glutenPanelModel';
+import { ControlCard, Knob } from './GlutenPanelParts';
 
 import type { GlutenPanelModel } from './useGlutenPanel';
 

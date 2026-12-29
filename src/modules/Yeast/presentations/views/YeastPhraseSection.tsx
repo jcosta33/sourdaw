@@ -10,7 +10,6 @@ import { dispatchAddYeastProcessor } from '../helpers/rackActions';
 import { useYeastArpPattern } from '../hooks/useYeastArpPattern';
 import { useYeastParamActions, type YeastParamActions } from '../hooks/useYeastParamActions';
 
-import { KnobCol, YeastChip, YeastKnob } from './YeastPanelParts';
 import {
     ARPEGGIATOR_DEFAULT_FIXED_VELOCITY,
     ARPEGGIATOR_DEFAULT_GATE,
@@ -18,6 +17,7 @@ import {
     ARPEGGIATOR_DEFAULT_RATE_DENOM,
     ARPEGGIATOR_DEFAULT_SWING,
 } from './yeastPanelModel';
+import { KnobCol, YeastChip, YeastKnob } from './YeastPanelParts';
 
 import type { YeastPanelModel } from './useYeastPanel';
 
@@ -122,11 +122,7 @@ function PhraseTimingKnobs({ arp, paramActions }: PhraseControlsProps): ReactEle
             />
             <KnobCol
                 label="Swing"
-                value={paramActions.displayValue(
-                    arp.id,
-                    'swing',
-                    arp.params?.swing ?? ARPEGGIATOR_DEFAULT_SWING
-                )}
+                value={paramActions.displayValue(arp.id, 'swing', arp.params?.swing ?? ARPEGGIATOR_DEFAULT_SWING)}
                 onChange={(value, isTransient) => {
                     paramActions.applyParam(arp.id, 'swing', value, isTransient);
                 }}

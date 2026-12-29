@@ -152,6 +152,23 @@ export type GlutenSection = (typeof SECTIONS)[number];
 
 export const CATEGORIES = ['all', ...new Set(GLUTEN_PRESETS.map((preset) => preset.category))];
 
+function formatMilliseconds(value: number): string {
+    if (value < 1) {
+        return `${(value * 1000).toFixed(0)} µs`;
+    }
+    if (value >= 1000) {
+        return `${(value / 1000).toFixed(2)} s`;
+    }
+    return `${value.toFixed(0)} ms`;
+}
+
+function formatHertz(value: number): string {
+    if (value >= 1000) {
+        return `${(value / 1000).toFixed(1)} kHz`;
+    }
+    return `${value.toFixed(0)} Hz`;
+}
+
 export function formatValue(value: number, unit?: string): string {
     if (!unit) {
         return `${value.toFixed(2)}`;
@@ -177,20 +194,11 @@ export function formatValue(value: number, unit?: string): string {
     }
 
     if (unit === 'ms') {
-        if (value < 1) {
-            return `${(value * 1000).toFixed(0)} µs`;
-        }
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(2)} s`;
-        }
-        return `${value.toFixed(0)} ms`;
+        return formatMilliseconds(value);
     }
 
     if (unit === 'Hz') {
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(1)} kHz`;
-        }
-        return `${value.toFixed(0)} Hz`;
+        return formatHertz(value);
     }
 
     return `${value.toFixed(2)} ${unit}`;

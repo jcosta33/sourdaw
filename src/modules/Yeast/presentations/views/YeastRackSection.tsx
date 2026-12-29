@@ -23,8 +23,8 @@ import { useYeastParamActions } from '../hooks/useYeastParamActions';
 
 import { GrooveDropTarget } from './GrooveDropTarget';
 import { GrooveTemplateLifecycleControls } from './GrooveTemplateLifecycleControls';
-import { YeastChip } from './YeastPanelParts';
 import { GROOVE_EXTRACTION_SUBDIVISIONS } from './yeastPanelModel';
+import { YeastChip } from './YeastPanelParts';
 
 import type { YeastPanelModel } from './useYeastPanel';
 

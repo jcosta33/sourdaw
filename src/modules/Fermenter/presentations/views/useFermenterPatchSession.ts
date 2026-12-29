@@ -43,6 +43,8 @@ type AuditionSession = {
     active: 'a' | 'b';
 };
 
+type FermenterHydratedOwner = { deviceId: string; patchOwner: string | null };
+
 type FermenterSessionContext = {
     deviceId: string;
     state: FermenterSessionState;
@@ -82,7 +84,7 @@ type FermenterSessionState = {
     setCurrentPresetId: (value: string | null) => void;
     localCommitRef: { current: FermenterDeviceStateChunk | null };
     observedLocalCommitRef: { current: boolean };
-    hydratedOwnerRef: { current: { deviceId: string; patchOwner: string | null } | null };
+    hydratedOwnerRef: { current: FermenterHydratedOwner | null };
     patchOperationRef: { current: number };
     waveformOperationRef: { current: number | null };
 };
@@ -108,6 +110,24 @@ function restoreFermenterProjectReference(
     state.setCurrentPresetId(findFermenterPresetId(value, userPatches));
 }
 
+function hasFermenterOwnerChanged(
+    previousOwner: FermenterHydratedOwner | null,
+    deviceId: string,
+    patchOwner: string | null
+): boolean {
+    return previousOwner === null || previousOwner.deviceId !== deviceId || previousOwner.patchOwner !== patchOwner;
+}
+
+function readAuthoritativeFermenterPatch(deviceId: string, hydrated: FermenterPatch): FermenterPatch {
+    const currentDevice = (trackStore.value?.tracks ?? [])
+        .flatMap((track) => track.devices)
+        .find((device) => device.id === deviceId);
+    if (currentDevice?.type === 'fermenter') {
+        return readFermenterPatchFromProjectDevice(currentDevice);
+    }
+    return hydrated;
+}
+
 /**
  * Reconcile the visible patch with project truth.
  *
@@ -122,8 +142,7 @@ function reconcileFermenterProject(
     userPatches: FermenterUserPatches
 ): void {
     const previousOwner = state.hydratedOwnerRef.current;
-    const ownerChanged =
-        previousOwner === null || previousOwner.deviceId !== deviceId || previousOwner.patchOwner !== source.patchOwner;
+    const ownerChanged = hasFermenterOwnerChanged(previousOwner, deviceId, source.patchOwner);
     state.hydratedOwnerRef.current = { deviceId, patchOwner: source.patchOwner };
     if (ownerChanged) {
         state.patchOperationRef.current += 1;
@@ -138,11 +157,7 @@ function reconcileFermenterProject(
         }
         return;
     }
-    const currentDevice = (trackStore.value?.tracks ?? [])
-        .flatMap((track) => track.devices)
-        .find((device) => device.id === deviceId);
-    const authoritative =
-        currentDevice?.type === 'fermenter' ? readFermenterPatchFromProjectDevice(currentDevice) : hydrated;
+    const authoritative = readAuthoritativeFermenterPatch(deviceId, hydrated);
     if (ownerChanged) {
         restoreFermenterProjectReference(state, hydrated, userPatches);
         return;
@@ -177,7 +192,7 @@ function useFermenterSessionState(
     const [currentPresetId, setCurrentPresetId] = useState<string | null>(null);
     const localCommitRef = useRef<FermenterDeviceStateChunk | null>(null);
     const observedLocalCommitRef = useRef(false);
-    const hydratedOwnerRef = useRef<{ deviceId: string; patchOwner: string | null } | null>(null);
+    const hydratedOwnerRef = useRef<FermenterHydratedOwner | null>(null);
     const patchOperationRef = useRef(0);
     const waveformOperationRef = useRef<number | null>(null);
 
