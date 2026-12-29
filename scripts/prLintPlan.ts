@@ -5,6 +5,7 @@ import {
     isRegularFile,
     isUnsafeLintTargetPath,
     LINT_FULL_REASON,
+    pathHasEntry,
     type LintChange,
     type LintPlan,
     type LintSkip,
@@ -32,14 +33,14 @@ export function planPrLint(
         const skipped: LintSkip[] = [];
         for (const { path, status } of changes) {
             if (status === 'D') {
-                if (isRegularFile(root, path)) {
+                if (pathHasEntry(root, path)) {
                     return FULL;
                 }
                 skipped.push({ path, reason: 'deleted' });
                 continue;
             }
             if (!isRegularFile(root, path)) {
-                if (!status.startsWith('R')) {
+                if (!status.startsWith('R') || pathHasEntry(root, path)) {
                     return FULL;
                 }
                 skipped.push({ path, reason: 'deleted' });

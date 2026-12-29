@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
@@ -1351,6 +1351,69 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
                 ]),
                 files: [OTHER],
                 skipped: [{ path: PRODUCT, reason: 'deleted' }],
+            },
+            fixture.checkout
+        );
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint\n--\n');
+    });
+
+    it('falls back to full lint for a deletion record whose path is an existing symlink', () => {
+        const symlinkPath = 'src/helpers/symlinked.ts';
+        const fixture = integrationFixture({ [OTHER]: BEFORE }, { [OTHER]: AFTER });
+        symlinkSync(join(fixture.root, OTHER), join(fixture.root, symlinkPath));
+        const diff = `D\0${symlinkPath}\0M\0${OTHER}\0`;
+        const integration = { ...fixture.integration(), diff };
+
+        expect(planPrLint(fixture.root, fixture.head, integration)).toEqual({ mode: 'full' });
+
+        const run = pnpmRunner(fixture);
+        const result = run(
+            {
+                mode: 'files',
+                checkout: fixture.checkout,
+                diff,
+                changes: sortByPath([
+                    { path: symlinkPath, status: 'D' },
+                    { path: OTHER, status: 'M' },
+                ]),
+                files: [OTHER],
+                skipped: [{ path: symlinkPath, reason: 'deleted' }],
+            },
+            fixture.checkout
+        );
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint\n--\n');
+    });
+
+    it('falls back to full lint for a rename destination that is an existing symlink', () => {
+        const oldPath = 'src/helpers/oldScore.ts';
+        const newPath = 'src/helpers/newScore.ts';
+        const fixture = integrationFixture({ [OTHER]: BEFORE }, { [OTHER]: AFTER });
+        symlinkSync(join(fixture.root, 'missing-target.ts'), join(fixture.root, newPath));
+        const diff = `R100\0${oldPath}\0${newPath}\0M\0${OTHER}\0`;
+        const integration = { ...fixture.integration(), diff };
+
+        expect(planPrLint(fixture.root, fixture.head, integration)).toEqual({ mode: 'full' });
+
+        const run = pnpmRunner(fixture);
+        const result = run(
+            {
+                mode: 'files',
+                checkout: fixture.checkout,
+                diff,
+                changes: sortByPath([
+                    { path: oldPath, status: 'R100' },
+                    { path: newPath, status: 'R100' },
+                    { path: OTHER, status: 'M' },
+                ]),
+                files: [OTHER],
+                skipped: [
+                    { path: newPath, reason: 'deleted' },
+                    { path: oldPath, reason: 'deleted' },
+                ],
             },
             fixture.checkout
         );

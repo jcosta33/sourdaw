@@ -107,6 +107,10 @@ export function isRegularFile(root: string, path: string): boolean {
     return lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true;
 }
 
+export function pathHasEntry(root: string, path: string): boolean {
+    return lstatSync(resolve(root, path), { throwIfNoEntry: false }) !== undefined;
+}
+
 export function isUnsafeLintTargetPath(path: string): boolean {
     return [...path].some((character) => {
         const code = character.charCodeAt(0);
@@ -168,7 +172,7 @@ function isUnderLintRoot(path: string): boolean {
 }
 
 export function isLintTargetPath(root: string, path: string): boolean {
-    if (!OXLINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
+    if (!LINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
         return false;
     }
     const passes = lintIgnorePatterns(root);
@@ -245,14 +249,14 @@ function expectedLintPlan(root: string, changes: readonly LintChange[]): Expecte
     const skipped: LintSkip[] = [];
     for (const { path, status } of changes) {
         if (status === 'D') {
-            if (isRegularFile(root, path)) {
+            if (pathHasEntry(root, path)) {
                 return undefined;
             }
             skipped.push({ path, reason: 'deleted' });
             continue;
         }
         if (!isRegularFile(root, path)) {
-            if (!status.startsWith('R')) {
+            if (!status.startsWith('R') || pathHasEntry(root, path)) {
                 return undefined;
             }
             skipped.push({ path, reason: 'deleted' });
