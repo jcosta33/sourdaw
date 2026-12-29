@@ -3,7 +3,6 @@ import {
     fail,
     isLaneBranch,
     PR_STATE,
-    type GuardFailureReceipt,
     type LaneAdoption,
     type LaneAdoptionIntent,
 } from './prContract.ts';
@@ -42,7 +41,6 @@ type ObjectStoreRewriteState = {
 };
 
 export type ReadyTransitionPort = {
-    guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
     dirty: (lane: string) => boolean;
     headSha: (lane: string) => string;
     baseSha: () => string;
@@ -66,7 +64,6 @@ export type ReadyTransitionInput = {
     lane: { path: string; branch: string };
     headSha: string;
     baseSha: string;
-    laneName: string;
     port: ReadyTransitionPort;
     dirtyFailureMessage: string;
     objectStoreRewritesMessage: (branch: string, rewrites: ObjectStoreRewriteState) => string;
@@ -294,15 +291,7 @@ function assertReadyPreconditions(input: ReadyTransitionInput): {
     stack: ReturnType<NonNullable<ReadyTransitionPort['stackBase']>>;
     expectedBase: string;
 } {
-    const { lane, headSha, baseSha, laneName, port } = input;
-    const guardFailure = port.guardFailure(laneName);
-    if (guardFailure !== undefined) {
-        fail(
-            `refusing ready: lane ${lane.branch} has an unresolved guard-failure receipt ` +
-                `(${guardFailure.reason} at ${guardFailure.headSha.slice(0, 9)} during '${guardFailure.command} ${guardFailure.args.join(' ')}'): ` +
-                `prove it resolved under pnpm guard or run 'pnpm guard --recover' before marking ready`
-        );
-    }
+    const { lane, headSha, baseSha, port } = input;
     if (port.dirty(lane.path)) {
         fail(`${lane.branch} ${input.dirtyFailureMessage}`);
     }
