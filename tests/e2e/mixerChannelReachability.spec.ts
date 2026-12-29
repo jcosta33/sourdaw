@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { platform } from 'node:process';
 
-import { type FrameLocator, type Page } from '@playwright/test';
+import { type FrameLocator, type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
@@ -28,6 +28,46 @@ async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     assert(frame !== undefined, 'application iframe frame is missing after changing UI scale');
     await expect.poll(() => frame.evaluate(() => innerWidth)).toBe(1152);
+}
+
+async function expectHeaderControlReachable(control: Locator, name: string): Promise<void> {
+    const geometry = await control.evaluate((element) => {
+        const mixer = element.closest<HTMLElement>('[role="region"][aria-label="Mixer panel"]');
+        const header = element.closest<HTMLElement>('[data-slot="header-band"]');
+        if (!mixer || !header) {
+            throw new Error('Mixer header geometry is unavailable');
+        }
+        const mixerRect = mixer.getBoundingClientRect();
+        const headerRect = header.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return {
+            headerOverflow: Math.max(
+                headerRect.left - rect.left,
+                rect.right - headerRect.right,
+                headerRect.top - rect.top,
+                rect.bottom - headerRect.bottom
+            ),
+            mixerOverflow: Math.max(
+                mixerRect.left - rect.left,
+                rect.right - mixerRect.right,
+                mixerRect.top - rect.top,
+                rect.bottom - mixerRect.bottom
+            ),
+            headerBandOverflow: Math.max(
+                mixerRect.left - headerRect.left,
+                headerRect.right - mixerRect.right,
+                mixerRect.top - headerRect.top,
+                headerRect.bottom - mixerRect.bottom
+            ),
+            hit: hit === element || (hit !== null && element.contains(hit)),
+        };
+    });
+
+    expect(geometry.headerOverflow, `${name} stays in the header`).toBeLessThanOrEqual(0.5);
+    expect(geometry.mixerOverflow, `${name} stays in the dock`).toBeLessThanOrEqual(0.5);
+    expect(geometry.headerBandOverflow, 'The header stays in the dock').toBeLessThanOrEqual(0.5);
+    expect(geometry.hit, `${name} receives its center point`).toBe(true);
 }
 
 test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page }) => {
@@ -72,6 +112,30 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     assert(frame !== undefined, 'application iframe frame is missing after narrowing the browser');
     await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([819, 614]);
+
+    const headerControls = [
+        { name: 'Show inserts', control: mixer.getByRole('button', { name: 'Show inserts', exact: true }) },
+        { name: 'Show sends', control: mixer.getByRole('button', { name: 'Show sends', exact: true }) },
+        {
+            name: 'Show inputs and outputs',
+            control: mixer.getByRole('button', { name: 'Show inputs and outputs', exact: true }),
+        },
+        { name: 'Add VCA track', control: mixer.getByTestId('mixer-add-vca') },
+        { name: 'Channel width', control: mixer.getByTestId('mixer-channel-width') },
+        { name: 'Save mixer snapshot', control: mixer.getByTestId('mixer-save-snapshot') },
+        { name: 'AI Mix Health Analysis', control: mixer.getByTestId('mixer-ai-health') },
+    ];
+    for (const { name, control } of headerControls) {
+        await expect(control).toBeVisible();
+        await expectHeaderControlReachable(control, name);
+    }
+
+    const saveSnapshot = mixer.getByTestId('mixer-save-snapshot');
+    const recallSnapshot = mixer.getByTestId('mixer-recall-snapshot');
+    await expect(recallSnapshot).toBeDisabled();
+    await saveSnapshot.click();
+    await expect(recallSnapshot).toBeEnabled();
+    await expectHeaderControlReachable(recallSnapshot, 'Recall mixer snapshot');
 
     const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
     const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
