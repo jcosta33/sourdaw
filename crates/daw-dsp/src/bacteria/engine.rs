@@ -27,11 +27,11 @@ const MAX_MOD_ASSIGNMENTS: usize = 64;
 /// Ceiling on stored macro mappings.
 ///
 /// `add_macro_mapping` is a wasm export reached from the worklet — the audio
-/// thread — and used to push onto an uncapped `Vec`. Every call past the
-/// current capacity reallocated on that thread, and nothing ever removed an
-/// entry, so a UI that re-sent its mapping table grew the per-sample
-/// modulation pass without bound. Matched to [`MAX_MOD_ASSIGNMENTS`] because
-/// the two tables are the same kind of thing and are walked by the same loop.
+/// thread — so the table must not grow per call: every push past capacity
+/// would reallocate on that thread, and nothing ever removes an entry, so a UI
+/// that re-sent its mapping table would grow the per-sample modulation pass
+/// without bound. Matched to [`MAX_MOD_ASSIGNMENTS`] because the two tables
+/// are the same kind of thing and are walked by the same loop.
 const MAX_MACRO_MAPPINGS: usize = 64;
 
 /// Number of addressable modulation target slots.
@@ -42,7 +42,7 @@ const MAX_MACRO_MAPPINGS: usize = 64;
 /// did not name.
 const PARAM_OFFSET_COUNT: usize = 1024;
 
-/// Modulation target layout beyond the original mix / band-gain ids (#2389).
+/// Modulation target layout beyond the mix / band-gain ids.
 ///
 /// `BAND_MODULE_BASE + band * BAND_MODULE_STRIDE + slot` addresses one
 /// parameter of one band's effect chain, so an assignment can name Drive or
@@ -138,8 +138,8 @@ type MsAlignmentKernels = [[f64; MS_ALIGNMENT_TAPS]; 8];
 /// Fractional-centered Blackman sinc, built only at construction.
 ///
 /// Each nonzero eighth phase approximates its ideal added delay with complex
-/// error <= 0.00075 through omega = 40000*pi/44100, including the test's
-/// derivative enclosure and numerical/output margins. The transition above
+/// error <= 0.00075 through omega = 40000*pi/44100, leaving margin for
+/// derivative enclosure and numerical/output rounding. The transition above
 /// that normalized band is intentional; this is not an all-Nyquist identity.
 fn ms_alignment_kernels() -> MsAlignmentKernels {
     let mut kernels = [[0.0; MS_ALIGNMENT_TAPS]; 8];
@@ -301,19 +301,16 @@ impl AlignmentDelay {
     /// The one seam that is new here is a *sibling* band's factor moving this
     /// band's target.
     ///
-    /// **That seam used to be bounded at 11 samples — 0.24 ms — and is not any
-    /// more.** Smudge contributes up to 2048 samples of window latency, so
-    /// toggling it on one band can move a sibling's target by that much in a
-    /// single step, and this splices rather than crossfades: ~43 ms of replayed
-    /// or skipped audio, on a deliberate parameter change, once. Audible.
+    /// Smudge contributes up to 2048 samples of window latency, so toggling it
+    /// on one band can move a sibling's target by that much in a single step,
+    /// and this splices rather than crossfades: ~43 ms of replayed or skipped
+    /// audio, on a deliberate parameter change, once. Audible.
     ///
-    /// Kept as a splice rather than fixed here because a crossfade is the wrong
-    /// shape for it — ramping the delay spreads the very misalignment this
-    /// exists to remove across the whole ramp, as the paragraph above says. What
-    /// it actually wants is a short equal-power crossfade between two reads of
-    /// the same ring at the old and new offsets, which is real work and is not
-    /// this branch's subject. Recorded honestly rather than left reading as
-    /// sub-millisecond.
+    /// Kept as a splice because a crossfade is the wrong shape for it —
+    /// ramping the delay spreads the very misalignment this exists to remove
+    /// across the whole ramp, as the paragraph above says. A short equal-power
+    /// crossfade between two reads of the same ring at the old and new offsets
+    /// is the shape it wants.
     fn set_delay(&mut self, delay: usize) {
         self.delay = delay.min(self.mask);
     }
@@ -373,7 +370,6 @@ struct MacroMapping {
     active: bool,
 }
 
-/// Per-band processing chain with all effect modules.
 #[allow(dead_code)]
 /// The modulation matrix's resolved contribution to one band for this
 /// sample, consumed by [`BandChain::process_sample`]. Additive in each
@@ -386,7 +382,6 @@ struct BandModOffsets {
 }
 
 struct BandChain {
-    // DSP processors
     distortion: DistortionProcessor,
     waveshaper: CustomWaveshaper,
     filter_l: SvfFilter,
@@ -406,7 +401,6 @@ struct BandChain {
     /// Pads this band out to the delay of the slowest band in the sum.
     alignment: AlignmentDelay,
 
-    // Enable flags
     distortion_enabled: bool,
     filter_enabled: bool,
     granular_enabled: bool,
@@ -417,14 +411,12 @@ struct BandChain {
     lofi_enabled: bool,
     convolution_enabled: bool,
 
-    // Band controls
     gain: SmoothedParam,
     solo: bool,
     mute: bool,
     enabled: bool,
     oversampling_factor: usize,
 
-    // Metering
     peak_level: f32,
     meter_decay: f32,
 }
@@ -511,7 +503,6 @@ impl BandChain {
                 }
             }
             _ => {
-                // Delegate to all sub-processors
                 self.distortion.set_param(name, value);
                 self.filter_l.set_param(name, value);
                 self.filter_r.set_param(name, value);
@@ -576,8 +567,7 @@ impl BandChain {
     /// Bacteria instance 2048 samples of host latency in its shipped default
     /// state, where the stage is switched off and delays nothing. The lo-fi
     /// codec already sets this precedent from the other direction: it is gated
-    /// on `codecArtifact`, and `reported_latency_includes_the_lofi_codec_frame`
-    /// pins the renegotiation that gating causes.
+    /// on `codecArtifact`, and that gating renegotiates the reported latency.
     fn spectral_latency_samples(&self) -> f32 {
         if self.spectral_enabled {
             return self.stft_l.latency_samples() as f32;
@@ -603,9 +593,6 @@ impl BandChain {
         // by the difference permanently, and the internal cross-band alignment
         // reads the same wrong figure, so the bands comb against each other
         // rather than merely arriving late.
-        //
-        // Harmless before this branch only because `oversampling_factor` was a
-        // `> 1` boolean gate and never a divisor.
         self.distortion.latency_samples() / self.oversampler_l.factor() as f32
     }
 
@@ -794,7 +781,7 @@ impl BandChain {
 
         // Modulation reaches the chain's stages before they run: the offsets
         // live exactly one sample and never accumulate into the stored knob
-        // values (#2389).
+        // values.
         self.distortion.set_drive_offset(offsets.drive);
         self.filter_l.set_cutoff_offset(offsets.filter_cutoff);
         self.filter_r.set_cutoff_offset(offsets.filter_cutoff);
@@ -802,10 +789,8 @@ impl BandChain {
         let mut l = left;
         let mut r = right;
 
-        // Distortion with optional oversampling
         if self.distortion_enabled {
             if self.oversampling_factor > 1 {
-                // Upsample → process → downsample
                 let mut processed_l = [0.0_f32; 8];
                 let up_l_len = {
                     let up_l = self.oversampler_l.upsample(l);
@@ -831,39 +816,33 @@ impl BandChain {
             }
         }
 
-        // Filter
         if self.filter_enabled {
             l = self.filter_l.process_sample(l);
             r = self.filter_r.process_sample(r);
         }
 
-        // Chorus/Flanger
         if self.chorus_enabled {
             let (cl, cr) = self.chorus.process_stereo(l, r);
             l = cl;
             r = cr;
         }
 
-        // Phaser
         if self.phaser_enabled {
             let (pl, pr) = self.phaser.process_stereo(l, r);
             l = pl;
             r = pr;
         }
 
-        // Granular
         if self.granular_enabled {
             l = self.granular_l.process_sample(l);
             r = self.granular_r.process_sample(r);
         }
 
-        // Spectral (STFT-based blur/freeze)
         if self.spectral_enabled {
             l = self.stft_l.process_sample(l);
             r = self.stft_r.process_sample(r);
         }
 
-        // Frequency shifter (Hilbert transform)
         if self.freq_shift_enabled {
             l = self.hilbert_l.process_sample(l);
             r = self.hilbert_r.process_sample(r);
@@ -874,14 +853,12 @@ impl BandChain {
             self.hilbert_r.bypass();
         }
 
-        // Lo-Fi / Codec
         if self.lofi_enabled {
             let (ll, lr) = self.lofi.process_stereo(l, r);
             l = ll;
             r = lr;
         }
 
-        // Convolution body
         if self.convolution_enabled {
             let (cl, cr) = self.convolution.process_stereo(l, r);
             l = cl;
@@ -903,7 +880,6 @@ impl BandChain {
         l = aligned_l;
         r = aligned_r;
 
-        // Update peak meter
         let peak = l.abs().max(r.abs());
         if peak > self.peak_level {
             self.peak_level = peak;
@@ -922,9 +898,8 @@ impl BandChain {
 /// enters band 0's chain and each band's output is the next band's input, the
 /// device output being the last band's. That is what a Serial/Parallel switch
 /// means wherever a host offers one over a rack of effect lanes — Ableton's
-/// Effect Rack chains, Bitwig's FX Chain against its FX Layer, which is the
-/// convention `NodeGraphEditor.tsx` names as this panel's model — and the
-/// panel promises nothing narrower than "choose how the bands behave".
+/// Effect Rack chains, Bitwig's FX Chain against its FX Layer — and the panel
+/// promises nothing narrower than "choose how the bands behave".
 ///
 /// The crossover therefore has nothing to do under `Serial`: a chain carries
 /// one signal, not a set of slices, so `crossoverFreq*` shapes nothing while
@@ -954,29 +929,24 @@ impl RoutingMode {
 pub struct BacteriaEngine {
     sample_rate: f32,
 
-    // Crossover
     crossover: CrossoverEngine,
     band_count: usize,
     crossover_freqs: [f32; 5],
 
-    // Per-band chains
     bands: Vec<BandChain>,
 
-    // Global
     input_gain: SmoothedParam,
     output_gain: SmoothedParam,
     mix: SmoothedParam,
     bypassed: bool,
     routing: RoutingMode,
 
-    // Modulation sources
     lfo1: Lfo,
     lfo2: Lfo,
     env_follower: EnvelopeFollower,
     lorenz: LorenzAttractor,
     step_seq: StepSequencer,
 
-    // Modulation state (current values from sources)
     mod_values: [f32; MOD_SOURCE_COUNT],
 
     // Modulation assignments. Capacity is reserved in `new`; the setters never
@@ -989,24 +959,19 @@ pub struct BacteriaEngine {
     /// Distinct `param_offsets` slots the tables above target, rebuilt at
     /// control rate whenever either table changes.
     ///
-    /// The per-sample pass used to clear the whole 4 kB offset array — 1024
-    /// stores per sample, ~49 M/s at 48 kHz — to make room for at most a
-    /// handful of live modulations, and did it even with no modulation
-    /// configured at all, which is every shipped preset. Only the slots
-    /// something writes need clearing, and this is that set.
+    /// Clearing all 1024 offset slots each sample would be 4 kB of stores per
+    /// sample, ~49 M/s at 48 kHz, even with no modulation configured. Only the
+    /// slots something writes need clearing, and this is that set.
     modulated_targets: [u16; MAX_MODULATED_TARGETS],
     modulated_target_count: usize,
 
-    // Macros
     macros: [f32; MACRO_COUNT],
 
-    // Metering
     input_peak: f32,
     output_peak: f32,
     meter_decay_global: f32,
     band_levels: [f32; MAX_BANDS],
 
-    // Scratch buffers for band splitting
     bands_l: [f32; MAX_BANDS],
     bands_r: [f32; MAX_BANDS],
 
@@ -1346,21 +1311,6 @@ impl BacteriaEngine {
         }
     }
 
-    /// Resolve the modulation matrix into `param_offsets` for this sample.
-    ///
-    /// Stays per-sample because its sources are audio-rate — an LFO or the
-    /// envelope follower on a band gain has to arrive sample by sample or it
-    /// steps — but it no longer *costs* per sample what it used to. The pass
-    /// cleared all 1024 offset slots on the way in, 4 kB of stores per sample,
-    /// to make room for at most a handful of live modulations; it did that with
-    /// no modulation configured at all, which is the state every shipped preset
-    /// is in, because the clear came before the check that there was anything
-    /// to write. Only the slots something targets need clearing, and
-    /// `modulated_targets` is that set, gathered when the tables grow.
-    ///
-    /// The bounds test each write used to carry is gone with it: both setters
-    /// reject an out-of-range target before an entry exists, so a stored one
-    /// addresses a slot that is there.
     /// Read one band's resolved modulation offsets out of `param_offsets`.
     fn band_mod_offsets(&self, band: usize) -> BandModOffsets {
         let base = BAND_MODULE_BASE + band * BAND_MODULE_STRIDE;
@@ -1371,6 +1321,14 @@ impl BacteriaEngine {
         }
     }
 
+    /// Resolve the modulation matrix into `param_offsets` for this sample.
+    ///
+    /// Stays per-sample because its sources are audio-rate — an LFO or the
+    /// envelope follower on a band gain has to arrive sample by sample or it
+    /// steps. Only the slots something targets are cleared; `modulated_targets`
+    /// is that set, gathered when the tables grow. Both setters reject an
+    /// out-of-range target before an entry exists, so a stored one addresses a
+    /// slot that is there.
     fn evaluate_modulation(&mut self) {
         if self.modulated_target_count == 0 {
             return;
@@ -1435,7 +1393,6 @@ impl BacteriaEngine {
             }
         }
 
-        // Step sequencer steps: "stepSeqVal_N"
         if let Some(step) = name.strip_prefix("stepSeqVal_") {
             if let Ok(idx) = step.parse::<usize>() {
                 self.step_seq.set_step(idx, value);
@@ -1444,13 +1401,11 @@ impl BacteriaEngine {
         }
 
         match name {
-            // Global
             "inputGain" => self.input_gain.set_target(db_to_linear(value)),
             "outputGain" => self.output_gain.set_target(db_to_linear(value)),
             MIX => self.mix.set_target(value),
             "bypass" => self.bypassed = value > 0.5,
 
-            // Crossover
             "bandCount" => {
                 self.band_count = (value as usize).clamp(1, MAX_BANDS);
                 self.crossover
@@ -1464,17 +1419,15 @@ impl BacteriaEngine {
             // Slope selects the LR order (12/24/36/48 dB/oct → LR2/4/6/8);
             // mode selects minimum-phase IIR or the linear-phase FIR pair.
             // Both reconfigure every point — the split these change is the
-            // device's core behaviour, not a stored chip value (#2400).
+            // device's core behaviour, not a stored chip value.
             "crossoverSlope" => self.crossover.set_slope(
                 CrossoverSlope::from_index(value as u32),
                 &self.crossover_freqs,
             ),
             "crossoverMode" => self.crossover.set_mode(value > 0.5, &self.crossover_freqs),
 
-            // Routing
             "globalRouting" => self.routing = RoutingMode::from_index(value as u32),
 
-            // Macros
             "macro1" => self.set_macro(0, value),
             "macro2" => self.set_macro(1, value),
             "macro3" => self.set_macro(2, value),
@@ -1484,7 +1437,6 @@ impl BacteriaEngine {
             "macro7" => self.set_macro(6, value),
             "macro8" => self.set_macro(7, value),
 
-            // LFO
             "lfo1Rate" => self.lfo1.set_rate(value),
             "lfo1Shape" => self.lfo1.set_shape(LfoShape::from_index(value as u32)),
             "lfo1Amount" => self.lfo1.set_amount(value),
@@ -1492,17 +1444,14 @@ impl BacteriaEngine {
             "lfo2Shape" => self.lfo2.set_shape(LfoShape::from_index(value as u32)),
             "lfo2Amount" => self.lfo2.set_amount(value),
 
-            // Envelope follower
             "envFollowerAttack" => self.env_follower.set_attack(value),
             "envFollowerRelease" => self.env_follower.set_release(value),
 
-            // Lorenz
             "lorenzSigma" => self.lorenz.sigma = value,
             "lorenzRho" => self.lorenz.rho = value,
             "lorenzBeta" => self.lorenz.beta = value,
             "lorenzSpeed" => self.lorenz.speed = value,
 
-            // Step sequencer
             "stepSeqSteps" => self.step_seq.num_steps = (value as usize).clamp(1, 32),
             "stepSeqRate" => self.step_seq.rate = value.max(0.01),
 
@@ -1552,9 +1501,8 @@ impl BacteriaEngine {
 
     /// Move one macro control, and its mirror in the modulation source table.
     ///
-    /// The mirror used to be re-copied for all eight macros on every sample,
-    /// which is control-rate data being refreshed at audio rate. It can only
-    /// change here.
+    /// The mirror is updated here rather than per sample: macros are
+    /// control-rate data, and this is the only place they change.
     fn set_macro(&mut self, index: usize, value: f32) {
         self.macros[index] = value;
         self.mod_values[MACRO_SOURCE_BASE + index] = value;
@@ -1585,10 +1533,9 @@ impl BacteriaEngine {
 
     /// Add a macro mapping.
     ///
-    /// Carries the same rejections as [`Self::add_mod_assignment`], plus a
-    /// ceiling this call did not have at all: it pushed onto an uncapped `Vec`
-    /// from the audio thread, so a caller re-sending its mapping table both
-    /// reallocated there and grew the per-sample pass without bound.
+    /// Carries the same rejections as [`Self::add_mod_assignment`], and the
+    /// ceiling keeps a caller re-sending its mapping table from growing the
+    /// audio-thread allocation and the per-sample pass without bound.
     pub fn add_macro_mapping(
         &mut self,
         macro_index: u8,
@@ -1683,14 +1630,12 @@ impl BacteriaEngine {
         }
 
         for i in 0..len {
-            // Input gain
             let ig = self.input_gain.next_value();
             let dry_l = left[i];
             let dry_r = right[i];
             let in_l = dry_l * ig;
             let in_r = dry_r * ig;
 
-            // Update input peak
             let in_peak = in_l.abs().max(in_r.abs());
             if in_peak > self.input_peak {
                 self.input_peak = in_peak;
@@ -1698,7 +1643,6 @@ impl BacteriaEngine {
                 self.input_peak *= self.meter_decay_global;
             }
 
-            // Advance modulation sources
             self.mod_values[0] = self.lfo1.next_value();
             self.mod_values[1] = self.lfo2.next_value();
             self.mod_values[2] = self.env_follower.process((in_l + in_r) * 0.5);
@@ -1711,14 +1655,11 @@ impl BacteriaEngine {
 
             self.evaluate_modulation();
 
-            // Split through crossover
             self.crossover
                 .process_sample(in_l, in_r, &mut self.bands_l, &mut self.bands_r);
 
-            // Check if any band is soloed
             let any_solo = self.bands[..self.band_count].iter().any(|b| b.solo);
 
-            // Process each band and sum
             let mut sum_l = 0.0_f32;
             let mut sum_r = 0.0_f32;
 
@@ -1739,10 +1680,7 @@ impl BacteriaEngine {
                 RoutingMode::Serial => {
                     // The chain carries the whole signal, not a slice of it:
                     // band 0 processes the input, band 1 processes band 0's
-                    // output, and the device output is the last band's. This
-                    // arm used to be written alongside `Parallel` and summed
-                    // slices exactly like it, so selecting Serial — which is
-                    // the shipped patch default — changed nothing at all.
+                    // output, and the device output is the last band's.
                     //
                     // The crossover still ran above and its slices are
                     // deliberately left unread here rather than the split being
@@ -1771,11 +1709,9 @@ impl BacteriaEngine {
                     sum_r = chain_r;
                 }
                 RoutingMode::MidSide => {
-                    // Encode to M/S
                     let mid = (in_l + in_r) * 0.5;
                     let side = (in_l - in_r) * 0.5;
 
-                    // Process mid through band 0, side through band 1
                     let (pm, _) = if self.band_count > 0 {
                         let offsets = self.band_mod_offsets(0);
                         self.bands[0].process_sample(mid, mid, offsets)
@@ -1792,7 +1728,6 @@ impl BacteriaEngine {
                     let pm = self.mid_alignment.process(pm, &self.ms_kernels);
                     let ps = self.side_alignment.process(ps, &self.ms_kernels);
 
-                    // Decode back to L/R
                     sum_l = pm + ps;
                     sum_r = pm - ps;
 
@@ -1805,12 +1740,10 @@ impl BacteriaEngine {
                 }
             }
 
-            // Apply output gain
             let og = self.output_gain.next_value();
             sum_l *= og;
             sum_r *= og;
 
-            // Wet/dry mix (Param ID 0 is conventionally assigned to mix in this mapping)
             let mix_offset = self.param_offsets[0];
             let m = (self.mix.next_value() + mix_offset).clamp(0.0, 1.0);
             // The dry tap waits for the bands rather than racing ahead of
@@ -1820,7 +1753,6 @@ impl BacteriaEngine {
             left[i] = aligned_dry_l * (1.0 - m) + sum_l * m;
             right[i] = aligned_dry_r * (1.0 - m) + sum_r * m;
 
-            // Update output peak
             let out_peak = left[i].abs().max(right[i].abs());
             if out_peak > self.output_peak {
                 self.output_peak = out_peak;
@@ -1859,7 +1791,7 @@ impl BacteriaEngine {
     /// delivered by the crossover's own band pads. The oversampled distortion
     /// path is not zero-latency:
     /// `OversamplingChain` costs 6.5 / 9.75 / 11.375 base samples at 2x / 4x /
-    /// 8x, pinned against the impulse centroid in `oversample.rs`.
+    /// 8x.
     ///
     /// Under a summing mode the device's delay is the longest **active** band;
     /// under `Serial` the bands are chained, so their delays add and the
@@ -1874,28 +1806,26 @@ impl BacteriaEngine {
     ///
     /// Exact to the rounding below and no further. Host PDC is whole-sample
     /// while the underlying delays are not, so 8x delivers 11.375 against a
-    /// reported 11 — 0.375 samples, 7.8 µs, in the under-reporting direction
-    /// this file elsewhere calls the unsafe one. Correcting that means
-    /// changing the reported number, which `reported_latency_tracks_the_
-    /// oversampling_factor` pins deliberately; it wants its own change.
+    /// reported 11 — 0.375 samples, 7.8 µs, in the under-reporting direction.
+    /// Correcting that means changing the reported number, which is deliberately
+    /// left as is and would be its own change.
     ///
-    /// The distortion stage now contributes too: Smudge is an overlap-add
+    /// The distortion stage contributes too: Smudge is an overlap-add
     /// transform, a flat 2048 samples at 1x, divided by the factor when it runs
     /// inside the oversampled loop. `StftProcessor::latency_samples` is exact
-    /// rather than estimated, so this is not the guessed number the omission
-    /// note below used to be about.
+    /// rather than estimated.
     ///
     /// The `spectralEnabled` blur/freeze path contributes its own
     /// `StftProcessor` window on the same terms — see
     /// [`BandChain::spectral_latency_samples`] for why that one term reads an
     /// enable flag where the distortion window reads a configured mode.
     ///
-    /// Read straight out of `realign_bands`'s accumulation rather than derived
-    /// here a second time. Deriving it from the float targets was the same
-    /// number only while nothing rounded: each band's compensation is programmed
-    /// as a whole-sample deficit, so a six-link chain delivered up to three
-    /// samples more than this said — under-reported to the host, and three
-    /// samples of skew against a dry tap set from the other derivation.
+    /// Read straight out of the accumulation in `realign_bands` rather than
+    /// derived here a second time: each band's compensation is programmed as a
+    /// whole-sample deficit, so a six-link chain can deliver up to three
+    /// samples more than a float-target derivation says — under-reported to
+    /// the host, and three samples of skew against a dry tap set from the other
+    /// derivation.
     pub fn latency_samples(&self) -> u32 {
         self.reported_latency
     }
@@ -1929,9 +1859,8 @@ mod tests {
 
     /// Where an impulse response's energy actually sits, in samples.
     ///
-    /// The abs-weighted centroid, which is how `oversample.rs` pins the
-    /// oversampling chain's own delay. A peak index would answer the same for a
-    /// pure delay and lie about every stage that smears, which is most of them.
+    /// The abs-weighted centroid. A peak index would answer the same for a pure
+    /// delay and lie about every stage that smears, which is most of them.
     fn impulse_centroid(response: &[f32]) -> f32 {
         let mut numerator = 0.0_f32;
         let mut denominator = 0.0_f32;
@@ -1945,20 +1874,18 @@ mod tests {
     /// The parameter id `BACTERIA_DESCRIPTOR` advertises for per-band gain.
     ///
     /// Mirrored here as a literal because a Rust crate cannot read the
-    /// TypeScript descriptor. `descriptorEngineParamWeld.spec.ts` is what keeps
-    /// the two in step mechanically; this constant is what makes the engine
-    /// side of the contract measurable.
+    /// TypeScript descriptor; this constant is what makes the engine side of
+    /// the contract measurable.
     const DESCRIPTOR_BAND_GAIN_ID: &str = "gain";
 
     /// The descriptor declares per-band gain in dB over -24..+24 and marks it
     /// automatable, so a lane drawn at -12 dB has to arrive as -12 dB of
     /// attenuation — not merely as "some change".
     ///
-    /// The descriptor advertised `bandGain`; the engine's arm is `gain`, and
-    /// `BandChain::set_param`'s catch-all hands an unknown name to every
-    /// sub-processor, each of which also ignores it. So the write returned
-    /// successfully, changed nothing, and the drawn curve still persisted into
-    /// the project file.
+    /// The engine's arm is `gain`; `BandChain::set_param`'s catch-all hands an
+    /// unknown name to every sub-processor, each of which also ignores it. A
+    /// wrong name would therefore return successfully while changing nothing,
+    /// and the drawn curve would still persist into the project file.
     #[test]
     fn descriptor_band_gain_id_attenuates_by_the_declared_db() {
         let block = 8192usize;
@@ -2012,8 +1939,7 @@ mod tests {
 
     /// Signal-in/signal-out: a 2-band split with the high band muted must
     /// produce measurably different output from a 1-band passthrough of the
-    /// same input. Pre-fix, bandCount is swallowed by the band-prefix guard,
-    /// both engines run single-band, and the outputs are identical.
+    /// same input.
     #[test]
     fn two_band_split_differs_from_one_band_output() {
         let block = 4096usize;
@@ -2021,13 +1947,11 @@ mod tests {
         let input_l = noise_block(block, &mut seed);
         let input_r = noise_block(block, &mut seed);
 
-        // Engine A: default single band.
         let mut engine_a = BacteriaEngine::new(48_000.0);
         let mut a_l = input_l.clone();
         let mut a_r = input_r.clone();
         engine_a.process_block(&mut a_l, &mut a_r);
 
-        // Engine B: two bands, high band muted -> highs must disappear.
         let mut engine_b = BacteriaEngine::new(48_000.0);
         engine_b.set_param("globalRouting", ROUTING_PARALLEL);
         engine_b.set_param("crossoverFreq1", 1000.0);
@@ -2053,10 +1977,9 @@ mod tests {
     }
 
     /// The oversampled distortion path has real group delay — 6.5 / 9.75 /
-    /// 11.375 base samples at 2x / 4x / 8x, pinned in `oversample.rs` against
-    /// the impulse centroid. This reported a hardcoded 0 for every factor, and
-    /// Wave 3 feeds the number straight into host PDC, so it silently
-    /// miscompensated by up to ~11 samples whenever oversampling was on.
+    /// 11.375 base samples at 2x / 4x / 8x, against the impulse centroid. The
+    /// number feeds host PDC directly, so an inaccurate report miscompensates
+    /// by up to ~11 samples whenever oversampling is on.
     #[test]
     fn reported_latency_tracks_the_oversampling_factor() {
         for (factor, expected) in [(1.0_f32, 0_u32), (2.0, 7), (4.0, 10), (8.0, 11)] {
@@ -2094,9 +2017,8 @@ mod tests {
         );
     }
 
-    /// Base-rate group delay of one oversampling factor, mirroring
-    /// `OversamplingChain::latency_samples` (pinned there against the impulse
-    /// centroid).
+    /// Base-rate group delay of one oversampling factor, matching the
+    /// `OversamplingChain::latency_samples` figure.
     fn factor_latency(factor: f32) -> f32 {
         match factor as usize {
             2 => 6.5,
@@ -2170,8 +2092,7 @@ mod tests {
     /// because the oversampler is bypassed with the stage it feeds.
     ///
     /// Each case is measured against the same split with both bands delayed
-    /// equally. Pre-compensation every case retained ≤0.03x — near-total
-    /// cancellation of the tone.
+    /// equally.
     #[test]
     fn bands_with_mismatched_group_delay_still_sum_across_the_crossover() {
         let driven = |factor: f32| BandSetup {
@@ -2221,10 +2142,9 @@ mod tests {
     /// further: a band whose oversampler already runs gets no padding, and a
     /// band that skips it gets exactly enough to match.
     ///
-    /// Measured as the abs-weighted centroid of the impulse response, the way
-    /// `oversample.rs` pins the chain's own delay. The probe is tiny and drive
-    /// is zeroed so the distortion stage stays near-linear and does not skew
-    /// the centroid.
+    /// Measured as the abs-weighted centroid of the impulse response. The probe
+    /// is tiny and drive is zeroed so the distortion stage stays near-linear and
+    /// does not skew the centroid.
     #[test]
     fn device_delay_lands_on_the_configured_latency_target() {
         const IMPULSE: f32 = 0.01;
@@ -2375,10 +2295,9 @@ mod tests {
     /// not pause it.
     ///
     /// The Hilbert network is eight all-pass sections with pole radius up to
-    /// 0.9987 — ~5500 samples of memory, where the collapsed one-pole structure
-    /// it replaced held about one. A frozen network keeps the whole burst and
-    /// hands it back on the first samples after the unmute, above full scale,
-    /// on every band at once.
+    /// 0.9987 — ~5500 samples of memory. A frozen network keeps the whole burst
+    /// and hands it back on the first samples after the unmute, above full
+    /// scale, on every band at once.
     #[test]
     fn unmuting_a_band_does_not_flush_the_frequency_shifter() {
         let mut engine = BacteriaEngine::new(SAMPLE_RATE);
@@ -2386,7 +2305,6 @@ mod tests {
         engine.set_param("freqShiftHz", 200.0);
         engine.set_param("freqShiftMix", 1.0);
 
-        // Load the network up with loud audio.
         for block in 0..40usize {
             let mut left: Vec<f32> = (0..512usize)
                 .map(|i| {
@@ -2398,7 +2316,6 @@ mod tests {
             engine.process_block(&mut left, &mut right);
         }
 
-        // Mute, run a little, unmute — the ordinary performance gesture.
         engine.set_param("mute", 1.0);
         let mut muted_l = vec![0.0_f32; 64];
         let mut muted_r = vec![0.0_f32; 64];
@@ -2506,9 +2423,9 @@ mod tests {
     }
 
     /// The wet path costs up to 11.375 samples through an oversampled band.
-    /// Blended against an undelayed dry tap that is the same comb this change
-    /// removes between bands, just across the wet/dry mix — invisible at the
-    /// default `mix` 1.0 and deepest at 0.5.
+    /// Blended against an undelayed dry tap that is the same comb that
+    /// misaligns bands, just across the wet/dry mix — invisible at the default
+    /// `mix` 1.0 and deepest at 0.5.
     ///
     /// Probed at the notch frequency for a 1-band 8x configuration, against
     /// the same mix with no oversampling (where dry and wet already agree).
@@ -2554,22 +2471,19 @@ mod tests {
         );
     }
 
-    /// `globalRouting` values, mirroring `ROUTING_MODE_INDEX` in
-    /// `bacteriaParamBridge/helpers.ts`. `serial` is the shipped patch default.
+    /// `globalRouting` values used by the panel. `serial` is the shipped patch
+    /// default.
     const ROUTING_SERIAL: f32 = 0.0;
     const ROUTING_PARALLEL: f32 = 1.0;
 
-    // ---- wasm boundary --------------------------------------------------
-
     /// `source_id` is a `u8` from the wasm boundary and `mod_values` holds
-    /// sixteen entries, so the per-sample matrix pass indexed an array of 16
-    /// with a number up to 255. In a wasm build the resulting panic aborts,
-    /// and the thread it aborts is the AudioWorklet's: the track goes silent
-    /// and stays silent until the graph is rebuilt.
+    /// sixteen entries, so the setter rejects out-of-range ids: indexing the
+    /// array with one would panic, and in a wasm build the panic aborts the
+    /// AudioWorklet, silencing the track until the graph is rebuilt.
     ///
-    /// Rejected at the setter rather than clamped, so this also asserts the
-    /// call changed nothing — a clamp would have quietly modulated from
-    /// whichever source the clamp landed on.
+    /// Rejected rather than clamped, so this also asserts that a call naming a
+    /// missing source or target changes nothing — a clamp would have quietly
+    /// modulated from whichever source it landed on.
     #[test]
     fn a_modulation_source_that_does_not_exist_is_a_safe_no_op() {
         let mut seed = 91u32;
@@ -2623,11 +2537,11 @@ mod tests {
         engine.process_block(&mut left, &mut right);
     }
 
-    /// `add_macro_mapping` had no ceiling at all where `add_mod_assignment`
-    /// had one. It is a wasm export reached from the worklet, so every push
-    /// past capacity reallocated on the audio thread, and nothing ever removed
-    /// an entry — a caller re-sending its mapping table grew both the
-    /// allocation and the per-sample pass without bound.
+    /// `add_macro_mapping` is a wasm export reached from the worklet, so the
+    /// table has a ceiling: every push past capacity would reallocate on the
+    /// audio thread, and nothing ever removes an entry — a caller re-sending its
+    /// mapping table would grow both the allocation and the per-sample pass
+    /// without bound.
     ///
     /// The capacity assertion is the allocation claim: `new` reserves the
     /// ceiling, so a bounded table never reallocates.
@@ -2648,8 +2562,6 @@ mod tests {
             "the mapping table reallocated on the audio thread"
         );
     }
-
-    // ---- crossover ordering ---------------------------------------------
 
     /// The corners feed a cascade — corner `i` splits what corner `i-1` passed
     /// upward — so an inverted pair does not make an unusual split, it makes a
@@ -2741,17 +2653,12 @@ mod tests {
         assert_eq!(engine.crossover_freqs[4], MAX_CROSSOVER_HZ);
     }
 
-    // ---- serial routing --------------------------------------------------
-
-    /// `Serial` shared an arm with `Parallel` and summed band slices exactly
-    /// like it, so the routing chip changed nothing — on the mode the shipped
-    /// patch selects by default.
-    ///
-    /// Probed where chaining is the whole difference: band 0 clips hard and
-    /// band 1 low-passes. Summed, the filter never sees the clipper's
-    /// harmonics because they are in another band's slice. Chained, it removes
-    /// them, and the two outputs cannot agree. A fresh engine must render the
-    /// same chain as the panel's Serial default without a routing write.
+    /// `Serial` chains bands where `Parallel` sums their slices. Probed where
+    /// chaining is the whole difference: band 0 clips hard and band 1
+    /// low-passes. Summed, the filter never sees the clipper's harmonics
+    /// because they are in another band's slice. Chained, it removes them, and
+    /// the two outputs cannot agree. A fresh engine must render the same chain
+    /// as the panel's Serial default without a routing write.
     #[test]
     fn default_routing_is_serial_and_explicit_parallel_remains_distinct() {
         const BLOCK: usize = 8_192;
@@ -2874,13 +2781,13 @@ mod tests {
     /// The chain has to *deliver* what it reports, not merely add its targets
     /// up correctly.
     ///
-    /// Each band's compensation is programmed as a whole-sample deficit while
-    /// the report was derived a second time from the float targets, so the two
-    /// only agreed while nothing rounded. Six 2x-class links round up by half a
-    /// sample each: this chain delivers 52 against a float sum of 50.375, and
-    /// the host was told 50 — under-reported, with the dry tap set from the
-    /// same wrong figure and combing against the wet path two samples ahead of
-    /// it.
+    /// Each band's compensation is programmed as a whole-sample deficit, so a
+    /// report derived independently from the float targets would round
+    /// differently from what is delivered. Six 2x-class links round up by half
+    /// a sample each: this chain delivers 52 against a float sum of 50.375. An
+    /// independent derivation would tell the host 50 — under-reported, with the
+    /// dry tap set from the same wrong figure and combing against the wet path
+    /// two samples ahead of it.
     ///
     /// The bands carry unequal factors so the divergence cannot be an artefact
     /// of one factor's rounding, and `distortionEnabled` stays off so nothing
@@ -2924,10 +2831,10 @@ mod tests {
     /// A bypassed link runs none of its stages, so the alignment ring is the
     /// only thing left to carry its share of the delay and has to be programmed
     /// to the whole target rather than to a deficit against stages that are not
-    /// running. Programmed as a deficit, muting band 0 here dropped 2048
-    /// samples — 43 ms — out of the path while `latency_samples` went on
-    /// reporting them: host compensation wrong in the direction this file calls
-    /// unsafe, and a flam against the dry tap at any mix below 1.
+    /// running. Programmed as a deficit, muting band 0 would drop 2048 samples
+    /// — 43 ms — out of the path while `latency_samples` kept reporting them:
+    /// host compensation wrong in the unsafe under-reporting direction, and a
+    /// flam against the dry tap at any mix below 1.
     ///
     /// The spectral window is what makes the gap visible: it is the one stage
     /// whose delay is engaged independently of `distortionEnabled`, so a muted
@@ -2965,13 +2872,10 @@ mod tests {
         );
     }
 
-    // ---- band metering ---------------------------------------------------
-
     /// A band the routing skips produced nothing, so its meter has to say so.
-    /// Only the bands that were processed had their level published, which
-    /// left every other bar standing at whatever the band was playing the
-    /// instant it was skipped — soloing one band froze the rest of the meters
-    /// rather than dropping them.
+    /// Publishing only processed bands would leave every other bar standing at
+    /// whatever the band was playing when it was skipped — soloing one band
+    /// would freeze the rest of the meters rather than dropping them.
     #[test]
     fn the_meter_of_a_skipped_band_falls() {
         let mut engine = BacteriaEngine::new(SAMPLE_RATE);
@@ -3029,14 +2933,11 @@ mod tests {
         );
     }
 
-    // ---- modulation matrix ------------------------------------------------
-
-    /// The matrix pass cleared all 1024 offset slots on the way into every
-    /// sample — 4 kB of stores, ~49 M/s at 48 kHz — to make room for at most a
-    /// handful of live modulations, and did it before checking whether there
-    /// were any. Only the slots something targets are cleared now, so the
-    /// clearing has to actually reach them: an offset that is accumulated
-    /// without being cleared grows by its own value every sample.
+    /// The matrix pass must clear only the slots something targets: clearing
+    /// all 1024 offset slots each sample would be 4 kB of stores, ~49 M/s at
+    /// 48 kHz, even with no modulation configured. An offset that is
+    /// accumulated without being cleared grows by its own value every sample,
+    /// so the clearing has to reach every target.
     ///
     /// Read straight off the offset array, because a level assertion could not
     /// tell an offset of 0.5 from one of 0.5 × block length once the gain
@@ -3079,11 +2980,11 @@ mod tests {
         assert!(engine.param_offsets.iter().all(|offset| *offset == 0.0));
     }
 
-    /// The macros are mirrored into the modulation source table at control
-    /// rate now rather than being re-copied for all eight on every sample.
-    /// That mirror is what a macro-sourced assignment reads, so it has to be
-    /// current before the first sample of the block that follows the move —
-    /// and correct at rest, since the macros start centred rather than at zero.
+    /// Macros are mirrored into the modulation source table at control rate,
+    /// not re-copied for all eight on every sample. That mirror is what a
+    /// macro-sourced assignment reads, so it has to be current before the first
+    /// sample of the block that follows the move — and correct at rest, since
+    /// the macros start centred rather than at zero.
     #[test]
     fn a_macro_reaches_the_matrix_as_a_modulation_source() {
         const MACRO_1_SOURCE: u8 = MACRO_SOURCE_BASE as u8;
@@ -3168,13 +3069,11 @@ mod tests {
         );
     }
 
-    // ---- spectral path ---------------------------------------------------
-
-    /// The blur/freeze stage rendered the raw overlap-add reconstruction,
-    /// which for a Hann pair at a hop of N/4 carries a gain of exactly 3/2.
-    /// Switching `spectralEnabled` on therefore added +3.5 dB to the band on
-    /// top of whatever the blur did. The correction had landed on the Smudge
-    /// wrapper only.
+    /// The blur/freeze stage's raw overlap-add reconstruction, for a Hann pair
+    /// at a hop of N/4, carries a gain of exactly 3/2. Switching
+    /// `spectralEnabled` on must therefore not add +3.5 dB to the band on top
+    /// of whatever the blur does; the correction has to reach this stage and
+    /// not only the Smudge wrapper.
     ///
     /// Measured through the one configuration where the transform is an
     /// identity — `spectralBlur` 0 passes magnitudes and phases untouched — so
@@ -3211,10 +3110,8 @@ mod tests {
         );
     }
 
-    /// The stage costs a whole analysis window and the host was never told.
-    /// The lo-fi codec's frame is folded in on exactly these terms — see
-    /// `reported_latency_includes_the_lofi_codec_frame` — and this is the same
-    /// omission on the other transform in the band.
+    /// The stage costs a whole analysis window; the host report has to include
+    /// it, on the same terms as the lo-fi codec's frame.
     #[test]
     fn reported_latency_includes_the_spectral_window() {
         let mut engine = BacteriaEngine::new(SAMPLE_RATE);
@@ -3239,9 +3136,7 @@ mod tests {
     /// the stage holds its own dry tap back to match, so the whole band
     /// arrives one window late rather than half of it arriving on time.
     ///
-    /// Measured as the abs-weighted centroid of the impulse response, the way
-    /// `device_delay_lands_on_the_configured_latency_target` measures the
-    /// oversampled path.
+    /// Measured as the abs-weighted centroid of the impulse response.
     #[test]
     fn the_spectral_band_delivers_the_delay_it_reports() {
         const IMPULSE: f32 = 0.5;
@@ -3466,8 +3361,6 @@ mod tests {
         }
     }
 
-    // ── Crossover slope and mode must change the sound (#2400) ─────────────
-
     /// Render the low band alone (band 1 muted) at 2 kHz through a 1 kHz
     /// split and return the output RMS. All effect stages are off, so the
     /// figure is the crossover's own response.
@@ -3502,9 +3395,9 @@ mod tests {
         (energy / count.max(1) as f64).sqrt() as f32
     }
 
-    /// The shipped defect stored `crossoverSlope` without acting on it: every
-    /// chip rendered the same LR4 split. The chips must select genuinely
-    /// different rolloffs, ordered by their declared dB per octave.
+    /// The chips must select genuinely different rolloffs, ordered by their
+    /// declared dB per octave; storing the chip without acting on it would
+    /// render every chip as the same LR4 split.
     #[test]
     fn crossover_slope_chips_change_the_actual_split() {
         let flat = low_band_rms_at_two_khz(0.0);
@@ -3608,8 +3501,6 @@ mod tests {
             .any(|(legacy, corrected)| (legacy - corrected).abs() > 0.01));
     }
 
-    // ── Modulation must reach the band modules (#2389) ─────────────────────
-
     /// Render `freq` through a one-band engine with distortion and filter
     /// engaged; return (rms, peak) over the settled tail.
     fn shaped_band_render(engine: &mut BacteriaEngine, freq: f32) -> (f32, f32) {
@@ -3645,11 +3536,10 @@ mod tests {
         engine
     }
 
-    /// The engine accepted `add_mod_assignment` calls from day one, but their
-    /// offsets were only wired to the global mix and the per-band gains, so
-    /// turning Macro 1 or an LFO could not move Drive, Filter, or any other
-    /// module. The module slots must carry the resolved offsets into the
-    /// band's stages, and an assignment with no depth must change nothing.
+    /// A modulation assignment on Drive, Filter, or another band module has to
+    /// carry its resolved offsets into the band's stages; otherwise it would
+    /// resolve and change nothing. An assignment with no depth must change
+    /// nothing.
     #[test]
     fn mod_assignments_reach_band_drive_and_filter_cutoff() {
         // Drive: Macro 1 feeds band 0's drive slot with amount 200, resolving

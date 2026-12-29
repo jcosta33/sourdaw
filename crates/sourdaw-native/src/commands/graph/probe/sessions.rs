@@ -97,8 +97,8 @@ impl GraphMappingSessions {
     }
 }
 
-/// The wire shape of [`map_graph_batch`]'s optional `session` argument —
-/// hand-mirrored in `nativeGraphTransport.ts` like every other payload here.
+/// The wire shape of [`map_graph_batch`]'s optional `session` argument,
+/// hand-mirrored on the TypeScript side like every other payload here.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::commands::graph) struct MappingSessionKeyPayload {

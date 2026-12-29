@@ -44,19 +44,16 @@ impl ModuleId {
 }
 
 const NUM_MODULES: usize = 5;
-// 6 taps: input + after each of the 5 modules
 const NUM_TAPS: usize = NUM_MODULES + 1;
 
 /// Declared range of the chain's input and output trim, in dB. Mirrored at the
-/// worklet wire boundary in `proofProcessor.ts`; held here as well so the
-/// engine never trusts its caller to have checked.
+/// worklet wire boundary; held here as well so the engine never trusts its
+/// caller to have checked.
 pub(super) const MIN_CHAIN_GAIN_DB: f32 = -24.0;
 pub(super) const MAX_CHAIN_GAIN_DB: f32 = 24.0;
 
 /// Largest delay [`LinearPhaseEq`] can report: half of its fixed 2048-tap
-/// FIR. Mirrored here because the tap count is private to `linear_phase_eq`,
-/// and pinned against the live figure by
-/// `latency_contract_tests::the_dry_line_covers_the_largest_reportable_latency`.
+/// FIR. Mirrored here because the tap count is private to the linear-phase EQ.
 ///
 /// Only `rebuild` puts the FIR in the path and it has no production caller, so
 /// this term is unreachable in shipped audio today. The dry line is sized for
@@ -201,7 +198,6 @@ impl ProofChain {
         }
     }
 
-    /// Take one stereo sample into the dry line and return the one leaving it.
     #[inline]
     fn push_dry(&mut self, l: f32, r: f32) -> (f32, f32) {
         self.dry_l.push_back(l);
@@ -352,9 +348,6 @@ impl ProofChain {
 
         self.align_dry_line();
 
-        // A/B comparison: bypass the entire chain at input (including input
-        // gain, all processing stages, dither, and output gain) and hand back
-        // the raw input delayed by the latency this chain reports at unity.
         if self.ab_bypass {
             for i in 0..left.len() {
                 let (delayed_l, delayed_r) = self.push_dry(left[i], right[i]);
@@ -373,7 +366,6 @@ impl ProofChain {
             self.push_dry(left[i], right[i]);
         }
 
-        // Input gain
         for i in 0..left.len() {
             left[i] *= self.input_gain;
             right[i] *= self.input_gain;
@@ -389,7 +381,6 @@ impl ProofChain {
             return;
         }
 
-        // Process modules in order
         for (slot, &module_id) in self.order.iter().enumerate() {
             match module_id {
                 ModuleId::Eq => {
@@ -411,7 +402,6 @@ impl ProofChain {
                 ModuleId::Limiter => self.limiter.process(left, right),
             }
 
-            // Tap after this module
             let tap = &mut self.taps[slot + 1];
             for i in 0..left.len() {
                 tap.process(left[i], right[i]);
@@ -421,13 +411,11 @@ impl ProofChain {
         // Dither (always last, after limiter)
         self.dither.process(left, right);
 
-        // Output gain
         for i in 0..left.len() {
             left[i] *= self.output_gain;
             right[i] *= self.output_gain;
         }
 
-        // Output metering
         for i in 0..left.len() {
             self.meter_output_sample(left[i], right[i]);
             self.integrated_lufs.process_sample(left[i], right[i]);
@@ -450,8 +438,8 @@ impl ProofChain {
     /// and the exciter are IIR and smear an impulse by a few samples
     /// (measured: 4 at the shipped defaults), but that is frequency-dependent
     /// phase, not a constant delay a compensating buffer can undo, so it is
-    /// deliberately excluded -- see `latency_contract_tests`, which measures
-    /// against those stages bypassed for exactly this reason.
+    /// deliberately excluded -- the delay contract measures against those
+    /// stages bypassed for exactly this reason.
     pub fn latency_samples(&self) -> usize {
         self.limiter.latency_samples() + self.linear_eq.latency_samples()
     }
@@ -566,7 +554,7 @@ mod gain_range_tests {
     #[test]
     fn an_in_range_trim_is_applied_unchanged() {
         // The counter-check: the clamp must not be swallowing ordinary values,
-        // or the tests above would pass against a trim wired to a constant.
+        // or the other bounds would pass against a trim wired to a constant.
         for db in [-18.0_f32, -6.0, 0.0, 6.0, 18.0] {
             let mut chain = trim_only_chain();
             chain.set_param("input_gain", db);
@@ -585,17 +573,10 @@ mod gain_range_tests {
 
 #[cfg(test)]
 mod latency_contract_tests {
-    //! Wave 3 feeds `ProofInstance::get_latency_samples()` into host
-    //! plugin-delay compensation, so a reported number the signal path does not
-    //! produce is a measurable timing error, not a cosmetic one. These tests
-    //! measure the delay rather than reading the field back.
-    //!
-    //! Before the fix the chain reported **1264** samples while delaying by
-    //! **240**: `LinearPhaseEq::latency_samples()` returned `HALF_FIR` whenever
-    //! its `bypassed` flag was false, and nothing in the crate or the app ever
-    //! sets that flag — nor ever designs the FIR, nor even sends
-    //! `eq_linear_phase`. Every Proof instance therefore claimed 1024 samples
-    //! (21.3 ms at 48 kHz) of delay it did not have.
+    //! The host feeds the chain's reported latency into plugin-delay
+    //! compensation, so a reported number the signal path does not produce is a
+    //! measurable timing error, not a cosmetic one. These tests measure the
+    //! delay rather than reading the field back.
 
     use super::super::biquad::BiquadCoeffs;
     use super::super::linear_phase_eq::LinearPhaseEqBand;
@@ -686,10 +667,10 @@ mod latency_contract_tests {
 
     #[test]
     fn a_bypassed_limiter_still_imposes_the_delay_it_reports() {
-        // `process` used to return the block untouched while `lim_bypass` was
-        // on, but `latency_samples()` kept answering the look-ahead. The host
-        // compensated 240 frames the path no longer imposed, so switching the
-        // limiter off pulled the strip about 5 ms ahead of the rest of the mix.
+        // A bypassed limiter must still impose the delay the chain reports.
+        // Otherwise the host compensates frames the path no longer imposes, and
+        // switching the limiter off pulls the strip ahead of the rest of the
+        // mix.
         let mut chain = ProofChain::new(SR);
         bypass_all_iir_stages(&mut chain);
         chain.set_param("lim_bypass", 1.0);
@@ -705,9 +686,9 @@ mod latency_contract_tests {
 
     #[test]
     fn the_ab_compare_returns_the_dry_signal_at_the_reported_delay() {
-        // Same defect one layer up: the A/B compare returned the unprocessed
-        // dry signal undelayed while the chain went on reporting the limiter's
-        // look-ahead, so holding the compare pulled the strip early too.
+        // The A/B compare returns the unprocessed dry signal, so it has to
+        // delay that signal by the limiter look-ahead the chain reports; an
+        // undelayed compare would pull the strip early.
         let mut chain = ProofChain::new(SR);
         bypass_all_iir_stages(&mut chain);
         chain.set_param("ab_bypass", 1.0);
@@ -743,8 +724,8 @@ mod latency_contract_tests {
     #[test]
     fn the_dry_line_covers_the_largest_reportable_latency() {
         // The line is sized once in `new`, from the limiter's longest
-        // look-ahead plus a FIR delay mirrored out of `linear_phase_eq`, whose
-        // tap count is private there. A short mirror would clamp the line and
+        // look-ahead plus a FIR delay mirrored from the linear-phase EQ, whose
+        // tap count is private. A short mirror would clamp the line and
         // misalign the compare, so measure the chain at both terms at maximum.
         let mut chain = ProofChain::new(SR);
         bypass_all_iir_stages(&mut chain);
@@ -964,9 +945,8 @@ mod latency_contract_tests {
     #[test]
     fn a_designed_fir_reports_and_imposes_its_group_delay() {
         // The other half of the contract: once the FIR *is* in the path, the
-        // reported number must grow by exactly the delay it adds. This is also
-        // the only test that exercises `rebuild`, which has no production
-        // caller.
+        // reported number must grow by exactly the delay it adds. This
+        // exercises `rebuild`, which has no production caller.
         let mut chain = ProofChain::new(SR);
         bypass_all_iir_stages(&mut chain);
         let without_fir = measured_pure_delay(&mut chain);
@@ -991,9 +971,9 @@ mod latency_contract_tests {
     #[test]
     fn enabling_linear_phase_never_silently_bypasses_the_eq() {
         // `LinearPhaseEq::process` returns early while its FIR is undesigned,
-        // so routing to it unconditionally turned the mastering EQ into a dry
-        // passthrough — with no caller anywhere that designs the FIR, that was
-        // permanent. A +18 dB band must boost whichever EQ is in the path.
+        // so routing to it unconditionally would turn the mastering EQ into a
+        // dry passthrough; no caller designs the FIR, so that bypass would
+        // persist. A +18 dB band must boost whichever EQ is in the path.
         let mut chain = ProofChain::new(SR);
         chain.set_param("eq_linear_phase", 1.0);
         chain.set_param("eq_band3_type", 0.0); // peak
@@ -1042,11 +1022,10 @@ mod latency_contract_tests {
 
     #[test]
     fn fir_redesign_does_not_allocate() {
-        // `rebuild` used to build its magnitude response, impulse
-        // response and both tap arrays with `vec![]` / `.collect()` on every
-        // call; the scratch is preallocated now. The redesign is still far too
-        // expensive to sit on the audio thread — see `rebuild`'s own docs — but
-        // it no longer allocates when it runs.
+        // The redesign must not allocate: its magnitude response, impulse
+        // response and both tap arrays are preallocated scratch. It is still far
+        // too expensive to sit on the audio thread — see `rebuild`'s own docs —
+        // but it does not allocate when it runs.
         let mut chain = ProofChain::new(SR);
         let bands = flat_bands();
         chain.linear_eq.rebuild(&bands); // warm: first call is the same path
@@ -1209,12 +1188,10 @@ mod metering_nan_recovery_tests {
 
 #[cfg(test)]
 mod metering_rt_tests {
-    //! An audit hedged this as "RT-unsafe *if* it ever fires inside
-    //! `process()`". It does: the loudness meters push one entry per 100 ms
-    //! into unbounded `Vec`s from `process_sample`, and `proofProcessor.ts`
-    //! polls `get_integrated_lufs()` / `get_lra()` from inside `process()`
-    //! every 8 render quanta, each of which collected and sorted
-    //! session-length vectors.
+    //! The loudness meters push one entry per 100 ms into unbounded `Vec`s from
+    //! `process_sample`, and the worklet polls `get_integrated_lufs()` /
+    //! `get_lra()` from inside `process()` every 8 render quanta, each of which
+    //! collected and sorted session-length vectors.
 
     use super::ProofChain;
     use assert_no_alloc::assert_no_alloc;
@@ -1250,10 +1227,9 @@ mod metering_rt_tests {
             //
             // This covers the ordinary path only: the block stores hold an
             // hour, so nothing here reaches capacity or takes the reservoir's
-            // replacement branch. That path is guarded separately by
-            // `metering::loudness_block_store_tests::sampling_past_capacity_does_not_allocate`,
-            // which forces the store three hours past capacity rather than
-            // waiting for wall-clock to get there.
+            // replacement branch. That path is exercised directly by forcing
+            // the store past capacity rather than waiting for wall-clock to get
+            // there.
             render_seconds(&mut chain, 30);
             let _ = chain.integrated_lufs.get_lufs();
             let _ = chain.lra.get_lra();
