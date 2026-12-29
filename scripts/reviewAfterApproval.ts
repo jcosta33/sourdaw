@@ -1,13 +1,13 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { requiredHostedInstant, successfulHealthCompletedAt } from './healthGateProvenance.ts';
 import { REVIEWER_BOT_NODE_ID, type GhSession } from './githubAppIdentity.ts';
+import { requiredHostedInstant, successfulHealthCompletedAt } from './healthGateProvenance.ts';
 import { fail } from './prContract.ts';
-import { afterApprovalRoundPath, reviewBundlePath } from './reviewBundleLocator.ts';
 import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publishReview.ts';
 import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
+import { afterApprovalRoundPath, reviewBundlePath } from './reviewBundleLocator.ts';
 import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
 import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
 import { nativeAuthorizedEvidenceDigest, parseNativeReviewDossier } from './reviewGeneralDossier.ts';
@@ -39,17 +39,12 @@ type AuthenticatedApproval = {
     remote: RemotePublishedReview;
 };
 
-function authenticateApproval(
+function assertApprovalRecord(
+    dossier: ReturnType<typeof parseNativeReviewDossier>,
     number: number,
     head: string,
-    approvalId: number,
-    bundle: string,
-    port: PublishReviewPort,
-    recoveryLiveHead?: string,
-    rootApprovalId?: number
-): AuthenticatedApproval {
-    const root = reviewBundlePath(port.primaryRoot(), number, head);
-    const dossier = parseNativeReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
+    approvalId: number
+): void {
     const authorization = deliveryAuthorization(dossier);
     if (
         dossier.pr !== number ||
@@ -62,6 +57,20 @@ function authenticateApproval(
     ) {
         fail('after-approval requires the exact dossier-bound approval and authorization for this head');
     }
+}
+
+function authenticateApproval(
+    number: number,
+    head: string,
+    approvalId: number,
+    bundle: string,
+    port: PublishReviewPort,
+    recoveryLiveHead?: string,
+    rootApprovalId?: number
+): AuthenticatedApproval {
+    const root = reviewBundlePath(port.primaryRoot(), number, head);
+    const dossier = parseNativeReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
+    assertApprovalRecord(dossier, number, head, approvalId);
     let document = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
     if (rootApprovalId !== undefined) {
         if (dossier.format !== 'dossier-v2' || approvalId <= rootApprovalId) {

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readDeliveryReviewAuthorization } from '../../deliveryReviewAuthorization.ts';
 import { REVIEWER_BOT_NODE_ID } from '../../githubAppIdentity.ts';
+import { composeReviewCommentBody } from '../../prContract.ts';
 import {
     parsePublishReviewArgs,
     publishPreparedReview,
@@ -31,7 +32,6 @@ import {
     parseNativeReviewDossier,
     serializeGeneralReviewDossier,
 } from '../../reviewGeneralDossier.ts';
-import { composeReviewCommentBody } from '../../prContract.ts';
 
 import type { GateProvenanceFacts } from '../../healthGateProvenance.ts';
 import type { RecoveryInspection, RemotePublishedReview } from '../../reviewPublicationRemoteInspection.ts';
@@ -54,7 +54,13 @@ function successfulHealth(): GateProvenanceFacts {
     return {
         commitStatusContexts: [],
         gateCheckRuns: [
-            { id: 202, status: 'completed', conclusion: 'success', appNodeId: 'MDM6QXBwMTUzNjg=', checkSuiteId: 10 },
+            {
+                id: 202,
+                status: 'completed',
+                conclusion: 'success',
+                appNodeId: 'MDM6QXBwMTUzNjg=',
+                checkSuiteId: 10,
+            },
         ],
         workflowRuns: [
             {
@@ -181,7 +187,11 @@ function fixture() {
         },
         liveReviewMergeBase: () => state.base,
         liveReviewBaseRefName: () => state.baseRef,
-        liveReviewComparison: () => ({ mergeBase: state.base, patch, numstat: Buffer.from('1\t0\tscripts/target.ts\0') }),
+        liveReviewComparison: () => ({
+            mergeBase: state.base,
+            patch,
+            numstat: Buffer.from('1\t0\tscripts/target.ts\0'),
+        }),
         generalReviewPolicy: () => true,
         approvalHealth: () => {
             expect(state.locked).toBe(true);
@@ -640,7 +650,7 @@ export function registerReviewReapprovalScenarios(): void {
                     };
                     await expect(f.finding()).rejects.toThrow(/interrupted/);
                     const ancestor = extra === 'duplicate-replacement' ? f.remote[1]! : f.remote[0]!;
-                    const candidate = extra === 'unbound' ? { ...ancestor, id: 102 } : { ...ancestor };
+                    const candidate = extra === 'unbound' ? { ...ancestor, id: 102 } : ancestor;
                     const inspection: RecoveryInspection = { state: 'OPEN', head, reviews: [...f.remote] };
                     if (extra === 'foreign') {
                         inspection.otherActorReviews = [{ ...candidate, id: 103, actorNodeId: 'foreign' }];

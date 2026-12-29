@@ -101,8 +101,8 @@ import {
     reviewRoundFreezeFlag,
 } from '../reviewRoundEscalation.ts';
 
-import type { PublicReview, PublicReviewComment } from '../reconstructReviewRounds.ts';
 import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
+import type { PublicReview, PublicReviewComment } from '../reconstructReviewRounds.ts';
 import type { LiveReviewComparison } from '../reviewApprovalContext.ts';
 import type { ReviewDraw } from '../reviewDocumentParser.ts';
 import type { ReviewRiskPlan } from '../reviewRiskPolicy.ts';
@@ -136,7 +136,13 @@ function successfulApprovalHealth(head: string): GateProvenanceFacts {
     return {
         commitStatusContexts: [],
         gateCheckRuns: [
-            { id: 2, status: 'completed', conclusion: 'success', appNodeId: 'MDM6QXBwMTUzNjg=', checkSuiteId: 1 },
+            {
+                id: 2,
+                status: 'completed',
+                conclusion: 'success',
+                appNodeId: 'MDM6QXBwMTUzNjg=',
+                checkSuiteId: 1,
+            },
         ],
         workflowRuns: [
             {
@@ -151,7 +157,14 @@ function successfulApprovalHealth(head: string): GateProvenanceFacts {
                     {
                         attempt: 1,
                         conclusion: 'success',
-                        jobs: [{ id: 2, name: 'Gate', conclusion: 'success', completedAt: '2026-12-28T01:01:00Z' }],
+                        jobs: [
+                            {
+                                id: 2,
+                                name: 'Gate',
+                                conclusion: 'success',
+                                completedAt: '2026-12-28T01:01:00Z',
+                            },
+                        ],
                     },
                 ],
             },

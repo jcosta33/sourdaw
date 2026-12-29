@@ -7,7 +7,6 @@ import { resolve } from 'node:path';
 import { runCleanup } from './cleanupLanes.ts';
 import { DELIVER_USAGE, parseCliArgs } from './deliverCliArgs.ts';
 import { isRecord } from './deliverGithubRest.ts';
-import { readGateProvenance, validateGateProvenance, type GateProvenanceFacts } from './healthGateProvenance.ts';
 import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
@@ -48,6 +47,7 @@ import {
     spawnRun,
     type MintPermissions,
 } from './githubAppIdentity.ts';
+import { readGateProvenance, validateGateProvenance, type GateProvenanceFacts } from './healthGateProvenance.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import { readLintLedgerCrossing, type LintLedgerCrossing } from './lintLedgerCrossing.ts';
 import {
@@ -3652,7 +3652,6 @@ function readRequiredStatusCheckContexts(repository: string, shell: ShellRunner)
     }
     return [...new Set(requiredStatusCheckArrays.flat().map((check) => check.context))];
 }
-
 
 export function shellPort(
     repository: string,

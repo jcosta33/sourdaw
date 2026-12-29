@@ -28,7 +28,6 @@ import { assertIndependentReviewerApproval, type ReviewState } from './pullReque
 import { type PublicReview, type PublicReviewComment } from './reconstructReviewRounds.ts';
 import {
     afterApprovalDocument,
-    assertApprovalHealth,
     coordinateAfterApproval,
     afterApprovalRoundPath,
     afterApprovalRoundFor,
@@ -53,6 +52,9 @@ import {
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
 import {
+    assertApprovalWithoutOpenThreads,
+    assertFollowupApprovalAdmission,
+    assertFreshApprovalForPost,
     assertFreshReviewAdmission,
     assertPreparedReviewContext,
     assertPostedReviewIdentity,
@@ -268,12 +270,7 @@ function prepareReviewPublication(
         general,
         event
     );
-    if (afterApprovalId !== undefined && event === 'APPROVE' && pullRequest.mergeable !== 'MERGEABLE') {
-        fail('reapprove requires a structurally mergeable pull request');
-    }
-    if (afterApprovalId !== undefined && event === 'APPROVE' && !general) {
-        fail('reapprove requires the general-v1 review policy');
-    }
+    assertFollowupApprovalAdmission(afterApprovalId, event, general, pullRequest.mergeable);
     assertPublicationEvidence(document, head);
     // Reviewer diversity bounds a fresh post. The review-round escalation warning is advisory and
     // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
@@ -409,30 +406,7 @@ function publishPreparedReviewForActor(
             return replayed;
         }
     }
-    if (prepared.afterApprovalId !== undefined) {
-        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port);
-    }
-    if (
-        prepared.afterApprovalId !== undefined &&
-        document.event === 'APPROVE' &&
-        port.pullRequest(number).mergeable !== 'MERGEABLE'
-    ) {
-        fail('reapprove requires a structurally mergeable pull request');
-    }
-    if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && document.event === 'APPROVE' && prepared.generalBase !== undefined) {
-        assertApprovalHealth(number, prepared.head, port, prepared.afterApprovalId);
-        const refreshedContext =
-            publicationApprovalContext(number, prepared.head, document, port) ?? fail('fresh APPROVE lost its context');
-        assertSameApprovalContext(prepared.approvalContext, refreshedContext);
-        if (prepared.afterApprovalId !== undefined) {
-            assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, { rootOnly: true });
-            if (port.pullRequest(number).mergeable !== 'MERGEABLE') {
-                fail('reapprove requires a structurally mergeable pull request');
-            }
-        }
-        assertApprovalWithoutOpenThreads(number, prepared.head, port);
-        assertPreparedReviewContext(number, prepared, port);
-    }
+    assertFreshApprovalForPost(number, prepared, document, port, actorNodeId);
     const journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] = {
         expectedHead: prepared.head,
         payloadDigest: prepared.payloadDigest,
@@ -484,25 +458,6 @@ function assertAcceptancePreconditions(
     assertIndependentReviewerApproval(number, state);
     assertAcceptanceDossierAccounting(number, head, port);
     assertAcceptanceAuthorization(number, head, document.authorization, state.unresolvedThreads, port);
-}
-
-/**
- * A reviewer APPROVE is the delivery authorization (#4584), and the authorization binds only when
- * no review threads remain unresolved — an approval posted over open threads can never authorize
- * its head, and the persisted publication then replays forever without one, stranding the head
- * until a new commit and a full fresh round (#5436). Refuse before any remote write, naming the
- * open threads; resolve them and publish again.
- */
-function assertApprovalWithoutOpenThreads(number: number, head: string, port: PublishReviewPort): void {
-    if (port.reviewState === undefined) {
-        fail(`an approval of pull request ${String(number)} requires a review-state reader to prove no open threads`);
-    }
-    const state = port.reviewState(number, head);
-    if (state.unresolvedThreads > 0) {
-        fail(
-            `pull request ${String(number)} head ${head.slice(0, 9)} has ${String(state.unresolvedThreads)} unresolved review thread(s); an approval cannot authorize delivery over open threads — resolve them and publish again`
-        );
-    }
 }
 
 export function publishPreparedReview(

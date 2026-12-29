@@ -73,13 +73,7 @@ function assertLegacyReviewBundle(number: number, head: string, bundle: string):
     }
 }
 
-function readGeneralAuthorization(
-    bundle: string,
-    number: number,
-    head: string,
-    base: string
-): DeliveryAuthorizationBinding {
-    const dossierPath = join(bundle, 'dossier.json');
+function assertGeneralManifest(bundle: string, number: number, head: string, base: string): void {
     const manifest = parseJson<unknown>(readFileSync(join(bundle, 'manifest.json'), 'utf8'), 'general review manifest');
     const generated = isRecord(manifest) && Array.isArray(manifest.generated) ? manifest.generated : undefined;
     if (
@@ -98,10 +92,17 @@ function readGeneralAuthorization(
     ) {
         fail(`PR #${number} general review bundle does not bind the current governing base`);
     }
-    if (!existsSync(dossierPath)) {
-        fail(`PR #${number} general review bundle is missing its dossier`);
-    }
-    const dossier = parseNativeReviewDossier(parseJson(readFileSync(dossierPath, 'utf8'), 'review dossier'));
+}
+
+type ApprovedDossier = Extract<ReturnType<typeof parseNativeReviewDossier>, { format: 'dossier-v2' }>;
+
+function assertApprovedDossier(
+    dossier: ReturnType<typeof parseNativeReviewDossier>,
+    number: number,
+    head: string,
+    base: string,
+    message: string
+): asserts dossier is ApprovedDossier {
     if (
         dossier.format !== 'dossier-v2' ||
         dossier.pr !== number ||
@@ -109,17 +110,44 @@ function readGeneralAuthorization(
         dossier.baseSha !== base ||
         dossier.recommendation !== 'approve'
     ) {
-        fail(`PR #${number} general review dossier does not bind the approved head and base`);
+        fail(message);
     }
-    const approvalId = publishedReviewId(dossier);
+}
+
+function supplementalApprovalBinding(
+    document: Record<string, unknown>,
+    supplemental: ApprovedDossier,
+    dossier: ApprovedDossier,
+    approvalId: number
+): DeliveryAuthorizationBinding {
+    const { pr: number, headSha: head } = dossier;
+    const supplementalId = publishedReviewId(supplemental);
+    const authorization = deliveryAuthorization(supplemental);
+    if (
+        supplementalId === undefined ||
+        supplementalId <= approvalId ||
+        authorization?.reviewId !== supplementalId ||
+        authorization.approvalReviewId !== supplementalId ||
+        !isRecord(document.evidence) ||
+        document.evidence.headSha !== head ||
+        !isDeepStrictEqual(document.evidence.claims, supplemental.evidence)
+    ) {
+        fail(`PR #${number} supplemental approval does not bind fresh authorized evidence`);
+    }
+    return {
+        kind: 'required',
+        authorization,
+        dossierDigest: nativeAuthorizedEvidenceDigest(supplemental),
+    };
+}
+
+function readSupplementalAuthorization(
+    bundle: string,
+    dossier: ApprovedDossier,
+    approvalId: number
+): DeliveryAuthorizationBinding | undefined {
+    const { pr: number, headSha: head, baseSha: base } = dossier;
     const originalAuthorization = deliveryAuthorization(dossier);
-    if (approvalId === undefined) {
-        return {
-            kind: 'required',
-            authorization: originalAuthorization,
-            dossierDigest: nativeAuthorizedEvidenceDigest(dossier),
-        };
-    }
     const round = afterApprovalRoundPath(bundle, approvalId);
     const documentPath = join(round, 'review.json');
     const supplementalPath = join(round, 'dossier.json');
@@ -147,38 +175,48 @@ function readGeneralAuthorization(
             const supplemental = parseNativeReviewDossier(
                 parseJson(readFileSync(supplementalPath, 'utf8'), 'supplemental review dossier')
             );
-            if (
-                supplemental.format !== 'dossier-v2' ||
-                supplemental.pr !== number ||
-                supplemental.headSha !== head ||
-                supplemental.baseSha !== base ||
-                supplemental.recommendation !== 'approve'
-            ) {
-                fail(`PR #${number} supplemental approval does not bind the approved head and base`);
-            }
-            const supplementalId = publishedReviewId(supplemental);
-            const authorization = deliveryAuthorization(supplemental);
-            if (
-                supplementalId === undefined ||
-                supplementalId <= approvalId ||
-                authorization?.reviewId !== supplementalId ||
-                authorization.approvalReviewId !== supplementalId ||
-                !isRecord(document.evidence) ||
-                document.evidence.headSha !== head ||
-                !isDeepStrictEqual(document.evidence.claims, supplemental.evidence)
-            ) {
-                fail(`PR #${number} supplemental approval does not bind fresh authorized evidence`);
-            }
-            return {
-                kind: 'required',
-                authorization,
-                dossierDigest: nativeAuthorizedEvidenceDigest(supplemental),
-            };
+            assertApprovedDossier(
+                supplemental,
+                number,
+                head,
+                base,
+                `PR #${number} supplemental approval does not bind the approved head and base`
+            );
+            return supplementalApprovalBinding(document, supplemental, dossier, approvalId);
+        }
+    }
+    return undefined;
+}
+
+function readGeneralAuthorization(
+    bundle: string,
+    number: number,
+    head: string,
+    base: string
+): DeliveryAuthorizationBinding {
+    assertGeneralManifest(bundle, number, head, base);
+    const dossierPath = join(bundle, 'dossier.json');
+    if (!existsSync(dossierPath)) {
+        fail(`PR #${number} general review bundle is missing its dossier`);
+    }
+    const dossier = parseNativeReviewDossier(parseJson(readFileSync(dossierPath, 'utf8'), 'review dossier'));
+    assertApprovedDossier(
+        dossier,
+        number,
+        head,
+        base,
+        `PR #${number} general review dossier does not bind the approved head and base`
+    );
+    const approvalId = publishedReviewId(dossier);
+    if (approvalId !== undefined) {
+        const supplemental = readSupplementalAuthorization(bundle, dossier, approvalId);
+        if (supplemental !== undefined) {
+            return supplemental;
         }
     }
     return {
         kind: 'required',
-        authorization: originalAuthorization,
+        authorization: deliveryAuthorization(dossier),
         dossierDigest: nativeAuthorizedEvidenceDigest(dossier),
     };
 }
