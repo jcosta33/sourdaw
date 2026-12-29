@@ -401,7 +401,13 @@ describe('application-derived plan target ranges', () => {
     async function proposeMidiPreview() {
         await ask('Add a MIDI clip named Melody to Bass from beat 32 to 36 and add C4 and G4.', {
             calls: [
-                call('addClip', { trackId: 'track-bass', startBeat: 32, endBeat: 36, name: 'Melody', binding: 'melody' }),
+                call('addClip', {
+                    trackId: 'track-bass',
+                    startBeat: 32,
+                    endBeat: 36,
+                    name: 'Melody',
+                    binding: 'melody',
+                }),
                 call('addNotes', {
                     clipId: '$melody',
                     notes: [
@@ -468,7 +474,9 @@ describe('application-derived plan target ranges', () => {
         const before = readProject();
         const beforeAuthority = readMidiAuthority();
         const preview = await proposeMidiPreview();
-        expect(await confirmPendingChatActions({ confirmationId: preview.confirmationId })).toEqual({ status: 'executed' });
+        expect(await confirmPendingChatActions({ confirmationId: preview.confirmationId })).toEqual({
+            status: 'executed',
+        });
         expect(getPendingMidiClipPreviewSource().getSnapshot()).toBeNull();
         expect(trackStore.value?.tracks[0]?.clips.find((clip) => clip.id === preview.clipId)).toMatchObject({
             type: 'midi',

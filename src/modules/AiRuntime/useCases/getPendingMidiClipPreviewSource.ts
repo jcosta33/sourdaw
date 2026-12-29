@@ -15,6 +15,7 @@ import { chatStore } from '../stores/chatStore';
 import { pendingActionConfirmationStore } from '../stores/pendingActionConfirmationStore';
 
 import { approvedProjectRevision } from './approvedProjectRevision';
+import { PAYLOAD_VALIDATORS } from './validateActionPayload';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
 
 type Preview = {
@@ -28,104 +29,142 @@ type Preview = {
 };
 
 const authorities = [pendingActionConfirmationStore, chatStore, agentRunStore, trackStore, collaborationStore];
-const SIMPLE_CLIP_FIELDS = new Set(['id', 'trackId', 'name', 'startBeat', 'endBeat', 'type']);
 let cachedInputs: readonly unknown[] = [];
 let cachedPreview: Preview | null = null;
 
+type Confirmation = NonNullable<typeof pendingActionConfirmationStore.value>['confirmations'][number];
+type Run = NonNullable<typeof agentRunStore.value>['runs'][number];
+type Batch = Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
+type Command = Batch['commands'][number];
+
+function readAssociatedRun(confirmation: Confirmation): Run | null {
+    const message = chatStore.value?.messages.find(({ id }) => id === confirmation.assistantMessageId);
+    const run = agentRunStore.value?.runs.find(({ runId }) => runId === confirmation.runId);
+    if (
+        message?.role !== 'assistant' ||
+        message.agentRunId !== confirmation.runId ||
+        message.pendingActionConfirmationId !== confirmation.id ||
+        message.pendingActionConfirmationStatus !== 'proposed' ||
+        run?.phase !== 'waiting-for-approval'
+    ) {
+        return null;
+    }
+    return run;
+}
+
+function readApprovedBatch(confirmation: Confirmation, projectId: string): Batch | null {
+    const { commandBatch, agentApproval } = confirmation.approvalSnapshot;
+    if (commandBatch === undefined || agentApproval === undefined) {
+        return null;
+    }
+    if (
+        commandBatch.authority.projectId !== projectId ||
+        agentApproval.sourceRevision !== commandBatch.authority.baseRevision ||
+        confirmation.projectRevision !== agentApproval.sourceRevision ||
+        !approvedProjectRevision.matchesLive(agentApproval.sourceRevision)
+    ) {
+        return null;
+    }
+    const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsed.status !== 'valid') {
+        return null;
+    }
+    const validation = validateAgentRiskApproval({
+        approval: agentApproval,
+        commandBatch,
+        confirmationId: confirmation.id,
+        currentRevision: agentApproval.sourceRevision,
+    });
+    return validation.status === 'valid' ? parsed.envelope : null;
+}
+
+function readMidiCommandPair(batch: Batch, run: Run): { clip: Command; phrase: Command } | null {
+    if (
+        batch.runId !== run.runId ||
+        batch.commands.length !== 2 ||
+        !run.batches.some(
+            (candidate) => candidate.batchId === batch.batchId && candidate.status === 'waiting-for-approval'
+        )
+    ) {
+        return null;
+    }
+    const [clip, phrase] = batch.commands;
+    if (
+        clip?.operation !== 'addClip' ||
+        phrase?.operation !== 'addNotes' ||
+        !phrase.dependencyIds.includes(clip.commandId)
+    ) {
+        return null;
+    }
+    return { clip, phrase };
+}
+
+function readMidiPayloads({ clip, phrase }: NonNullable<ReturnType<typeof readMidiCommandPair>>) {
+    const { id, ...payload } = clip.arguments;
+    const validateClip = PAYLOAD_VALIDATORS.addClip;
+    if (typeof id !== 'string' || validateClip === 'unchecked' || !validateClip(payload)) {
+        return null;
+    }
+    const validateNotes = PAYLOAD_VALIDATORS.addNotes;
+    const notesPayload = phrase.arguments;
+    if (validateNotes === 'unchecked' || !validateNotes(notesPayload) || notesPayload.clipId !== id) {
+        return null;
+    }
+    return { id, clip: payload, notes: notesPayload.notes };
+}
+
+function isEligibleMidiTrack(proposal: NonNullable<ReturnType<typeof readMidiPayloads>>): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === proposal.clip.trackId);
+    return (
+        track?.kind === 'midi' &&
+        getTrackEligibility(track.kind).acceptsClipAdd &&
+        !track.frozen &&
+        !track.clips.some((candidate) => candidate.id === proposal.id)
+    );
+}
+
+function projectConfirmation(confirmation: Confirmation, projectId: string): Preview | null {
+    if (confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
+        return null;
+    }
+    const run = readAssociatedRun(confirmation);
+    if (run === null) {
+        return null;
+    }
+    const batch = readApprovedBatch(confirmation, projectId);
+    if (batch === null) {
+        return null;
+    }
+    const pair = readMidiCommandPair(batch, run);
+    if (pair === null) {
+        return null;
+    }
+    const proposal = readMidiPayloads(pair);
+    if (proposal === null || !isEligibleMidiTrack(proposal)) {
+        return null;
+    }
+    return {
+        confirmationId: confirmation.id,
+        trackId: proposal.clip.trackId,
+        clipId: proposal.id,
+        name: proposal.clip.name,
+        startBeat: proposal.clip.startBeat,
+        endBeat: proposal.clip.endBeat,
+        midiNotes: proposal.notes.map((note, index) => ({
+            id: String(index),
+            pitch: note.pitch,
+            startBeat: note.startBeat,
+            duration: note.duration,
+        })),
+    };
+}
+
 function projectPreview(projectId: string): Preview | null {
     for (const confirmation of pendingActionConfirmationStore.value?.confirmations ?? []) {
-        if (confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
-            continue;
+        const preview = projectConfirmation(confirmation, projectId);
+        if (preview !== null) {
+            return preview;
         }
-        const message = chatStore.value?.messages.find(({ id }) => id === confirmation.assistantMessageId);
-        const run = agentRunStore.value?.runs.find(({ runId }) => runId === confirmation.runId);
-        if (
-            message?.role !== 'assistant' ||
-            message.agentRunId !== confirmation.runId ||
-            message.pendingActionConfirmationId !== confirmation.id ||
-            message.pendingActionConfirmationStatus !== 'proposed' ||
-            run?.phase !== 'waiting-for-approval'
-        ) {
-            continue;
-        }
-        const { commandBatch, agentApproval } = confirmation.approvalSnapshot;
-        if (
-            commandBatch === undefined ||
-            agentApproval === undefined ||
-            commandBatch.authority.projectId !== projectId ||
-            agentApproval.sourceRevision !== commandBatch.authority.baseRevision ||
-            confirmation.projectRevision !== agentApproval.sourceRevision ||
-            !approvedProjectRevision.matchesLive(agentApproval.sourceRevision)
-        ) {
-            continue;
-        }
-        const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
-        if (parsed.status !== 'valid') {
-            continue;
-        }
-        const { envelope } = parsed;
-        const [clip, phrase] = envelope.commands;
-        if (
-            envelope.runId !== run.runId ||
-            envelope.commands.length !== 2 ||
-            !run.batches.some((batch) => batch.batchId === envelope.batchId && batch.status === 'waiting-for-approval') ||
-            clip?.operation !== 'addClip' ||
-            phrase?.operation !== 'addNotes' ||
-            !phrase.dependencyIds.includes(clip.commandId)
-        ) {
-            continue;
-        }
-        const { id, trackId, name, startBeat, endBeat } = clip.arguments;
-        if (
-            Object.keys(clip.arguments).some((key) => !SIMPLE_CLIP_FIELDS.has(key)) ||
-            (clip.arguments.type !== undefined && clip.arguments.type !== 'midi') ||
-            typeof id !== 'string' ||
-            typeof trackId !== 'string' ||
-            typeof name !== 'string' ||
-            name.trim().length === 0 ||
-            typeof startBeat !== 'number' ||
-            typeof endBeat !== 'number' ||
-            endBeat <= startBeat ||
-            phrase.arguments.clipId !== id ||
-            !Array.isArray(phrase.arguments.notes)
-        ) {
-            continue;
-        }
-        const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-        if (
-            track?.kind !== 'midi' ||
-            !getTrackEligibility(track.kind).acceptsClipAdd ||
-            track.frozen ||
-            track.clips.some((candidate) => candidate.id === id)
-        ) {
-            continue;
-        }
-        const validation = validateAgentRiskApproval({
-            approval: agentApproval,
-            commandBatch,
-            confirmationId: confirmation.id,
-            currentRevision: agentApproval.sourceRevision,
-        });
-        if (validation.status !== 'valid') {
-            continue;
-        }
-        const midiNotes: Preview['midiNotes'] = [];
-        for (const [index, note] of phrase.arguments.notes.entries()) {
-            if (
-                typeof note !== 'object' ||
-                note === null ||
-                !('pitch' in note) ||
-                typeof note.pitch !== 'number' ||
-                !('startBeat' in note) ||
-                typeof note.startBeat !== 'number' ||
-                !('duration' in note) ||
-                typeof note.duration !== 'number'
-            ) {
-                return null;
-            }
-            midiNotes.push({ id: String(index), pitch: note.pitch, startBeat: note.startBeat, duration: note.duration });
-        }
-        return { confirmationId: confirmation.id, trackId, clipId: id, name, startBeat, endBeat, midiNotes };
     }
     return null;
 }

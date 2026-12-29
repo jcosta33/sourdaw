@@ -31,10 +31,11 @@ export const PendingMidiClipOverlay = () => {
     ).tracks;
     const rowIndex = rows.findIndex((row) => row.id === preview.trackId && row.kind === 'midi');
     const row = rows[rowIndex];
-    if (row === undefined) {
+    const rowTop = getRenderedTrackTops(rows)[rowIndex];
+    if (row === undefined || rowTop === undefined) {
         return null;
     }
-    const top = getRenderedTrackTops(rows)[rowIndex]! - view.scrollY;
+    const top = rowTop - view.scrollY;
     const left = preview.startBeat * view.pixelsPerBeat - view.scrollX;
     const width = (preview.endBeat - preview.startBeat) * view.pixelsPerBeat;
     if (left + width <= 0 || top + row.height <= 0 || width <= 0) {

@@ -20,9 +20,11 @@ const pending = vi.hoisted(() => {
         endBeat: 36,
         midiNotes: [{ id: 'note', pitch: 60, startBeat: 1, duration: 1 }],
     };
+    type Proposal = typeof proposal;
+    const current: { value: Proposal | null } = { value: proposal };
     return {
         proposal,
-        current: { value: proposal as typeof proposal | null },
+        current,
         listeners: new Set<() => void>(),
     };
 });
@@ -57,7 +59,10 @@ beforeEach(() => {
         withoutDefaultDevice: true,
     });
     trackStore.set({
-        tracks: [{ ...unrelated, height: 60 }, { ...bass, height: 80 }],
+        tracks: [
+            { ...unrelated, height: 60 },
+            { ...bass, height: 80 },
+        ],
         selectedTrackId: null,
         ghostClips: [],
     });
