@@ -9,7 +9,6 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
-import { type AgentExecutionMode } from '../models/AgentExecutionMode';
 import { describeAgentRunCreationRefusal } from '../models/AgentResourceLimits';
 import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
@@ -72,9 +71,8 @@ export type SubmitAdmittedPromptRequestResult =
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
-function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
-    return 'apply';
-}
+const getRequestedProviderRoute = (canPlanWithProvider: boolean) =>
+    canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined;
 
 function resolvePromptBarProtections(planned: PlannedPromptActions): {
     targetIds: string[];
@@ -181,9 +179,9 @@ export async function submitAdmittedPromptRequest(
     const admission = agentRunLifecycle.create({
         runId,
         request: prompt,
-        mode: getPromptRunMode(input.source),
+        mode: 'apply',
         createdRevision,
-        requestedRoute: canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined,
+        requestedRoute: getRequestedProviderRoute(canPlanWithProvider),
     });
     if (admission.status === 'hard-limit-reached') {
         notifyAiChange(describeAgentRunCreationRefusal(admission.reason), []);
