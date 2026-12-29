@@ -119,10 +119,11 @@ function sealedPlan(
     identity: string | PlanIdentity,
     outcome: AffectedUnitOutcome,
     selectedSpecs: readonly string[] = [],
-    reasons: readonly AffectedUnitReason[] = []
+    reasons: readonly AffectedUnitReason[] = [],
+    affectedCount?: number | null
 ): AffectedUnitPlanManifest {
     return sealAffectedUnitPlan(
-        makePlanContent(outcome, reasons, selectedSpecs, resolveIdentity(identity), 5, ENGINES)
+        makePlanContent(outcome, reasons, selectedSpecs, resolveIdentity(identity), 5, ENGINES, affectedCount)
     );
 }
 
@@ -220,6 +221,55 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('the complete unit suite is covered by Nightly');
     });
 
+    it('runs only the bounded selected subset for partial and states the omitted affected specs', async () => {
+        const { root, head } = temporaryGitRoot();
+        for (const spec of [ALPHA, BETA, GAMMA]) {
+            writeSpec(root, spec);
+        }
+        writePlan(root, sealedPlan(head, 'partial', [ALPHA], [{ code: 'budget-estimated-cost' }], 3));
+        const { runner, calls } = createRunner();
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.args).toEqual(['test:run', resolve(root, ALPHA), '--maxWorkers=2']);
+        expect(calls[0]?.args).not.toContain(resolve(root, BETA));
+        expect(calls[0]?.args).not.toContain(resolve(root, GAMMA));
+        expect(result.annotations).toHaveLength(1);
+        expect(result.annotations[0]).toContain(
+            `::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::PARTIAL: 1 of 3 affected unit specs passed`
+        );
+        expect(result.annotations[0]).toContain('2 omitted');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('PARTIAL selected specs passed');
+        expect(result.summary).toContain('- **Outcome:** `partial`');
+        expect(result.summary).toContain('- **Complete affected set:** 3 v1 unit specs');
+        expect(result.summary).toContain('- **Omitted affected specs:** 2 (not run in this job)');
+        expect(result.summary).toContain('Nightly retains completeness');
+        expect(result.summary).not.toContain('selected unit specs passed');
+    });
+
+    it('propagates a partial selected-test failure and keeps the omission visible', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writePlan(root, sealedPlan(head, 'partial', [ALPHA], [{ code: 'budget-estimated-cost' }], 3));
+        const { runner, calls } = createRunner({ status: 7 });
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(calls).toHaveLength(1);
+        expect(result.exitCode).toBe(7);
+        expect(result.status).toBe('failure');
+        expect(result.annotations[0]).toContain('PARTIAL: ran 1 of 3 affected unit specs');
+        expect(result.annotations[0]).toContain('exit status 7');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('PARTIAL selected specs failed');
+        expect(result.summary).toContain('2 affected specs were not run here');
+        expect(result.summary).toContain('fails the Gate');
+    });
+
     it('accepts a checkout whose base and pull-request head are distinct from git HEAD', async () => {
         const { root, identity } = temporaryDistinctCheckoutRoot();
         expect(new Set([identity.base, identity.head, identity.checkout]).size).toBe(3);
@@ -285,7 +335,7 @@ describe('affected unit execution', () => {
             {
                 name: 'unsupported version',
                 write: (root, head) => {
-                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), version: 2 });
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), version: 3 });
                 },
             },
             {
@@ -308,6 +358,18 @@ describe('affected unit execution', () => {
                 name: 'affected selectedCount mismatch',
                 write: (root, head) => {
                     writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), selectedCount: 2 });
+                },
+            },
+            {
+                name: 'affected affectedCount mismatch',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), affectedCount: 2 });
+                },
+            },
+            {
+                name: 'missing affectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, withoutKey(sealedPlan(head, 'affected', [ALPHA]), 'affectedCount'));
                 },
             },
             {
@@ -366,6 +428,70 @@ describe('affected unit execution', () => {
                         ...sealedPlan(head, 'not-applicable'),
                         selectedCount: 4,
                     });
+                },
+            },
+            {
+                name: 'not-applicable affectedCount non-zero',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'not-applicable'),
+                        affectedCount: 1,
+                    });
+                },
+            },
+            {
+                name: 'partial missing affectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, withoutKey(sealedPlan(head, 'partial', [ALPHA], [], 2), 'affectedCount'));
+                },
+            },
+            {
+                name: 'partial null affectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        affectedCount: null,
+                    });
+                },
+            },
+            {
+                name: 'partial affectedCount below selectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 1),
+                        affectedCount: 0,
+                    });
+                },
+            },
+            {
+                name: 'partial empty selection',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        selectedSpecs: [],
+                        selectedCount: 0,
+                    });
+                },
+            },
+            {
+                name: 'partial selectedCount mismatch',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        selectedCount: 2,
+                    });
+                },
+            },
+            {
+                name: 'full negative affectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'full'), affectedCount: -1 });
+                },
+            },
+            {
+                name: 'error non-integer affectedCount',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'error'), affectedCount: 1.5 });
                 },
             },
             {
@@ -744,44 +870,50 @@ describe('affected unit execution', () => {
         expect(annotation).toContain(ALPHA);
     });
 
-    it('runs no tests and exits 0 for not-applicable with an honest notice', async () => {
+    it('runs no tests and exits non-zero for not-applicable without claiming a pass', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'not-applicable', [], [{ code: 'outside-v1-scope', path: 'README.md' }]));
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.status).toBe('not-applicable');
         expect(calls).toHaveLength(0);
         expect(result.annotations).toHaveLength(1);
-        expect(result.annotations[0]).toContain(
-            `::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::No v1 src unit input changed; not-applicable. No unit tests were run.`
-        );
+        expect(result.annotations[0]).toContain(`::error title=${AFFECTED_UNIT_EXECUTION_TITLE}::not-applicable`);
+        expect(result.annotations[0]).toContain('no unit tests were run');
+        expect(result.annotations[0]).toContain('not a passing test result or affected success');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.annotations[0]).toContain('record not-applicable');
         expect(result.summary).toContain('- **Tests run:** none');
-        expect(result.summary).toContain('no v1 `src/**` unit input changed');
-        expect(result.summary).toContain('this is not a passing test result');
+        expect(result.summary).toContain('no v1 unit test coverage was selected');
+        expect(result.summary).toContain('exits non-zero');
+        expect(result.summary).toContain('not a passing test result or affected success');
+        expect(result.summary).toContain('`outside-v1-scope`');
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('explicitly covers a full selection with Nightly without launching tests or a full suite', async () => {
+    it('fails closed for full without running tests or claiming an affected pass', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'full', [], [{ code: 'no-covering-spec', path: 'src/source.ts' }]));
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.status).toBe('full');
         expect(calls).toHaveLength(0);
         expect(result.annotations).toHaveLength(1);
-        expect(result.annotations[0]).toContain('::notice ');
+        expect(result.annotations[0]).toContain('::error ');
         expect(result.annotations[0]).toContain('Full-unit selection required');
-        expect(result.annotations[0]).toContain('runs no unit tests here');
-        expect(result.annotations[0]).toContain('the complete unit suite is covered by Nightly');
-        expect(result.summary).toContain('full-unit selection required (Nightly coverage)');
+        expect(result.annotations[0]).toContain('runs no unit tests');
+        expect(result.annotations[0]).toContain('not a passing affected-unit result');
+        expect(result.annotations[0]).toContain('record it as not-applicable, not affected success');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('full-suite validation required (fail closed; Nightly coverage)');
         expect(result.summary).toContain('- **Tests run:** none');
-        expect(result.summary).toContain('This required job succeeds explicitly without running unit tests here');
+        expect(result.summary).toContain('not a passing affected-unit result or affected success');
         expect(result.summary).toContain('the complete unit suite is covered by Nightly');
         expect(result.summary).toContain('`no-covering-spec`');
         expect(result.summary).not.toContain('selected unit specs passed');
@@ -806,6 +938,34 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
         expect(result.summary).toContain('`scope-manifest-digest-mismatch`');
         expect(result.summary).not.toContain('selected unit specs passed');
+    });
+
+    it('accepts an error outcome that records the complete affected count and fails closed', async () => {
+        const { root, head } = temporaryGitRoot();
+        writePlan(
+            root,
+            sealedPlan(
+                head,
+                'error',
+                [],
+                [{ code: 'budget-estimated-cost' }, { code: 'budget-subset-empty' }],
+                2
+            )
+        );
+        const { runner, calls } = createRunner();
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.status).toBe('error');
+        expect(calls).toHaveLength(0);
+        expect(result.annotations).toHaveLength(1);
+        expect(result.annotations[0]).toContain('::error ');
+        expect(result.annotations[0]).toContain('Plan reported an error');
+        expect(result.annotations[0]).toContain('not a passing affected-unit result');
+        expect(result.summary).toContain('`budget-estimated-cost`');
+        expect(result.summary).toContain('`budget-subset-empty`');
+        expect(result.summary).toContain('not a passing affected-unit result');
     });
 
     it('propagates a non-zero selected-test status and keeps the failure visible', async () => {

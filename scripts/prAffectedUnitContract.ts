@@ -5,8 +5,9 @@ import type { ChangedRecord } from './prValidationScopeCheckout.ts';
 
 export const PLAN_FILE_NAME = 'pr-affected-unit-scope.json';
 export const SCOPE_MANIFEST_FILE_NAME = 'pr-validation-scope.json';
+export const AFFECTED_UNIT_PLAN_VERSION = 2;
 
-export type AffectedUnitOutcome = 'affected' | 'full' | 'not-applicable' | 'error';
+export type AffectedUnitOutcome = 'affected' | 'partial' | 'full' | 'not-applicable' | 'error';
 
 export type AffectedUnitReasonCode =
     | 'change-status-not-modified'
@@ -23,6 +24,7 @@ export type AffectedUnitReasonCode =
     | 'no-selected-specs'
     | 'budget-spec-count'
     | 'budget-estimated-cost'
+    | 'budget-subset-empty'
     | 'outside-v1-scope'
     | 'changed-spec-selected'
     | 'graph-affected'
@@ -50,7 +52,7 @@ export type AffectedUnitReason = {
 export type AffectedUnitPlanIdentity = { base: string; head: string; checkout: string };
 
 export type AffectedUnitPlanContent = {
-    version: 1;
+    version: typeof AFFECTED_UNIT_PLAN_VERSION;
     outcome: AffectedUnitOutcome;
     reasons: AffectedUnitReason[];
     base: string;
@@ -58,6 +60,7 @@ export type AffectedUnitPlanContent = {
     checkout: string;
     selectedSpecs: string[];
     selectedCount: number;
+    affectedCount: number | null;
     totalUnitSpecs: number | null;
     skippedCount: number | null;
     engines: AffectedUnitEngineVersions;
@@ -117,17 +120,34 @@ export function sortAffectedUnitReasons(reasons: readonly AffectedUnitReason[]):
     return unique.sort(compareReasons);
 }
 
+function defaultAffectedCount(outcome: AffectedUnitOutcome, selectedCount: number): number | null {
+    if (outcome === 'affected') {
+        return selectedCount;
+    }
+    if (outcome === 'not-applicable') {
+        return 0;
+    }
+    return null;
+}
+
 export function makePlanContent(
     outcome: AffectedUnitOutcome,
     reasons: readonly AffectedUnitReason[],
     selectedSpecs: readonly string[],
     identity: AffectedUnitPlanIdentity,
     totalUnitSpecs: number | null,
-    engines: AffectedUnitEngineVersions
+    engines: AffectedUnitEngineVersions,
+    affectedCount?: number | null
 ): AffectedUnitPlanContent {
-    const selected = outcome === 'affected' ? [...new Set(selectedSpecs)].sort(compareText) : [];
+    const keepsSelection = outcome === 'affected' || outcome === 'partial';
+    const selected = keepsSelection ? [...new Set(selectedSpecs)].sort(compareText) : [];
+    if (outcome === 'partial' && (affectedCount === undefined || affectedCount === null)) {
+        throw new Error('partial requires the complete affected count');
+    }
+    const resolvedAffectedCount =
+        affectedCount === undefined ? defaultAffectedCount(outcome, selected.length) : affectedCount;
     return {
-        version: 1,
+        version: AFFECTED_UNIT_PLAN_VERSION,
         outcome,
         reasons: sortAffectedUnitReasons(reasons),
         base: identity.base,
@@ -135,6 +155,7 @@ export function makePlanContent(
         checkout: identity.checkout,
         selectedSpecs: selected,
         selectedCount: selected.length,
+        affectedCount: resolvedAffectedCount,
         totalUnitSpecs,
         skippedCount: totalUnitSpecs === null ? null : totalUnitSpecs - selected.length,
         engines,
