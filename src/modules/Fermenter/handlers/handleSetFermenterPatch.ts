@@ -14,6 +14,8 @@ import {
 import { fermenterPatchesEqual, fromFermenterDeviceState } from '../models/FermenterPatchState';
 import { reconcileFermenterPatchFromProject } from '../useCases/reconcileFermenterPatchFromProject';
 
+import { isSetFermenterPatchSessionEntry } from './isSetFermenterPatchSessionEntry';
+
 type PatchAction = Extract<AppAction, { type: 'setFermenterPatch' }>;
 type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
 const admissions = new WeakMap<PatchAction, Admission>();
@@ -154,5 +156,6 @@ export const handleSetFermenterPatch = createHandler<'setFermenterPatch'>({
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     canReportConflict: true,
+    validateSessionEntry: isSetFermenterPatchSessionEntry,
     undoable: true,
 });

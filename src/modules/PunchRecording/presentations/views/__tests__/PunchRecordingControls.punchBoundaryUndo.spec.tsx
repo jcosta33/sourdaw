@@ -71,7 +71,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('records 1 undo entry and supports undo/redo when editing Punch-in beat and blurring', async () => {
         renderControls();
-        const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
+        const input = screen.getByLabelText<HTMLInputElement>('Punch-in beat');
 
         fireEvent.change(input, { target: { value: '8.5' } });
         fireEvent.blur(input);
@@ -98,7 +98,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('records 1 undo entry and supports undo/redo when editing Punch-out beat and pressing Enter', async () => {
         renderControls();
-        const input = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
+        const input = screen.getByLabelText<HTMLInputElement>('Punch-out beat');
 
         fireEvent.change(input, { target: { value: '24' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -120,7 +120,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('couples crossing Punch-in beat (4 -> 20 with Out = 16) in 1 undo entry', async () => {
         renderControls();
-        const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
+        const input = screen.getByLabelText<HTMLInputElement>('Punch-in beat');
 
         fireEvent.change(input, { target: { value: '20' } });
         fireEvent.blur(input);
@@ -139,7 +139,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('couples crossing Punch-out beat (16 -> 2 with In = 4) in 1 undo entry', async () => {
         renderControls();
-        const input = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
+        const input = screen.getByLabelText<HTMLInputElement>('Punch-out beat');
 
         fireEvent.change(input, { target: { value: '2' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -158,8 +158,8 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('does not push undo history for no-op edits on In or Out', async () => {
         renderControls();
-        const inInput = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
-        const outInput = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
+        const inInput = screen.getByLabelText<HTMLInputElement>('Punch-in beat');
+        const outInput = screen.getByLabelText<HTMLInputElement>('Punch-out beat');
 
         fireEvent.change(inInput, { target: { value: '4' } });
         fireEvent.blur(inInput);
@@ -181,7 +181,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('clamps below-min (-10) to 0 and non-numeric (abc) to 0 with exact undo/redo', async () => {
         renderControls();
-        const inInput = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
+        const inInput = screen.getByLabelText<HTMLInputElement>('Punch-in beat');
 
         fireEvent.change(inInput, { target: { value: '-10' } });
         fireEvent.blur(inInput);
@@ -208,7 +208,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('does not commit or push history on IME composition Enter', async () => {
         renderControls();
-        const outInput = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
+        const outInput = screen.getByLabelText<HTMLInputElement>('Punch-out beat');
 
         fireEvent.change(outInput, { target: { value: '24' } });
         fireEvent.keyDown(outInput, { key: 'Enter', isComposing: true });
@@ -238,7 +238,7 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
         });
 
         renderControls();
-        const inInput = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
+        const inInput = screen.getByLabelText<HTMLInputElement>('Punch-in beat');
 
         fireEvent.change(inInput, { target: { value: '8.5' } });
         fireEvent.blur(inInput);

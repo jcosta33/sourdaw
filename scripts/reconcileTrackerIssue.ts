@@ -293,7 +293,7 @@ function issuePath(number: number): string {
 }
 
 export function inspectTrackerIssue(number: number, gh: Gh): TrackerIssue {
-    const issue = parseJson(gh(['api', issuePath(number)]), `issue #${number}`) as Record<string, unknown>;
+    const issue = parseJson<Record<string, unknown>>(gh(['api', issuePath(number)]), `issue #${number}`);
     if ('pull_request' in issue) {
         fail(`#${number} is a pull request, not a tracker issue`);
     }
