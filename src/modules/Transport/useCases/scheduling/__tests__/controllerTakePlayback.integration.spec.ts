@@ -20,6 +20,7 @@ const engineStub = vi.hoisted(() => ({
     nodes: [] as unknown[],
     sustain: [] as string[],
     noteOns: 0,
+    noteCalls: [] as { owner: string; kind: 'on' | 'off'; note: number }[],
     /** The per-note expression the scheduler asked the instrument for, as pitch, bend, depth and frame. */
     expressions: [] as {
         note: number;
@@ -164,6 +165,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         forgetHeldNoteExpression();
         engineStub.sustain = [];
         engineStub.noteOns = 0;
+        engineStub.noteCalls = [];
         engineStub.expressions = [];
         engineStub.nodes = [
             {
@@ -171,10 +173,13 @@ describe('a recorded controller-only take, played by the window scheduler', () =
                 deviceId: DEVICE_ID,
                 grandBouleControls: {
                     ready: true,
-                    noteOn: () => {
+                    noteOn: (note: number) => {
                         engineStub.noteOns += 1;
+                        engineStub.noteCalls.push({ owner: 'grand-boule', kind: 'on', note });
                     },
-                    noteOff: () => undefined,
+                    noteOff: (note: number) => {
+                        engineStub.noteCalls.push({ owner: 'grand-boule', kind: 'off', note });
+                    },
                     noteExpression: () => undefined,
                     setSustain: (position: number, frame?: number) => {
                         engineStub.sustain.push(`sustain ${position} @${frame}`);
@@ -319,10 +324,31 @@ describe('a recorded controller-only take, played by the window scheduler', () =
                 ...trackStore.value!,
                 tracks: [{ ...track, devices: grandBouleFirst ? [grandBoule, fermenter] : [fermenter, grandBoule] }],
             });
-            engineStub.nodes.push({ type: 'fermenter', deviceId: fermenter.id, fermenterControls: { ready: true } });
+            engineStub.nodes.push({
+                type: 'fermenter',
+                deviceId: fermenter.id,
+                fermenterControls: {
+                    ready: true,
+                    noteOn: (note: number) => engineStub.noteCalls.push({ owner: 'fermenter', kind: 'on', note }),
+                    noteOff: (note: number) => engineStub.noteCalls.push({ owner: 'fermenter', kind: 'off', note }),
+                    noteExpression: () => undefined,
+                },
+            });
 
-            await recordPedalOnlyTake(false);
+            const clipId = await recordPedalOnlyTake(false);
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    ...midiStore.value!.notesByClipId,
+                    [clipId]: [{ id: 'receiver-note', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                },
+            });
             await playWindow(0, 12);
+            const owner = grandBouleFirst ? 'grand-boule' : 'fermenter';
+            expect(engineStub.noteCalls).toEqual([
+                { owner, kind: 'on', note: 60 },
+                { owner, kind: 'off', note: 60 },
+            ]);
             expect(engineStub.sustain).toEqual(grandBouleFirst ? [`sustain 1 @${4.5 * BEAT_FRAMES}`] : []);
 
             stopPlayheadScheduler();
