@@ -20,9 +20,9 @@ type TrackMidiOutputSectionProps = {
     allTracks: Track[];
 };
 
-/** `frozen` is the write-protection truth; a running freeze is also unavailable. */
+/** Canonical frozen-for-writes: explicit frozen flag or any non-unfrozen freeze state. */
 function isFrozenForMidiRouting(track: Track): boolean {
-    return track.frozen || track.freezeState.status === 'freezing';
+    return track.frozen || track.freezeState.status !== 'unfrozen';
 }
 
 function renderRoutingNotice(selectedId: string, isRoutingUnavailable: boolean): ReactElement | null {

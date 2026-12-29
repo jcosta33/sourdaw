@@ -163,6 +163,20 @@ describe('TrackMidiOutputSection', () => {
             name: 'Freezing Track',
             freezeState: { status: 'freezing', renderProgress: 0.5 },
         };
+        const staleUnfrozenFlagTrack: Track = {
+            ...mockTrack,
+            id: 'stale-unfrozen-flag-1',
+            name: 'Stale Unfrozen Flag Track',
+            frozen: false,
+            freezeState: { status: 'stale', frozenBufferId: 'buf-stale' },
+        };
+        const errorUnfrozenFlagTrack: Track = {
+            ...mockTrack,
+            id: 'error-unfrozen-flag-1',
+            name: 'Error Unfrozen Flag Track',
+            frozen: false,
+            freezeState: { status: 'error', errorMessage: 'Freeze failed' },
+        };
         const directCycleTrack: Track = {
             ...mockTrack,
             id: 'cycle-direct',
@@ -188,6 +202,8 @@ describe('TrackMidiOutputSection', () => {
                     staleFrozenTrack,
                     errorFrozenTrack,
                     freezingTrack,
+                    staleUnfrozenFlagTrack,
+                    errorUnfrozenFlagTrack,
                     directCycleTrack,
                     indirectCycleHop,
                 ]}
@@ -308,6 +324,36 @@ describe('TrackMidiOutputSection', () => {
                     },
                 ],
                 label: 'Unavailable (Error Dest)',
+            },
+            {
+                name: 'stale without frozen flag',
+                targetId: 'stale-unfrozen-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'stale-unfrozen-dest',
+                        name: 'Stale Unfrozen Dest',
+                        frozen: false,
+                        freezeState: { status: 'stale', frozenBufferId: 'buf-stale' },
+                    },
+                ],
+                label: 'Unavailable (Stale Unfrozen Dest)',
+            },
+            {
+                name: 'error without frozen flag',
+                targetId: 'error-unfrozen-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'error-unfrozen-dest',
+                        name: 'Error Unfrozen Dest',
+                        frozen: false,
+                        freezeState: { status: 'error', errorMessage: 'Freeze failed' },
+                    },
+                ],
+                label: 'Unavailable (Error Unfrozen Dest)',
             },
             {
                 name: 'freezing',
