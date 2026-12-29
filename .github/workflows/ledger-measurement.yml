@@ -88,7 +88,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git fetch --no-tags origin "$HEAD_INPUT"
           test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"
-          # checkSizeBaselineShrinks.ts compares against origin/main.
+          # The size-baseline comparison reads origin/main, so pin it to the measured commit.
           git update-ref refs/remotes/origin/main "$GITHUB_SHA"
           git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \
             merge --no-ff --no-edit "$HEAD_INPUT"
