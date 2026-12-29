@@ -84,10 +84,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
-    await page
-        .getByRole('tablist', { name: 'Bottom dock' })
-        .getByRole('tab', { name: 'Mixer', exact: true })
-        .click();
+    await page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name: 'Mixer', exact: true }).click();
     const mixer = page.getByRole('region', { name: 'Mixer panel' });
     await expect(mixer).toBeVisible();
     const trackGain = mixer.getByRole('row', { name: 'Audio 1 channel', exact: true }).getByRole('slider', {
