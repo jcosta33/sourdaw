@@ -927,7 +927,7 @@ describe('mix prompt workflow', () => {
                 return Promise.resolve(
                     JSON.stringify([
                         {
-                            name: 'command_batch_decline',
+                            name: 'command.batch.decline',
                             arguments: { kind: 'unsupported', reason: 'The Drum Bus is protected.', questions: [] },
                         },
                     ])
