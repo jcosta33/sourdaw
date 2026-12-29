@@ -41,7 +41,11 @@ function readStoredKeptCopyKey(record: Record<string, unknown>): string | null {
     if (!('keptCopyKey' in record) || record.keptCopyKey === null) {
         return null;
     }
-    return optionalString(record.keptCopyKey, 'kept copy');
+    const keptCopyKey = optionalString(record.keptCopyKey, 'kept copy');
+    if (keptCopyKey === undefined) {
+        return null;
+    }
+    return keptCopyKey;
 }
 
 function readStoredStaleProjectId(record: Record<string, unknown>): string | undefined {

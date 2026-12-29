@@ -239,15 +239,13 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
-function incomingSourceStopped(
-    status: IncomingProjectSourceResult['status'],
+function notifyIncomingSourceDeclined(
+    status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
     onUserDeclined: LoadProjectInput['onUserDeclined']
-): boolean {
+): void {
     if (status === 'declined') {
         onUserDeclined?.();
-        return true;
     }
-    return status === 'aborted';
 }
 
 export async function loadProject({
@@ -301,7 +299,8 @@ export async function loadProject({
         isTransactionCurrent,
         transaction,
     });
-    if (incomingSourceStopped(sourceOutcome.status, onUserDeclined)) {
+    if (sourceOutcome.status !== 'ready') {
+        notifyIncomingSourceDeclined(sourceOutcome.status, onUserDeclined);
         return false;
     }
 

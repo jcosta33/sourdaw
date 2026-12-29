@@ -499,12 +499,15 @@ async function settlePendingJoinIdentityCleanupForSave(
     return isCurrent();
 }
 
-function assertSavedProjectCurrent(project: ProjectStoreState, isCurrent: () => boolean): ProjectStoreState {
+function assertSavedProjectCurrent(
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): { project: ProjectStoreState; projectId: string } {
     const current = projectStore.value;
     if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
         throw new Error('[saveProject] Active project changed before persistence');
     }
-    return current;
+    return { project: current, projectId: current.projectId };
 }
 
 async function persistProjectSnapshot(
@@ -576,7 +579,7 @@ async function persistProjectSnapshot(
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
-        const current = assertSavedProjectCurrent(project, isCurrent);
+        const { project: current, projectId: currentProjectId } = assertSavedProjectCurrent(project, isCurrent);
         const persistedProject = current;
         assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
 
@@ -597,7 +600,7 @@ async function persistProjectSnapshot(
         // exactly as the boot restore path already does.
         //
         const { built, settledTakesAtSnapshot } = await buildPreparedProjectSaveData({
-            projectId: current.projectId,
+            projectId: currentProjectId,
             createdAt: current.createdAt,
             isCurrent,
         });
