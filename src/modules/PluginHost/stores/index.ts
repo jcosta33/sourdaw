@@ -1,4 +1,4 @@
-// Public contract surface for cross-module store access.
+// Public contract surface for cross-module store access; re-exports only from files in this folder.
 
 export type { PluginScanState } from './pluginScanStore';
 export { pluginScanStore, defaultPluginScanState } from './pluginScanStore';

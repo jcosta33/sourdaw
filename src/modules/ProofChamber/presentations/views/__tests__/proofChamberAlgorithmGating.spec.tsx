@@ -162,8 +162,7 @@ const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
     saturation_type: { role: 'button', name: 'Cheby', section: 'Advanced' },
     early_late: { role: 'slider', name: 'E/L', section: 'Routing' },
     density: { role: 'slider', name: 'Density', section: 'Advanced' },
-    // The six Decay EQ bands, drawn by the overlay rather than by a knob — see
-    // the stub above for how they become addressable here.
+    // The six Decay EQ bands, drawn by the overlay rather than by a knob.
     decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, section: 'Decay EQ' },
     decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, section: 'Decay EQ' },
     decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, section: 'Decay EQ' },

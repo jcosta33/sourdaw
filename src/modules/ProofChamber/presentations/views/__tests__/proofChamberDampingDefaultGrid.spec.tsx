@@ -151,9 +151,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
         const [stepped] = dampingWrites();
         expect(stepped).toBe(DEFAULT_PARAMS.damping + DAMP_STEP);
 
-        // Second observation: a knob sitting where the first nudge left it,
-        // stepped back down. The quantiser has to land on the same bit pattern
-        // the device booted with, not merely near it.
+        // The quantiser has to land on the same bit pattern the device booted with, not merely near it.
         cleanup();
         vi.clearAllMocks();
         const moved = renderDampKnobAt(stepped!);

@@ -236,7 +236,7 @@ export function updatePad(deviceId: string, index: number, updates: Partial<PadS
 export function loadKit(deviceId: string, kit: ToasterKit): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; loading a kit must not recreate a torn-down device.
+    // Loading a kit must not recreate a torn-down device.
     if (!state) {
         return;
     }
@@ -276,7 +276,7 @@ export function updateKit(deviceId: string, updates: Partial<ToasterKit>): void 
 export function toggleStep(deviceId: string, padIndex: number, stepIndex: number): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; a step toggle must not resurrect a torn-down device.
+    // A step toggle must not resurrect a torn-down device.
     if (!state) {
         return;
     }
@@ -300,7 +300,7 @@ export function toggleStep(deviceId: string, padIndex: number, stepIndex: number
 export function setStepVelocity(deviceId: string, padIndex: number, stepIndex: number, velocity: number): void {
     const instances = toasterStore.value ?? {};
     const state = instances[deviceId];
-    // Unknown deviceId → no-op; a velocity write must not resurrect a torn-down device.
+    // A velocity write must not resurrect a torn-down device.
     if (!state) {
         return;
     }
