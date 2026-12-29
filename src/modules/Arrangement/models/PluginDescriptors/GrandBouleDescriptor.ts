@@ -86,6 +86,6 @@ const GRAND_BOULE_DESCRIPTOR_DATA: PluginDescriptor = {
 
 export const GRAND_BOULE_DESCRIPTOR = applySingleDescriptorGuidance(
     GRAND_BOULE_DESCRIPTOR_DATA,
-    // No fallback: every parameter is authored in GrandBouleDescriptorGuidance.ts.
+    // No fallback: every parameter has authored guidance.
     descriptorGuidance('grand-boule', GRAND_BOULE_GUIDANCE, undefined, GRAND_BOULE_PARAMETER_GUIDANCE)
 );

@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createScratchPadSection } from '../ScratchPadSection';
 
-// F9: the full UUID, not the truncated 8-hex-char prefix
-// `crypto.randomUUID().slice(0, 8)` this id used to carry — truncating
-// invited birthday collisions, per the lesson already documented for clip ids
-// in `clipIdCounter.ts`.
+// The full UUID, not a truncated 8-hex-char prefix: truncating invites
+// collisions.
 const UUID_BODY = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 describe('createScratchPadSection', () => {
