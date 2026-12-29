@@ -216,16 +216,19 @@ describe('Tempo popover dismissal', () => {
     });
 
     it('stays open for a pointer inside it and closes for one outside', async () => {
+        const listen = vi.spyOn(document, 'addEventListener');
         openTempo();
         const inside = screen.getByRole('region', { name: 'Tempo map editor' });
+        await waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
+        listen.mockRestore();
 
-        // The pass that closes it proves the layer was listening when the inside press arrived.
-        await waitFor(() => {
+        await act(async () => {
             press(inside);
-            expect(popover()).toBeInTheDocument();
-            press(document.body);
-            expect(popover()).not.toBeInTheDocument();
         });
+        expect(popover()).toBeInTheDocument();
+
+        press(document.body);
+        await waitFor(() => expect(popover()).not.toBeInTheDocument());
     });
 
     it('leaves focus off the readout after a mouse open, so that Space reaches the transport', async () => {
