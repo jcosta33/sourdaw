@@ -593,10 +593,12 @@ describe('playAuditionNote of a kit pad under solo', () => {
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
         mocks.trackStrips.clear();
-        mocks.trackStrips.set('kit', {
-            gainNode: createTestGainNode(),
-            deviceNodes: [createToasterDeviceNode('toaster-dev', 'toaster', { ready: true, noteOn, noteOff })],
-        });
+        mocks.trackStrips.set(
+            'kit',
+            createTestTrackStrip('kit', [
+                createToasterDeviceNode('toaster-dev', 'toaster', { ready: true, noteOn, noteOff }),
+            ])
+        );
     });
 
     afterEach(async () => {
