@@ -40,9 +40,13 @@ describe('getPlannedTrackState', () => {
         expect(planned?.name).toBe('Restored bass');
     });
 
-    it('plans a track for exactly the actions that create one', () => {
+    it('plans single-track creators and resolves bulk restores by id', () => {
         const none = plannedTrackByActionType.selectTrack;
-        const creatingEntries = Object.entries(plannedTrackByActionType).filter(([, entry]) => entry !== none);
+        expect(plannedTrackByActionType.restoreTracks).not.toBe(none);
+        expect(trackCreationByActionType.restoreTracks).toBe('none');
+        const creatingEntries = Object.entries(plannedTrackByActionType).filter(
+            ([type, entry]) => type !== 'restoreTracks' && entry !== none
+        );
         const creating = creatingEntries.map(([type]) => type).sort();
         expect(creating).toEqual(['addTrack', 'createBus', 'createFolder', 'duplicateTrack', 'restoreTrack']);
         const classifiedEntries = Object.entries(trackCreationByActionType).filter(
