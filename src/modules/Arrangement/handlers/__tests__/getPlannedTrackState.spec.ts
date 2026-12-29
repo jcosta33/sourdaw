@@ -20,6 +20,26 @@ describe('getPlannedTrackState', () => {
         trackStore.set(defaultTrackState);
     });
 
+    it('projects a bulk-restored track through subsequent renames', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 'track-1', name: 'Bass', kind: 'audio' })],
+        });
+        const snapshot = captureTrackRemovalSnapshot('track-1');
+        if (!snapshot) {
+            throw new Error('Expected a track removal snapshot');
+        }
+        const planned = plan(
+            [
+                { type: 'removeAllTracks' },
+                { type: 'restoreTracks', payload: { restores: [snapshot] } },
+                { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Restored bass' } },
+            ],
+            'track-1'
+        );
+        expect(planned?.name).toBe('Restored bass');
+    });
+
     it('plans a track for exactly the actions that create one', () => {
         const none = plannedTrackByActionType.selectTrack;
         const creatingEntries = Object.entries(plannedTrackByActionType).filter(([, entry]) => entry !== none);

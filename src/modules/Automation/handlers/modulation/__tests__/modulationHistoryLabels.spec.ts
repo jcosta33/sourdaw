@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { captureTrackRemovalSnapshot, createTrack, getPlannedTrackState } from '#/modules/Arrangement/useCases';
+import { createTrack, getPlannedTrackState } from '#/modules/Arrangement/useCases';
 
 import { type Modulator } from '../../../models/Modulator';
 import { modulationStore } from '../../../stores/modulationStore';
@@ -74,23 +74,6 @@ describe('modulation mapping history labels', () => {
         trackStore.set({ tracks: [...tracks, master], selectedTrackId: null });
         const actions = [{ type: 'removeAllTracks' }, { type: 'selectTrack', payload: { trackId: 'master' } }] as const;
         expect(getPlannedTrackState({ actions, actionIndex: 1 }, 'master')?.id).toBe('master');
-    });
-
-    it('projects a bulk-restored track through subsequent renames', () => {
-        const snapshot = captureTrackRemovalSnapshot('track-1');
-        if (!snapshot) {
-            throw new Error('Expected a track removal snapshot');
-        }
-        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
-        const actions = [
-            { type: 'removeAllTracks' },
-            { type: 'restoreTracks', payload: { restores: [snapshot] } },
-            { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Restored bass' } },
-            action,
-        ] as const;
-        expect(handleAddMapping.describe(action, { actions, actionIndex: 3 }).label).toBe(
-            'Map Filter wobble to Restored bass · Warm filter · Cutoff'
-        );
     });
 
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
