@@ -43,10 +43,7 @@ const NOTE_EDITOR_SHORTCUT_IDS = new Set([
 ]);
 
 type ShortcutResolution =
-    | { kind: 'execute'; action: ShortcutAction }
-    | { kind: 'consume' }
-    | { kind: 'stop' }
-    | { kind: 'fallthrough' };
+    { kind: 'execute'; action: ShortcutAction } | { kind: 'consume' } | { kind: 'stop' } | { kind: 'fallthrough' };
 
 function matches(desc: KeyDescriptor, keys: string[]): boolean {
     const pressedKey = canonicalShortcutKey(desc.key);

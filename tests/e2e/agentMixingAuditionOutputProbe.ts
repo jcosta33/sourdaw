@@ -174,7 +174,11 @@ export async function installAuditionOutputProbe(
                     event.data.count !== undefined &&
                     event.data.threshold !== undefined
                 ) {
-                    runtime.onsetHistory?.({ rows: event.data.rows, count: event.data.count, threshold: event.data.threshold });
+                    runtime.onsetHistory?.({
+                        rows: event.data.rows,
+                        count: event.data.count,
+                        threshold: event.data.threshold,
+                    });
                 }
                 if (event.data.ready === true) {
                     ready.resolve();
