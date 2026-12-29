@@ -82,11 +82,9 @@ describe('ProofEqSection', () => {
         render(<ProofEqSection patch={DEFAULT_PATCH} gestureOwner={0} onPatchChange={vi.fn()} />);
 
         const bandButtons = screen.getAllByRole('button', { name: /EQ .* band$/ });
-        const enabledDot = bandButtons
-            .find((button) => button.getAttribute('aria-pressed') === 'true')
+        const enabledDot = bandButtons.find((button) => button.getAttribute('aria-pressed') === 'true')
             ?.firstElementChild?.firstElementChild;
-        const disabledDot = bandButtons
-            .find((button) => button.getAttribute('aria-pressed') === 'false')
+        const disabledDot = bandButtons.find((button) => button.getAttribute('aria-pressed') === 'false')
             ?.firstElementChild?.firstElementChild;
 
         expect(enabledDot).toHaveClass('forced-colors:!bg-[Highlight]', 'forced-colors:opacity-100');
