@@ -248,13 +248,32 @@ test.describe('Prompt Bar provider route reporting', () => {
     const answer = 'The scripted provider answered the Prompt Bar request.';
     let provider: Awaited<ReturnType<typeof startScriptedToolProvider>>;
 
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(async ({ page, context }) => {
         test.setTimeout(120000);
         provider = await startScriptedToolProvider(() => [
             { id: 'prompt-route-answer', name: 'answer_respond', arguments: { answer, receiptIds: [] } },
         ]);
+        let unavailableProbeResponses = 0;
+        const webGpuWorkerUrl = /\/src\/modules\/BrowserAi\/workers\/webGpuProbeWorker\.ts(?:\?.*)?$/;
+        await context.route(webGpuWorkerUrl, async (route) => {
+            await route.fulfill({
+                contentType: 'text/javascript',
+                body: `self.onmessage = (event) => {
+                    if (event.data.type !== 'probe-webgpu') {
+                        throw new Error('Unexpected WebGPU probe request.');
+                    }
+                    self.postMessage({
+                        type: 'webgpu-probe-result',
+                        result: { status: 'unavailable', reason: 'adapter-unavailable' },
+                        workerCrossOriginIsolated: self.crossOriginIsolated === true,
+                    });
+                };`,
+            });
+            unavailableProbeResponses += 1;
+        });
         await setupWorkspace(page);
         await launch_new_project(page);
+        await expect.poll(() => unavailableProbeResponses).toBeGreaterThan(0);
         await admitLoopbackProvider(page, provider);
     });
 
