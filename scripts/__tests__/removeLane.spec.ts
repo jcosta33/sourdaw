@@ -2894,7 +2894,12 @@ describe('a registered lane whose folder is gone', () => {
 
     function withMissingLane(
         fn: (context: MissingLane) => void,
-        { relativeLane = `.agents/worktrees/${LANE}`, withSibling = false, stagedAddition = false } = {}
+        {
+            relativeLane = `.agents/worktrees/${LANE}`,
+            withSibling = false,
+            stagedAddition = false,
+            stagedFile = STAGED_FILE,
+        } = {}
     ) {
         withGitFixture(({ repository, git }) => {
             const sibling = join(repository, 'elsewhere', LANE);
@@ -2910,8 +2915,8 @@ describe('a registered lane whose folder is gone', () => {
             git(['commit', '-m', 'lane work'], lane);
             const head = git(['rev-parse', 'HEAD'], lane);
             if (stagedAddition) {
-                writeFileSync(join(lane, STAGED_FILE), STAGED_CONTENT);
-                git(['add', STAGED_FILE], lane);
+                writeFileSync(join(lane, stagedFile), STAGED_CONTENT);
+                git(['add', stagedFile], lane);
             }
             git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
             rmSync(lane, { recursive: true });
@@ -2954,10 +2959,15 @@ describe('a registered lane whose folder is gone', () => {
         expect(registration(git, lane)).toContain(`locked ${AUTHOR_LOCK_REASON}`);
     }
 
-    it.each(['remove', 'strand'])(
-        '%s preserves staged content retained in the missing lane index',
+    it.each([
+        ['remove', STAGED_FILE],
+        ['strand', STAGED_FILE],
+        ['remove', '   '],
+        ['strand', '   '],
+    ])(
+        '%s preserves staged content retained in the missing lane index for %j',
         { timeout: realGitCaseTimeout(85) },
-        (command) => {
+        (command, stagedFile) => {
             withMissingLane(
                 ({ repository, lane, head, git, port }) => {
                     const administration = join(repository, '.git/worktrees', LANE);
@@ -2966,9 +2976,9 @@ describe('a registered lane whose folder is gone', () => {
                     const staged = (args: string[]) => git([`--git-dir=${administration}`, ...args]);
 
                     expect(existsSync(lane)).toBe(false);
-                    expect(staged(['diff', '--cached', '--name-status', head])).toBe(`A\t${STAGED_FILE}`);
-                    expect(staged(['show', `:${STAGED_FILE}`])).toBe(STAGED_CONTENT.trimEnd());
-                    expect(git(['ls-tree', '--name-only', head, '--', STAGED_FILE])).toBe('');
+                    expect(staged(['diff', '--cached', '--name-status', '-z', head])).toBe(`A\0${stagedFile}\0`);
+                    expect(staged(['show', `:${stagedFile}`])).toBe(STAGED_CONTENT.trimEnd());
+                    expect(git(['ls-tree', '--name-only', head, '--', stagedFile])).toBe('');
                     expectStillRegisteredAndLocked(git, lane);
 
                     expect(() => runCommand(command, resolveLaneTarget(lane, repository), port)).toThrow(
@@ -2976,13 +2986,13 @@ describe('a registered lane whose folder is gone', () => {
                     );
 
                     expect(readFileSync(indexPath)).toEqual(indexBefore);
-                    expect(staged(['show', `:${STAGED_FILE}`])).toBe(STAGED_CONTENT.trimEnd());
+                    expect(staged(['show', `:${stagedFile}`])).toBe(STAGED_CONTENT.trimEnd());
                     expectStillRegisteredAndLocked(git, lane);
                     expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
                     expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
                     expect(existsSync(join(repository, '.agents/lane-strands', `${LANE}.json`))).toBe(false);
                 },
-                { stagedAddition: true }
+                { stagedAddition: true, stagedFile }
             );
         }
     );
@@ -3014,14 +3024,20 @@ describe('a registered lane whose folder is gone', () => {
 
     it(
         'refuses a redirected clean index while retaining the actual staged index',
-        { timeout: realGitCaseTimeout(16) },
+        { timeout: realGitCaseTimeout(18) },
         () => {
             withMissingLane(
                 ({ repository, lane, head, git }) => {
                     const indexPath = join(repository, '.git/worktrees', LANE, 'index');
                     const indexBefore = readFileSync(indexPath);
-                    const redirectedIndex = join(repository, '.git/index');
-                    const shell = fixtureGitShell(repository, { GIT_INDEX_FILE: redirectedIndex });
+                    const redirectedIndex = join(repository, 'decoy-index');
+                    const env = fixtureGitEnv({ GIT_INDEX_FILE: redirectedIndex });
+                    const shell = fixtureGitShell(repository, env);
+                    const administration = join(repository, '.git/worktrees', LANE);
+                    shell.run('git', ['--git-dir', administration, 'read-tree', head]);
+                    expect(
+                        shell.capture('git', ['--git-dir', administration, 'diff', '--cached', '--name-only', '-z', head])
+                    ).toBe('');
                     const port = shellPort(shell, repository);
 
                     expect(() => port.dirty(lane, head)).toThrow(/cannot prove.*index.*path differs/i);

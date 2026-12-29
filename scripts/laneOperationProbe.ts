@@ -327,6 +327,7 @@ export function absentLaneIndexIsDirty(path: string, head: string, shell: GitCap
         'diff',
         '--cached',
         '--name-only',
+        '-z',
         '--no-ext-diff',
         '--no-textconv',
         '--no-renames',
