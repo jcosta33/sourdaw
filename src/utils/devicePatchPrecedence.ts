@@ -45,7 +45,7 @@ function replayGrinderParameters(parameterValues: ParameterValues): Array<[strin
 /**
  * Ordering laws for native device parameters when replaying a device's patch.
  *
- * Mirrors the native body laws in `crates/daw-engine/src/scheduler.rs`:
+ * Mirrors the native body laws in `crates/daw-engine/src/scheduler/devices/patch_precedence.rs`:
  * - Crust: `CRUST_PATCH_PRECEDENCE` (`style` first, so exact `algorithm` pick lands last).
  * - Gluten: `GLUTEN_MACRO_KEYS` (`style`, `topology`, `amount`, `vcaType` — `style`
  *   leads because the engine's style write also selects the style's own topology,

@@ -12,7 +12,7 @@
  *
  * The shape is deliberately **a command batch applied to a stateful backend**,
  * not a set of imperative methods, because that is the shape the native side
- * already has: `crates/daw-engine/src/scheduler.rs` drains a lock-free queue of
+ * already has: `crates/daw-engine/src/scheduler/` drains a lock-free queue of
  * `GraphCommand` on the audio callback, and every variant that carries heap
  * memory carries it already built. A contract of methods would have to be
  * re-serialised into that queue at the boundary by hand, and each hand

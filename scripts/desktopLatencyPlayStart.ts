@@ -59,7 +59,7 @@ export type PlayStartProbe = Readonly<{
 /**
  * The native roll lag is reported as a bracket, not a point, because of how
  * the engine publishes the transport snapshot each poll reads:
- * `publish_transport_position` (`crates/daw-engine/src/scheduler.rs`) writes
+ * `publish_transport_position` (`crates/daw-engine/src/scheduler/engine.rs`) writes
  * it once at the end of every audio callback, so the snapshot a poll answers
  * with can be up to one whole `callbackPeriodMs` stale by the time the poll
  * was even issued.

@@ -192,7 +192,7 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
  * Bacteria's spectral window at 48k, the figure its own `BacteriaNode` reports
  * into the registry while the strip is web-carried, and the figure the native
  * engine declares for it while the strip is engine-carried
- * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler.rs`).
+ * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler/devices/query.rs`).
  * The exclusion is only observable on a device that really delays this graph,
  * so the reported figure is what the assertions below move.
  */
@@ -361,7 +361,7 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         // A bypassed device delays nothing on either carrier: this side drops
         // it from every reading, and the engine declares 0 for it too
         // (`ActiveEffect::refresh_declared_latency`,
-        // `crates/daw-engine/src/scheduler.rs`). Declaring the figure there
+         // `crates/daw-engine/src/scheduler/effects/lifecycle.rs`). Declaring the figure there
         // while reading 0 here would flam the web strip by the whole window.
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']))).toBe(0);
         expect(getCompensationDelay('keys')).toBe(0);

@@ -5,6 +5,7 @@
 //! consumed its queued events.
 
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
+use crate::plugin_slot::CaptureInputBlock;
 use crate::plugin_slot::ClapAuxOutputs;
 use crate::plugin_slot::DetectorInput;
 use crate::plugin_slot::MidiNoteEvent;
@@ -22,6 +23,39 @@ pub(in crate::scheduler) struct DeviceAudioSpan<'a> {
 }
 
 impl PluginCore {
+    /// Run the dry-pass input rule this device owns.
+    ///
+    /// Only the Transient Shaper's bypassed pass scrubs non-finite input, to
+    /// match the engine's own process path. Every other body's dry pass leaves
+    /// its input untouched.
+    #[inline]
+    pub(in crate::scheduler) fn sanitize_dry_input(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+    ) {
+        if let Self::TransientShaper(body) = self {
+            body.sanitize_dry_input(left, right, frames);
+        }
+    }
+
+    /// Hand one captured input chunk to this core, answering whether it took it.
+    ///
+    /// Only a hosted native body takes the input bus; a built-in has no input
+    /// tap and answers `false`, so a bus nothing took is still counted.
+    #[inline]
+    pub(in crate::scheduler) fn deliver_capture_input(
+        &mut self,
+        block: CaptureInputBlock<'_>,
+    ) -> bool {
+        let Self::Native(plugin) = self else {
+            return false;
+        };
+        plugin.process_capture_input(block);
+        true
+    }
+
     /// Run one block through the body this core holds.
     ///
     /// Returns whether the body consumed the event slice. Instruments and

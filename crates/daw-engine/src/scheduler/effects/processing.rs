@@ -9,7 +9,6 @@ use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
 use crate::midi_fx::MidiFx;
 use crate::plugin_slot::TransportState;
 use crate::scheduler::devices::processing::DeviceAudioSpan;
-use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::effects::effect::ActiveEffect;
 
 /// Run a device's dry delay over the signal passing through its place.
@@ -30,17 +29,7 @@ pub(in crate::scheduler) fn run_dry_delay(
     right: &mut [f32],
     frames: usize,
 ) {
-    if matches!(effect.instance, PluginCore::TransientShaper(_)) {
-        for sample in left
-            .iter_mut()
-            .take(frames)
-            .chain(right.iter_mut().take(frames))
-        {
-            if !sample.is_finite() {
-                *sample = 0.0;
-            }
-        }
-    }
+    effect.instance.sanitize_dry_input(left, right, frames);
     if let Some(delay) = effect.dry_delay.as_mut() {
         delay.process(left, right, frames);
     }

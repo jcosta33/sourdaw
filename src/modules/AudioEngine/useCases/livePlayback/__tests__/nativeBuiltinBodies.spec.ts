@@ -141,7 +141,7 @@ function readScoringEngineArmsFromRust(): readonly string[] {
 
 /**
  * The two names `ScoringBody` refuses at both its doors
- * (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler.rs`), read from
+ * (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler/devices/scoring.rs`), read from
  * the Rust source for the same reason the arms are: the renderer's set is the
  * arms *less* these, and a name added to or removed from the refusal has to
  * move this side without an edit here.
@@ -694,8 +694,9 @@ describe('the grinder body', () => {
  *
  * What is its own is the refusal: two of the engine's arms allocate, so the
  * native audio-thread door drops those names
- * (`BACTERIA_CONTROL_THREAD_ONLY`, `crates/daw-engine/src/scheduler.rs`). This
- * is what `addressesParameter` answers, which is what gates an *automation*
+ * (`BACTERIA_CONTROL_THREAD_ONLY`,
+ * `crates/daw-engine/src/scheduler/devices/effects/bacteria.rs`). This is
+ * what `addressesParameter` answers, which is what gates an *automation*
  * write off the native route entirely (`readLiveAutomationWrites.ts`); a
  * panel write does not consult this answer and reaches the native door
  * regardless, where the same refusal drops it on the Rust side instead.
@@ -1217,7 +1218,7 @@ describe('the scoring body', () => {
 
     // `ScoringEngine::set_param` (`crates/scoring/src/lib.rs`) is the closed
     // set this mirrors, less the two names `ScoringBody` refuses at both its
-    // doors (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler.rs`).
+    // doors (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler/devices/scoring.rs`).
     // Welded against the Rust sources themselves the same way Knead's is: the
     // Tuner's descriptor declares no parameters, so nothing else stops a
     // lane's id from reaching a door the engine would drop it at.

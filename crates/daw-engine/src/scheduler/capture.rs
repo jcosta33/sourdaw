@@ -1,7 +1,6 @@
 //! The native input capture bus: registration, delivery and pruning.
 
 use crate::plugin_slot::CaptureInputBlock;
-use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::effects::table::CRUMBS_CAPTURE_RESERVE;
 use crate::scheduler::engine::AudioScheduler;
 
@@ -75,8 +74,7 @@ impl AudioScheduler {
             else {
                 continue;
             };
-            if let PluginCore::Native(plugin) = &mut effect.instance {
-                plugin.process_capture_input(block);
+            if effect.instance.deliver_capture_input(block) {
                 taken = true;
             }
         }

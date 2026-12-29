@@ -3,7 +3,7 @@
  * each body answers to (#3893).
  *
  * The engine's own registry is `BuiltinEffectType` in
- * `crates/daw-engine/src/scheduler.rs`, and the mapper resolves a device type
+ * `crates/daw-engine/src/scheduler/devices/builtin_type.rs`, and the mapper resolves a device type
  * through it rather than through a list of its own, so the vocabulary the
  * engine can build and the vocabulary the mapper admits are one fact. This is
  * the renderer's mirror of that fact, and it has to stay one too: a type listed
@@ -89,7 +89,7 @@ export type NativeBuiltinBody = Readonly<{
      *
      * This is about a *clip's* release only. The engine's own stop still
      * releases every pad it holds (`ActiveEffect::release_sounding_notes`,
-     * `crates/daw-engine/src/scheduler.rs`), and the body cannot tell that
+     * `crates/daw-engine/src/scheduler/effects/midi_releases.rs`), and the body cannot tell that
      * release from a stored one, so the exception belongs to the producer and
      * not to `ToasterBody::deliver`.
      *
@@ -103,7 +103,7 @@ export type NativeBuiltinBody = Readonly<{
      * strip it carries.
      *
      * True only for a body the mapper declares a latency for at registration
-     * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler.rs`).
+     * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler/devices/query.rs`).
      * The engine then holds every route meeting that strip back by the figure
      * itself, so the renderer's own sum must not count the device a second
      * time — the same exclusion `getDeviceLatencyMs` makes for
@@ -261,8 +261,9 @@ function levainEngineParameterName({ paramId }: { paramId: string }): string | n
  * The Bacteria parameter names whose engine arms allocate, and which the
  * native audio-thread door therefore drops.
  *
- * `BACTERIA_CONTROL_THREAD_ONLY` in `crates/daw-engine/src/scheduler.rs` is
- * the same set, and that constant carries the reason: `phaserStages`
+ * `BACTERIA_CONTROL_THREAD_ONLY` in
+ * `crates/daw-engine/src/scheduler/devices/effects/bacteria.rs` is the same
+ * set, and that constant carries the reason: `phaserStages`
  * reallocates both all-pass chains past the six the constructor builds. A
  * persisted record still carries it — the mapper applies a device's whole
  * record on the control thread, where that arm is allowed to run — so it stays
@@ -276,8 +277,9 @@ function levainEngineParameterName({ paramId }: { paramId: string }): string | n
  * native door at all. A panel write does not consult [addressesParameter]:
  * `updateDeviceParam.ts` sends it natively through `nativeBuiltinWriteTarget`
  * regardless, so it does reach the door, and `BacteriaBody::set_param`
- * (`crates/daw-engine/src/scheduler.rs`) is what drops it there. Either way
- * the parameter keeps the value the persisted record's patch gave it.
+ * (`crates/daw-engine/src/scheduler/devices/effects/bacteria.rs`) is what
+ * drops it there. Either way the parameter keeps the value the persisted
+ * record's patch gave it.
  */
 const BACTERIA_CONTROL_THREAD_ONLY: ReadonlySet<string> = new Set(['phaserStages']);
 
@@ -287,9 +289,10 @@ const BACTERIA_CONTROL_THREAD_ONLY: ReadonlySet<string> = new Set(['phaserStages
  *
  * The same reading `BacteriaEngine::apply_param`
  * (`crates/daw-dsp/src/bacteria/engine.rs`) and `bare_bacteria_param_name`
- * (`crates/daw-engine/src/scheduler.rs`) perform: four bytes of `band`, one
- * decimal digit, then one character the engine skips without reading —
- * historically `_`, but `apply_param` never checks that it is, on any digit
+ * (`crates/daw-engine/src/scheduler/devices/effects/bacteria.rs`) perform:
+ * four bytes of `band`, one decimal digit, then one character the engine skips
+ * without reading — historically `_`, but `apply_param` never checks that it
+ * is, on any digit
  * rather than only the six bands that exist, because the engine strips first
  * and bounds-checks the band afterwards. The sixth character is matched by
  * `.` rather than pinned to `_` for exactly that reason: a stricter pattern
@@ -321,7 +324,7 @@ function isBacteriaControlThreadOnly(paramId: string): boolean {
  *
  * `poly` and `instrument` do have arms and are still absent: `ScoringBody`
  * refuses both at its live and its record door (`SCORING_NATIVE_REFUSED`,
- * `crates/daw-engine/src/scheduler.rs`), because `instrument` allocates the
+ * `crates/daw-engine/src/scheduler/devices/scoring.rs`), because `instrument` allocates the
  * poly tracker's per-string state as it lands and `poly` arms detectors that
  * resize their own scratch inside `process` — so sending either would spend a
  * command on a write the body drops.
@@ -570,7 +573,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * re-reads it after every write, so a strip the engine carries is
              * aligned from its first block and stays aligned across a mid-roll
              * parameter change (`BacteriaBody`,
-             * `crates/daw-engine/src/scheduler.rs`). Hence
+             * `crates/daw-engine/src/scheduler/devices/effects/bacteria.rs`). Hence
              * `latencyCompensatedByEngine`: on an engine-carried strip this
              * device is excluded from the renderer's own sum, or the delay
              * would be counted twice. A web-carried strip is unaffected — its
@@ -722,7 +725,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * reports no group delay, yet the mapper still declares a figure
              * for this body at registration and the audio thread re-reads it
              * after every write (`PluginCore::declared_latency_frames`,
-             * `crates/daw-engine/src/scheduler.rs`). That declaration is what
+             * `crates/daw-engine/src/scheduler/devices/query.rs`). That declaration is what
              * `latencyCompensatedByEngine` mirrors: on an engine-carried strip
              * this device is excluded from the renderer's own sum, because the
              * engine is the one holding the figure — today zero, and whatever

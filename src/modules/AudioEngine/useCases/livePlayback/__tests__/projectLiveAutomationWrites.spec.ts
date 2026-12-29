@@ -926,7 +926,7 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
     };
 
     // Crumbs stays bodiless: `BuiltinEffectType::from_name`
-    // (`crates/daw-engine/src/scheduler.rs`) names no `builtin-crumbs` arm, so
+    // (`crates/daw-engine/src/scheduler/devices/builtin_type.rs`) names no `builtin-crumbs` arm, so
     // the engine has no body it could ever carry this device with — its
     // streaming runtime is reached through its own registry instead.
     const crumbs: Device = {

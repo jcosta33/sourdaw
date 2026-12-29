@@ -20,7 +20,8 @@ export type ProjectToasterKitToNativePatchInput = {
  * kit's fields here is what keeps the native and web kits from drifting apart:
  * `param` becomes the message's own name, already the engine's snake_case
  * spelling, and `padParam` gets the pad index folded into the name the way
- * `ToasterBody::set_pad_param` (`crates/daw-engine/src/scheduler.rs`) expects
+ * `ToasterBody::set_pad_param`
+ * (`crates/daw-engine/src/scheduler/devices/instruments/toaster.rs`) expects
  * it. That composition is [toasterNativeParamName], shared with the live
  * writer so one edit and the whole kit address the body identically.
  *

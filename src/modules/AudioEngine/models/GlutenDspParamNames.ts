@@ -7,7 +7,7 @@
  * it does not know by doing nothing. Two hosts hand that engine a name: the
  * worklet posts `set_param` through `worklets/glutenProcessor.ts`, and the
  * native body hands the same name to the same engine through
- * `GlutenBody::set_param` (`crates/daw-engine/src/scheduler.rs`). One table
+ * `GlutenBody::set_param` (`crates/daw-engine/src/scheduler/devices/effects/gluten.rs`). One table
  * serves both, so a strip that moves between the two runtimes cannot find one
  * parameter live and another one silent.
  *

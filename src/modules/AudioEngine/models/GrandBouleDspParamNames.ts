@@ -7,8 +7,9 @@
  * name it does not know by doing nothing. On the web path the worklet's
  * `PARAM_MAP` (`worklets/grandBouleEngineCore.ts`) is what closes that gap. The
  * native path has no worklet in it — `GrandBouleBody::set_param`
- * (`crates/daw-engine/src/scheduler.rs`) hands the name straight to the same
- * instance — so it needs the same table, and this is it.
+ * (`crates/daw-engine/src/scheduler/devices/instruments/grand_boule.rs`)
+ * hands the name straight to the same instance — so it needs the same table,
+ * and this is it.
  *
  * One table stated twice is a table that drifts, so
  * `__tests__/grandBouleDspParamNames.spec.ts` pins this one equal to the

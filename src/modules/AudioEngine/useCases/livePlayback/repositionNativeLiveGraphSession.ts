@@ -6,7 +6,8 @@
  * that is enough because everything a relocated playhead has to be governed by
  * is already installed on this session and survives the move:
  *
- * - The loop region is `SetLoopRegion`'s alone (`scheduler.rs`), so it is
+ * - The loop region is `SetLoopRegion`'s alone
+ *   (`crates/daw-engine/src/scheduler/commands/transport.rs`), so it is
  *   untouched here. `frames_until_loop_end` reads the *current*
  *   `playhead_frames` on every span, so the next callback bounds the new
  *   position against the region already standing. Landing inside the region

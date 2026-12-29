@@ -15,6 +15,29 @@ impl TransientShaperBody {
         self.engine.reset();
     }
 
+    /// Give the dry pass the input rule the engine's process path applies:
+    /// a non-finite sample is silence.
+    ///
+    /// The bypassed pass replaces the body's own process call, so without this
+    /// a bypassed Transient Shaper could store or pass a non-finite sample the
+    /// active body would have scrubbed.
+    pub(in crate::scheduler::devices) fn sanitize_dry_input(
+        &self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+    ) {
+        for sample in left
+            .iter_mut()
+            .take(frames)
+            .chain(right.iter_mut().take(frames))
+        {
+            if !sample.is_finite() {
+                *sample = 0.0;
+            }
+        }
+    }
+
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) -> bool {
         if !value.is_finite() {
             return false;

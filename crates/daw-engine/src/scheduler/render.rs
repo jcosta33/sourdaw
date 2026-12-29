@@ -3,12 +3,9 @@
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::scheduler::commands::protocol::RetiredGraphObjects;
 use crate::scheduler::device_chain::TrackDeviceChain;
-use crate::scheduler::devices::parameters::apply_builtin_param;
-use crate::scheduler::devices::parameters::take_cleared_grinder_model;
-use crate::scheduler::devices::registry::PluginCore;
+use crate::scheduler::devices::parameters::DeviceParamWrite;
 use crate::scheduler::effects::effect::ReleaseScope;
 use crate::scheduler::engine::AudioScheduler;
-use crate::timeline::DeviceParamTarget;
 use crate::timeline::LoopPass;
 use crate::timeline::MonitorInput;
 
@@ -91,61 +88,26 @@ impl AudioScheduler {
             let stamp_base = effect.stamp_base(span_offset);
             let mut wrote_builtin = false;
             while let Some(event) = effect.pending_params.pop_due(last_frame) {
-                match (&mut effect.instance, event.param) {
-                    // A hosted plugin only ever receives a write through a
-                    // process call, so a stamp queued on one no block reaches
-                    // is never drained: it holds the plugin's
-                    // pending-parameter queue non-empty, and a non-empty queue
-                    // refuses the plugin's state read (so a project save skips
-                    // its chunk) and every parameter poll (so its cache
-                    // freezes). Neither condition has to end on its own — a
-                    // detached effect stays detached until some chain claims it
-                    // again, which may be never — so the write can freeze the
-                    // instance for the rest of its life. The stamp is therefore
-                    // popped and dropped, on the same contract a bypassed or
-                    // detached device's `pending_midi` follows in the chain
-                    // arms and in the detached sweep: queued where nothing
-                    // consumes it is discarded, never banked.
-                    //
-                    // A `Builtin` stamp is deliberately not dropped. A built-in
-                    // holds its parameters in its own body, written here and
-                    // needing no process call to receive them, so the value has
-                    // to be current the moment the effect is un-bypassed or
-                    // placed on a chain again. A hosted plugin cannot be
-                    // written to at all until it is handed a block — that is
-                    // the whole of the asymmetry.
-                    //
-                    // Which is also why a body the callback runs into
-                    // discarded scratch ([`ActiveEffect::runs_discarded`])
-                    // never reaches this arm: it *is* handed a block, so its
-                    // queue drains on that block exactly as a chain member's
-                    // does.
-                    (PluginCore::Native(_), DeviceParamTarget::Hosted { .. })
-                        if receives_no_block => {}
-                    (PluginCore::Native(plugin), DeviceParamTarget::Hosted { id }) => {
-                        let sample_offset =
-                            stamp_base + event.at_frame.saturating_sub(block_start) as u32;
-                        if !plugin.apply_parameter_on_audio_thread(id, event.value, sample_offset) {
-                            self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
+                let frame_offset = event.at_frame.saturating_sub(block_start) as u32;
+                let sample_offset = stamp_base + frame_offset;
+                match effect.instance.write_device_param(
+                    event.param,
+                    event.value,
+                    sample_offset,
+                    receives_no_block,
+                ) {
+                    DeviceParamWrite::Hosted | DeviceParamWrite::Dropped => {}
+                    DeviceParamWrite::Builtin { retired_grinder_model } => {
+                        wrote_builtin = true;
+                        if retired_grinder_model.is_some() {
+                            retired_model = retired_grinder_model;
                         }
                     }
-                    (instance, DeviceParamTarget::Builtin(param)) => {
-                        let old = take_cleared_grinder_model(instance, param, event.value as f32);
-                        if old.is_some() {
-                            retired_model = old;
-                        }
-                        if apply_builtin_param(instance, param, event.value as f32) {
-                            wrote_builtin = true;
-                        } else {
-                            self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
-                        }
-                    }
-                    // A stamp addressed at the other kind of body: the mapper
-                    // resolves the address from the device it is written at, so
-                    // this is a producer that lost track of what the effect id
-                    // holds, not a value the engine may guess at.
-                    _ => {
+                    DeviceParamWrite::Unmapped { retired_grinder_model } => {
                         self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
+                        if retired_grinder_model.is_some() {
+                            retired_model = retired_grinder_model;
+                        }
                     }
                 }
             }
