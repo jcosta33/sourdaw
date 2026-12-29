@@ -7,11 +7,10 @@ import { resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
  * `get_latency_samples()` (Proof Chamber: `get_latency()`).
  *
  * An offline render takes each one's figure from a throwaway engine it builds
- * at the render's rate and replays the device's saved parameters into
- * (`repositories/deviceLatency/`), never from the live device's last report,
- * which is stale while the device loads or before its queued parameters land.
- * The render's own instance answers the same question after its setup, and the
- * render refuses when the two differ.
+ * at the render's rate and replays the device's saved parameters into, never
+ * from the live device's last report, which is stale while the device loads or
+ * before its queued parameters land. The render's own instance answers the same
+ * question after its setup, and the render refuses when the two differ.
  */
 export const LATENT_BUILTIN_DEVICE_TYPES = [
     'grinder',

@@ -3,8 +3,8 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import type { PitchContour, PitchSegment } from './analyzePitchForClip';
 
 // `commit_pitch_edit_wasm` shares the same wasm-bindgen glue as
-// `analyze_pitch_wasm`. Load `daw_dsp.js` only at call time so the AudioEngine
-// useCases barrel can evaluate after a failed WASM graph. Analysis still
+// `analyze_pitch_wasm`. Load the glue only at call time so the AudioEngine
+// use-case entry point can evaluate after a failed WASM graph. Analysis still
 // precedes an edit in the product flow; this path also inits the glue if an
 // edit reaches here first.
 export async function processPitchEditWasm(
@@ -19,13 +19,12 @@ export async function processPitchEditWasm(
     await initDawDsp();
 
     // The WASM render is a per-channel function: one f32 view in, one out. A
-    // commit that read only channel 0 and constructed a mono result silently
-    // destroyed the right channel of every stereo source it baked — including
-    // a zero-shift commit, where the render is the only thing that happens
-    // (issue #3720). Every channel renders through the same segments and
-    // contour, because the edit is defined on the material, not on a channel.
-    // The retune speed and formant-preserve selection ride every channel too:
-    // they are part of the live configuration the bake must reproduce (#2058).
+    // commit must render every channel through the same segments and contour,
+    // because the edit is defined on the material, not on a channel; reading
+    // only channel 0 and constructing a mono result would silently destroy the
+    // right channel of a stereo source. The retune speed and formant-preserve
+    // selection ride every channel too: they are part of the live
+    // configuration the bake must reproduce.
     const segmentsJson = JSON.stringify(segments);
     const contourJson = JSON.stringify(contour);
 

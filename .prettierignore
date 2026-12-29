@@ -1,4 +1,5 @@
 .dependency-cruiser-known-violations-contract-reexports.json
+.dependency-cruiser-warning-census.json
 node_modules
 target
 dist

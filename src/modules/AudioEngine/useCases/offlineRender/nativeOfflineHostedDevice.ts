@@ -1,5 +1,5 @@
 /**
- * Which hosted plugin devices the desktop export's native render prints (#4592).
+ * Which hosted plugin devices the desktop export's native render prints.
  *
  * One answer read by both halves of that render, so they cannot disagree: the
  * engine selection (`selectOfflineRenderEngine`) admits a chain only when every
@@ -24,9 +24,9 @@
  *
  * The native side splices a hosted plugin as a generator exactly when the scan
  * recorded its category as `instrument`, and as an effect otherwise
- * (`chain_kind_for_category`, `crates/sourdaw-native/src/state.rs`); the
- * offline render builds either as its own offline instance (#6777), a
- * generator with a note store of its own. Both are printed, and both have
+ * (`chain_kind_for_category`); the offline render builds either as its own
+ * offline instance, a generator with a note store of its own. Both are printed,
+ * and both have
  * their parameter lanes stamped; the difference is where the programme's notes
  * go: an instrument is the sink `nativeOfflineInstrumentSink` addresses with
  * `schedule-midi`. This reads the same scan answer from `pluginScanStore`, so

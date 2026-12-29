@@ -1,10 +1,9 @@
 /**
  * The engine's own name for each Grinder parameter the worklet forwards.
  *
- * Every entry is the identity today: `set_param` in
- * `crates/daw-dsp/src/grinder/mod.rs` matches camelCase. It lives here rather
- * than in the processor so the worklet and the offline latency capture
- * (`repositories/deviceLatency/`) hand the engine one spelling.
+ * Every entry is the identity today: `set_param` matches camelCase. It lives
+ * here rather than in the processor so the worklet and the offline latency
+ * capture hand the engine one spelling.
  */
 export const GRINDER_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     engineMode: 'engineMode',
@@ -51,7 +50,6 @@ export const GRINDER_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     gateThreshold: 'gateThreshold',
     bypass: 'bypass',
 
-    // Pre-pedals
     preCompressorEnabled: 'preCompressorEnabled',
     preCompressorThreshold: 'preCompressorThreshold',
     preCompressorRatio: 'preCompressorRatio',
@@ -74,7 +72,6 @@ export const GRINDER_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     preFuzzLevel: 'preFuzzLevel',
     preFuzzOrder: 'preFuzzOrder',
 
-    // Post-pedals
     postCompressorEnabled: 'postCompressorEnabled',
     postCompressorThreshold: 'postCompressorThreshold',
     postCompressorRatio: 'postCompressorRatio',
@@ -97,7 +94,6 @@ export const GRINDER_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     postFuzzLevel: 'postFuzzLevel',
     postFuzzOrder: 'postFuzzOrder',
 
-    // Mics
     mic1Enabled: 'mic1Enabled',
     mic1PositionX: 'mic1PositionX',
     mic1PositionY: 'mic1PositionY',

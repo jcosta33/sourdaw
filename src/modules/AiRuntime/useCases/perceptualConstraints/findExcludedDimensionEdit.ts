@@ -329,6 +329,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     removeShortMidiOverlaps: readEffectDeclaredEdits,
     createDrumPreviewBranches: readEffectDeclaredEdits,
     deleteDrumPreviewBranches: readEffectDeclaredEdits,
+    pruneUnreachableYeastRacks: readEffectDeclaredEdits,
     copyMidiArticulations: readEffectDeclaredEdits,
     restoreMidiClipNotes: readEffectDeclaredEdits,
     quantizeNoteLengths: readEffectDeclaredEdits,
@@ -582,6 +583,10 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     discardRecording: readEffectDeclaredEdits,
     restoreRecording: readEffectDeclaredEdits,
     appendOverdubControllers: readEffectDeclaredEdits,
+    addMidiFx: readAddedDeviceEdits,
+    removeMidiFx: readRemovedDeviceEdits,
+    bypassMidiFx: readRemovedDeviceEdits,
+    updateMidiFxParam: readParameterEdits,
     removeOverdubControllers: readEffectDeclaredEdits,
 };
 

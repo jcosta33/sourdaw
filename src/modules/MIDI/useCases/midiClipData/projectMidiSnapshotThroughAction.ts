@@ -323,6 +323,7 @@ const midiSnapshotByActionType: {
     removeShortMidiOverlaps: unchangedSnapshot,
     createDrumPreviewBranches: unchangedSnapshot,
     deleteDrumPreviewBranches: unchangedSnapshot,
+    pruneUnreachableYeastRacks: unchangedSnapshot,
     copyMidiArticulations: unchangedSnapshot,
     restoreMidiClipNotes: afterNoteWrite,
     quantizeNoteLengths: unchangedSnapshot,
@@ -577,6 +578,10 @@ const midiSnapshotByActionType: {
     discardRecording: unchangedSnapshot,
     restoreRecording: unchangedSnapshot,
     appendOverdubControllers: afterAppendOverdubControllers,
+    addMidiFx: unchangedSnapshot,
+    removeMidiFx: unchangedSnapshot,
+    bypassMidiFx: unchangedSnapshot,
+    updateMidiFxParam: unchangedSnapshot,
     removeOverdubControllers: afterRemoveOverdubControllers,
 };
 

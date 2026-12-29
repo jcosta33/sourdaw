@@ -1,25 +1,22 @@
 /**
- * What the live automation writer sends the engine, and when (#3068, D3.c.4b).
+ * What the live automation writer sends the engine, and when.
  *
  * The double is `readLiveAutomationWrites`, the one place the producer binds to
  * the stores. Its own laws — the fader decibel law, the VCA fold, the send
- * clamp, the region clip — are proven where they live
- * (`projectLiveAutomationWrites.spec.ts`, and end to end against the export in
- * `renderOfflineNativeParity.spec.ts`). What is proven here is everything
- * downstream of the curve: which writes leave on which tick, what a refusal
- * costs, and what a seam, a locate and a stop do to the cursor.
+ * clamp, the region clip — are outside what this test owns. What is proven here
+ * is everything downstream of the curve: which writes leave on which tick, what
+ * a refusal costs, and what a seam, a locate and a stop do to the cursor.
  *
  * The double is region-aware, because the region *is* half of what a re-arm
  * changes: a producer that answered the same curve whatever region it was
  * handed would make a locate indistinguishable from a no-op. It also emits the
- * leading `set` the real compiler emits at every region start
- * (`compileAutomationEvents.ts`), because the value a pass opens on is exactly
- * what a span starting at the playhead is for.
+ * leading `set` the real compiler emits at every region start, because the
+ * value a pass opens on is exactly what a span starting at the playhead is
+ * for.
  *
  * `engineQueueBackend` is the other half of the instrument: a backend that runs
- * the control-side ledger from `crates/sourdaw-native/src/commands/graph.rs`
- * and refuses what the real one refuses. A window law that only ever meets an
- * accepting backend is not measured at all.
+ * the control-side ledger and refuses what the real one refuses. A window law
+ * that only ever meets an accepting backend is not measured at all.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,7 +85,7 @@ const mocks = vi.hoisted(() => ({
     warn: vi.fn<(message: string, ...rest: unknown[]) => void>(),
     /**
      * PluginHost's correction for an instance the engine has just taken over.
-     * Doubled because what this file owns is whether a pump's own batch
+     * Doubled because what this test owns is whether a pump's own batch
      * forwards one, not what PluginHost then writes.
      */
     markExternalPluginEngineAttached: vi.fn<(input: { instanceId: string }) => void>(),
@@ -114,10 +111,9 @@ vi.mock('../readLiveAutomationWrites', () => ({
                 const inside = (entry.writes as AudioGraphParameterWrite[]).filter((write) => {
                     const at = write.shape === 'ramp-to' ? write.startTime : write.time;
                     // The producer's own clip is end-inclusive: a step landing
-                    // exactly on the window end is emitted
-                    // (`compileAutomationEvents`), so the double must hand one
-                    // through too — which is exactly the write the seam clip
-                    // answers for.
+                    // exactly on the window end is emitted, so the double must
+                    // hand one through too — which is exactly the write the
+                    // seam clip answers for.
                     return (
                         at >= input.regionStartSeconds && at <= input.regionEndSeconds + mocks.compensationDelaySeconds
                     );
@@ -167,7 +163,7 @@ const DEVICE_QUEUE_FULL: AudioGraphApplyResult = {
 /**
  * `apply_graph_commands`'s refusal for as long as the output stream has
  * stopped calling back — standing exactly like the two capacity refusals
- * above, but naming a stalled engine rather than a full ledger.
+ * but naming a stalled engine rather than a full ledger.
  */
 const ENGINE_NOT_RENDERING: AudioGraphApplyResult = {
     acceptance: 'rejected',
@@ -245,7 +241,7 @@ async function pump(positionSeconds: number, loopWraps: number, batchesApplied: 
     await flush();
 }
 
-/** An apply the spec settles by hand, so a round trip can be held open. */
+/** An apply this test settles by hand, so a round trip can be held open. */
 function deferApply(): { settle: (result: AudioGraphApplyResult) => void } {
     let settle: (result: AudioGraphApplyResult) => void = () => undefined;
     mocks.apply.mockImplementationOnce(
@@ -265,15 +261,14 @@ type QueuedStamp = {
 };
 
 /**
- * The engine's ledger, on this side of the wire: `QueueBudgets` from
- * `graph.rs`. A stamp releases on either half of `proven_popped` — the echoed
- * playhead passing its start frame, or `SEAMS_PROVING_A_WHOLE_PASS` seams
- * closing since the wrap count the stamp anchored at with its start frame
- * below the last wrap frame, both gated on `admitted_batch <= batches_applied`
- * (`proven_popped` in `crates/sourdaw-native/src/commands/graph.rs`) — a write that is
- * not a step first drops every stamp landing at or after its own start
- * (`RampedParam::cancel_stale`), and a batch that would take a parameter past the
- * capacity refuses whole.
+ * The engine's ledger, on this side of the wire: `QueueBudgets`. A stamp
+ * releases on either half of `proven_popped` — the echoed playhead passing its
+ * start frame, or `SEAMS_PROVING_A_WHOLE_PASS` seams closing since the wrap
+ * count the stamp anchored at with its start frame below the last wrap frame,
+ * both gated on `admitted_batch <= batches_applied` — a write that is not a
+ * step first drops every stamp landing at or after its own start
+ * (`RampedParam::cancel_stale`), and a batch that would take a parameter past
+ * the capacity refuses whole.
  */
 function engineQueueBackend(): { apply: (batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult> } {
     const queues = new Map<string, QueuedStamp[]>();
@@ -330,7 +325,7 @@ function engineQueueBackend(): { apply: (batch: AudioGraphCommandBatch) => Promi
             }
             // An applied batch is fenced, and this world drains at once: the
             // fence number the result carries is the count the next snapshot
-            // reports. A refused batch returns above unfenced, the way the
+            // reports. A refused batch returns unfenced, the way the
             // wire omits `admittedBatch` for an outcome the engine never
             // drains.
             engineBatches += 1;
@@ -603,7 +598,6 @@ describe('the live automation writer', () => {
         // shared-queue concept, and one strip position never shares its queue.
         const saturations = mocks.warn.mock.calls.filter(([message]) => String(message).includes('saturated'));
         expect(saturations).toEqual([]);
-        // Every segment reached the engine, and none of them twice.
         const sent = writeBatches().flatMap((commands) => commands.map((command) => command.write));
         expect(sent).toEqual(curvedLane(60));
     });
@@ -725,7 +719,6 @@ describe('the live automation writer', () => {
         expect(pass?.lastLoopWraps).toBeNull();
         expect(pass?.targets[0]?.cursor).toBe(1);
 
-        // The next tick, read for this pass, is admitted normally.
         await pump(3.85, 4);
         expect(writesOf(batchesBefore)).toEqual([step(3.9, 0.9)]);
     });
@@ -754,7 +747,6 @@ describe('the live automation writer', () => {
         expect(nativeLiveAutomationWriter.pass?.lastLoopWraps).toBeNull();
         expect(nativeLiveAutomationWriter.pass?.targets[0]?.cursor).toBe(1);
 
-        // The first snapshot the engine published after the locate drained.
         await pump(6.01, 0, 4);
         expect(writesOf(1)).toEqual([step(6.1, 0.6)]);
     });
@@ -900,7 +892,7 @@ describe('the live automation writer', () => {
         arm(2, 1);
         await flush();
 
-        // Nine passes, as in the end-stamped starvation spec — but the last
+        // Nine passes, as in the end-stamped starvation test — but the last
         // step now sits one window inside the end, so it goes out on every
         // pass. The ledger fake's echo carries the wrap count and the frame
         // the wrap walked to, which its seam half releases the stamp on.
@@ -1620,7 +1612,6 @@ describe('the live automation writer', () => {
         expect(writesOf(1)).toEqual([step(3.98, 0.8), step(3.99, 0.9)]);
         expect(mocks.warn.mock.calls.filter(([message]) => String(message).includes('refused'))).toEqual([]);
 
-        // Drive across the seam: the loop continues cleanly without refusals.
         engineEchoLastWrapFrame = Math.round(4 * SAMPLE_RATE);
         engineEchoSeconds = 2.05;
         engineEchoWraps = 1;
@@ -1634,12 +1625,10 @@ describe('the live automation writer', () => {
         const engine = engineQueueBackend();
         mocks.apply.mockImplementation((batch) => engine.apply(batch));
 
-        // When writer arms with step writes (5 step writes admitted in batch 1, queue has 5 stamps in engine)
         const initialWrites = [step(0.01, 0.1), step(0.02, 0.2), step(0.03, 0.3), step(0.04, 0.4), step(0.05, 0.5)];
         const nextWrites = [step(0.06, 0.6), step(0.07, 0.7), step(0.08, 0.8), step(0.09, 0.9), step(0.095, 0.95)];
         mocks.curve = [{ target: FADER, writes: initialWrites }];
 
-        // Arm at 0
         arm(0);
         await flush();
 
@@ -1649,7 +1638,6 @@ describe('the live automation writer', () => {
         const queuedBefore = nativeLiveAutomationWriter.pass?.targets[0]?.queued.length ?? 0;
         expect(queuedBefore).toBe(5);
 
-        // Re-arm mid-pass with another 5 step writes
         mocks.curve = [{ target: FADER, writes: nextWrites }];
         const pass = nativeLiveAutomationWriter.pass!;
         nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: 0, endSeconds: 2 };
@@ -1703,7 +1691,6 @@ describe('the live automation writer', () => {
             Math.round(0.08 * SAMPLE_RATE),
         ]);
 
-        // Simulate locate to 0.05s
         const seekPosition = 0.05;
         const seekFrame = Math.round(seekPosition * SAMPLE_RATE);
         armNativeLiveAutomationWriter({
@@ -1715,7 +1702,6 @@ describe('the live automation writer', () => {
             seek: true,
         });
 
-        // Verify that in the new pass, stamps strictly before 0.05s are retained in queued, while stamps at or after 0.05s are pruned
         const queuedAfter = nativeLiveAutomationWriter.pass?.targets[0]?.queued ?? [];
         expect(queuedAfter.map((stamp) => stamp.startFrame)).toEqual([
             0,
@@ -1770,14 +1756,14 @@ describe('the live automation writer', () => {
 
 /**
  * Hosted plugin parameters ride the same pass as strip positions but are
- * charged and commanded differently (#3568).
+ * charged and commanded differently.
  *
  * The engine's `DeviceParamQueue` is inline on the *effect*, shared by every
- * parameter of that plugin (`crates/daw-engine/src/timeline.rs`), while each
- * strip position has a queue of its own. A window law that charged a device
- * parameter per slot would hand each of a plugin's lanes the whole capacity and
- * then have the engine refuse the batch whole — costing every other strip in it
- * a tick's writes, not just the plugin's.
+ * parameter of that plugin, while each strip position has a queue of its own. A
+ * window law that charged a device parameter per slot would hand each of a
+ * plugin's lanes the whole capacity and then have the engine refuse the batch
+ * whole — costing every other strip in it a tick's writes, not just the
+ * plugin's.
  */
 describe('the live automation writer — hosted device parameters', () => {
     /** One parameter of the plugin the beforeEach chain holds on `track-a`. */
@@ -2054,12 +2040,12 @@ describe('the live automation writer — hosted device parameters', () => {
     });
 
     /**
-     * A plugin pulled out of a chain mid-roll (#3568). The pass in flight still
-     * holds its target, and `graph.rs` answers a `write-device-parameter` for a
-     * device its graph no longer has with `unknown device '<id>'` — refusing
-     * the *whole* batch. No cursor advances on a refusal, so the identical
-     * poisoned batch is offered again on every tick and the fader riding beside
-     * it stops moving too, until a locate re-arms.
+     * A plugin pulled out of a chain mid-roll. The pass in flight still holds
+     * its target, and the engine answers a `write-device-parameter` for a
+     * device its graph no longer has with `unknown device '<id>'` — refusing the
+     * *whole* batch. No cursor advances on a refusal, so the identical poisoned
+     * batch is offered again on every tick and the fader riding beside it stops
+     * moving too, until a locate re-arms.
      */
     it('drops a target whose device the engine no longer holds, and still advances the rest', async () => {
         mocks.curve = [

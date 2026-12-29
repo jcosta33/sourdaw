@@ -953,12 +953,12 @@ minimum determines the Auto WAV length for this fixture.
 
 ### Listening tests
 
-Rendered and played audio is judged through measurements and spectrogram images, not by ear. Capture
-with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
-unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
-`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
-holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
-Live runs are not CI-collectable.
+Listening evidence is optional human verification by the owner, never a CI-collectable or agent-run
+check or delivery gate. It judges rendered and played audio through measurements and spectrogram
+images, not by ear. The owner runs it on macOS with BlackHole 2ch against a prepared unpacked lane
+build, with one live run at a time host-wide. The
+[listening-tests skill](../.agents/skills/listening-tests/SKILL.md) holds the scenario format, safety
+invariants, expectation rules and the defect-versus-owner-audition line.
 
 ### Hosted browser quantum measurements
 

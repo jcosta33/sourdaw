@@ -3,7 +3,7 @@ import { type ReactElement, type RefObject } from 'react';
 import { Pencil, Plus, Power, Settings2, Trash2 } from 'lucide-react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { DawMenuButton, DawMenuControlRow, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Slider } from '#/components/ui/slider';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 
@@ -83,7 +83,7 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
     const shared = { layer, actions, onClose };
     return (
         <>
-            <DawMenuMutedRow className="px-2">{layer.name}</DawMenuMutedRow>
+            <DawMenuMutedRow>{layer.name}</DawMenuMutedRow>
             <ToggleLayerItem {...shared} />
             <DawMenuButton
                 leadingContent={<Pencil className="size-2.5" />}
@@ -107,8 +107,7 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
                 {addRegion.at === 'pointer' ? 'Add Region Here' : 'Add Region at Playhead'}
             </DawMenuButton>
             <DawMenuSeparator />
-            <DawMenuMutedRow className="px-2">Mix</DawMenuMutedRow>
-            <div className="px-2 pb-1.5">
+            <DawMenuControlRow label="Mix">
                 <Slider
                     min={0}
                     max={1}
@@ -116,7 +115,7 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
                     value={[layer.mix]}
                     onValueChange={(values: number[]) => actions.setLayerMix(layer.id, values[0] ?? layer.mix)}
                 />
-            </div>
+            </DawMenuControlRow>
             <DawMenuSeparator />
             <RemoveLayerItem {...shared} />
         </>
@@ -130,7 +129,7 @@ const RegionItems = ({ layer, region, actions, onClose }: RegionItemsProps): Rea
     const shared = { layer, actions, onClose };
     return (
         <>
-            <DawMenuMutedRow className="px-2">
+            <DawMenuMutedRow>
                 Region: {region.startBeat.toFixed(1)}–{region.endBeat.toFixed(1)}
             </DawMenuMutedRow>
             <DawMenuButton
@@ -175,7 +174,7 @@ export const AdjustmentLayerMenu = ({ menu, menuRef, actions, onClose }: Adjustm
         y={menu.y}
         onClose={onClose}
         data-testid="adjustment-layer-context-menu"
-        className="min-w-[180px] p-1"
+        className="min-w-[180px]"
         role="menu"
     >
         {menu.kind === 'layer' ? (

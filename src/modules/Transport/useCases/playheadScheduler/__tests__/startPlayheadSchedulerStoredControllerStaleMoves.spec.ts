@@ -113,6 +113,7 @@ const audioContextStub = {
 };
 
 const grandBouleControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -136,6 +137,7 @@ const grandBouleControls = {
 };
 
 const levainControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),

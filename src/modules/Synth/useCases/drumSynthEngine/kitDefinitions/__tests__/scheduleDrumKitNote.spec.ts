@@ -39,7 +39,9 @@ describe('scheduleDrumKitNote', () => {
     it('should not schedule when the note has no matching voice', () => {
         const ctx = createMockAudioContext();
 
-        scheduleDrumKitNote(asBaseAudioContext(ctx), asAudioNode(ctx.destination), KIT_808_DEF, 41, 1.25, 100, 1, 1);
+        expect(
+            scheduleDrumKitNote(asBaseAudioContext(ctx), asAudioNode(ctx.destination), KIT_808_DEF, 41, 1.25, 100, 1, 1)
+        ).toBe(false);
 
         expect(scheduleDrumVoice).not.toHaveBeenCalled();
     });
@@ -49,7 +51,7 @@ describe('scheduleDrumKitNote', () => {
         const context = asBaseAudioContext(ctx);
         const destination = asAudioNode(ctx.destination);
 
-        scheduleDrumKitNote(context, destination, KIT_808_DEF, 36, 1.25, 64, 1, 1);
+        expect(scheduleDrumKitNote(context, destination, KIT_808_DEF, 36, 1.25, 64, 1, 1)).toBe(true);
 
         expect(scheduleDrumVoice).toHaveBeenCalledWith(context, destination, 'kick', 1.25, 64, 1);
     });
@@ -81,8 +83,8 @@ describe('scheduleDrumKitNote', () => {
         const context = asBaseAudioContext(ctx);
         const destination = asAudioNode(ctx.destination);
 
-        scheduleDrumKitNote(context, destination, KIT_808_DEF, 56, 1.25, 100, 1, 0);
-        scheduleDrumKitNote(context, destination, KIT_808_DEF, 38, 1.5, 64, -1, 1);
+        expect(scheduleDrumKitNote(context, destination, KIT_808_DEF, 56, 1.25, 100, 1, 0)).toBe(false);
+        expect(scheduleDrumKitNote(context, destination, KIT_808_DEF, 38, 1.5, 64, -1, 1)).toBe(false);
 
         expect(scheduleDrumVoice).not.toHaveBeenCalled();
     });

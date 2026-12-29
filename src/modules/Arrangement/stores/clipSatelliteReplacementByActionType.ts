@@ -157,6 +157,7 @@ export const clipSatelliteReplacementByActionType: {
     removeShortMidiOverlaps: noReplacements,
     createDrumPreviewBranches: noReplacements,
     deleteDrumPreviewBranches: noReplacements,
+    pruneUnreachableYeastRacks: noReplacements,
     copyMidiArticulations: noReplacements,
     restoreMidiClipNotes: noReplacements,
     quantizeNoteLengths: noReplacements,
@@ -410,6 +411,10 @@ export const clipSatelliteReplacementByActionType: {
     discardRecording: noReplacements,
     restoreRecording: noReplacements,
     appendOverdubControllers: noReplacements,
+    addMidiFx: noReplacements,
+    removeMidiFx: noReplacements,
+    bypassMidiFx: noReplacements,
+    updateMidiFxParam: noReplacements,
     removeOverdubControllers: noReplacements,
 };
 

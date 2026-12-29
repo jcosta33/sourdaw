@@ -267,6 +267,7 @@ const projectClipActionByActionType: {
     removeShortMidiOverlaps: keepState,
     createDrumPreviewBranches: keepState,
     deleteDrumPreviewBranches: keepState,
+    pruneUnreachableYeastRacks: keepState,
     copyMidiArticulations: keepState,
     restoreMidiClipNotes: keepState,
     quantizeNoteLengths: keepState,
@@ -520,6 +521,10 @@ const projectClipActionByActionType: {
     discardRecording: keepState,
     restoreRecording: keepState,
     appendOverdubControllers: keepState,
+    addMidiFx: keepState,
+    removeMidiFx: keepState,
+    bypassMidiFx: keepState,
+    updateMidiFxParam: keepState,
     removeOverdubControllers: keepState,
 };
 
