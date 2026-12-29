@@ -125,14 +125,10 @@ const renderList = (
     vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
     const renderUi = () => (
         <TooltipProvider>
-            {options.swapToLandmarkWhenEmpty && currentTracks.length === 0 ? (
-                <main data-focus-landmark="" tabIndex={-1}>
-                    Workspace
-                </main>
-            ) : (
-                <TrackListView />
-            )}
-            {options.outsideControl ? <button type="button">Outside control</button> : null}
+            <main data-focus-landmark="" tabIndex={-1}>
+                {options.swapToLandmarkWhenEmpty && currentTracks.length === 0 ? null : <TrackListView />}
+                {options.outsideControl ? <button type="button">Outside control</button> : null}
+            </main>
             {options.confirmDialog ? <ConfirmDialogHarness /> : null}
         </TooltipProvider>
     );
@@ -278,11 +274,12 @@ describe('TrackListView focus after a header menu removes its row', () => {
             await act(async () => {});
             await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
             await waitFor(() => expect(getRow('only')).toHaveFocus());
+            const landmark = screen.getByRole('main');
+            expect(landmark).not.toHaveFocus();
 
             finishRemoval(rerender, () => []);
 
             expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
-            const landmark = screen.getByRole('main');
             expect(document.activeElement).toBe(document.body);
             await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
             act(() => frames.runAll());
@@ -320,6 +317,8 @@ describe('TrackListView focus after a header menu removes its row', () => {
             await act(async () => {});
             await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
             await waitFor(() => expect(getRow('b')).toHaveFocus());
+            const landmark = screen.getByRole('main');
+            expect(landmark).not.toHaveFocus();
             expect(getRow('b')).toBeInTheDocument();
 
             getRow('b').blur();
@@ -331,6 +330,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
             expect(getRow('a')).not.toHaveFocus();
             expect(getRow('b')).not.toHaveFocus();
             expect(getRow('c')).not.toHaveFocus();
+            expect(landmark).not.toHaveFocus();
         } finally {
             frames.restore();
         }
@@ -616,6 +616,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
 
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         await waitFor(() => expect(getRow('b')).toHaveFocus());
+        expect(screen.getByRole('main')).not.toHaveFocus();
         fireEvent.keyDown(getRow('b'), { key: 'ArrowDown' });
         expect(selectTrack).toHaveBeenCalledWith('a');
     });
@@ -719,6 +720,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
 
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         await waitFor(() => expect(getRow('b')).toHaveFocus());
+        expect(screen.getByRole('main')).not.toHaveFocus();
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });
