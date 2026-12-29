@@ -42,10 +42,9 @@ import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Port message discriminant, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminant restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, and parity tests pin it equal to the
+ * main-thread value.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 
@@ -111,13 +110,12 @@ function isParamAutomationSegment(value: unknown): value is ParamAutomationSegme
 }
 
 /**
- * The schedule law shared with the main-thread copy in
- * `engine/ToasterNode.ts` — keep the two identical. Segments chain from the
- * first one, whose opening frame may sit anywhere at or past 0 (#4744): a
- * clip-scoped lane on a clip that starts after the region start compiles to
- * a stream opening mid-render. Before that frame the parameter holds its
- * pre-stream value — `_applyParamAutomation` skips the schedule until the
- * opening frame arrives, which is what keeps the hold.
+ * The schedule law shared with the main-thread node — the two must stay
+ * identical. Segments chain from the first one, whose opening frame may sit
+ * anywhere at or past 0: a clip-scoped lane on a clip that starts after
+ * the region start compiles to a stream opening mid-render. Before that frame
+ * the parameter holds its pre-stream value — `_applyParamAutomation` skips the
+ * schedule until the opening frame arrives, which is what keeps the hold.
  */
 function isContiguousAutomationSchedule(value: unknown): value is ParamAutomationSegment[] {
     if (!Array.isArray(value) || value.length === 0) {
