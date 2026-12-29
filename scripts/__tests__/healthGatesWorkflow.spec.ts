@@ -2060,7 +2060,6 @@ print('fixture passed')
 
         const allFalseFilters: Readonly<Record<string, string>> = {
             RUST: 'false',
-            SERVER: 'false',
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
@@ -2070,7 +2069,6 @@ print('fixture passed')
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
             rust: 'false',
-            server: 'false',
             e2e: 'false',
             web: 'false',
             code: 'false',
@@ -2129,7 +2127,6 @@ print('fixture passed')
                 expectedOutputs: {
                     heavy: 'false',
                     rust: 'true',
-                    server: 'true',
                     e2e: 'true',
                     web: 'true',
                     code: 'true',
@@ -2291,7 +2288,6 @@ print('fixture passed')
                 ]) {
                     expect(classifyChangedPaths(scopes, [changedPath]), `${copy.label} ${changedPath}`).toMatchObject({
                         rust: false,
-                        server: false,
                         e2e: false,
                         web: false,
                         wasm: false,
