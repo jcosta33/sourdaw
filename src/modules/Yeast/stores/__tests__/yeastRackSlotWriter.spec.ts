@@ -2,7 +2,7 @@ import { change, clone, from, getConflicts, getHeads, getObjectId, merge, type D
 import { describe, expect, it } from 'vitest';
 
 import { type YeastProcessorInfo } from '../../models/YeastState';
-import { encodeRack, type MutableRecord } from '../yeastRackCodec';
+import { encodeRack } from '../yeastRackCodec';
 import { decodeProcessors, parseYeastSlot, type YeastSlotCrdtState } from '../yeastRackSlotFormat';
 import { createYeastRackSlotWriter, type YeastRackSlotMirror } from '../yeastRackSlotWriter';
 
@@ -33,7 +33,7 @@ function storedRacks(document: Doc<RootDocument>): Record<string, unknown> {
 
 function storedSlot(document: Doc<RootDocument>): YeastSlotCrdtState {
     const slot = document.yeast as YeastSlotCrdtState | undefined;
-    if (slot?.schemaVersion !== 2 || !slot.racks) {
+    if (slot?.schemaVersion !== 2) {
         throw new Error('Expected a v2 Yeast slot');
     }
     return slot;
@@ -60,7 +60,7 @@ describe('Yeast rack slot writer removal', () => {
 
         const next = change(document, (draft) => {
             writer.removeDeviceRacks({
-                doc: draft as unknown as MutableRecord,
+                doc: draft,
                 key: 'yeast',
                 deviceIds: ['legacy-device'],
             });
@@ -90,7 +90,7 @@ describe('Yeast rack slot writer removal', () => {
 
         const next = change(document, (draft) => {
             writer.removeDeviceRacks({
-                doc: draft as unknown as MutableRecord,
+                doc: draft,
                 key: 'yeast',
                 deviceIds: ['remove-me'],
             });
@@ -125,7 +125,7 @@ describe('Yeast rack slot writer removal', () => {
         const { writer } = createSlotWriter();
         const settled = change(conflicted, (draft) => {
             writer.removeDeviceRacks({
-                doc: draft as unknown as MutableRecord,
+                doc: draft,
                 key: 'yeast',
                 deviceIds: ['doomed'],
             });
