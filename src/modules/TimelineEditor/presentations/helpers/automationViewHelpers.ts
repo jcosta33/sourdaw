@@ -46,13 +46,16 @@ export const getAutomationParameterOptions = (
         }
         for (const param of plugin.parameters) {
             if (param.automatable || param.automationUnavailableReason) {
-                params.push({
+                const option: (typeof params)[number] = {
                     id: createDeviceAutomationTargetId(deviceId, param.id),
                     name: `${device.name} → ${param.name}`,
                     min: param.minValue,
                     max: param.maxValue,
-                    ...(!param.automatable ? { unavailableReason: param.automationUnavailableReason } : {}),
-                });
+                };
+                if (!param.automatable) {
+                    option.unavailableReason = param.automationUnavailableReason;
+                }
+                params.push(option);
             }
         }
     }

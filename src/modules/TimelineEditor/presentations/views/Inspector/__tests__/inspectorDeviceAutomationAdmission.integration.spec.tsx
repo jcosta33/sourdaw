@@ -37,9 +37,9 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
-import { TrackAutomationSection } from '../TrackAutomationSection';
-import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
 import { AutomationBottomPanel } from '../../AutomationBottomPanel';
+import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
+import { TrackAutomationSection } from '../TrackAutomationSection';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -569,7 +569,7 @@ describe('Inspector device automation target admission', () => {
         }
 
         const channelReason =
-            'Changing Grinder Channel changes its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
         const engineReason =
             'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
         for (const name of ['First Grinder', 'Second Grinder']) {
@@ -581,7 +581,7 @@ describe('Inspector device automation target admission', () => {
 
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
-            'Changing Grinder Channel changes its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
         const engineReason =
             'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
         const targetId = 'grinder-1:channel';

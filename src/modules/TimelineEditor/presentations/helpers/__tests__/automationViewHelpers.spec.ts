@@ -4,7 +4,12 @@ import { defaultExternalPluginParameterState, externalPluginParameterStore } fro
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type AutomationPoint } from '../../../models/AutomationViewTypes';
-import { AUTOMATION_MODE_CONFIG, LANE_HEIGHT, buildCurvePath, getAutomationParameterOptions } from '../automationViewHelpers';
+import {
+    AUTOMATION_MODE_CONFIG,
+    LANE_HEIGHT,
+    buildCurvePath,
+    getAutomationParameterOptions,
+} from '../automationViewHelpers';
 
 const beatToX = (beat: number): number => beat * 10;
 const valueToY = (value: number): number => 100 - value * 100;

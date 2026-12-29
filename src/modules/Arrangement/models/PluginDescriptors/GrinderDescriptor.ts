@@ -98,7 +98,8 @@ const GRINDER_PARAMS: readonly PluginParamDef[] = [
 ];
 
 const GRINDER_AUTOMATION_UNAVAILABLE_REASONS: Partial<Record<string, string>> = {
-    channel: 'Changing Grinder Channel changes its processing latency, and Sourdaw cannot align this automation yet.',
+    channel:
+        'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.',
     engineMode:
         'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.',
 };
