@@ -162,7 +162,7 @@ describe('lane:cleanup saved status', () => {
                         status: 'pending',
                         attempts: 1,
                         nextAttemptAt: rowDeadline,
-                        reason: 'awaiting inspection \u009b',
+                        reason: 'awaiting inspection \u009B',
                     })
                 );
             }

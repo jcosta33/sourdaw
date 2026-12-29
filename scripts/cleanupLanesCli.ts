@@ -3,7 +3,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { cleanupFailureReason, readCleanupStatusState, runCleanup } from './cleanupLanes.ts';
+import { cleanupFailureReason, readCleanupStatusState, runCleanup, type CleanupRecord } from './cleanupLanes.ts';
 import { readCustomLaneId } from './customLanePath.ts';
 import {
     assertTrustedImportClosure,
@@ -12,14 +12,67 @@ import {
     resolvePrimaryRoot,
     spawnCapture,
 } from './githubAppIdentity.ts';
-import { laneIdentity, parseWorktrees, sameLaneIdentity } from './removeLane.ts';
+import { laneIdentity, parseWorktrees, sameLaneIdentity, type Worktree } from './removeLane.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 function quoteStatus(value: string): string {
-    const unsafeDisplay = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-    return JSON.stringify(value).replace(unsafeDisplay, (character) => {
+    const unsafeDisplay = /[\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
+    return JSON.stringify(value).replaceAll(unsafeDisplay, (character) => {
         return `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`;
     });
+}
+
+const PRESERVE_CUSTODY = 'preserve and ask the lane owner to reconcile custody';
+
+function retryAction(
+    record: CleanupRecord, lane: Worktree | undefined, root: string, backoff: number, now: number
+): string {
+    if (record.status === 'removed' || lane === undefined || lane.prunable) {
+        return PRESERVE_CUSTODY;
+    }
+    if (lane.locked && lane.lockReason !== AUTHOR_LOCK_REASON) {
+        return PRESERVE_CUSTODY;
+    }
+    const current = laneIdentity(lane, readCustomLaneId(root, record.identity.path));
+    if (!sameLaneIdentity(record.identity, current)) {
+        return PRESERVE_CUSTODY;
+    }
+    const deadline = Math.max(record.nextAttemptAt, backoff);
+    if (deadline <= now) {
+        return 'next native worker run re-proves eligibility';
+    }
+    const retry = new Date(deadline);
+    if (!Number.isFinite(retry.getTime())) {
+        return PRESERVE_CUSTODY;
+    }
+    return `earliest retry ${retry.toISOString()}; native worker re-proves eligibility`;
+}
+
+function inspectStatusPath(
+    record: CleanupRecord, lane: Worktree | undefined, root: string, backoff: number, now: number
+) {
+    const path = record.identity.path;
+    let pathKind = 'path unknown';
+    try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (entry === undefined) {
+            const action = lane === undefined
+                ? PRESERVE_CUSTODY
+                : 'preserve registration and index; ask the lane owner to reconcile custody';
+            return { pathKind: 'path absent', action, inspection: '' };
+        }
+        if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
+            return { pathKind: 'path present, not a canonical directory', action: PRESERVE_CUSTODY, inspection: '' };
+        }
+        pathKind = 'path present';
+        return { pathKind, action: retryAction(record, lane, root, backoff, now), inspection: '' };
+    } catch (error) {
+        return {
+            pathKind,
+            action: PRESERVE_CUSTODY,
+            inspection: `; inspection error ${quoteStatus(cleanupFailureReason(error))}`,
+        };
+    }
 }
 
 function reportCleanupStatus(primaryRoot: string): void {
@@ -39,43 +92,10 @@ function reportCleanupStatus(primaryRoot: string): void {
     for (const record of records) {
         const path = record.identity.path;
         const lane = byPath.get(path);
-        let pathKind = 'path unknown';
-        let action = 'preserve and ask the lane owner to reconcile custody';
-        let inspection = '';
-        try {
-            const entry = lstatSync(path, { throwIfNoEntry: false });
-            if (entry === undefined) {
-                pathKind = 'path absent';
-                if (lane !== undefined) {
-                    action = 'preserve registration and index; ask the lane owner to reconcile custody';
-                }
-            } else if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(path) !== path) {
-                pathKind = 'path present, not a canonical directory';
-            } else {
-                pathKind = 'path present';
-                if (
-                    record.status !== 'removed' &&
-                    lane !== undefined &&
-                    !lane.prunable &&
-                    (!lane.locked || lane.lockReason === AUTHOR_LOCK_REASON)
-                ) {
-                    const current = laneIdentity(lane, readCustomLaneId(primaryRoot, path));
-                    if (sameLaneIdentity(record.identity, current)) {
-                        const deadline = Math.max(record.nextAttemptAt, backoffUntil);
-                        if (deadline <= now) {
-                            action = 'next native worker run re-proves eligibility';
-                        } else {
-                            const retry = new Date(deadline);
-                            if (Number.isFinite(retry.getTime())) {
-                                action = `earliest retry ${retry.toISOString()}; native worker re-proves eligibility`;
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (error) {
-            inspection = `; inspection error ${quoteStatus(cleanupFailureReason(error))}`;
-        }
+        const { pathKind, action: observedAction, inspection } = inspectStatusPath(
+            record, lane, primaryRoot, backoffUntil, now
+        );
+        let action = observedAction;
         if (record.status === 'removed') {
             action = 'saved record removed; preserve any current path and reconcile custody';
         }
