@@ -116,9 +116,13 @@ describe.each(['CC', 'pitch bend'] as const)('trimmed loop %s points', (lane) =>
         if (!entry) {
             throw new Error('Expected a move undo entry');
         }
-        act(() => { entry[1](); });
+        act(() => {
+            entry[1]();
+        });
         expect(storedPoint(lane)).toMatchObject({ id: 'point', beat: -3.5, value: 20 });
-        act(() => { entry[2](); });
+        act(() => {
+            entry[2]();
+        });
         expect(storedPoint(lane)).toEqual(moved);
     });
 
@@ -127,9 +131,8 @@ describe.each(['CC', 'pitch bend'] as const)('trimmed loop %s points', (lane) =>
         renderLane(lane);
         expect(pointElement(lane)).toHaveStyle({ left: '-132px' });
         fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: 40 });
-        const rows = lane === 'CC'
-            ? midiStore.value?.ccByClipId['clip-1']
-            : midiStore.value?.pitchBendByClipId['clip-1'];
+        const rows =
+            lane === 'CC' ? midiStore.value?.ccByClipId['clip-1'] : midiStore.value?.pitchBendByClipId['clip-1'];
         expect(rows?.some((row) => row.beat === 0)).toBe(true);
     });
 });
