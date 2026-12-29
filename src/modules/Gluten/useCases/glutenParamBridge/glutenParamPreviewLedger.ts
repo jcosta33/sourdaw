@@ -5,7 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, type GlutenBatchEntry, paramBatcher } from './helpers';
+import { bridgeDeps, findDeviceRefGluten, type GlutenBatchEntry, paramBatcher } from './helpers';
 import { type GlutenLinkedParamId } from './isGlutenParamId';
 import { restingGlutenValue } from './restingGlutenValue';
 
@@ -16,24 +16,26 @@ type GlutenPatchValue = GlutenPatch[GlutenPatchKey];
 
 export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: number };
 
-export type GlutenCommitMove = { paramId: GlutenPatchKey; sequence: number };
+export type GlutenCommitMove = { paramId: GlutenPatchKey; sequence: number; generation: number };
 
 type ParameterPreview = { panel: GlutenPatchValue; engine: number };
 
 export type ParameterMove = {
     sequence: number;
+    generation: number;
     preview: ParameterPreview | undefined;
     truthRevision: number;
     truthEncoded: number | undefined;
     gestureId: number | null;
+    heldByCommits: number;
 };
 
 type ParameterEntry = {
     deviceId: string;
     paramId: GlutenPatchKey;
+    generation: number;
     nextSequence: number;
     moves: ParameterMove[];
-    commitHolders: number;
     directHolders: Map<number, number>;
     lastReplayRevision: number | undefined;
 };
@@ -57,6 +59,7 @@ let pendingSettlements: PendingSettlement[] = [];
 
 let nextGestureId = 0;
 let truthRevisionCounter = 0;
+let nextGeneration = 0;
 let replayTruthTracking = false;
 let replayStartRevision = 0;
 
@@ -77,9 +80,9 @@ function entryFor(deviceId: string, paramId: GlutenPatchKey): ParameterEntry {
     const entry: ParameterEntry = {
         deviceId,
         paramId,
+        generation: ++nextGeneration,
         nextSequence: 0,
         moves: [],
-        commitHolders: 0,
         directHolders: new Map(),
         lastReplayRevision: undefined,
     };
@@ -100,9 +103,11 @@ function entryHasSurvivingLivePreview(deviceId: string, paramId: GlutenPatchKey,
     if (latest === undefined || latest.preview === undefined || !movesSurviveReplay(entry, latest)) {
         return false;
     }
-    const key = parameterKey(deviceId, paramId);
-    const open = latest.gestureId === null ? openSourceGestures.has(key) : gestureIsOpen(latest.gestureId);
-    return open || entry.commitHolders > 0;
+    const open =
+        latest.gestureId === null
+            ? openSourceGestures.has(parameterKey(deviceId, paramId))
+            : gestureIsOpen(latest.gestureId);
+    return latest.generation === entry.generation && (open || latest.heldByCommits > 0);
 }
 
 function navigationIsActive(): boolean {
@@ -135,10 +140,12 @@ function noteParameterMove<Key extends GlutenPatchKey>(input: {
     const truthEncoded = effectiveTruth(deviceId, paramId);
     const move: ParameterMove = {
         sequence,
+        generation: entry.generation,
         preview: engine === undefined ? undefined : { panel, engine },
         truthRevision: truthRevisionCounter,
         truthEncoded,
         gestureId,
+        heldByCommits: 0,
     };
     entry.moves.push(move);
 
@@ -213,6 +220,10 @@ function abandonGesture(deviceId: string, paramId: GlutenPatchKey): void {
     paramBatcher.cancel(key);
     const affected = removeGestureTargetMoves(gestureId);
     openSourceGestures.delete(key);
+    reconcilePreviewDecision(deviceId, paramId);
+    for (const target of affected) {
+        reconcilePreviewDecision(target.deviceId, target.paramId);
+    }
     pruneUnheldMoves(deviceId, paramId);
     for (const target of affected) {
         pruneUnheldMoves(target.deviceId, target.paramId);
@@ -246,7 +257,7 @@ function protectedLinkedTargets(
 }
 
 function hasCommitHolder(deviceId: string, paramId: GlutenPatchKey): boolean {
-    return (entries.get(parameterKey(deviceId, paramId))?.commitHolders ?? 0) > 0;
+    return (entries.get(parameterKey(deviceId, paramId))?.directHolders.size ?? 0) > 0;
 }
 
 function movesForCommit(
@@ -257,64 +268,64 @@ function movesForCommit(
     const moves: GlutenCommitMove[] = [];
     const source = entries.get(parameterKey(deviceId, key))?.moves.at(-1);
     if (source !== undefined) {
-        moves.push({ paramId: key, sequence: source.sequence });
+        moves.push({ paramId: key, sequence: source.sequence, generation: source.generation });
     }
     for (const { paramId } of linkedWrites) {
         const target = entries.get(parameterKey(deviceId, paramId))?.moves.at(-1);
         if (target !== undefined) {
-            moves.push({ paramId, sequence: target.sequence });
+            moves.push({ paramId, sequence: target.sequence, generation: target.generation });
         }
     }
     return moves;
 }
 
+function commitMoveFor(deviceId: string, commit: GlutenCommitMove) {
+    const entry = entries.get(parameterKey(deviceId, commit.paramId));
+    const move = entry?.moves.find((candidate) => candidate.sequence === commit.sequence);
+    if (entry === undefined || move === undefined || entry.generation !== commit.generation) {
+        return undefined;
+    }
+    return move.generation === commit.generation ? { entry, move } : undefined;
+}
+
 function holdCommitMoves(deviceId: string, key: GlutenPatchKey, moves: readonly GlutenCommitMove[]): void {
-    for (const move of moves) {
-        const entry = entryFor(deviceId, move.paramId);
-        entry.commitHolders += 1;
-        if (move.paramId === key) {
-            entry.directHolders.set(move.sequence, (entry.directHolders.get(move.sequence) ?? 0) + 1);
+    for (const commit of moves) {
+        const held = commitMoveFor(deviceId, commit);
+        if (held === undefined) {
+            continue;
+        }
+        held.move.heldByCommits += 1;
+        if (commit.paramId === key) {
+            held.entry.directHolders.set(commit.sequence, (held.entry.directHolders.get(commit.sequence) ?? 0) + 1);
         }
     }
 }
 
-function hasOpenGesture(entry: ParameterEntry, key: string): boolean {
-    return (
-        openSourceGestures.has(key) ||
-        entry.moves.some((move) => move.gestureId !== null && gestureIsOpen(move.gestureId))
-    );
-}
-
 function pruneIfUnheld(entry: ParameterEntry, key: string): void {
-    if (entry.commitHolders > 0 || hasOpenGesture(entry, key)) {
+    if (
+        openSourceGestures.has(key) ||
+        entry.moves.some((move) => move.heldByCommits > 0 || (move.gestureId !== null && gestureIsOpen(move.gestureId)))
+    ) {
         return;
     }
     entry.moves = [];
 }
 
 function releaseCommitMove(deviceId: string, key: GlutenPatchKey, move: GlutenCommitMove): void {
-    const entry = entries.get(parameterKey(deviceId, move.paramId));
-    if (entry === undefined) {
+    const held = commitMoveFor(deviceId, move);
+    if (held === undefined) {
         return;
     }
+    held.move.heldByCommits = Math.max(0, held.move.heldByCommits - 1);
     if (move.paramId === key) {
-        const remaining = (entry.directHolders.get(move.sequence) ?? 1) - 1;
+        const remaining = (held.entry.directHolders.get(move.sequence) ?? 1) - 1;
         if (remaining > 0) {
-            entry.directHolders.set(move.sequence, remaining);
+            held.entry.directHolders.set(move.sequence, remaining);
         } else {
-            entry.directHolders.delete(move.sequence);
+            held.entry.directHolders.delete(move.sequence);
         }
     }
-    entry.commitHolders = Math.max(0, entry.commitHolders - 1);
-    if (entry.commitHolders === 0) {
-        pruneIfUnheld(entry, parameterKey(deviceId, move.paramId));
-    }
-}
-
-function releaseCommitMoves(deviceId: string, key: GlutenPatchKey, moves: readonly GlutenCommitMove[]): void {
-    for (const move of moves) {
-        releaseCommitMove(deviceId, key, move);
-    }
+    pruneUnheldMoves(deviceId, move.paramId);
 }
 
 function pruneUnheldMoves(deviceId: string, paramId: GlutenPatchKey): void {
@@ -327,7 +338,8 @@ function pruneUnheldMoves(deviceId: string, paramId: GlutenPatchKey): void {
 
 function restoreParameterFromTruth(deviceId: string, paramId: GlutenPatchKey): void {
     const resting = restingGlutenValue(deviceId, paramId);
-    if (resting === undefined) {
+    const ref = findDeviceRefGluten(deviceId);
+    if (resting === undefined || ref === null) {
         return;
     }
     const latest = entries.get(parameterKey(deviceId, paramId))?.moves.at(-1);
@@ -336,36 +348,17 @@ function restoreParameterFromTruth(deviceId: string, paramId: GlutenPatchKey): v
         latest.truthEncoded = resting.encoded;
     }
     setPanelValue(deviceId, paramId, resting.panel);
-    previewSingle(deviceId, paramId, resting.encoded);
+    bridgeDeps.updateDeviceParam(ref.trackId, ref.deviceId, paramId, resting.encoded);
 }
 
 function reconcilePreviewDecision(deviceId: string, paramId: GlutenPatchKey): void {
     const entry = entries.get(parameterKey(deviceId, paramId));
-    const latest = entry?.moves.at(-1);
-    if (entry === undefined || latest === undefined) {
-        return;
+    const preview = entry?.moves.at(-1)?.preview;
+    if (entry === undefined || preview === undefined || !entryHasSurvivingLivePreview(deviceId, paramId, entry)) {
+        return restoreParameterFromTruth(deviceId, paramId);
     }
-    if (!movesSurviveReplay(entry, latest)) {
-        restoreParameterFromTruth(deviceId, paramId);
-        return;
-    }
-    if (latest.preview !== undefined) {
-        setPanelValue(deviceId, paramId, latest.preview.panel);
-        previewSingle(deviceId, paramId, latest.preview.engine);
-    }
-}
-
-function reconcileGestureTarget(deviceId: string, paramId: GlutenPatchKey): void {
-    const entry = entries.get(parameterKey(deviceId, paramId));
-    if (entry !== undefined && entryHasSurvivingLivePreview(deviceId, paramId, entry)) {
-        const latest = entry.moves.at(-1);
-        if (latest?.preview !== undefined) {
-            setPanelValue(deviceId, paramId, latest.preview.panel);
-            previewSingle(deviceId, paramId, latest.preview.engine);
-        }
-        return;
-    }
-    restoreParameterFromTruth(deviceId, paramId);
+    setPanelValue(deviceId, paramId, preview.panel);
+    previewSingle(deviceId, paramId, preview.engine);
 }
 
 function reapplyNewerPreviews(deviceId: string, moves: readonly GlutenCommitMove[]): void {
@@ -406,14 +399,20 @@ function settleCommit(
     moves: readonly GlutenCommitMove[],
     reapplyParams: readonly GlutenPatchKey[] = []
 ): void {
+    const generation = moves[0]?.generation;
     const settle = (): void => {
+        if (generation === undefined || entries.get(parameterKey(deviceId, key))?.generation !== generation) {
+            return;
+        }
         try {
             restoreSettledMove(deviceId, moves);
             for (const paramId of reapplyParams) {
                 reconcilePreviewDecision(deviceId, paramId);
             }
         } finally {
-            releaseCommitMoves(deviceId, key, moves);
+            for (const move of moves) {
+                releaseCommitMove(deviceId, key, move);
+            }
         }
     };
     if (navigationIsActive()) {
@@ -478,7 +477,7 @@ function recordReplayTruthChanges(): void {
         reconcilePreviewDecision(source.deviceId, source.paramId);
     }
     for (const target of affectedTargets.values()) {
-        reconcileGestureTarget(target.deviceId, target.paramId);
+        reconcilePreviewDecision(target.deviceId, target.paramId);
     }
 }
 
@@ -595,6 +594,7 @@ function isGlutenParamPreviewLive(deviceId: string, paramId: GlutenPatchKey): bo
 function resetLedger(): void {
     paramBatcher.cancelAll();
     entries.clear();
+    nextGeneration += 1;
     truthBeforeReplay.clear();
     gestureLinkedTargets.clear();
     gestureSources.clear();
@@ -607,6 +607,7 @@ function resetLedger(): void {
 }
 
 function clearDevicePreviews(deviceId: string): void {
+    nextGeneration += 1;
     for (const entry of entries.values()) {
         if (entry.deviceId === deviceId) {
             paramBatcher.cancel(parameterKey(entry.deviceId, entry.paramId));

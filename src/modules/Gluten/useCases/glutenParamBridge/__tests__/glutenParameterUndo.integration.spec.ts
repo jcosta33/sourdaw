@@ -641,6 +641,157 @@ describe('Gluten parameter changes are undoable', () => {
         });
     });
 
+    it('restores the first Amount truth when the closed return settles first', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const firstStarted = Promise.withResolvers<void>();
+        const firstRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'amount' && action.payload.value === 90) {
+                        const result = transactionScope(() => realHandler.execute(action, context));
+                        firstStarted.resolve();
+                        await firstRelease.promise;
+                        return result;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await firstStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80, true);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(80);
+        });
+
+        firstRelease.resolve();
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(90);
+            expect(storedParam('threshold')).toBe(-36.5);
+            expect(storedParam('ratio')).toBe(7.4);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(90);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-36.5);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
+            expect(lastEngineWrite('amount')).toBe(90);
+            expect(lastEngineWrite('threshold')).toBe(-36.5);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
+        });
+    });
+
+    it('restores the first Amount targets when the closed Threshold commit settles first', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const firstStarted = Promise.withResolvers<void>();
+        const firstRelease = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'amount' && action.payload.value === 90) {
+                        const result = transactionScope(() => realHandler.execute(action, context));
+                        firstStarted.resolve();
+                        await firstRelease.promise;
+                        return result;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await firstStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20);
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-20);
+        });
+
+        firstRelease.resolve();
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(90);
+            expect(storedParam('threshold')).toBe(-36.5);
+            expect(storedParam('ratio')).toBe(7.4);
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(90);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-36.5);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(7.4);
+            expect(lastEngineWrite('amount')).toBe(90);
+            expect(lastEngineWrite('threshold')).toBe(-36.5);
+            expect(lastEngineWrite('ratio')).toBe(7.4);
+        });
+    });
+
+    it("does not treat an upstream Amount commit as Threshold's own pending commit", async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const amountStarted = Promise.withResolvers<void>();
+        const amountRelease = Promise.withResolvers<void>();
+        const noopActions: string[] = [];
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                isNoop: (action, context) => {
+                    noopActions.push(`${action.payload.paramId}:${action.payload.value}`);
+                    return realHandler.isNoop?.(action, context) ?? false;
+                },
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'amount' && action.payload.value === 90) {
+                        amountStarted.resolve();
+                        await amountRelease.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await amountStarted.promise;
+        noopActions.length = 0;
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -12);
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+            expect(lastEngineWrite('threshold')).toBe(-12);
+        });
+        expect(noopActions).toEqual([]);
+
+        amountRelease.resolve();
+        await vi.waitFor(() => {
+            expect(storedParam('amount')).toBe(90);
+        });
+    });
+
     it('uses linkedValues pins when a resting Amount release dispatches behind a pending target commit', async () => {
         trackStore.set({
             tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
@@ -952,14 +1103,66 @@ describe('Gluten parameter changes are undoable', () => {
         expect(engineWrites).toHaveLength(writesAfterReset);
     });
 
+    it('ignores an old commit settlement after reset reuses the device and sequence', async () => {
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const oldStarted = Promise.withResolvers<void>();
+        const oldRelease = Promise.withResolvers<void>();
+        let oldReturned = false;
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'threshold' && action.payload.value === -9) {
+                        oldStarted.resolve();
+                        await oldRelease.promise;
+                        oldReturned = true;
+                        return { status: 'no-write' };
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await oldStarted.promise;
+        resetGlutenForProject();
+        trackStore.set({
+            tracks: [glutenBus({ threshold: -30, ratio: 4 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -12, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+        expect(lastEngineWrite('threshold')).toBe(-12);
+
+        oldRelease.resolve();
+        await vi.waitFor(() => {
+            expect(oldReturned).toBe(true);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
+            expect(lastEngineWrite('threshold')).toBe(-12);
+        });
+    });
+
     it('abandons an open gesture when its release is refused', async () => {
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
         await flushRafBatch();
-        const writesBeforeRelease = engineWrites.length;
+        const track = trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Expected the Gluten track');
+        }
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
 
         agentProjectRepairStateStore.set(repairRequired);
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
-        expect(engineWrites).toHaveLength(writesBeforeRelease);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+        expect(lastEngineWrite('threshold')).toBe(-24);
 
         agentProjectRepairStateStore.set(null);
         hydrateGlutenPatchFromProject(DEVICE_ID);
