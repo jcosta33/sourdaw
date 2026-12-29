@@ -46,7 +46,6 @@ import {
 import { type StripAutomationWritesEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
-
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 
 /** The declared descriptor law, as the composition-root seam or an export's capture carries it. */

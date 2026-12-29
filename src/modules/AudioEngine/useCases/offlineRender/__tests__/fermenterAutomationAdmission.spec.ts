@@ -33,11 +33,13 @@ describe('Fermenter automation admission', () => {
         const offline = createOfflineDeviceAutomationLaw(track.devices, parameterLaw);
         const native = nativeBuiltinAutomation({ source: parameterLaw, stripTracks: [track] }).law;
         for (const law of [offline, native]) {
-            expect(law?.acceptsAutomation({ deviceId: 'sparse', deviceType: 'fermenter', parameterId: 'eqLowFreq' })).toBe(true);
-            expect(law?.acceptsAutomation({ deviceId: 'sparse', deviceType: 'fermenter', parameterId: 'macro0' })).toBe(false);
-            expect(law?.acceptsAutomation({ deviceId: 'sparse', deviceType: 'fermenter', parameterId: 'unknown' })).toBe(false);
-            expect(law?.acceptsAutomation({ deviceId: 'invalid', deviceType: 'fermenter', parameterId: 'eqLowFreq' })).toBe(false);
-            expect(law?.acceptsAutomation({ deviceId: 'other', deviceType: 'gluten', parameterId: 'amount' })).toBe(false);
+            const accepts = (deviceId: string, deviceType: string, parameterId: string) =>
+                law?.acceptsAutomation({ deviceId, deviceType, parameterId });
+            expect(accepts('sparse', 'fermenter', 'eqLowFreq')).toBe(true);
+            expect(accepts('sparse', 'fermenter', 'macro0')).toBe(false);
+            expect(accepts('sparse', 'fermenter', 'unknown')).toBe(false);
+            expect(accepts('invalid', 'fermenter', 'eqLowFreq')).toBe(false);
+            expect(accepts('other', 'gluten', 'amount')).toBe(false);
         }
         expect(track.devices[0]?.parameterValues).toEqual({});
     });

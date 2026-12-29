@@ -2,7 +2,8 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type ModulatorMapping } from '../../models/Modulator';
 
-import { modulationDependenciesPort, readAutomationValues } from './modulationDependencies';
+import { modulationDependenciesPort } from './modulationDependencies';
+import { readAutomationValues } from './readAutomationValues';
 
 type ResolveModulationBindingOutput = {
     baseValue: number;

@@ -1,5 +1,4 @@
-import { FERMENTER_PARAMS } from '../models/FermenterPatch';
-import { fromFermenterDeviceState, readFermenterPatchFromProjectDevice } from '../models/FermenterPatchState';
+import { readFermenterPatchFromProjectDevice } from '../models/FermenterPatchState';
 
 type FermenterProjectDevice = {
     parameterValues?: Readonly<Record<string, number>>;
@@ -33,19 +32,3 @@ export function readFermenterEngineParameterValues(device: FermenterProjectDevic
     return values;
 }
 
-export function readFermenterAutomationParameterValues(
-    device: FermenterProjectDevice
-): Readonly<Record<string, number>> | null {
-    if (device.deviceState !== undefined && fromFermenterDeviceState(device.deviceState) === null) {
-        return null;
-    }
-    const values = readFermenterEngineParameterValues(device);
-    const declared: Record<string, number> = {};
-    for (const parameter of FERMENTER_PARAMS) {
-        const value = values[parameter.id];
-        if (value !== undefined) {
-            declared[parameter.id] = value;
-        }
-    }
-    return declared;
-}

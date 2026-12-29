@@ -8,7 +8,8 @@ import { isRecordingAutomationByKey } from '../automationRecording/isRecordingAu
 import { makeKey } from '../automationRecording/makeKey';
 
 import { computeModulatorValue } from './computeModulatorValue';
-import { modulationDependenciesPort, readAutomationValues } from './modulationDependencies';
+import { modulationDependenciesPort } from './modulationDependencies';
+import { readAutomationValues } from './readAutomationValues';
 import {
     appliedModulationValues,
     modulationParamSlew,

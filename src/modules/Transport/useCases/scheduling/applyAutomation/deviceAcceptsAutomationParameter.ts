@@ -3,7 +3,6 @@ import {
     getAutomationDeviceDescriptor,
     isDeviceParameterAutomatable,
 } from '#/modules/Arrangement/useCases';
-
 import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases';
 
 /**

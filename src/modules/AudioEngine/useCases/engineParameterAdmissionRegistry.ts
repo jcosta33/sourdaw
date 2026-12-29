@@ -11,21 +11,17 @@ type AutomationAdmission = (device: EngineParameterDevice) => Readonly<Record<st
 type EngineParameterAdmissions = Readonly<Record<string, EngineParameterAdmission>>;
 
 let automationAdmissions: ReadonlyMap<string, AutomationAdmission> = new Map();
-const automationValues = new WeakMap<
-    EngineParameterDevice,
-    {
-        values: EngineParameterDevice['parameterValues'];
-        state: unknown;
-        result: Readonly<Record<string, number>> | null;
-    }
->();
+type CachedAutomationValues = {
+    values: EngineParameterDevice['parameterValues'];
+    state: unknown;
+    result: Readonly<Record<string, number>> | null;
+};
+
+const automationValues = new WeakMap<EngineParameterDevice, CachedAutomationValues>();
 
 let registeredAdmissions: ReadonlyMap<string, EngineParameterAdmission> | null = null;
 
-function findChangedDeviceType<T>(
-    current: ReadonlyMap<string, T>,
-    next: ReadonlyMap<string, T>
-): string | null {
+function findChangedDeviceType<T>(current: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>): string | null {
     for (const deviceType of new Set([...current.keys(), ...next.keys()])) {
         if (current.get(deviceType) !== next.get(deviceType)) {
             return deviceType;

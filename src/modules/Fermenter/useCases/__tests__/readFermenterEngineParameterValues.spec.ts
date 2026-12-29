@@ -7,7 +7,8 @@ import { DEFAULT_PATCH } from '../../models/FermenterPatch';
 import { cloneFermenterPatch, toFermenterDeviceState } from '../../models/FermenterPatchState';
 import { fermenterStore } from '../../stores/fermenterStore';
 import { hydrateFermenterFromProject } from '../hydrateFermenterFromProject';
-import { readFermenterAutomationParameterValues, readFermenterEngineParameterValues } from '../readFermenterEngineParameterValues';
+import { readFermenterAutomationParameterValues } from '../readFermenterAutomationParameterValues';
+import { readFermenterEngineParameterValues } from '../readFermenterEngineParameterValues';
 
 function defaultValues(): Record<string, number> {
     const values: Record<string, number> = {};

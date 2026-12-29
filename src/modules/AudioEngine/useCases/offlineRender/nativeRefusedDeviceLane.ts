@@ -34,7 +34,9 @@ import { type StripAutomationDeviceEntry } from './projectStripAutomationWrites'
 function namesDeviceOnStrip(lane: AutomationLane, track: Track): boolean {
     const separatorIndex = lane.parameterId.indexOf(':');
     if (separatorIndex < 0) {
-        return track.devices.some((device) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[lane.parameterId] !== undefined);
+        return track.devices.some(
+            (device) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[lane.parameterId] !== undefined
+        );
     }
     const ownerId = lane.parameterId.slice(0, separatorIndex);
     return track.devices.some((device) => device.id === ownerId || device.type === ownerId);

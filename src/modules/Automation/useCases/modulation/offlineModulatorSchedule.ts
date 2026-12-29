@@ -2,7 +2,8 @@ import { type Modulator } from '../../models/Modulator';
 import { modulationStore } from '../../stores/modulationStore';
 
 import { computeModulatorValue } from './computeModulatorValue';
-import { modulationDependenciesPort, readAutomationValues } from './modulationDependencies';
+import { modulationDependenciesPort } from './modulationDependencies';
+import { readAutomationValues } from './readAutomationValues';
 
 /**
  * The offline evaluation of the modulator rack — the render-side half of live
