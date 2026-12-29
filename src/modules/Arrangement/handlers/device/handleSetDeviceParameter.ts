@@ -300,13 +300,12 @@ function handleGuardedSetDeviceParameter(
         action.payload.paramId,
         valueForParameterWrite(action),
         {
-            ...(action.payload.deleteParameter ? { deleteParameter: true } : {}),
+            deleteParameter: action.payload.deleteParameter,
             linkedValues: recordedLinkedValues(action.payload.linkedValues, context, skipLinkedParameters),
-            ...(skipLinkedParameters ? { skipLinkedParameters: true } : {}),
-            ...(context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent())
-                ? { projectOnly: true }
-                : {}),
-            ...(runtimeAuthority ? { runtimeOwner: runtimeAuthority.owner } : {}),
+            skipLinkedParameters,
+            projectOnly:
+                context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent()),
+            runtimeOwner: runtimeAuthority?.owner,
             automationRecordingPolicy: action.payload.automationRecordingPolicy,
         }
     );
@@ -447,7 +446,6 @@ type ReplayActionPayload = {
 };
 
 function buildParameterReplayActions(payload: DescribePayload, snapshot: DescribeSnapshot) {
-    const skipLinkedOption = payload.skipLinkedParameters === true ? { skipLinkedParameters: true } : {};
     const {
         expectedTrackId,
         expectedDeviceType,
@@ -476,7 +474,7 @@ function buildParameterReplayActions(payload: DescribePayload, snapshot: Describ
         expectedDeviceIds: [...expectedDeviceIds],
         expectedValue: committedValue,
         expectedValuePresent: true,
-        ...skipLinkedOption,
+        skipLinkedParameters: payload.skipLinkedParameters,
     };
     const redoPayload: ReplayActionPayload = {
         deviceId: payload.deviceId,
@@ -487,7 +485,7 @@ function buildParameterReplayActions(payload: DescribePayload, snapshot: Describ
         expectedDeviceIds: [...expectedDeviceIds],
         expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
         expectedValuePresent: expectedPreviousValuePresent,
-        ...skipLinkedOption,
+        skipLinkedParameters: payload.skipLinkedParameters,
     };
     if (expectedTrackFrozen !== undefined) {
         inversePayload.expectedTrackFrozen = expectedTrackFrozen;
