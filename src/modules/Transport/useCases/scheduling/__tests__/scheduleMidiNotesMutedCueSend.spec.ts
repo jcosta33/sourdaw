@@ -371,20 +371,18 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         (tempoMapStore as { value: unknown }).value = { changes: [] };
         (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
         (midiStore as { value: unknown }).value = {
-            notesByClipId: {
-                ...Object.fromEntries(
-                    [...padIds, 'synth'].map((id) => [
-                        `clip-${id}`,
-                        [1, 5].map((beat) => ({
-                            id: `${id}-${beat}`,
-                            pitch: 60,
-                            startBeat: beat,
-                            duration: 0.5,
-                            velocity: 100,
-                        })),
-                    ])
-                ),
-            },
+            notesByClipId: Object.fromEntries(
+                [...padIds, 'synth'].map((id) => [
+                    `clip-${id}`,
+                    [1, 5].map((beat) => ({
+                        id: `${id}-${beat}`,
+                        pitch: 60,
+                        startBeat: beat,
+                        duration: 0.5,
+                        velocity: 100,
+                    })),
+                ])
+            ),
         };
         vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
             clips.map((clip) => ({

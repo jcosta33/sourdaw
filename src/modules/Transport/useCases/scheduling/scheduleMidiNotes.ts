@@ -955,9 +955,10 @@ export async function scheduleMidiNotes(
             // per note (drumKitDef | drumKit | toasterChild | workletSynth |
             // faust | default synth).
             const toasterTarget = resolveToasterTarget(track, tracks, strip);
-            const withheldPadIndexes = toasterTarget
-                ? readSoloWithheldPadIndexes(toasterTarget.device.id)
-                : new Set<number>();
+            let withheldPadIndexes: ReadonlySet<number> = new Set<number>();
+            if (toasterTarget) {
+                withheldPadIndexes = readSoloWithheldPadIndexes(toasterTarget.device.id);
+            }
             const toasterRoute = toasterTarget
                 ? {
                       controls: toasterTarget.controls,
