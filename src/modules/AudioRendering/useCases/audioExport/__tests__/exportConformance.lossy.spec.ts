@@ -2,16 +2,12 @@
 /**
  * NIGHTLY-ONLY conformance suite for the timing of the lossy export paths: Ogg Vorbis and MP3.
  *
- * PR CI must not run it. The gate is off by default, so a normal `pnpm test:run` collects zero
+ * PR CI must not run it. The gate is off by default, so a normal test run collects zero
  * cases here and loads no product code (the product is imported inside `beforeAll`, behind the
- * gate). The nightly job sets `SOURDAW_EXPORT_CONFORMANCE=1`. To run it locally:
- *
- *   SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *       pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.lossy.spec.ts
+ * gate). The nightly job sets `SOURDAW_EXPORT_CONFORMANCE=1`.
  *
  * Scope. Ogg Vorbis and MP3 are covered. Opus decoded alignment is not measured because the repo
- * ships no Opus decoder (its container pre-skip and granule fields are covered in
- * `opusEncoder.spec.ts`).
+ * ships no Opus decoder.
  *
  * Every measurement decodes the bytes `streamExport` wrote with the shipped symphonia decoder.
  * A musician who exports a loop or a take needs the file to land where the project put it:

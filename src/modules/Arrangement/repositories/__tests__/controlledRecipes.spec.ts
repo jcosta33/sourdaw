@@ -130,7 +130,7 @@ describe('controlled authored recipes', () => {
             const parameterIdsForRecipe =
                 entry.windows.length === 5 ? [...parameterIds[entry.device], 'comp-knee'] : parameterIds[entry.device];
             // A compressor step states Auto Makeup on: its windows were voiced
-            // with the browser's makeup gain in the output (ADR 0064).
+            // with the browser's makeup gain in the output.
             const autoMakeup =
                 entry.device === 'builtin-compressor' ? [{ paramId: 'comp-auto-makeup', minimum: 1, maximum: 1 }] : [];
             expect(recipe).toBeDefined();

@@ -7,8 +7,8 @@ import { type BuiltinDeviceType, resolveBuiltinDeviceType } from '#/utils/builti
  * restoration must create a new one, and a chain reorder rebinds each moved
  * owner, so live state keyed by that object follows the device through undo
  * and redo. Exhaustive over the vocabulary, so a new built-in id fails to
- * compile here until someone decides whether its history tracks the owner
- * (ADR 0063). Only `grinder` itself is tracked.
+ * compile here until someone decides whether its history tracks the owner.
+ * Only `grinder` itself is tracked.
  */
 const DEVICE_PATCH_OWNER_TRACKING_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: boolean } = {
     'builtin-eq': false,
