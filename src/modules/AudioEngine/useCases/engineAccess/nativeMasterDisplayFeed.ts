@@ -15,9 +15,11 @@ import { readAudioEngine } from './readAudioEngine';
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
 const PUMP_IDLE_TIMEOUT_MS = 250;
+const RESET_WARN_INTERVAL_MS = 10_000;
 
 type MasterFeedState = {
     composite: MasterDisplayAnalysers | null;
+    failedCompositeContext: BaseAudioContext | null;
     running: boolean;
     epoch: number;
     readInFlight: boolean;
@@ -26,12 +28,14 @@ type MasterFeedState = {
     observedFeedEpoch: number;
     observedRearmEpoch: number;
     lastConsumerAt: number;
+    lastResetWarnAt: number | null;
     leftBuffer: Float32Array | null;
     rightBuffer: Float32Array | null;
 };
 
 const state: MasterFeedState = {
     composite: null,
+    failedCompositeContext: null,
     running: false,
     epoch: 0,
     readInFlight: false,
@@ -40,6 +44,7 @@ const state: MasterFeedState = {
     observedFeedEpoch: -1,
     observedRearmEpoch: -1,
     lastConsumerAt: 0,
+    lastResetWarnAt: null,
     leftBuffer: null,
     rightBuffer: null,
 };
@@ -90,6 +95,17 @@ function syncDiscontinuityIfNeeded(): void {
     state.composite.ring.flush();
 }
 
+function reportResetFailure(error: unknown): void {
+    const now = performance.now();
+
+    if (state.lastResetWarnAt !== null && now - state.lastResetWarnAt < RESET_WARN_INTERVAL_MS) {
+        return;
+    }
+
+    state.lastResetWarnAt = now;
+    logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
+}
+
 function runRustResetStep(): void {
     if (!state.pendingRustReset || state.resetInFlight) {
         return;
@@ -102,11 +118,12 @@ function runRustResetStep(): void {
             // normal reads; otherwise `pendingRustReset` stays set for a retry.
             if (state.epoch === epoch && state.running) {
                 state.pendingRustReset = false;
+                state.lastResetWarnAt = null;
             }
             return;
         })
         .catch((error: unknown) => {
-            logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
+            reportResetFailure(error);
         })
         .finally(() => {
             state.resetInFlight = false;
@@ -200,6 +217,7 @@ function startPump(composite: MasterDisplayAnalysers): void {
     // Cold start / restart after idle: drain the Rust rings the callback filled
     // while nobody read them before issuing any normal PCM poll.
     state.pendingRustReset = true;
+    state.lastResetWarnAt = null;
     state.epoch += 1;
     state.running = true;
     composite.ring.flush();
@@ -218,6 +236,7 @@ function startPump(composite: MasterDisplayAnalysers): void {
  */
 export function getNativeMasterDisplayAnalysers(): MasterDisplayAnalysers | null {
     if (!isNativeMasterFeedActive()) {
+        state.failedCompositeContext = null;
         if (state.running) {
             stopPump();
         }
@@ -230,13 +249,19 @@ export function getNativeMasterDisplayAnalysers(): MasterDisplayAnalysers | null
         disposeComposite();
     }
 
+    if (state.failedCompositeContext === engine.context) {
+        return null;
+    }
+
     let composite = state.composite;
     if (!composite) {
         composite = createMasterDisplayAnalysers(engine);
         if (!composite) {
+            state.failedCompositeContext = engine.context;
             return null;
         }
         state.composite = composite;
+        state.failedCompositeContext = null;
     }
 
     state.lastConsumerAt = performance.now();

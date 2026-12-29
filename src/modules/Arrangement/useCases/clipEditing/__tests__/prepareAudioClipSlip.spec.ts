@@ -185,4 +185,41 @@ describe('canonical audio slip source translation', () => {
             ).toBeNull();
         }
     });
+
+    it('does not write a promoted selected take span into baseGapAudioSources when slipping with empty activeCompRegions', () => {
+        const existingGap = {
+            startBeat: 4,
+            audioOffsetSeconds: 2.25,
+            audioLoopStartSeconds: 2.25,
+            audioLoopPassEntrySeconds: 2.25,
+            audioLoopPassOriginBeat: 4,
+            loopOriginBeat: 4,
+            loopLength: 2,
+        };
+        const lane: TakeLane = {
+            id: 'lane',
+            trackId: 't',
+            takes: [
+                {
+                    id: 'promoted',
+                    clipId: 'c',
+                    name: 'Promoted',
+                    startBeat: 0,
+                    endBeat: 4,
+                    selected: true,
+                    sourceOffsetBeats: 4,
+                    sourceOffsetSeconds: 2,
+                },
+            ],
+            activeCompRegions: [],
+            baseGapAudioSources: [{ clipId: 'c', startBeat: 4, endBeat: 6, audioSource: existingGap }],
+        };
+        const before = { clip: clip(), lanes: [lane] };
+        const after = prepareAudioClipSlip(before, 0.7, timeline);
+        expect(after).not.toBeNull();
+        expect(after!.lanes[0]!.baseGapAudioSources?.map((tile) => [tile.startBeat, tile.endBeat])).toEqual([
+            [4, 6],
+            [6, 8],
+        ]);
+    });
 });

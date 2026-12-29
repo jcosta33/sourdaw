@@ -422,8 +422,17 @@ echo "other-pass=$*"
         }
     }
 
-    it('routes focused files only to the engines whose full pass covers them', () => {
-        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+    it('sends every ordinary focused file to ESLint and the Oxlint passes', () => {
+        const targets = [
+            'src/a.ts',
+            'eslint.config.mjs',
+            'scripts/example.mjs',
+            'scripts/example.cjs',
+            'src/app/example.mts',
+            'src/app/example.cts',
+            'tests/e2e/fixtures/hmrDisconnect/App.js',
+            'scripts/tool.mjs',
+        ];
         const result = runTargets(targets);
 
         expect(result.status, result.stderr).toBe(0);
@@ -434,23 +443,12 @@ echo "other-pass=$*"
             lines.find((line) => line.startsWith('other-pass=exec oxlint --no-error-on-unmatched-pattern')) ?? '';
         const quality = result.stderr.split('\n').find((line) => line.startsWith('quality-args=')) ?? '';
 
-        expect(eslint).toContain('src/a.ts');
-        expect(eslint).not.toContain('App.js');
-        expect(eslint).not.toContain('tool.mjs');
         for (const target of targets) {
+            expect(eslint).toContain(target);
             expect(oxlint).toContain(target);
             expect(plugins).toContain(target);
             expect(quality).toContain(target);
         }
-    });
-
-    it('skips ESLint for a focused run whose files only Oxlint covers', () => {
-        const targets = ['tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
-        const result = runTargets(targets);
-
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).not.toContain('other-pass=exec eslint ');
-        expect(result.stdout).toContain('lint: oxlint-quality passed');
     });
 
     it.each([false, true])('enforces identical counts with an unmodified ledger (fix=%s)', (fix) => {
