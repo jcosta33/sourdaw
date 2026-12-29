@@ -56,7 +56,7 @@ export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabled
         gap={2}
         aria-disabled="true"
         {...props}
-        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable"
+        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable forced-colors:text-[GrayText] forced-colors:[&_*]:text-[GrayText]"
     >
         {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
         <span className="text-caption leading-[16px]">{children}</span>
@@ -83,7 +83,9 @@ export const DawMenuButton = ({
     ...props
 }: DawMenuButtonProps): ReactElement => {
     // Icons and shortcuts may carry their own colour, so the disabled colour reaches their descendants too.
-    const unavailableClassName = props.disabled ? 'text-label-unavailable [&_*]:text-label-unavailable' : '';
+    const unavailableClassName = props.disabled
+        ? 'text-label-unavailable [&_*]:text-label-unavailable forced-colors:text-[GrayText] forced-colors:[&_*]:text-[GrayText]'
+        : '';
 
     return (
         <Row

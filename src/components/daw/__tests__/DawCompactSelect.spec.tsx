@@ -45,6 +45,16 @@ describe('DawCompactSelect', () => {
         expect(select.className).not.toMatch(/opacity-/u);
     });
 
+    it('takes the system grey when disabled under forced colours', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" disabled>
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+
+        expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('forced-colors:disabled:text-[GrayText]');
+    });
+
     it('draws the panel size 28px high with its own chevron and line height, weighted by its size alone', () => {
         render(
             <>

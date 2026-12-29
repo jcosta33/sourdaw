@@ -180,7 +180,7 @@ const ChordEmptyMenu = ({
                 variant="bare"
                 size="bare"
                 type="button"
-                className={TRACK_ACTION_CLASS}
+                className={cn(TRACK_ACTION_CLASS, enabled ? 'daw-key-quiet daw-quiet-chosen' : '')}
                 disabled={pending}
                 onClick={(event) => onToggleEnabled(event.detail === 0)}
                 role="menuitemcheckbox"

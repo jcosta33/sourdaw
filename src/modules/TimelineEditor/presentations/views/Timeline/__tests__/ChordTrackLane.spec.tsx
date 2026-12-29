@@ -879,19 +879,44 @@ describe('ChordTrackLane', () => {
 
         for (const name of ['Quality', 'Root']) {
             const options = within(screen.getByRole('group', { name })).getAllByRole('menuitemradio');
+            const chosen = options.filter((option) => option.getAttribute('aria-checked') === 'true');
+            const chosenWithQuietClass = chosen.filter((option) => option.classList.contains('daw-quiet-chosen'));
+            const unchosenWithQuietClass = options
+                .filter((option) => option.getAttribute('aria-checked') !== 'true')
+                .filter((option) => option.classList.contains('daw-quiet-chosen'));
+
             expect(options.length).toBeGreaterThan(0);
+            expect(chosen).toHaveLength(1);
+            expect(chosenWithQuietClass).toHaveLength(1);
+            expect(unchosenWithQuietClass).toHaveLength(0);
             for (const option of options) {
                 expect(option).toBeDisabled();
                 expect(option).toHaveClass('daw-key-quiet', 'disabled:opacity-100');
                 expect(option).not.toHaveClass('disabled:opacity-50');
-                if (option.getAttribute('aria-checked') === 'true') {
-                    expect(option).toHaveClass('daw-quiet-chosen');
-                } else {
-                    expect(option).not.toHaveClass('daw-quiet-chosen');
-                }
             }
-            expect(options.filter((option) => option.getAttribute('aria-checked') === 'true')).toHaveLength(1);
         }
+    });
+
+    it('keeps a chosen Harmonic following quiet while pending and an unchosen disabled entry unavailable', () => {
+        mockChordState = { enabled: true, events: [] };
+        chordTrackStore.set({ enabled: true, events: [] });
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add C' }));
+
+        const following = screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' });
+        expect(following).toHaveAttribute('aria-checked', 'true');
+        expect(following).toBeDisabled();
+        expect(following).toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
+        expect(following.className).not.toMatch(/disabled:opacity-50/u);
+
+        const clear = screen.getByRole('menuitem', { name: 'Clear all chords' });
+        expect(clear).toBeDisabled();
+        expect(clear).toHaveClass('disabled:text-label-unavailable', 'disabled:opacity-100');
+        expect(clear).not.toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
     });
 
     it('implements APG menu navigation, dismissal, and opener focus restoration', () => {

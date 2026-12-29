@@ -59,6 +59,10 @@ describe('DawMenuParts', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         const button = screen.getByRole('button', { name: /Save/ });
         expect(button).toHaveClass('disabled:text-label-unavailable');
+        expect(button).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]',
+            'forced-colors:disabled:[&_*]:text-[GrayText]'
+        );
         expect(button.className).not.toMatch(/opacity-(?!100)/u);
     });
 
@@ -74,8 +78,18 @@ describe('DawMenuParts', () => {
         );
         const slot = screen.getByTestId('icon').parentElement;
         const shortcut = screen.getByText('⌘D');
-        expect(slot).toHaveClass('text-label-unavailable', '[&_*]:text-label-unavailable');
-        expect(shortcut).toHaveClass('text-label-unavailable', '[&_*]:text-label-unavailable');
+        expect(slot).toHaveClass(
+            'text-label-unavailable',
+            '[&_*]:text-label-unavailable',
+            'forced-colors:text-[GrayText]',
+            'forced-colors:[&_*]:text-[GrayText]'
+        );
+        expect(shortcut).toHaveClass(
+            'text-label-unavailable',
+            '[&_*]:text-label-unavailable',
+            'forced-colors:text-[GrayText]',
+            'forced-colors:[&_*]:text-[GrayText]'
+        );
         expect(shortcut).not.toHaveClass('text-text-tertiary');
     });
 
@@ -83,6 +97,7 @@ describe('DawMenuParts', () => {
         render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
         const row = screen.getByText('No').closest('[aria-disabled="true"]');
         expect(row).toHaveClass('text-label-unavailable');
+        expect(row).toHaveClass('forced-colors:text-[GrayText]', 'forced-colors:[&_*]:text-[GrayText]');
         expect(row?.className ?? '').not.toMatch(/opacity-(?!100)/u);
     });
 });

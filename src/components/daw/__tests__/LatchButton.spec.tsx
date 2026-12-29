@@ -223,6 +223,11 @@ describe('LatchButton — disabled state', () => {
 
         expect(button).toHaveClass('disabled:text-label-unavailable', 'disabled:unavailable-lamp');
         expect(label).toHaveClass('group-disabled/latch:text-label-unavailable');
+        expect(button).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]',
+            'forced-colors:disabled:[&_*]:text-[GrayText]'
+        );
+        expect(label).toHaveClass('forced-colors:group-disabled/latch:text-[GrayText]');
         expect(button.className).not.toMatch(/disabled:opacity-(?!100)/u);
     });
 });

@@ -108,7 +108,7 @@ export function LatchButton({
                 'group/latch relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
-                'disabled:pointer-events-none disabled:text-label-unavailable disabled:unavailable-lamp',
+                'disabled:pointer-events-none disabled:text-label-unavailable disabled:unavailable-lamp forced-colors:disabled:text-[GrayText] forced-colors:disabled:[&_*]:text-[GrayText]',
 
                 // Hardware layout size
                 sizeStyles[size],
@@ -123,7 +123,8 @@ export function LatchButton({
                 className={cn(
                     'flex items-center gap-1.5',
                     labelClassName,
-                    'group-disabled/latch:text-label-unavailable'
+                    'group-disabled/latch:text-label-unavailable',
+                    'forced-colors:group-disabled/latch:text-[GrayText]'
                 )}
             >
                 {children}
