@@ -104,7 +104,12 @@ describe('EQCurve', () => {
         const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, rectWidth, rectHeight) => {
             backgrounds.push({ x, y, width: rectWidth, height: rectHeight, color: ctx.fillStyle });
         });
-        const fillText = vi.spyOn(ctx, 'fillText');
+        const labelColors: Array<string | CanvasGradient | CanvasPattern> = [];
+        const fillText = vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (text === '0 dB') {
+                labelColors.push(ctx.fillStyle);
+            }
+        });
         const stroke = vi.spyOn(ctx, 'stroke');
         spyOnGetContext(ctx);
 
@@ -118,12 +123,15 @@ describe('EQCurve', () => {
         const backingIndex = backgrounds.findIndex(
             (background) =>
                 background.color === LIGHT_THEME_TOKENS['--color-bg-well'] &&
+                background.width <= 35 &&
+                background.height <= 17 &&
                 background.x <= label[1] &&
                 background.y <= label[2] - 9 &&
                 background.x + background.width >= label[1] + 22 &&
                 background.y + background.height >= label[2] + 2
         );
         expect(backingIndex).toBeGreaterThanOrEqual(0);
+        expect(labelColors).toEqual([LIGHT_THEME_TOKENS['--color-text-secondary']]);
         expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeGreaterThan(lastStrokeOrder);
         expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(labelOrder);
         expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
