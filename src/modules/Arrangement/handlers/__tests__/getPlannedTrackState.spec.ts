@@ -6,6 +6,8 @@ import { createTrack, type MidiFxDevice } from '../../models/Track';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { getPlannedTrackState, plannedTrackByActionType } from '../getPlannedTrackState';
+import { readPlannedDisplayTracks } from '../track/readPlannedDisplayTrack';
+import { handleZoomTracksVertical } from '../track/zoomTracksVertical';
 import { trackCreationByActionType } from '../trackCreationByActionType';
 
 function plan(prior: readonly AppAction[], trackId: string) {
@@ -18,6 +20,36 @@ function plan(prior: readonly AppAction[], trackId: string) {
 describe('getPlannedTrackState', () => {
     afterEach(() => {
         trackStore.set(defaultTrackState);
+    });
+
+    it('lists and zooms only surviving tracks across removals and bulk restores', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                createTrack({ id: 'master', name: 'Master', kind: 'master' }),
+                createTrack({ id: 'bass', name: 'Bass', kind: 'audio' }),
+            ],
+        });
+        const snapshot = captureTrackRemovalSnapshot('bass');
+        if (!snapshot) {
+            throw new Error('Expected a track removal snapshot');
+        }
+        const zoom = { type: 'zoomTracksVertical', payload: { delta: 10 } } as const;
+        const actions = [
+            { type: 'discardCreatedTracks', payload: { trackIds: ['bass'] } },
+            { type: 'restoreTracks', payload: { restores: [snapshot] } },
+            { type: 'removeAllTracks' },
+            { type: 'restoreTracks', payload: { restores: [snapshot] } },
+            zoom,
+        ] as const;
+        expect(readPlannedDisplayTracks({ actions, actionIndex: 1 }).map((track) => track.id)).toEqual(['master']);
+        expect(readPlannedDisplayTracks({ actions, actionIndex: 3 }).map((track) => track.id)).toEqual(['master']);
+        const context = { actions, actionIndex: 4 };
+        expect(readPlannedDisplayTracks(context).map((track) => track.id)).toEqual(['master', 'bass']);
+        expect(handleZoomTracksVertical.describe(zoom, context).inverseAction).toMatchObject({
+            type: 'restoreTrackHeights',
+            payload: { replacement: [{ trackId: 'master' }, { trackId: 'bass' }] },
+        });
     });
 
     it('projects a bulk-restored track through subsequent renames', () => {

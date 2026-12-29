@@ -566,7 +566,7 @@ function lookup<Type extends AppActionType>(
     return plannedTrackByActionType[action.type](action, context, actionIndex, trackId);
 }
 
-function removesPlannedTrack(action: AppAction, trackId: string, track: Track | null | undefined): boolean {
+export function removesPlannedTrack(action: AppAction, trackId: string, track: Track | null | undefined): boolean {
     switch (action.type) {
         case 'removeTrack':
         case 'discardCreatedTrack':
