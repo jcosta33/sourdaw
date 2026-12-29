@@ -251,8 +251,8 @@ fn decode_from_stream<A: PacketAccumulator>(
     // previous packet's samples, so malformed FLAC-in-container or crafted
     // ADTS AAC input yields stale lanes on decode success. No released
     // symphonia (0.5.4–0.6.1, including `main`) rejects this; the channel-count
-    // inequality check exists only on the diverged `master` branch (PR #419,
-    // unreleased). FLAC is caught after the fact by end-of-stream MD5
+    // inequality check exists only on the diverged `master` branch and is
+    // unreleased. FLAC is caught after the fact by end-of-stream MD5
     // verification (enabled below — the validator hashes every declared plane,
     // so stale planes poison the hash); AAC has no equivalent check.
     channel_count(audio_params)?;
@@ -799,10 +799,10 @@ mod tests {
 
     #[test]
     fn a_truncated_trailing_frame_is_dropped_instead_of_skewing_the_lanes() {
-        // A partial final frame used to land in the leading channels only,
-        // leaving lanes of unequal length that the wasm bridge then zero-padded
-        // with fabricated silence. Both accumulators own the rule, so both are
-        // asked to honour it.
+        // A partial final frame would otherwise land in the leading channels
+        // only, leaving lanes of unequal length that the wasm bridge would
+        // zero-pad with fabricated silence. Both accumulators own the rule, so
+        // both are asked to honour it.
         let mut interleaved = InterleavedAccumulator::default();
         let mut planar = PlanarAccumulator::default();
         let mut diagnostics = DecodeDiagnostics::default();
@@ -949,10 +949,10 @@ mod tests {
         assert!(diagnostics.warnings.is_empty());
     }
 
-    /// The only test that runs a real container through the real probe and the
-    /// real decoder. Everything else hands an accumulator fabricated packets,
-    /// which cannot catch a break between the format reader, the decoder, and
-    /// the layout the caller receives.
+    /// Real container bytes through the real probe and the real decoder.
+    /// Fabricated packets cannot catch a break between the format reader, the
+    /// decoder, and the layout the caller receives, so the path is exercised end
+    /// to end.
     #[test]
     fn a_pcm_wav_stream_decodes_end_to_end_in_both_layouts() {
         let pcm: [i16; 5] = [0, 8_192, -8_192, 16_384, i16::MIN];
@@ -1011,7 +1011,7 @@ mod tests {
         }
     }
 
-    // Symphonia's FLAC stale-plane defect (issue #2010): a FLAC frame whose
+    // Symphonia's FLAC stale-plane defect: a FLAC frame whose
     // header declares fewer channels than STREAMINFO decodes Ok while the
     // surplus planes keep the previous packet's samples. No released symphonia
     // rejects the frame, so these fixtures craft one by hand and pin both the
@@ -1028,8 +1028,8 @@ mod tests {
 
     // One distinct constant per frame per channel: a stale surplus plane is
     // recognizable by carrying the *previous* frame's constant. These are for
-    // the 32-bit decoder-level repro, whose stale plane is exact (see below),
-    // and each has <= 24 significant bits so the f32 expectation is exact.
+    // the 32-bit decoder-level repro, whose stale plane is exact, and each
+    // has <= 24 significant bits so the f32 expectation is exact.
     const FRAME_A_LEFT_32: i32 = 0x3000_0000;
     const FRAME_A_RIGHT_32: i32 = -0x3000_0000;
     const FRAME_B_LEFT_32: i32 = 0x5000_0000;
@@ -1079,8 +1079,8 @@ mod tests {
             .collect()
     }
 
-    /// Symphonia converts 32-bit-in-i32 samples through f64 scaled by 2^-31
-    /// (symphonia-core conv.rs); mirroring it keeps the expectation exact.
+    /// Symphonia converts 32-bit-in-i32 samples through f64 scaled by 2^-31;
+    /// mirroring it keeps the expectation exact.
     fn f32_samples_32bit(samples: &[i32]) -> Vec<f32> {
         samples
             .iter()
@@ -1142,7 +1142,7 @@ mod tests {
     /// The header CRC-8 is verified unconditionally by symphonia and the frame
     /// CRC-16 by its demuxer's packet parser, so both are computed with
     /// symphonia's own checksum primitives — the fixture must be a
-    /// self-consistent file whose only lie is the channel count.
+    /// self-consistent stream whose only lie is the channel count.
     fn flac_frame(
         channels: u32,
         frame_number: u32,
